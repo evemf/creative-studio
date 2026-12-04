@@ -1,0 +1,20 @@
+name: Test Creative Studio
+on:
+  push:
+    branches: [develop, main, production]
+  pull_request:
+    branches: [develop, main, production]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Test
+        run: pytest -q

@@ -1,0 +1,51 @@
+services:
+  ollama:
+    image: ollama/ollama:0.6.8
+    restart: unless-stopped
+    volumes: [ollama_models:/root/.ollama]
+  model-init:
+    image: ollama/ollama:0.6.8
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    entrypoint: ["/bin/sh", "-c", "until ollama list; do sleep 3; done; ollama pull $${OLLAMA_MODEL:-qwen2.5:3b}"]
+    depends_on: [ollama]
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes: [./config/searxng.yml:/etc/searxng/settings.yml:ro]
+  voice-init:
+    build: .
+    env_file: .env
+    command: [python, scripts/init_voice.py]
+    volumes: [studio_data:/data]
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+      voice-init:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8095:8095"]
+    volumes: [studio_data:/data]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/health',timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+  scheduler:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: [python, -m, studio.scheduler]
+    volumes: [studio_data:/data]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      web:
+        condition: service_healthy
+volumes:
+  ollama_models:
+  studio_data:
