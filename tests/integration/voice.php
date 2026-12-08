@@ -109,7 +109,7 @@ check($row['status'] === 'uncertain' && count($remote) === $before + 1, 'uncerta
 expect(InvalidArgumentException::class, fn() => voice_job_retry($db, $t1, $ju), 'uncertain job cannot be retried');
 check($guard->operation((int)$row['spend_operation_id'])['status'] === 'uncertain', 'spend operation uncertain');
 
-@unlink(voice_root().'/generated/'.$row['output_file']);
+
 
 // Cloned voice requires an active consented profile; revocation blocks it.
 @mkdir(voice_root(), 0700, true);
@@ -130,7 +130,7 @@ check($db->query("SELECT status FROM voice_jobs WHERE id=$j4")->fetchColumn() ==
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'chatterbox', 'language' => 'es', 'profile' => $profile, 'text' => 'x']), 'revoked profile unusable');
 check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action IN ('voice.profile_consent','voice.profile_revoked')")->fetchColumn() === 2, 'consent and revocation audited');
 
-// GPU failure: billed for the seconds used, job failed with reason, retry allowed.
+// A billed GPU failure must not be retried automatically.
 $j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 voice_work($db, $config, null, $http); voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error,cost_micros FROM voice_jobs WHERE id=$j5")->fetch();
