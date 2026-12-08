@@ -29,8 +29,8 @@ function voice_profile_create(PDO $db, int $tenant, int $brand, int $userId, arr
     if ($name === '' || mb_strlen($name) > 100 || $holder === '' || mb_strlen($holder) > 150) throw new InvalidArgumentException('Indica el nombre del perfil y de la persona titular');
     if (!in_array($lang, CHATTERBOX_LANGS, true)) throw new InvalidArgumentException('Idioma no disponible para clonación');
     if (empty($p['consent'])) throw new InvalidArgumentException('Se necesita la autorización expresa de la persona titular');
-    $s = $db->prepare('SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=?');
-    $s->execute([(int)($p['sample'] ?? 0), $tenant, $brand]);
+    $s = $db->prepare('SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language=?');
+    $s->execute([(int)($p['sample'] ?? 0), $tenant, $brand, $lang]);
     $sample = (int)$s->fetchColumn();
     if (!$sample) throw new InvalidArgumentException('Elige una muestra de esta marca');
     $db->prepare('INSERT INTO voice_profiles(tenant_id,brand_id,name,language,sample_id,consent_holder,consent_text,consent_user_id,consent_ip) VALUES(?,?,?,?,?,?,?,?,?)')
@@ -60,8 +60,8 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
     $text = trim(str_replace("\r", '', (string)($p['text'] ?? '')));
     $speed = round((float)($p['speed'] ?? 1), 2);
     if (!isset(VOICE_ENGINES[$engine]) || !isset(VOICE_LANGS[$lang])) throw new InvalidArgumentException('Motor o idioma no válido');
-    if ($text === '' || mb_strlen($text) > VOICE_MAX_CHARS) throw new InvalidArgumentException('El texto debe tener entre 1 y '.VOICE_MAX_CHARS.' caracteres');
-    if ($speed < 0.7 || $speed > 1.3) throw new InvalidArgumentException('Velocidad fuera de rango');
+    if ($text === '' || !preg_match('//u', $text) || mb_strlen($text) > VOICE_MAX_CHARS) throw new InvalidArgumentException('El texto debe tener entre 1 y '.VOICE_MAX_CHARS.' caracteres');
+    if (!is_finite($speed) || $speed < 0.7 || $speed > 1.3) throw new InvalidArgumentException('Velocidad fuera de rango');
     $profile = null; $voice = '';
     if ($engine === 'kokoro') {
         $voice = (string)($p['voice'] ?? '');
@@ -91,7 +91,7 @@ function voice_job_cancel(PDO $db, int $tenant, int $id): void {
 }
 
 function voice_job_retry(PDO $db, int $tenant, int $id): void {
-    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5");
+    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5 AND remote_id IS NULL AND spend_operation_id IS NULL AND reservation_id IS NULL");
     $s->execute([$id, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Encargo no reintentable');
 }
