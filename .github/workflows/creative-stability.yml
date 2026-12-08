@@ -20,4 +20,6 @@ jobs:
         run: php tests/creative_routing.php
 
       - name: Lightweight launcher syntax
-        run: bash -n bin/start-local.sh bin/dev-worker.sh
+        run: |
+          bash -n bin/start-local.sh
+          bash -n bin/dev-worker.sh
