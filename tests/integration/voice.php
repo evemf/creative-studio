@@ -115,7 +115,7 @@ check($guard->operation((int)$row['spend_operation_id'])['status'] === 'uncertai
 @mkdir(voice_root(), 0700, true);
 $sampleFile = bin2hex(random_bytes(24));
 file_put_contents(voice_root().'/'.$sampleFile, 'RIFF....WAVEfmt ');
-$db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes) VALUES(?,?,?,'audio/wav',16)")->execute([$t1, $b1, $sampleFile]);
+$db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,language) VALUES(?,?,?,'audio/wav',16,'es')")->execute([$t1, $b1, $sampleFile]);
 $sample = (int)$db->lastInsertId();
 expect(InvalidArgumentException::class, fn() => voice_profile_create($db, $t1, $b1, 1, ['name' => 'Corporativa', 'holder' => 'Ana', 'sample' => $sample]), 'consent required');
 expect(InvalidArgumentException::class, fn() => voice_profile_create($db, $t2, $b2, 1, ['name' => 'X', 'holder' => 'Y', 'sample' => $sample, 'consent' => 1]), 'cannot use another tenant sample');
