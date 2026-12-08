@@ -7,13 +7,13 @@ if(!in_array($mode,['on','off','status'],true)){fwrite(STDERR,"Uso: php bin/camp
 try {
  $path=studio_config_path();
  if(!is_file($path))throw new RuntimeException('No se encuentra la configuración activa: '.$path);
- $file=dirname($path).'/.campaign-images.json';
+ $file=studio_campaign_settings_path();
  if($mode!=='status'){
-  $tmp=tempnam(dirname($path),'.campaign-images.json.');
+  $tmp=tempnam(dirname($file),'.campaign-images.json.');
   if($tmp===false)throw new RuntimeException('No se puede escribir en el directorio privado');
   try {
    if(!chmod($tmp,0640)||file_put_contents($tmp,json_encode(['campaign_auto_images'=>$mode==='on'],JSON_THROW_ON_ERROR).PHP_EOL)===false)throw new RuntimeException('No se pudo guardar');
-   $group=filegroup($path); if($group!==false && filegroup($tmp)!==$group && !chgrp($tmp,$group))throw new RuntimeException('No se pudo conservar el grupo de lectura');
+   $group=filegroup(dirname($file)); if($group!==false && filegroup($tmp)!==$group && !chgrp($tmp,$group))throw new RuntimeException('No se pudo conservar el grupo de lectura');
    if(!rename($tmp,$file))throw new RuntimeException('No se pudo activar la configuración');
   } finally {if(is_file($tmp))unlink($tmp);}
  }
