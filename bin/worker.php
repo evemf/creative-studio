@@ -18,7 +18,12 @@ require_once __DIR__.'/../src/Runway.php';
 require_once __DIR__.'/../src/ImageEngine.php';
 require_once __DIR__.'/../src/CampaignImages.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'allow-local-worker']);
+// A development shell can opt into a single bounded image queue, never the full worker by accident.
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['allow-local-worker'])) {
+    fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
+    exit(2);
+}
 $seconds = max(0, min(3600, (int)($opt['seconds'] ?? 0)));
 $maxTasks = max(1, min(1000, (int)($opt['max-tasks'] ?? ($seconds ? 1000 : 1))));
 $stop = false;
