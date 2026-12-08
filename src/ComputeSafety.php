@@ -45,5 +45,8 @@ function studio_free_model_allowed(array $model, array $config): bool {
     return $class === 'self_hosted' && ($model['provider'] ?? '') === 'ollama' && compute_zero_charge_route([
         'url'=>$config['ollama_url'] ?? '', 'billing_mode'=>'owned_hardware',
         'no_external_billing_confirmed'=>$config['ollama_owned_hardware_confirmed'] ?? false,
+        'remote_authorized'=>$config['ollama_remote_authorized'] ?? false,
+        'remote_owned_confirmed'=>$config['ollama_remote_owned_confirmed'] ?? false,
+        'gateway_token'=>$config['ollama_gateway_token'] ?? '',
     ]);
 }
