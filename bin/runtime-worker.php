@@ -17,6 +17,21 @@ while (!$stop) {
         if ($stop || time() < $next[$name]) continue;
         $c = studio_config();
         if (($name==='publish' && empty($c['allow_publish'])) || ($name==='metrics' && empty($c['allow_metrics'])) || ($name==='billing' && empty($c['runtime_billing_enabled']))) { $next[$name]=time()+$interval[$name]; continue; }
+        // Do not admit a new batch under disk or memory pressure. Existing jobs are not deleted.
+        if ($name === 'worker') {
+            $free = disk_free_space('/state');
+            $current = @file_get_contents('/sys/fs/cgroup/memory.current');
+            $limit = @file_get_contents('/sys/fs/cgroup/memory.max');
+            $memoryHigh = is_string($current) && is_string($limit)
+                && ctype_digit(trim($current)) && ctype_digit(trim($limit))
+                && (float)trim($limit) > 0
+                && (float)trim($current) / (float)trim($limit) >= 0.85;
+            if ($free === false || $free < 2 * 1024 * 1024 * 1024 || $memoryHigh) {
+                error_log('Runtime: new worker batch deferred due to resource pressure');
+                $next[$name] = time() + 60;
+                continue;
+            }
+        }
         $next[$name]=time()+$interval[$name];
         $cmd = array_merge([PHP_BINARY, __DIR__.'/'.array_shift($args)], $args);
         $p = proc_open($cmd, [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR], $pipes);
