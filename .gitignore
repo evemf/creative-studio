@@ -60,3 +60,23 @@ __pycache__/
 *.onnx
 *.pt
 *.pth
+
+# Additional sensitive material and local artifacts
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.backup
+*.p12
+*.pfx
+*.jks
+credentials*.json
+secrets*.json
+*.token
+*.secret
+.envrc
+.netrc
+.npmrc
+**/secrets/
+**/client-data/
+**/customer-data/
