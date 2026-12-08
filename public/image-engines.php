@@ -72,7 +72,7 @@ function image_engine_test(PDO $db, array $config, string $engine): array {
 $usage = $db->query('SELECT engine, units, requests FROM image_engine_usage WHERE day=UTC_DATE()')->fetchAll(PDO::FETCH_UNIQUE);
 $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE created_at>UTC_TIMESTAMP()-INTERVAL 7 DAY GROUP BY engine, status")->fetchAll();
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motores de imagen</title>
-<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="image-engines.css?v=2"></head>
+<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="image-engines.css?v=3"></head>
 <body><main class="gx">
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1>Motores de imagen</h1>
@@ -83,7 +83,7 @@ $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE crea
 <article class="engine-panel"><div class="gx-body">
 <div class="engine-heading"><h3><?= h($id === 'cloudflare' ? 'Cloudflare · Generación de imágenes' : ($id === 'worker' ? 'Worker propio · Retoque neuronal' : 'Procesamiento local')) ?></h3><span class="engine-state <?= $block === null ? 'ready' : 'pending' ?>"><?= $block === null ? 'Disponible' : 'Bloqueado' ?></span></div>
 <?php if ($block !== null): ?><p class="gx-warn"><?= h($block) ?></p><?php endif; ?>
-<details><summary>Modelos, licencias y consumo</summary><ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
+<?php if ($id !== 'local'): $used = (int)($usage[$id]['units'] ?? 0); $cap = (int)($st['settings']['daily_cap'] ?? 0); ?><p class="engine-usage">Hoy: <?= $used ?> / <?= $cap ?> <?= h($cat['unit']) ?><?php if ($cap > 0): ?><progress aria-label="Consumo diario" value="<?= min($used,$cap) ?>" max="<?= $cap ?>"></progress><?php endif; ?></p><?php endif; ?><details><summary>Modelos y licencias</summary><ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
 <li><?= h($cat['privacy']) ?></li>
 <?php if ($id !== 'local'): $u = $usage[$id] ?? ['units' => 0, 'requests' => 0]; ?><li>Hoy: <?= (int)$u['units'] ?> <?= h($cat['unit']) ?> en <?= (int)$u['requests'] ?> peticiones (tope <?= (int)($st['settings']['daily_cap'] ?? 0) ?>).</li><?php endif; ?>
 <?php if ($st['last_test']): ?><li>Última prueba real: <?= $st['last_test']['ok'] ? 'superada' : 'fallida' ?> · <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></li><?php endif; ?></ul></details>
