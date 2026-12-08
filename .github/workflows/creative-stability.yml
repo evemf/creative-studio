@@ -15,3 +15,6 @@ jobs:
         run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Creative brief regression
         run: php tests/creative_brief.php
+
+      - name: Multimodal routing regression
+        run: php tests/creative_routing.php
