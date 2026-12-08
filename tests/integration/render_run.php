@@ -52,9 +52,9 @@ $run = $o->createRun($tA, $bA, $spec, ['brief' => 'Prueba de montaje']);
 $mediaTask = (int)$db->query("SELECT id FROM orch_tasks WHERE run_id=$run AND capability='media'")->fetchColumn();
 $media = fn() => json_decode((string)$db->query("SELECT output FROM orch_tasks WHERE id=$mediaTask")->fetchColumn(), true);
 
-// Assignment rules: same tenant and brand, MP4 only.
+// Assignment rules: same tenant and brand, video or still image.
 expect(InvalidArgumentException::class, fn() => production_assign_scene($db, $tA, $run, 0, $foreign, 1), 'clip of another client refused');
-expect(InvalidArgumentException::class, fn() => production_assign_scene($db, $tA, $run, 0, $image, 1), 'image is not a clip');
+expect(InvalidArgumentException::class, fn() => production_assign_scene($db, $tB, $run, 0, $image, 1), 'foreign tenant cannot assign a still');
 expect(InvalidArgumentException::class, fn() => production_assign_scene($db, $tB, $run, 0, $foreign, 1), 'other client cannot touch this run');
 
 // No clips: honest status, no placeholder, no file.
@@ -67,6 +67,7 @@ $quality = json_decode((string)$db->query("SELECT output FROM orch_tasks WHERE r
 check(in_array('Archivo final no validado', $quality['errors'] ?? [], true), 'quality blocks without verified file');
 
 // Assign clips and ask the producer to assemble again (partial regeneration).
+production_assign_scene($db, $tA, $run, 0, $image, 1);
 production_assign_scene($db, $tA, $run, 0, $red, 1);
 production_assign_scene($db, $tA, $run, 1, $blue, 1);
 $o->regenerate($tA, $mediaTask, 'Clips asignados', 1);
