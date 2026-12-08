@@ -30,9 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($db->inTransaction()) $db->rollBack();
                 throw $e;
             }
-            $msg = 'Configuración guardada.';
+            $msg = 'Conexión guardada. La disponibilidad depende de la autorización y la prueba del motor.';
         }
-        if (($_POST['action'] ?? '') === 'secret') { service_store_key($db, $config, image_engine_catalog()[$engine]['secret'] ?? '', (string)$_POST['secret'], $uid); $msg = 'Credencial guardada y cifrada.'; }
+        if (!in_array($_POST['action'] ?? '', ['save','test'], true)) throw new InvalidArgumentException('Acción no válida');
         if (($_POST['action'] ?? '') === 'test') { $r = image_engine_test($db, $config, $engine); $msg = $r['ok'] ? 'Prueba real superada: '.$r['detail'] : ''; $err = $r['ok'] ? '' : 'Prueba fallida: '.$r['detail']; }
     } catch (Throwable $e) { $err = $e instanceof InvalidArgumentException || $e instanceof RuntimeException ? $e->getMessage() : 'No se pudo guardar'; }
 }
@@ -72,16 +72,16 @@ function image_engine_test(PDO $db, array $config, string $engine): array {
 $usage = $db->query('SELECT engine, units, requests FROM image_engine_usage WHERE day=UTC_DATE()')->fetchAll(PDO::FETCH_UNIQUE);
 $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE created_at>UTC_TIMESTAMP()-INTERVAL 7 DAY GROUP BY engine, status")->fetchAll();
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motores de imagen</title>
-<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="image-engines.css?v=1"></head>
 <body><main class="gx">
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1>Motores de imagen</h1>
-<p>Administración · Imágenes</p></header>
+<p>Conexiones de la plataforma</p></header>
 <?php if ($msg): ?><p class="gx-engine on" role="status"><?= h($msg) ?></p><?php endif; ?><?php if ($err): ?><p class="gx-alert" role="alert"><?= h($err) ?></p><?php endif; ?>
-<section class="gx-recent">
+<section class="engine-list">
 <?php foreach (image_engine_catalog() as $id => $cat): $st = image_engine_state($db, $id); $block = image_engine_blocker($db, $config, $id); ?>
-<article class="gx-recent"><div class="gx-body">
-<p class="gx-tag"><?= $block === null ? 'Disponible' : 'Bloqueado' ?></p><h3><?= h($cat['label']) ?></h3>
+<article class="engine-panel"><div class="gx-body">
+<div class="engine-heading"><h3><?= h($id === 'cloudflare' ? 'Cloudflare · Generación de imágenes' : ($id === 'worker' ? 'Worker propio · Retoque neuronal' : 'Procesamiento local')) ?></h3><span class="engine-state <?= $block === null ? 'ready' : 'pending' ?>"><?= $block === null ? 'Disponible' : 'Bloqueado' ?></span></div>
 <?php if ($block !== null): ?><p class="gx-warn"><?= h($block) ?></p><?php endif; ?>
 <details><summary>Modelos, licencias y consumo</summary><ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
 <li><?= h($cat['privacy']) ?></li>
@@ -89,6 +89,7 @@ $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE crea
 <?php if ($st['last_test']): ?><li>Última prueba real: <?= $st['last_test']['ok'] ? 'superada' : 'fallida' ?> · <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></li><?php endif; ?></ul></details>
 <?php if (!empty($_SESSION['engine_sample'][$id])): ?><img src="<?= h($_SESSION['engine_sample'][$id]) ?>" alt="Resultado de la prueba" width="180"><?php endif; ?>
 <?php if ($id !== 'local'): ?>
+<p class="engine-key-status"><?= image_engine_secret($db, $config, $id) !== '' ? 'Credencial guardada' : 'Sin credencial' ?></p>
 <form method="post" class="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><input type="hidden" name="action" value="save">
 <?php if ($id === 'cloudflare'): ?><label>ID de cuenta de Cloudflare<input name="account_id" value="<?= h($st['settings']['account_id'] ?? '') ?>" pattern="[a-f0-9]{32}"></label><details><summary>Cuota y autorización</summary><label>Tope diario de neuronas (máx. 10.000 gratuitas)<input name="daily_cap" type="number" min="100" max="10000" value="<?= (int)($st['settings']['daily_cap'] ?? 9000) ?>"></label>
 <?php else: ?><label>URL del worker<input name="url" value="<?= h($st['settings']['url'] ?? '') ?>" placeholder="https://tu-usuario-eveliax-image.hf.space"></label><details><summary>Cuota y autorización</summary><label>Peticiones diarias máximas<input name="daily_cap" type="number" min="10" max="5000" value="<?= (int)($st['settings']['daily_cap'] ?? 500) ?>"></label><?php endif; ?>
