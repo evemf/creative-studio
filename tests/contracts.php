@@ -1,0 +1,1 @@
+<?php require __DIR__.'/../src/Agents/Contracts.php';$c=agent_contracts();if(count($c)!==9)throw new RuntimeException('count');foreach($c as $v){foreach(['inputs','output','tool','next'] as $k)if(empty($v[$k]))throw new RuntimeException($k);if($v['next']!=='review'&&!isset($c[$v['next']]))throw new RuntimeException('next');}echo "contracts OK\n";

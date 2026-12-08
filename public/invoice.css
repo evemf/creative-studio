@@ -1,0 +1,11 @@
+.invoice { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; font: 15px/1.5 system-ui, sans-serif; color: #111; }
+.invoice header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+.invoice .issuer { text-align: right; }
+.invoice table { width: 100%; border-collapse: collapse; margin-block: 1.5rem; font-variant-numeric: tabular-nums; }
+.invoice th, .invoice td { border-bottom: 1px solid #ddd; padding: .4rem; text-align: left; }
+.invoice td:last-child { text-align: right; }
+.invoice tfoot th { text-align: right; font-weight: normal; }
+.invoice .total th, .invoice .total td { font-weight: 700; border-bottom: 2px solid #111; }
+.invoice .sandbox { background: #fff3cd; border: 1px solid #b26a00; padding: .5rem; text-align: center; font-weight: 700; }
+.invoice .note { font-size: .9rem; }
+@media print { .invoice { margin: 0; } }

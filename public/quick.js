@@ -1,0 +1,1 @@
+const f=document.querySelector('.quick-form');if(f){const b=f.elements.brand,r=f.elements.resource;function filter(){for(const o of r.options){o.hidden=o.disabled=!!o.dataset.brand&&o.dataset.brand!==b.value;}if(r.selectedOptions[0]?.disabled)r.value='0';}b.addEventListener('change',filter);filter();}

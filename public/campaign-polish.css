@@ -1,0 +1,19 @@
+.campaign-workspace .campaign-art{aspect-ratio:4/5;container-type:inline-size;overflow:hidden;isolation:isolate;background:#e8e2d4;color:#233c35;border-radius:4px}.campaign-workspace .piece[data-format=reel] .campaign-art,.campaign-workspace .piece[data-format=story] .campaign-art{aspect-ratio:9/16}.campaign-workspace .art-headline{position:absolute;inset:auto 0 0;padding:8%;font-size:clamp(12px,8cqw,30px);line-height:1.08;max-height:68%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;background:none;color:inherit;text-transform:none}.campaign-workspace .art-kicker{position:absolute;top:7%;left:8%;right:8%;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;z-index:2}.campaign-workspace .draft-art:before{content:'';position:absolute;width:85%;aspect-ratio:1;right:-30%;top:-10%;border-radius:50%;background:#c69b61;opacity:.65}.campaign-workspace .layout-1.draft-art{background:#233c35;color:#fff}.campaign-workspace .layout-2.draft-art{background:#f7f3e8;color:#171717}.campaign-workspace .layout-3.draft-art{background:#d7a24f;color:#171717}.campaign-workspace .photo-art{color:white}.campaign-workspace .photo-art:after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#0007,transparent 35%,#000b);z-index:0}.campaign-workspace .photo-art .art-headline{z-index:1}.campaign-workspace .own-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:none;margin:0}.campaign-workspace .visual-state{font-size:11px;color:#625c50}.campaign-workspace .account-menu{margin-left:auto}.campaign-workspace .account-menu[open]{z-index:5}
+
+.campaign-workspace .account-v2{position:relative;overflow:visible;padding:0;border:0;background:transparent;margin:0;flex-shrink:0}
+.campaign-workspace .account-v2>summary{display:flex;align-items:center;gap:9px;cursor:pointer;list-style:none;padding:6px 10px;border:1px solid #d5d9df;border-radius:12px;background:#fff;color:#202633}
+.account-v2>summary::-webkit-details-marker{display:none}
+.account-v2 .account-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e8e2fa;color:#51368a;font-weight:700}
+.account-v2 .account-summary{display:grid;gap:2px;text-align:left;line-height:1.2}
+.account-v2 small{font-size:11px;color:#596273}
+.account-v2 .account-chevron{margin-left:5px}
+.account-v2[open] .account-chevron{transform:rotate(180deg)}
+.campaign-workspace .account-v2 .account-popover{position:absolute;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));box-sizing:border-box;background:#fff;color:#202633;border:1px solid #d5d9df;border-radius:14px;box-shadow:0 12px 32px #17203326;padding:8px;z-index:100}
+.account-v2 .account-identity{display:grid;gap:4px;padding:12px;overflow-wrap:anywhere;border-bottom:1px solid #e6e8ed}
+.account-v2 .account-group{padding:12px 10px 4px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#596273}
+.campaign-workspace .account-v2 .account-popover a,.campaign-workspace .account-v2 .account-logout button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;text-decoration:none;color:#202633;background:transparent;border:0;width:100%;box-sizing:border-box;text-align:left;font-size:13px;font-weight:500}
+.campaign-workspace .account-v2 .account-popover a:hover,.campaign-workspace .account-v2 .account-logout button:hover{background:#f0edf8}
+.account-v2 :focus-visible{outline:2px solid #7554bd;outline-offset:2px}
+.campaign-workspace .account-v2 .account-logout{margin:6px 0 0;padding:6px 0 0;border-top:1px solid #e6e8ed}
+.campaign-workspace .account-v2 .account-logout button{color:#a52c3b}
+@media(max-width:600px){.account-v2 .account-summary small{display:none}.campaign-workspace .account-v2 .account-popover{max-height:65vh;overflow:auto}}

@@ -1,0 +1,142 @@
+BLOCKED extension mbstring
+BLOCKED extension pdo_mysql
+BLOCKED extension curl
+BLOCKED extension gd
+Academy checks passed
+PASS academy.php
+Admin overview OK
+PASS admin_overview.php
+Agency doctrine and Unicode OK
+PASS agency_doctrine.php
+Team mapping and language policy OK
+PASS agency_team.php
+Agent registry and deterministic tools OK
+PASS agents.php
+Asset MIME checks OK
+PASS assets.php
+Audiovisual controls passed
+PASS audiovisual_controls.php
+PASS campaign preview
+PASS campaign_preview.php
+commercial plan OK
+PASS commercial_plan.php
+PASS compute fail closed
+PASS compute_safety.php
+Content series validation OK
+Individual slots OK
+PASS content_series.php
+contracts OK
+PASS contracts.php
+Coordination validation OK
+PASS coordination.php
+Cost policy OK
+PASS cost_policy.php
+BLOCKED: GD requerido para verificar composiciones
+BLOCKED creative_director.php
+Creative project OK
+PASS creative_project.php
+Selección creativa: 5 comprobaciones
+PASS creative_routing.php
+Design validation OK
+PASS design.php
+Design filters OK
+PASS design_filters.php
+Design studio validation OK
+Design studio v2 validation OK
+PASS design_studio.php
+Educational CPU render OK
+PASS educational_render.php
+ElevenLabs payload OK
+PASS elevenlabs.php
+External submissions blocked
+PASS external_compute_guard.php
+Free generation policy OK
+PASS free_generation_policy.php
+Infrastructure estimates OK
+PASS infrastructure_options.php
+Instagram mock OK
+PASS instagram.php
+Router OK
+PASS intelligence.php
+LinkedIn payload and encryption OK
+PASS linkedin.php
+Offline narration CA ES EN OK
+PASS local_narration.php
+media generation policy OK
+PASS media_generation.php
+OK conversión real
+PASS media_tools.php
+Meta media plan and simulated transport OK
+PASS meta_media.php
+OK
+PASS metrics.php
+Office activity OK
+PASS office.php
+SDXL graphs and zero-charge policy OK
+PASS open_image_routes.php
+Open research OK
+PASS open_research.php
+Production tests OK
+PASS production.php
+Real FFmpeg render OK (2 seconds, silent test clips)
+PASS production_render.php
+Practice integration passed
+PASS professional_practice.php
+Professional playbooks OK
+PASS professional_skills.php
+Audio OK
+PASS project_audio.php
+Provider routing OK
+PASS providers.php
+Publication validation OK
+PASS publications.php
+Publisher request tests OK
+PASS publisher.php
+Real caption and audio mux OK
+PASS reel_caption_mux.php
+Reference graph OK
+PASS reference_media.php
+Health classification OK (fixtures)
+PASS release_health.php
+Remote gateway policy OK
+PASS remote_gateway.php
+Remote owned SDXL policy OK
+PASS remote_owned_image.php
+OK runway payload
+PASS runway_payload.php
+Setup readiness OK
+PASS setup_readiness.php
+Smoke OK
+PASS smoke.php
+Native link and cross-network guard OK
+PASS social_consolidation.php
+Social intelligence OK
+PASS social_intelligence.php
+Social guidance OK
+PASS social_practice.php
+Social metadata and assisted guard OK
+PASS social_publishing.php
+Social resource routing OK
+PASS social_resources.php
+Stories plan OK
+PASS stories.php
+Story composer OK
+PASS story_composer.php
+Six story compositions OK
+PASS story_styles.php
+Subtitles OK
+PASS subtitles.php
+OK teaching boards: 16 combinaciones, progresión, geometría y rechazo
+PASS teaching_board.php
+Team identity validation OK
+PASS team_identity.php
+Radar candidate OK
+PASS technology_radar.php
+TikTok local OK
+PASS tiktok.php
+21 tool routes verified
+PASS tool_directory.php
+Workflow checks passed
+PASS workflow.php
+BLOCKED integration: configure isolated STUDIO_TEST_DSN
+PASS=66 FAIL=0 BLOCKED=6

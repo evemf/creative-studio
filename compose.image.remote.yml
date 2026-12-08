@@ -1,0 +1,20 @@
+services:
+  image-worker:
+    build: ./gpu-workers/image
+    restart: unless-stopped
+    env_file: .image-worker.env
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      IMAGE_DOMAIN: ${IMAGE_DOMAIN:?Define IMAGE_DOMAIN}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./deployment/image/Caddyfile:/etc/caddy/Caddyfile:ro
+      - image_caddy_data:/data
+      - image_caddy_config:/config
+volumes:
+  image_caddy_data:
+  image_caddy_config:

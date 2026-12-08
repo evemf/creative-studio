@@ -1,0 +1,456 @@
+/* Creative Studio · Video Studio
+ * Timeline editor for reels / video stories / feed videos. One renderer is used
+ * for the preview, the scrubber, the scene thumbnails and the export, so what
+ * you see is exactly what gets exported.
+ */
+(() => {
+'use strict';
+const D = JSON.parse(document.getElementById('project-data').textContent);
+const $ = s => document.querySelector(s);
+const canvas = $('#reel'), ctx = canvas.getContext('2d');
+const FONTS = D.fonts, KIT = D.kit;
+const ASPECT = { '9:16': [720, 1280], '4:5': [720, 900], '1:1': [720, 720], '16:9': [1280, 720] };
+const TRANSITION = 0.5; // seconds
+let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
+let exportSnapshot=null;
+let playing = false, t = 0, playStart = 0, raf = 0, exporting = false, lastExport = null;
+const media = new Map();
+const audio = { narration: new Audio(), music: new Audio() };
+audio.music.loop = true;
+audio.narration.preload = audio.music.preload = 'auto';
+
+// ---------- helpers
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); kids.forEach(k => e.append(k)); return e; };
+const status = m => { $('#status').textContent = m; };
+const total = () => doc.scenes.reduce((n, s) => n + s.duration, 0);
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fontStack = k => (FONTS[k] || FONTS.modern).stack;
+const clone = o => JSON.parse(JSON.stringify(o));
+function newScene(extra = {}) {
+  return { duration: 4, speed: 1, sourceStart: 0, asset: 0, text: '', visual: '', color: KIT.colors[0] || '#18252b', textColor: '#ffffff', textBg: '#000000',
+    textPos: 'bottom', textStyle: 'subtitle', textSize: 0, font: KIT.body_font || 'modern', motion: 'zoom-in', transition: 'fade', fit: 'cover', ...extra };
+}
+function commit(label, snapshot) {
+  undo.push(snapshot || JSON.stringify(doc)); if (undo.length > 60) undo.shift(); redo = [];
+  dirty = true; $('#save-state').textContent = 'Cambios sin guardar'; scheduleSave();
+  if (label) status(label);
+}
+function sceneAt(time) {
+  let acc = 0;
+  for (let i = 0; i < doc.scenes.length; i++) { const d = doc.scenes[i].duration; if (time < acc + d || i === doc.scenes.length - 1) return [i, Math.min(d, time - acc), acc]; acc += d; }
+  return [0, 0, 0];
+}
+
+// ---------- media
+function mediaFor(id) {
+  if (!id) return null;
+  if (media.has(id)) return media.get(id);
+  const a = D.assets.find(x => +x.id === +id) || (KIT.logo === +id ? { id, mime: 'image/png' } : null);
+  if (!a) return null;
+  let m;
+  if (a.mime.startsWith('video/')) { m = el('video', { muted: true, playsInline: true, loop: true, preload: 'auto', crossOrigin: 'use-credentials' }); m.addEventListener('loadeddata', () => draw()); }
+  else { m = new Image(); m.onload = () => { draw(); renderTimeline(); }; }
+  m.onerror = () => status('No se pudo cargar un recurso de la marca');
+  m.src = 'resources.php?file=' + encodeURIComponent(id);
+  media.set(id, m);
+  return m;
+}
+const ready = m => m && (m.tagName === 'VIDEO' ? m.readyState >= 2 : m.complete && m.naturalWidth > 0);
+
+// ---------- renderer
+function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
+  const k = W / 720, p = Math.min(1, lt / s.duration);
+  c.save(); c.globalAlpha = alpha; c.translate(dx, 0);
+  if (zoom !== 1) { c.translate(W / 2, H / 2); c.scale(zoom, zoom); c.translate(-W / 2, -H / 2); }
+  c.fillStyle = s.color; c.fillRect(0, 0, W, H);
+  const m = mediaFor(s.asset);
+  if (ready(m)) {
+    const mw = m.videoWidth || m.naturalWidth, mh = m.videoHeight || m.naturalHeight;
+    let sc = s.fit === 'contain' ? Math.min(W / mw, H / mh) : Math.max(W / mw, H / mh), ox = 0;
+    if (s.motion === 'zoom-in') sc *= 1 + 0.15 * p;
+    if (s.motion === 'zoom-out') sc *= 1.15 - 0.15 * p;
+    if (s.motion === 'pan-left' || s.motion === 'pan-right') { sc *= 1.15; ox = (s.motion === 'pan-left' ? 1 - 2 * p : 2 * p - 1) * W * 0.06; }
+    c.filter = `brightness(${s.brightness??100}%) contrast(${s.contrast??100}%) saturate(${s.saturation??100}%)`;
+    c.drawImage(m, (W - mw * sc) / 2 + ox, (H - mh * sc) / 2, mw * sc, mh * sc);
+    c.filter = "none";
+  }
+  if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) drawText(c, W, H, s, k, playing || exporting ? Math.min(1, lt / 0.3) : 1);
+  if (doc.logo && KIT.logo) { const lg = mediaFor(KIT.logo); if (ready(lg)) { const lw = W * 0.14, lh = lw * lg.naturalHeight / lg.naturalWidth; c.drawImage(lg, W - lw - 28 * k, 28 * k, lw, lh); } }
+  c.restore();
+}
+function wrap(c, text, max) {
+  const lines = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const test = line ? line + ' ' + word : word;
+      if (c.measureText(test).width > max && line) { lines.push(line); line = word; } else line = test;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function drawText(c, W, H, s, k, appear) {
+  const base = { subtitle: 40, title: 76, caption: 30 }[s.textStyle] || 40;
+  const size = (s.textSize || base) * k, weight = s.textStyle === 'caption' ? 600 : 800;
+  const font = s.textStyle === 'title' ? (s.font || KIT.heading_font) : s.font;
+  c.font = `${weight} ${size}px ${fontStack(font)}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const lines = wrap(c, s.text, W * 0.84), lh = size * 1.22, block = lines.length * lh;
+  const cy = s.textPos === 'top' ? H * 0.17 + block / 2 : s.textPos === 'middle' ? H / 2 : H * 0.8 - block / 2;
+  c.globalAlpha *= appear;
+  if (s.textStyle !== 'title') {
+    const pad = 18 * k, wmax = Math.max(...lines.map(l => c.measureText(l).width));
+    c.fillStyle = s.textBg + (s.textStyle === 'caption' ? 'ee' : 'b3');
+    roundRect(c, W / 2 - wmax / 2 - pad, cy - block / 2 - pad * 0.7, wmax + pad * 2, block + pad * 1.4, 16 * k); c.fill();
+  } else { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 18 * k; }
+  c.fillStyle = s.textColor;
+  lines.forEach((l, i) => c.fillText(l, W / 2, cy - block / 2 + lh * (i + 0.5)));
+  c.shadowBlur = 0;
+}
+function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function renderAt(c, W, H, time) {
+  const [i, lt] = sceneAt(time), s = doc.scenes[i];
+  c.clearRect(0, 0, W, H);
+  if (i > 0 && s.transition !== 'cut' && lt < TRANSITION) {
+    const prev = doc.scenes[i - 1], q = lt / TRANSITION;
+    if (s.transition === 'fade') { drawScene(c, W, H, prev, prev.duration); drawScene(c, W, H, s, lt, q); }
+    else if (s.transition === 'slide') { drawScene(c, W, H, prev, prev.duration, 1, -W * q); drawScene(c, W, H, s, lt, 1, W * (1 - q)); }
+    else { drawScene(c, W, H, prev, prev.duration, 1 - q, 0, 1 + 0.2 * q); drawScene(c, W, H, s, lt, q, 0, 0.85 + 0.15 * q); }
+  } else drawScene(c, W, H, s, lt);
+  return i;
+}
+function syncVideos(time, play) {
+  const [i, lt] = sceneAt(time);
+  const s=doc.scenes[i], active=mediaFor(s.asset);
+  for(const m of media.values()) if(m.tagName==='VIDEO' && m!==active) m.pause();
+  if(active?.tagName==='VIDEO' && Number.isFinite(active.duration) && active.duration>0){
+    const rate=s.speed||1, target=Math.min(Math.max(0,active.duration-.04),(s.sourceStart||0)+lt*rate);
+    active.playbackRate=rate; active.loop=false;
+    if(Math.abs(active.currentTime-target)>.2 || !play) active.currentTime=target;
+    if(play && target<active.duration-.05) active.play().catch(()=>{}); else active.pause();
+  }
+}
+function draw() {
+  if (t > total()) t = total();
+  const [W, H] = ASPECT[doc.aspect];
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const i = renderAt(ctx, W, H, t);
+  $('#clock').textContent = `${fmt(t)} / ${fmt(total())}`;
+  $('#scrub').value = total() ? Math.round(t / total() * 1000) : 0;
+  if (playing && i !== sel) { sel = i; renderTimeline(); renderScenePanel(); }
+}
+
+// ---------- playback
+function play() {
+  if (playing) return pause();
+  if (t >= total() - 0.05) t = 0;
+  playing = true; $('#play').textContent = '❚❚'; playStart = performance.now() - t * 1000;
+  for (const a of Object.values(audio)) if (a.src) { a.currentTime = Math.min(t, a.duration || t); a.play().catch(() => {}); }
+  audio.music.volume = doc.musicVolume; audio.narration.volume=doc.narrationVolume??1;
+  const loop = () => {
+    t = (performance.now() - playStart) / 1000;
+    if (t >= total()) { t = total(); pause(); draw(); return; }
+    syncVideos(t, true); draw(); raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+}
+function pause() { playing = false; cancelAnimationFrame(raf); $('#play').textContent = '▶'; Object.values(audio).forEach(a => a.pause()); syncVideos(t, false); }
+function seek(time) { t = Math.max(0, Math.min(total(), time)); if (playing) { playStart = performance.now() - t * 1000; Object.values(audio).forEach(a => { if (a.src) a.currentTime = Math.min(t, a.duration || t); }); } syncVideos(t, playing); draw(); }
+
+// ---------- timeline
+function renderTimeline() {
+  const tl = $('#timeline'); tl.replaceChildren();
+  const tot = total();
+  const width = Math.max(tl.parentElement.clientWidth - 16, tot * 32) * Number($('#timeline-zoom').value);
+  tl.style.width = width + "px";
+  const ruler = $('#timeline-ruler'); ruler.replaceChildren(); ruler.style.width = width + "px";
+  const step = tot > 60 ? 10 : tot > 20 ? 5 : 2;
+  for(let n=0;n<=tot;n+=step){const tick=el("button",{type:"button",textContent:fmt(n)});tick.style.left=(n/tot*100)+"%";tick.onclick=()=>{pause();seek(n);};ruler.append(tick);}
+  const lanes=$('#audio-lanes'); lanes.replaceChildren(); lanes.style.width=width+"px";
+  for(const kind of ["narration","music"]){const lane=el("div",{className:"audio-lane "+kind});const bar=el("button",{type:"button",textContent:(kind==="music"?"Música":"Voz")+(doc[kind]?" · "+Math.round((kind==="music"?doc.musicVolume:doc.narrationVolume??1)*100)+"%":" · Sin pista")});bar.style.width=(doc[kind]&&kind==="narration"&&Number.isFinite(audio[kind].duration)?Math.min(100,audio[kind].duration/tot*100):100)+"%";bar.classList.toggle("empty",!doc[kind]);bar.onclick=()=>document.querySelector('[data-tab="audio"]').click();lane.append(bar);lanes.append(lane);}
+  doc.scenes.forEach((s, i) => {
+    const thumb = el('canvas', { width: 72, height: Math.round(72 * ASPECT[doc.aspect][1] / ASPECT[doc.aspect][0]) });
+    drawScene(thumb.getContext('2d'), thumb.width, thumb.height, s, Math.min(s.duration, 0.6));
+    const card = el('button', { className: 'scene-card' + (i === sel ? ' active' : ''), type: 'button', title: s.text || s.visual || 'Escena ' + (i + 1) },
+      thumb, el('span', { className: 'scene-meta', textContent: `${i + 1} · ${s.duration}s` }), el('span', { className: 'scene-text', textContent: s.text || s.visual || 'Sin texto' }));
+    card.style.flex = `0 0 ${s.duration/tot*100}%`;
+    card.setAttribute('aria-label', `Escena ${i + 1}, ${s.duration} segundos`);
+    card.onclick = () => { if(exporting)return; sel = i; const start = doc.scenes.slice(0, i).reduce((n, x) => n + x.duration, 0); pause(); seek(start + Math.min(0.6, s.duration / 2)); renderTimeline(); renderScenePanel(); };
+    card.draggable = D.canEdit && !exporting;
+    card.addEventListener('dragstart', e => e.dataTransfer.setData('text/scene', String(i)));
+    card.addEventListener('dragover', e => e.preventDefault());
+    card.addEventListener('drop', e => { e.preventDefault(); const raw=e.dataTransfer.getData('text/scene'); const from=Number(raw); if (!exporting && D.canEdit && raw!=='' && Number.isInteger(from) && from>=0 && from<doc.scenes.length && from !== i) { commit(); const [m] = doc.scenes.splice(from, 1); doc.scenes.splice(i, 0, m); sel = i; refresh(); } });
+    tl.append(card);
+  });
+  $('#scrub').title = `Duración total ${fmt(tot)} (máximo 3:00)`;
+}
+
+// ---------- scene properties panel
+function field(label, input, cls = '') { const l = el('label', { className: cls }); l.append(label, input); return l; }
+function select(options, value, onchange) {
+  const s = el('select'); for (const [v, l] of options) s.append(el('option', { value: v, textContent: l })); s.value = value;
+  s.onchange = () => onchange(s.value); return s;
+}
+function swatches(value, onpick) {
+  const wrap = el('div', { className: 'swatches' });
+  for (const c of [...new Set([...KIT.colors, '#ffffff', '#000000'])]) {
+    const b = el('button', { type: 'button', className: 'swatch' + (c === value ? ' on' : ''), title: c }); b.style.background = c; b.onclick = () => onpick(c); wrap.append(b);
+  }
+  const custom = el('input', { type: 'color', value }); custom.onchange = () => onpick(custom.value); wrap.append(custom);
+  return wrap;
+}
+function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; commit(); s[key] = value; refresh(rerenderPanel); }
+function renderScenePanel() {
+  const pane = document.querySelector('[data-pane=scene]'); pane.replaceChildren();
+  const s = doc.scenes[sel]; if (!s) return;
+  pane.append(el('h3', { textContent: `Escena ${sel + 1} de ${doc.scenes.length}` }));
+  const text = el('textarea', { rows: 4, maxLength: 2000, value: s.text, placeholder: 'Texto en pantalla o subtítulo' });
+  let before = null;
+  text.onfocus = () => { before = JSON.stringify(doc); };
+  text.oninput = () => { s.text = text.value; draw(); };
+  text.onchange = () => { commit('', before); before = JSON.stringify(doc); refresh(false); };
+  pane.append(field('Texto en pantalla', text, 'wide'));
+  pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
+  pane.append(field('Posición', select([['top', 'Arriba'], ['middle', 'Centro'], ['bottom', 'Abajo']], s.textPos, v => update('textPos', v))));
+  pane.append(field('Tipografía', select(Object.entries(FONTS).map(([k, f]) => [k, f.label]), s.font, v => update('font', v))));
+  const size = el('input', { type: 'range', min: 0, max: 140, step: 2, value: s.textSize });
+  let sizeBefore = null;
+  size.onpointerdown = size.onfocus = () => { sizeBefore ??= JSON.stringify(doc); };
+  size.oninput = () => { s.textSize = +size.value < 20 ? 0 : +size.value; draw(); };
+  size.onchange = () => { commit('', sizeBefore); sizeBefore = null; refresh(false); };
+  pane.append(field('Tamaño (0 = automático)', size));
+  pane.append(field('Color del texto', swatches(s.textColor, c => update('textColor', c, true)), 'wide'));
+  pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
+  pane.append(el('h3', { textContent: 'Imagen o vídeo' }));
+  const grid = el('div', { className: 'asset-grid' });
+  const none = el('button', { type: 'button', className: 'asset' + (!s.asset ? ' on' : ''), textContent: 'Color' }); none.style.background = s.color; none.onclick = () => update('asset', 0, true); grid.append(none);
+  for (const a of D.assets) {
+    const b = el('button', { type: 'button', className: 'asset' + (+s.asset === +a.id ? ' on' : ''), title: a.original_name });
+    if (a.mime.startsWith('image/')) b.append(el('img', { src: 'resources.php?file=' + a.id, alt: a.original_name, loading: 'lazy' })); else b.append(el('span', { textContent: '▶ ' + a.original_name.slice(0, 14) }));
+    b.onclick = () => update('asset', +a.id, true); grid.append(b);
+  }
+  pane.append(grid);
+  if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));
+  pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
+  pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
+  for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
+  pane.append(field('Movimiento', select([['none', 'Sin movimiento'], ['zoom-in', 'Acercar'], ['zoom-out', 'Alejar'], ['pan-left', 'Desplazar ←'], ['pan-right', 'Desplazar →']], s.motion, v => update('motion', v))));
+  pane.append(field('Entrada', select([['cut', 'Corte'], ['fade', 'Fundido'], ['slide', 'Deslizar'], ['zoom', 'Zoom']], s.transition, v => update('transition', v))));
+  const dur = el('input', { type: 'number', min: 0.5, max: 30, step: 0.5, value: s.duration });
+  dur.onchange = () => { const v = Math.round(Math.max(0.5, Math.min(30, +dur.value || 1)) * 2) / 2; if (total() - s.duration + v > 180) { status('El vídeo no puede superar 3 minutos'); dur.value = s.duration; return; } update('duration', v); };
+  pane.append(field('Duración (segundos)', dur));
+  pane.append(field('Velocidad del vídeo', select([['0.25','0,25×'],['0.5','0,5×'],['1','Normal'],['1.5','1,5×'],['2','2×'],['4','4×']], String(s.speed||1), v=>{update('speed',+v);seek(t);} )));
+  const start=el('input',{type:'number',min:0,max:3600,step:.5,value:s.sourceStart||0});
+  start.onchange=()=>{update('sourceStart',Math.max(0,Math.min(3600,+start.value||0)));seek(t);};pane.append(field('Inicio del clip (segundos)',start));
+  const split=el('button',{type:'button',textContent:'Dividir en el cursor'});split.onclick=()=>{const [i,lt]=sceneAt(t);const cut=Math.round(lt*2)/2;if(i!==sel||cut<.5||s.duration-cut<.5||doc.scenes.length>=60){status('Sitúa el cursor dentro de la escena seleccionada');return;}commit();const tail={...s,duration:s.duration-cut,sourceStart:(s.sourceStart||0)+cut*(s.speed||1),transition:'cut'};s.duration=cut;doc.scenes.splice(sel+1,0,tail);sel++;refresh();};pane.append(split);
+
+  const notes = el('textarea', { rows: 2, maxLength: 2000, value: s.visual, placeholder: 'Qué debe verse (plano, acción…)' });
+  notes.onchange = () => update('visual', notes.value);
+  pane.append(field('Notas de rodaje', notes, 'wide'));
+  if (!D.canEdit) pane.querySelectorAll('input,select,textarea,button').forEach(x => x.disabled = true);
+}
+function refresh(panel = true) { draw(); renderTimeline(); if (panel) renderScenePanel(); }
+
+// ---------- scene actions & templates
+const TEMPLATES = {
+  hook: [['¿Sabías que…?', 'title', 'middle', 2.5], ['Consejo 1', 'subtitle', 'bottom', 4], ['Consejo 2', 'subtitle', 'bottom', 4], ['Consejo 3', 'subtitle', 'bottom', 4], ['Guárdalo para luego', 'title', 'middle', 2.5]],
+  producto: [['Presentamos…', 'title', 'middle', 2.5], ['Así se usa', 'caption', 'top', 5], ['Lo que lo hace diferente', 'subtitle', 'bottom', 5], ['Disponible ya · enlace en el perfil', 'title', 'middle', 3]],
+  historia: [['Todo empezó así', 'subtitle', 'bottom', 4], ['Hasta que…', 'subtitle', 'bottom', 5], ['Lo que cambió', 'subtitle', 'bottom', 6], ['Y ahora…', 'title', 'middle', 3]],
+  antesdespues: [['ANTES', 'title', 'top', 3], ['DESPUÉS', 'title', 'top', 3], ['Cómo lo hicimos', 'subtitle', 'bottom', 5]],
+  evento: [['Guarda la fecha', 'title', 'middle', 2.5], ['Qué · Dónde · Cuándo', 'subtitle', 'bottom', 5], ['Plazas limitadas · inscríbete', 'title', 'middle', 3]],
+  testimonio: [['Lo que dicen de nosotros', 'title', 'middle', 2.5], ['[Pega aquí una opinión real, con permiso de quien la escribió]', 'subtitle', 'middle', 6], ['Gracias por confiar', 'title', 'middle', 2.5]],
+};
+function applyTemplate(key) {
+  const tpl = TEMPLATES[key]; if (!tpl) return;
+  if (doc.scenes.some(s => s.text || s.asset) && !confirm('¿Sustituir las escenas actuales por la plantilla? Puedes deshacerlo.')) return;
+  commit();
+  doc.scenes = tpl.map(([text, textStyle, textPos, duration], i) => newScene({ text, textStyle, textPos, duration, color: KIT.colors[i % KIT.colors.length] || '#18252b', font: textStyle === 'title' ? KIT.heading_font : KIT.body_font, transition: i ? 'fade' : 'cut' }));
+  sel = 0; t = 0; refresh(); status('Plantilla aplicada: cambia los textos y elige imágenes.');
+}
+
+// ---------- audio (narration & music, persisted with the project)
+function audioUrl(kind) {
+  if (doc[kind]?.source === "resource") return `resources.php?file=${doc[kind].id}`;
+  if (kind === 'narration' && doc.narration?.source === 'voice') return `reel.php?id=${D.job}&audio=narration&voice=${doc.narration.id}`;
+  if (doc[kind]?.source === 'upload') return `reel.php?id=${D.job}&audio=${kind}&v=${Date.now()}`;
+  return '';
+}
+function loadAudio() {
+  for (const kind of ['narration', 'music']) {
+    const url = audioUrl(kind);
+    if (url) audio[kind].src = url; else audio[kind].removeAttribute('src');
+    const box = $(`#${kind}-current`); box.replaceChildren();
+    if (url) {
+      const label = kind === 'narration' && doc.narration.source === 'voice' ? 'Narración de Voice Studio' : (kind === 'music' ? 'Música del proyecto' : 'Narración del proyecto');
+      const rm = el('button', { type: 'button', className: 'secondary', textContent: 'Quitar' });
+      rm.onclick = async () => { commit(); if (doc[kind]?.source === 'upload') await post({ action: 'audio_delete', kind }); doc[kind] = null; loadAudio(); };
+      box.append(el('span', { textContent: '✓ ' + label + ' ' }), rm);
+    } else box.textContent = kind === 'narration' ? 'Sin narración.' : 'Sin música.';
+  }
+  $('#voice-narration').value = doc.narration?.source === 'voice' ? String(doc.narration.id) : '';
+  $('#music-volume').value = doc.musicVolume;
+  $('#narration-volume').value=doc.narrationVolume??1;
+  renderTimeline();
+  for (const kind of ['narration','music']) $('#library-'+kind).value=doc[kind]?.source==='resource'?String(doc[kind].id):'';
+}
+async function post(fields, file) {
+  const f = new FormData(); f.set('csrf', D.csrf);
+  for (const [k, v] of Object.entries(fields)) f.set(k, v);
+  if (file) f.set('audio', file, file.name || 'audio.webm');
+  const r = await fetch(location.pathname + '?id=' + D.job, { method: 'POST', body: f });
+  const j = await r.json().catch(() => ({ error: 'Respuesta no válida del servidor' }));
+  if (!r.ok) throw new Error(j.error || 'Error');
+  return j;
+}
+async function uploadAudio(kind, file) {
+  if (!file) return;
+  status('Subiendo audio…');
+  try { await post({ action: 'audio', kind }, file); commit(); doc[kind] = { source: 'upload', id: 0 }; loadAudio(); await save(); status(kind === 'narration' ? 'Narración guardada en el proyecto' : 'Música guardada en el proyecto'); }
+  catch (e) { status(e.message); }
+}
+async function fitToNarration() {
+  if (!audio.narration.src) return status('Primero añade una narración');
+  await new Promise(ok => { if (audio.narration.readyState >= 1) ok(); else audio.narration.addEventListener('loadedmetadata', ok, { once: true }); });
+  const len = Math.min(180, audio.narration.duration);
+  if (!isFinite(len) || len <= 0) return status('No se pudo leer la duración del audio');
+  const weights = doc.scenes.map(s => Math.max(8, s.text.length)), sum = weights.reduce((a, b) => a + b, 0);
+  commit();
+  doc.scenes.forEach((s, i) => { s.duration = Math.max(0.5, Math.min(30, Math.round(len * weights[i] / sum * 2) / 2)); });
+  refresh(); status(`Duraciones ajustadas a la narración (${fmt(len)})`);
+}
+
+// ---------- save
+let saveTimer = 0;
+function scheduleSave() { if (!D.canEdit) return; clearTimeout(saveTimer); saveTimer = setTimeout(save, 2500); }
+async function save() {
+  if (!D.canEdit || saving) return;
+  clearTimeout(saveTimer); saving = true; $('#save-state').textContent = 'Guardando…';
+  const snapshot=JSON.stringify(doc), title=$('#title').value;
+  try {
+    const j = await post({ action: 'save', revision: rev, document: snapshot, title });
+    rev = j.revision; dirty = snapshot!==JSON.stringify(doc)||title!==$('#title').value; $('#save-state').textContent = dirty?'Cambios sin guardar':'Guardado ✓'; if(dirty)scheduleSave();
+  } catch (e) { $('#save-state').textContent = 'No guardado'; status(e.message); }
+  finally { saving = false; }
+}
+
+// ---------- export (real time, audio mixed with WebAudio)
+async function exportVideo() {
+  if (exporting) { exporting = false; return; }
+  const mime = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder?.isTypeSupported(m));
+  if (!mime || !canvas.captureStream) return status('Este navegador no permite exportar vídeo. Usa Chrome, Edge o Safari actualizados.');
+  if (total() > 180) return status('El vídeo no puede superar 3 minutos');
+  pause(); exporting = true; const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button:not(#render)')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true); $('#render').textContent = 'Cancelar exportación';
+  const [w, h] = ASPECT[doc.aspect], W = w * 1.5, H = h * 1.5; // 1080 px wide
+  const out = el('canvas', { width: W, height: H }), oc = out.getContext('2d');
+  let ac, rec;
+  try {
+    status('Cargando recursos…');
+    await Promise.all(doc.scenes.map(s => new Promise(ok => { const m = mediaFor(s.asset); if (!m || ready(m)) return ok(); m.addEventListener(m.tagName === 'VIDEO' ? 'loadeddata' : 'load', ok, { once: true }); m.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); })));
+    if(doc.scenes.some(s=>s.asset&&!ready(mediaFor(s.asset))))throw new Error("Hay recursos que no se han podido cargar. Revisa las escenas.");
+    if(!exporting)return status("Exportación cancelada");
+    const stream = out.captureStream(30);
+    const tracks = [];
+    for (const kind of ['narration', 'music']) {
+      const url = audioUrl(kind); if (!url) continue;
+      ac ??= new AudioContext(); await ac.resume();
+      const buf = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      tracks.push({ kind, buf });
+    }
+    let sources = [];
+    if (tracks.length) {
+      const dest = ac.createMediaStreamDestination();
+      sources = tracks.map(({ kind, buf }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.loop = kind === 'music'; g.gain.value = kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return src; });
+      dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+    }
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+    const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const done = new Promise(ok => rec.onstop = ok);
+    renderAt(oc, W, H, 0); rec.start(500); sources.forEach(s => s.start());
+    const start = performance.now(), len = total();
+    while (exporting) {
+      const time = (performance.now() - start) / 1000;
+      if (time >= len) break;
+      syncVideos(time, true); renderAt(oc, W, H, time); ctx.drawImage(out, 0, 0, canvas.width, canvas.height);
+      status(`Exportando… ${Math.round(time / len * 100)} %`);
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    const cancelled = !exporting;
+    sources.forEach(s => { try { s.stop(); } catch {} });
+    rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());
+    syncVideos(t, false);
+    if (cancelled) return status('Exportación cancelada');
+    exportSnapshot=JSON.stringify(doc);
+    lastExport = new Blob(chunks, { type: mime.split(';')[0] });
+    const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    $('#draft-export').disabled = !D.canEdit;
+    status(`Vídeo exportado (${(lastExport.size / 1048576).toFixed(1)} MB). Puedes crear el borrador para Instagram en «Proyecto».`);
+  } catch (e) { status('No se pudo exportar: ' + e.message); }
+  finally { frozen.forEach(e=>e.disabled=false); $('#draft-export').disabled=!D.canEdit||!lastExport; exporting = false; $('#render').textContent = 'Exportar vídeo'; if (ac) ac.close(); draw(); }
+}
+async function draftExport() {
+  if (!lastExport) return;
+  if(exportSnapshot!==JSON.stringify(doc))return status("El proyecto ha cambiado. Exporta de nuevo antes de adjuntar.");
+  const caption = $('#export-caption').value.trim();
+  if (!caption) return status('Escribe el texto de la publicación');
+  if (!D.conversion && !lastExport.type.includes('mp4')) return status('La conversión en el servidor está desactivada (allow_media_conversion). Descarga el vídeo y súbelo a la publicación.');
+  const b = $('#draft-export'); b.disabled = true; status('Preparando MP4 en el servidor…');
+  try {
+    const f = new FormData(); f.set('csrf', D.csrf); f.set('job', D.job); f.set('caption', caption); f.set('video', lastExport, lastExport.type.includes('mp4') ? 'reel.mp4' : 'reel.webm');
+    const r = await fetch('reel-export.php', { method: 'POST', body: f }); const j = await r.json();
+    if (!r.ok) throw new Error(j.error); status(`Vídeo guardado en la publicación #${j.publication}.`); $('#draft-link').href = `journey.php?id=${j.publication}`; $('#draft-link').hidden = false;
+  } catch (e) { status(e.message); b.disabled = false; }
+}
+
+// ---------- wiring
+$('#play').onclick = play;
+$('#scrub').oninput = e => { pause(); seek(total() * e.target.value / 1000); };
+$('#timeline-zoom').oninput = renderTimeline;
+function moveScene(delta){if(!D.canEdit||exporting)return;const next=sel+delta;if(next<0||next>=doc.scenes.length)return;pause();commit();[doc.scenes[sel],doc.scenes[next]]=[doc.scenes[next],doc.scenes[sel]];sel=next;seek(doc.scenes.slice(0,sel).reduce((a,b)=>a+b.duration,0));refresh();}
+$('#move-left').onclick=()=>moveScene(-1);$('#move-right').onclick=()=>moveScene(1);
+$('#split-scene').onclick=()=>{if(!D.canEdit||exporting)return;pause();const [i,local]=sceneAt(t),s=doc.scenes[i],cut=Math.round(local*2)/2;if(doc.scenes.length>=60||cut<0.5||s.duration-cut<0.5)return status('Sitúa el cursor dentro de una escena, a 0,5 s de sus extremos.');commit();const right=clone(s);right.duration=s.duration-cut;right.sourceStart=(s.sourceStart||0)+cut*(s.speed||1);s.duration=cut;right.transition='cut';doc.scenes.splice(i+1,0,right);sel=i+1;refresh();};
+$('#add-scene').onclick = () => { if (doc.scenes.length >= 60) return status('Máximo 60 escenas'); if (total() + 4 > 180) return status('El vídeo no puede superar 3 minutos'); commit(); doc.scenes.splice(sel + 1, 0, newScene()); sel++; refresh(); };
+$('#dup-scene').onclick = () => { if (doc.scenes.length >= 60 || total() + doc.scenes[sel].duration > 180) return status('Límite de escenas o duración alcanzado'); commit(); doc.scenes.splice(sel + 1, 0, clone(doc.scenes[sel])); sel++; refresh(); };
+$('#del-scene').onclick = () => { if (doc.scenes.length < 2) return status('El vídeo necesita al menos una escena'); commit(); doc.scenes.splice(sel, 1); sel = Math.min(sel, doc.scenes.length - 1); t = Math.min(t, total()); refresh(); };
+$('#template').onchange = e => { applyTemplate(e.target.value); e.target.value = ''; };
+$('#undo').onclick = () => { if (!undo.length) return; redo.push(JSON.stringify(doc)); doc = JSON.parse(undo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
+$('#redo').onclick = () => { if (!redo.length) return; undo.push(JSON.stringify(doc)); doc = JSON.parse(redo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
+$('#save').onclick = save;
+$('#render').onclick = exportVideo;
+$('#draft-export').onclick = draftExport;
+$('#title').onchange = () => { dirty = true; scheduleSave(); };
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+});
+$('#narration-file').onchange = e => uploadAudio('narration', e.target.files[0]);
+$('#music-file').onchange = e => uploadAudio('music', e.target.files[0]);
+for (const n of D.narrations) $('#voice-narration').append(el('option', { value: n.id, textContent: `#${n.id} · ${n.text.slice(0, 40)}` }));
+$('#voice-narration').onchange = e => { commit(); doc.narration = e.target.value ? { source: 'voice', id: +e.target.value } : null; loadAudio(); };
+for (const kind of ['narration','music']) { const select=$('#library-'+kind); for(const a of D.audioResources||[]) select.append(el('option',{value:a.id,textContent:a.original_name})); select.onchange=()=>{commit();doc[kind]=select.value?{source:'resource',id:+select.value}:null;loadAudio();}; }
+$('#music-volume').onchange = e => { if(!D.canEdit)return; commit(); doc.musicVolume=+e.target.value; audio.music.volume=doc.musicVolume; renderTimeline(); };
+$('#fit-narration').onclick = fitToNarration;
+// Microphone: mic.js leaves the recording in window.studioNarration.
+let lastRec = null;
+setInterval(() => { if (window.studioNarration && window.studioNarration !== lastRec) { lastRec = window.studioNarration; $('#save-recording').hidden = false; } }, 500);
+$('#save-recording').onclick = async () => { const blob = lastRec; if (!blob) return; await uploadAudio('narration', new File([blob], 'grabacion.' + (blob.type.includes('mp4') ? 'm4a' : 'webm'), { type: blob.type })); $('#save-recording').hidden = true; };
+function syncProject() {
+  $('#aspect').value = doc.aspect; $('#subtitles').checked = doc.subtitles; $('#logo').checked = doc.logo; $('#logo').disabled = !KIT.logo || !D.canEdit;
+}
+$('#aspect').onchange = e => { commit(); doc.aspect = e.target.value; refresh(); };
+$('#subtitles').onchange = e => { commit(); doc.subtitles = e.target.checked; refresh(); };
+$('#logo').onchange = e => { commit(); doc.logo = e.target.checked; refresh(); };
+$('#export-caption').value = D.caption;
+document.addEventListener('keydown', e => {
+  if (exporting || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); play(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#redo' : '#undo').click(); }
+  if(e.key.toLowerCase()==='s'&&!e.ctrlKey&&!e.metaKey&&D.canEdit) $('#split-scene').click();
+  if (e.key === 'ArrowRight') seek(t + 1); if (e.key === 'ArrowLeft') seek(t - 1);
+});
+window.addEventListener('beforeunload', e => { if (dirty && D.canEdit) { e.preventDefault(); e.returnValue = ''; } });
+if (!D.canEdit) { document.querySelectorAll('.video-panel input,.video-panel select,.video-panel textarea,.video-panel button:not([data-tab])').forEach(x=>x.disabled=true); ['#split-scene','#move-left','#move-right','#save', '#add-scene', '#dup-scene', '#del-scene', '#template', '#undo', '#redo', '#draft-export'].forEach(s => $(s).disabled = true); $('#save-state').textContent = 'Solo lectura'; }
+$('#narration-volume').value=doc.narrationVolume??1; $('#narration-volume').disabled=!D.canEdit; $('#narration-volume').onchange=e=>{commit();doc.narrationVolume=+e.target.value;audio.narration.volume=doc.narrationVolume;};
+syncProject(); loadAudio(); refresh();
+})();

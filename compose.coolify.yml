@@ -1,0 +1,67 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: deployment/runtime/Dockerfile
+  restart: unless-stopped
+  environment:
+    STUDIO_CONFIG: /app/deployment/runtime/config.coolify.php
+    STUDIO_CAMPAIGN_SETTINGS: /state/.campaign-images.json
+    STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
+    STUDIO_MEDIA_SIGNING_KEY: ${STUDIO_MEDIA_SIGNING_KEY:?required}
+    STUDIO_OAUTH_ENCRYPTION_KEY: ${STUDIO_OAUTH_ENCRYPTION_KEY:?required}
+    STUDIO_BILLING_WEBHOOK_SECRET: ${STUDIO_BILLING_WEBHOOK_SECRET:?required}
+    STUDIO_PUBLIC_URL: ${STUDIO_PUBLIC_URL:?required}
+  volumes:
+    - studio-state:/state
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: studio
+      MARIADB_USER: studio
+      MARIADB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
+      MARIADB_ROOT_PASSWORD: ${STUDIO_DB_ROOT_PASSWORD:?required}
+    volumes:
+      - studio-db:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8095:80"
+    command: ["/bin/sh", "-ec", "php bin/migrate.php && exec apache2-foreground"]
+    healthcheck:
+      test: [CMD, php, -r, 'exit(@file_get_contents("http://127.0.0.1/") === false ? 1 : 0);']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+  worker:
+    <<: *app
+    environment:
+      STUDIO_CONFIG: /app/deployment/runtime/config.coolify.php
+      STUDIO_CAMPAIGN_SETTINGS: /state/.campaign-images.json
+      STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
+      STUDIO_MEDIA_SIGNING_KEY: ${STUDIO_MEDIA_SIGNING_KEY:?required}
+      STUDIO_OAUTH_ENCRYPTION_KEY: ${STUDIO_OAUTH_ENCRYPTION_KEY:?required}
+      STUDIO_BILLING_WEBHOOK_SECRET: ${STUDIO_BILLING_WEBHOOK_SECRET:?required}
+      STUDIO_PUBLIC_URL: ${STUDIO_PUBLIC_URL:?required}
+      STUDIO_WORKER_ENABLED: ${STUDIO_WORKER_ENABLED:-0}
+    depends_on:
+      web:
+        condition: service_healthy
+    user: www-data
+    command: [php, bin/runtime-worker.php]
+    mem_limit: 3g
+    cpus: 2
+    stop_grace_period: 30s
+volumes:
+  studio-db:
+  studio-state:

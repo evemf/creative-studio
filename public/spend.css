@@ -1,0 +1,37 @@
+/* Autorizaciones de gasto: compacto en escritorio, una columna en móvil. */
+.spend .card { margin-block: 1rem; }
+.spend .notice.error { border-color: #b3261e; color: #b3261e; }
+.spend .danger { border-color: #b3261e; }
+.spend button.danger { background: #b3261e; color: #fff; }
+.spend-grants { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.spend-grant { border: 1px solid rgba(127, 127, 127, .35); border-radius: .75rem; padding: .75rem; display: grid; gap: .4rem; min-width: 0; }
+.spend-grant header { display: flex; justify-content: space-between; gap: .5rem; align-items: start; }
+.spend-grant header strong { overflow-wrap: anywhere; }
+.spend-grant.status-approved { border-color: #2e7d32; }
+.spend-grant.status-suspended, .spend-grant.status-pending { border-color: #b26a00; }
+.spend-grant.status-revoked, .spend-grant.status-expired { opacity: .65; }
+.spend .pill { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.spend .pill.ok { color: #2e7d32; }
+.spend .pill.warn { color: #b26a00; }
+.spend-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin: 0; }
+.spend-figures dt { font-size: .75rem; opacity: .75; }
+.spend-figures dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.spend-quote { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.spend-quote th { text-align: left; font-weight: normal; }
+.spend-quote td { text-align: right; }
+.spend-quote tr:last-child, .spend-quote tr:nth-last-child(2) { font-weight: 600; }
+.spend .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.spend-form { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); align-items: end; }
+.spend-form label { display: grid; gap: .2rem; min-width: 0; }
+.spend-form .wide { grid-column: 1 / -1; }
+.spend-form input, .spend-form select, .spend-form textarea { width: 100%; box-sizing: border-box; }
+.spend-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .4rem; }
+.spend-row > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.spend-row input { flex: 1 1 10rem; min-width: 0; }
+.spend .inline { display: inline; }
+.spend .table-scroll { overflow-x: auto; }
+.spend table { width: 100%; }
+@media (max-width: 40rem) { .spend-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.spend .card { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.spend .table-scroll { max-width: 100%; }
+.spend .table-scroll table { min-width: 32rem; }

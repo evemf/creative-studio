@@ -1,0 +1,236 @@
+<?php
+declare(strict_types=1);
+// Autorizaciones de gasto: tarifas verificadas, presupuesto desglosado, aprobación,
+// parada de emergencia y conciliación con facturas. Ver src/SpendGuard.php.
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/SpendGuard.php';
+session_boot();
+header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
+header('Cache-Control: no-store');
+$db = db();
+$ctx = auth_context($db);
+if (!$ctx) { header('Location: index.php'); exit; }
+$user = $ctx['user'];
+$isRoot = (bool)$user['platform_admin'];
+$tenant = (int)$ctx['tenant'];
+$isClientAdmin = $tenant > 0 && (ROLES[$user['role']] ?? 0) >= ROLES['admin'];
+if (!$isRoot && !$isClientAdmin) { http_response_code(403); exit('Solo administración'); }
+$actor = ['id' => (int)$user['id'], 'platform_admin' => $isRoot, 'tenant' => $tenant, 'role' => (string)$user['role']];
+$_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+$csrf = $_SESSION['csrf'];
+$guard = new SpendGuard($db);
+$flash = ''; $error = ''; $report = null;
+$units = ['second' => 'segundo de GPU', 'output_second' => 'segundo de vídeo', 'character' => 'carácter', 'token' => 'token', 'image' => 'imagen', 'request' => 'solicitud'];
+$statusLabel = ['pending' => 'Pendiente', 'approved' => 'Aprobada', 'suspended' => 'Suspendida', 'revoked' => 'Revocada', 'expired' => 'Caducada',
+    'reserved' => 'Reservada', 'submitted' => 'Enviada', 'uncertain' => 'Incierta', 'settled' => 'Liquidada', 'released' => 'Liberada'];
+
+function spend_int(string $k, int $min = 0, int $max = PHP_INT_MAX): int {
+    $v = filter_var($_POST[$k] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+    if ($v === false) throw new InvalidArgumentException('Valor no válido: '.$k);
+    return $v;
+}
+function spend_str(string $k, int $max = 190): string {
+    $v = trim((string)($_POST[$k] ?? ''));
+    if (mb_strlen($v) > $max) throw new InvalidArgumentException('Texto demasiado largo: '.$k);
+    return $v;
+}
+
+$guard->expireGrants();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
+    try {
+        switch ((string)($_POST['action'] ?? '')) {
+            case 'profile':
+                if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración verifica tarifas');
+                $profile = [
+                    'currency' => strtoupper(spend_str('currency', 3)), 'unit' => spend_str('unit', 20),
+                    'micros_per_munit' => money_parse(spend_str('price', 30)) * 1_000_000,
+                    'startup_max_seconds' => spend_int('startup', 0, 3600), 'idle_seconds' => spend_int('idle', 0, 3600),
+                    'overhead_micros_per_second' => money_parse(spend_str('overhead', 30)),
+                    'provider_retries' => spend_int('retries', 0, 5),
+                    'storage_micros_per_request' => money_parse(spend_str('storage', 30)),
+                    'transfer_micros_per_request' => money_parse(spend_str('transfer', 30)),
+                    'tax_rate_bp' => (int)round((float)str_replace(',', '.', spend_str('tax', 6)) * 100),
+                    'max_units' => spend_int('max_units', 1, 10_000_000),
+                ];
+                $guard->setProfile(spend_str('provider', 30), spend_str('model'), spend_str('operation', 40), $profile, spend_str('source', 500), spend_str('verified_at', 10), (int)$user['id']);
+                $flash = 'Tarifa verificada guardada.';
+                break;
+            case 'request':
+                $payer = $isRoot ? spend_str('payer', 10) : 'client';
+                $grantTenant = $isRoot ? spend_int('tenant', 0) : $tenant;
+                $guard->requestGrant($actor, [
+                    'payer' => $payer, 'tenant_id' => $grantTenant, 'provider' => spend_str('provider', 30),
+                    'model' => spend_str('model') ?: '*', 'operation' => spend_str('operation', 40) ?: '*',
+                    'sample_model' => spend_str('sample_model'), 'sample_operation' => spend_str('sample_operation', 40),
+                    'max_total_micros' => money_parse(spend_str('max_total', 30)), 'max_per_request_micros' => money_parse(spend_str('max_request', 30)),
+                    'ceiling_basis' => spend_str('basis', 30), 'ceiling_amount_micros' => money_parse(spend_str('ceiling', 30)),
+                    'ceiling_evidence' => spend_str('evidence', 500), 'ceiling_attested_at' => spend_str('attested_at', 10),
+                    'expires_at' => spend_str('expires_at', 10), 'sample_units' => spend_int('sample_units', 1),
+                ]);
+                $flash = 'Autorización solicitada. Revisa el presupuesto desglosado y apruébala para activarla.';
+                break;
+            case 'approve':
+                $guard->approveGrant(spend_int('grant', 1), $actor, spend_str('quote_hash', 64));
+                $flash = 'Autorización aprobada.';
+                break;
+            case 'revoke':
+                $guard->revokeGrant(spend_int('grant', 1), $actor, spend_str('reason', 300) ?: 'Revocada desde la interfaz');
+                $flash = 'Autorización revocada.';
+                break;
+            case 'stop':
+                $inflight = $guard->stop(spend_str('provider', 30) ?: '*', $actor, spend_str('reason', 300) ?: 'Parada manual');
+                $flash = 'Parada activada. '.count($inflight).' trabajo(s) en curso: ejecuta «php bin/spend.php cancel» para cancelarlos en el proveedor.';
+                break;
+            case 'resume':
+                $guard->resume(spend_str('provider', 30), $actor);
+                $flash = 'Parada levantada. Las autorizaciones suspendidas deben aprobarse de nuevo.';
+                break;
+            case 'attest':
+                if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
+                $kind = spend_str('attestation', 30);
+                $evidence = spend_str('evidence', 500);
+                if ($kind !== '' && (!isset(FREE_QUOTA_ATTESTATIONS[$kind]) || mb_strlen($evidence) < 10)) throw new InvalidArgumentException('Indica la protección y su evidencia');
+                $db->prepare("UPDATE ai_models SET billing_attestation=?,billing_attested_at=?,billing_evidence=? WHERE id=? AND cost_class='free_quota'")
+                    ->execute([$kind ?: null, $kind ? gmdate('Y-m-d') : null, $kind ? $evidence : null, spend_int('model_id', 1)]);
+                audit($db, (int)$user['id'], null, 'spend.free_attest', 'model:'.(int)$_POST['model_id'], ['attestation' => $kind]);
+                $flash = $kind ? 'Protección de la cuenta registrada.' : 'Ruta gratuita desactivada hasta nueva comprobación.';
+                break;
+            case 'charges':
+                if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
+                $rows = [];
+                foreach (preg_split('/\R/', (string)($_POST['csv'] ?? '')) as $line) {
+                    if (trim($line) === '') continue;
+                    $f = array_map('trim', str_getcsv($line));
+                    if (count($f) !== 5) throw new InvalidArgumentException('Cada línea: referencia,trabajo_remoto,importe,moneda,fecha');
+                    $rows[] = ['external_ref' => $f[0], 'remote_ref' => $f[1], 'amount_micros' => money_parse($f[2]), 'currency' => strtoupper($f[3]), 'occurred_at' => $f[4]];
+                }
+                $provider = spend_str('provider', 30);
+                $n = $guard->importCharges($provider, $rows, spend_str('source', 20), (int)$user['id']);
+                $report = $guard->reconcile($provider, (int)$user['id']);
+                $flash = "$n cargo(s) nuevos importados y conciliados.";
+                break;
+            case 'ack':
+                $g = trim((string)($_POST['grant'] ?? ''));
+                $guard->acknowledgeCharge(spend_int('charge', 1), $actor, spend_str('note', 300), $g === '' ? null : (int)$g);
+                $flash = 'Cargo explicado.';
+                break;
+            default:
+                throw new InvalidArgumentException('Acción desconocida');
+        }
+    } catch (InvalidArgumentException | SpendBlocked | SpendQuoteUnavailable $e) {
+        $error = $e->getMessage();
+    }
+}
+
+$scope = $isRoot ? '' : ' AND payer=\'client\' AND tenant_id='.$tenant;
+$grants = $db->query("SELECT g.*, t.name tenant_name FROM spend_grants g LEFT JOIN tenants t ON t.id=g.tenant_id WHERE 1=1$scope ORDER BY FIELD(g.status,'pending','approved','suspended','expired','revoked'), g.id DESC LIMIT 60")->fetchAll();
+$ops = $db->query("SELECT o.*, g.currency FROM spend_operations o JOIN spend_grants g ON g.id=o.grant_id WHERE 1=1".($isRoot ? '' : ' AND o.tenant_id='.$tenant)." ORDER BY o.id DESC LIMIT 30")->fetchAll();
+$profiles = $db->query('SELECT * FROM spend_price_profiles ORDER BY provider, model, operation')->fetchAll();
+$switches = $isRoot ? $db->query('SELECT * FROM spend_switches WHERE stopped=1')->fetchAll() : [];
+$free = $isRoot ? $db->query("SELECT id,provider,model,billing_attestation,billing_attested_at,billing_evidence FROM ai_models WHERE cost_class='free_quota' ORDER BY provider, model")->fetchAll() : [];
+$pendingCharges = $isRoot ? $db->query('SELECT * FROM provider_charges WHERE operation_id IS NULL AND acknowledged_by IS NULL ORDER BY id DESC LIMIT 30')->fetchAll() : [];
+$tenants = $isRoot ? $db->query('SELECT id,name FROM tenants ORDER BY name')->fetchAll() : [];
+$today = gmdate('Y-m-d');
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<body><main class="campaign-workspace spend">
+<?=auth_banner($db)?>
+<header class="workspace-heading"><div><small><?= $isRoot ? 'PLATAFORMA' : 'CLIENTE' ?></small><h1>Autorizaciones de gasto</h1>
+<p>Nada facturable se ejecuta sin una autorización aprobada con máximo, caducidad y un techo garantizado por el proveedor. Usar tu propia clave no equivale a autorizar gasto.</p></div>
+<div><a class="button secondary" href="consumo.php">Consumo</a><?php if ($isRoot): ?> <a class="button secondary" href="admin.php">Superadministración</a><?php endif ?></div></header>
+<?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
+<?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
+<?php if ($switches): ?><section class="card danger"><h2>Parada de emergencia activa</h2><ul><?php foreach ($switches as $s): ?><li><strong><?=h($s['provider'] === '*' ? 'Todos los proveedores' : $s['provider'])?></strong>: <?=h($s['reason'])?>
+<form method="post" class="inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="resume"><input type="hidden" name="provider" value="<?=h($s['provider'])?>"><button class="secondary">Levantar</button></form></li><?php endforeach ?></ul></section><?php endif ?>
+
+<section class="card"><h2>Autorizaciones</h2>
+<?php if (!$grants): ?><p class="muted">Todavía no hay autorizaciones. Sin ellas, RunPod, Runway, ElevenLabs y los modelos de pago permanecen bloqueados.</p><?php endif ?>
+<div class="spend-grants">
+<?php foreach ($grants as $g): $q = json_decode((string)$g['sample_quote'], true); $left = (int)$g['max_total_micros'] - (int)$g['spent_micros'] - (int)$g['reserved_micros']; ?>
+<article class="spend-grant status-<?=h($g['status'])?>">
+<header><strong><?=h($g['provider'])?> · <?=h($g['model'])?> · <?=h($g['operation'])?></strong><span class="pill"><?=h($statusLabel[$g['status']] ?? $g['status'])?></span></header>
+<p><?= $g['payer'] === 'client' ? 'Paga el cliente '.h((string)$g['tenant_name']) : 'Paga la plataforma'.($g['tenant_id'] ? ' (cliente '.h((string)$g['tenant_name']).')' : '') ?> · caduca <?=h(substr($g['expires_at'], 0, 10))?></p>
+<dl class="spend-figures"><div><dt>Máximo total</dt><dd><?=h(money((int)$g['max_total_micros'], $g['currency']))?></dd></div><div><dt>Gastado</dt><dd><?=h(money((int)$g['spent_micros'], $g['currency']))?></dd></div>
+<div><dt>Reservado</dt><dd><?=h(money((int)$g['reserved_micros'], $g['currency']))?></dd></div><div><dt>Disponible</dt><dd><?=h(money(max(0, $left), $g['currency']))?></dd></div></dl>
+<p class="muted">Techo: <?=h(SPEND_CEILING_BASES[$g['ceiling_basis']] ?? $g['ceiling_basis'])?> de <?=h(money((int)$g['ceiling_amount_micros'], $g['currency']))?>, comprobado el <?=h($g['ceiling_attested_at'])?>. <?=h($g['ceiling_evidence'])?></p>
+<?php if ($g['status_reason']): ?><p class="muted"><?=h($g['status_reason'])?></p><?php endif ?>
+<details><summary>Presupuesto desglosado de una solicitud tipo</summary><table class="spend-quote"><?php foreach (spend_quote_lines($q) as [$label, $value]): ?><tr><th scope="row"><?=h($label)?></th><td><?=h($value)?></td></tr><?php endforeach ?></table>
+<p class="muted">Tarifa verificada el <?=h((string)$q['profile_verified_at'])?><?= $q['source_url'] !== 'catalog' ? ' · <a href="'.h((string)$q['source_url']).'" rel="noopener noreferrer" target="_blank">fuente</a>' : '' ?>.</p></details>
+<div class="actions">
+<?php if (in_array($g['status'], ['pending', 'suspended'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="approve"><input type="hidden" name="grant" value="<?= (int)$g['id'] ?>"><input type="hidden" name="quote_hash" value="<?=h($g['quote_hash'])?>"><button>Aprobar este presupuesto</button></form><?php endif ?>
+<?php if (in_array($g['status'], ['pending', 'approved', 'suspended'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="revoke"><input type="hidden" name="grant" value="<?= (int)$g['id'] ?>"><button class="secondary">Revocar</button></form><?php endif ?>
+</div></article>
+<?php endforeach ?></div></section>
+
+<section class="card"><h2>Solicitar autorización</h2>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="request">
+<?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>
+<label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod"></label>
+<label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos"></label>
+<label>Operación<input name="operation" placeholder="tts, text_to_video, chat o *"></label>
+<label>Modelo de ejemplo (si usas *)<input name="sample_model"></label>
+<label>Operación de ejemplo (si usas *)<input name="sample_operation"></label>
+<label>Unidades de la solicitud tipo<input name="sample_units" type="number" min="1" required value="60"></label>
+<label>Máximo total<input name="max_total" inputmode="decimal" required placeholder="5,00"></label>
+<label>Máximo por solicitud<input name="max_request" inputmode="decimal" required placeholder="0,10"></label>
+<label>Techo garantizado<select name="basis" required><option value="">Elige…</option><?php foreach (SPEND_CEILING_BASES as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
+<label>Importe del techo<input name="ceiling" inputmode="decimal" required placeholder="Saldo prepago o límite"></label>
+<label class="wide">Evidencia del techo<input name="evidence" required minlength="10" maxlength="500" placeholder="Panel de facturación: saldo 10 USD, recarga automática desactivada"></label>
+<label>Comprobado el<input name="attested_at" type="date" required max="<?=h($today)?>" value="<?=h($today)?>"></label>
+<label>Caduca el<input name="expires_at" type="date" required value="<?=h(gmdate('Y-m-d', time() + 30 * 86400))?>"></label>
+<button>Calcular y solicitar</button></form>
+<p class="muted">Sin un techo real del proveedor (saldo prepago sin recarga automática o límite duro) la solicitud se bloquea: una estimación local nunca es un límite.</p></section>
+
+<section class="card"><h2>Solicitudes facturables recientes</h2>
+<?php if (!$ops): ?><p class="muted">Ninguna.</p><?php else: ?><div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Operación</th><th>Máximo</th><th>Real</th><th>Estado</th></tr></thead><tbody>
+<?php foreach ($ops as $o): ?><tr><td><?=h(substr((string)$o['created_at'], 0, 16))?></td><td><?=h($o['provider'])?> · <?=h($o['model'])?></td><td><?=h($o['operation'])?></td><td><?=h(money((int)$o['max_micros'], $o['currency']))?></td><td><?= $o['actual_micros'] === null ? '—' : h(money((int)$o['actual_micros'], $o['currency'])) ?></td><td><?=h($statusLabel[$o['status']] ?? $o['status'])?><?= $o['note'] ? ' · '.h($o['note']) : '' ?></td></tr><?php endforeach ?>
+</tbody></table></div><?php endif ?></section>
+
+<?php if ($isRoot): ?>
+<section class="card"><h2>Tarifas verificadas</h2>
+<?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
+<?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>
+</tbody></table></div><?php endif ?>
+<details><summary>Añadir o actualizar una tarifa</summary>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="profile">
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}"></label><label>Modelo<input name="model" required></label><label>Operación<input name="operation" required></label>
+<label>Moneda<input name="currency" required maxlength="3" value="USD"></label>
+<label>Unidad<select name="unit"><?php foreach ($units as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
+<label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019"></label>
+<label>Arranque máximo (s)<input name="startup" type="number" min="0" value="0"></label><label>Inactividad (s)<input name="idle" type="number" min="0" value="0"></label>
+<label>Precio por segundo de arranque/inactividad<input name="overhead" inputmode="decimal" value="0"></label>
+<label>Reintentos internos del proveedor<input name="retries" type="number" min="0" max="5" value="0"></label>
+<label>Almacenamiento por solicitud<input name="storage" inputmode="decimal" value="0"></label><label>Transferencia por solicitud<input name="transfer" inputmode="decimal" value="0"></label>
+<label>Impuesto (%)<input name="tax" inputmode="decimal" value="0"></label><label>Máximo de unidades por solicitud<input name="max_units" type="number" min="1" required></label>
+<label class="wide">URL oficial de la tarifa<input name="source" type="url" required pattern="https://.*"></label><label>Verificada el<input name="verified_at" type="date" required max="<?=h($today)?>" value="<?=h($today)?>"></label>
+<button>Guardar tarifa</button></form></details></section>
+
+<section class="card"><h2>Rutas de IA «gratuitas»</h2><p class="muted">Una cuota gratuita puede facturar si la cuenta tiene tarjeta. Cada ruta solo se usa si confirmas su protección (caduca a los <?= FREE_QUOTA_ATTESTATION_MAX_AGE_DAYS ?> días).</p>
+<?php foreach ($free as $m): $ok = spend_free_quota_allowed($m + ['cost_class' => 'free_quota']); ?>
+<form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="attest"><input type="hidden" name="model_id" value="<?= (int)$m['id'] ?>">
+<span><strong><?=h($m['provider'].' · '.$m['model'])?></strong> <span class="pill <?= $ok ? 'ok' : 'warn' ?>"><?= $ok ? 'Activa ('.h((string)$m['billing_attested_at']).')' : 'Bloqueada' ?></span></span>
+<select name="attestation"><option value="">Sin protección (bloquear)</option><?php foreach (FREE_QUOTA_ATTESTATIONS as $k => $l): ?><option value="<?=h($k)?>"<?= $m['billing_attestation'] === $k ? ' selected' : '' ?>><?=h($l)?></option><?php endforeach ?></select>
+<input name="evidence" placeholder="Evidencia (panel de facturación…)" value="<?=h((string)$m['billing_evidence'])?>"><button class="secondary">Confirmar hoy</button></form>
+<?php endforeach ?></section>
+
+<section class="card"><h2>Parada de emergencia</h2>
+<form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="stop">
+<input name="provider" placeholder="runpod, runway… o * para todo" required><input name="reason" placeholder="Motivo" required><button class="danger">Parar gasto</button></form>
+<p class="muted">Suspende las autorizaciones y bloquea nuevos envíos al instante. Para cancelar en el proveedor los trabajos ya enviados: <code>php bin/spend.php cancel</code>.</p></section>
+
+<section class="card"><h2>Conciliación con facturas</h2>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="charges">
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}"></label>
+<label>Origen<select name="source"><option value="invoice">Factura</option><option value="usage_export">Exportación de uso</option><option value="manual">Manual</option></select></label>
+<label class="wide">Cargos (una línea por cargo: referencia,trabajo_remoto,importe,moneda,AAAA-MM-DD)<textarea name="csv" rows="4" required></textarea></label>
+<button>Importar y conciliar</button></form>
+<?php if ($report): ?><p>Conciliados: <?= (int)$report['matched'] ?> · ajustados: <?= count($report['adjusted']) ?> · inciertos resueltos: <?= count($report['resolved_uncertain']) ?> · sin explicar: <?= count($report['unexplained']) ?> · enviados sin cargo todavía: <?= count($report['pending_without_charge']) ?></p><?php endif ?>
+<?php if ($pendingCharges): ?><h3>Cargos sin explicar</h3><?php foreach ($pendingCharges as $c): ?>
+<form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="ack"><input type="hidden" name="charge" value="<?= (int)$c['id'] ?>">
+<span><?=h($c['provider'].' · '.$c['external_ref'].' · '.money((int)$c['amount_micros'], $c['currency']).' · '.substr($c['occurred_at'], 0, 10))?></span>
+<input name="note" required minlength="5" placeholder="Qué es este cargo"><input name="grant" inputmode="numeric" placeholder="Nº autorización (opcional)"><button class="secondary">Explicar</button></form>
+<?php endforeach; endif ?></section>
+<?php endif ?>
+</main></body></html>

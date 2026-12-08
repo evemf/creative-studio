@@ -1,0 +1,663 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/DesignRender.php';
+require_once __DIR__.'/Text.php';
+
+/**
+ * Art director of the graphic department.
+ *
+ * From a brief (piece type, format, copy, brand kit, available images and
+ * engines) it decides which visual approach suits each message and builds
+ * three genuinely different proposals: different resource (photography,
+ * illustration, typography, data, product), different layout system and
+ * different colour strategy. Every decision is explained in plain Spanish.
+ *
+ * The output is an ordinary Design Studio document (fully editable) plus the
+ * image slots that the image engine must fill. Nothing is faked: a photo
+ * concept is only chosen if there is a real photo or an image engine.
+ */
+
+const CD_PIECES = [
+    'post' => 'Publicación', 'promo' => 'Promoción', 'infographic' => 'Infografía', 'educational' => 'Contenido formativo',
+    'announcement' => 'Anuncio o novedad', 'quote' => 'Cita o testimonio', 'product' => 'Producto',
+];
+const CD_FORMATS = ['story' => 'Story 9:16', 'square' => 'Post 1:1', 'portrait' => 'Post 4:5', 'carousel' => 'Carrusel 4:5'];
+
+// ---------------------------------------------------------------- colour science
+
+function cd_rgb(string $hex): array { return [hexdec(substr($hex, 1, 2)), hexdec(substr($hex, 3, 2)), hexdec(substr($hex, 5, 2))]; }
+function cd_hex(array $rgb): string { return sprintf('#%02x%02x%02x', ...array_map(fn($v) => (int)max(0, min(255, round($v))), $rgb)); }
+function cd_lum(string $hex): float {
+    $v = array_map(function ($c) { $c /= 255; return $c <= 0.04045 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4; }, cd_rgb($hex));
+    return 0.2126 * $v[0] + 0.7152 * $v[1] + 0.0722 * $v[2];
+}
+function cd_contrast(string $a, string $b): float { $x = cd_lum($a); $y = cd_lum($b); return (max($x, $y) + 0.05) / (min($x, $y) + 0.05); }
+function cd_mix(string $a, string $b, float $t): string { $x = cd_rgb($a); $y = cd_rgb($b); return cd_hex([$x[0] + ($y[0] - $x[0]) * $t, $x[1] + ($y[1] - $x[1]) * $t, $x[2] + ($y[2] - $x[2]) * $t]); }
+function cd_hsl(string $hex): array {
+    [$r, $g, $b] = array_map(fn($v) => $v / 255, cd_rgb($hex));
+    $max = max($r, $g, $b); $min = min($r, $g, $b); $l = ($max + $min) / 2; $d = $max - $min;
+    if ($d < 1e-6) return [0.0, 0.0, $l];
+    $s = $l > 0.5 ? $d / (2 - $max - $min) : $d / ($max + $min);
+    $h = match ($max) { $r => fmod(($g - $b) / $d + 6, 6), $g => ($b - $r) / $d + 2, default => ($r - $g) / $d + 4 } * 60;
+    return [$h, $s, $l];
+}
+/** Move a colour's lightness until it reaches $ratio against $bg (keeps hue: the brand still reads). */
+function cd_ensure_contrast(string $ink, string $bg, float $ratio): string {
+    if (cd_contrast($ink, $bg) >= $ratio) return $ink;
+    $target = cd_lum($bg) > 0.18 ? '#000000' : '#ffffff';
+    for ($t = 0.1; $t <= 1.0001; $t += 0.1) { $c = cd_mix($ink, $target, $t); if (cd_contrast($c, $bg) >= $ratio) return $c; }
+    return $target;
+}
+function cd_best_ink(string $bg): string { return cd_contrast('#111111', $bg) >= cd_contrast('#ffffff', $bg) ? '#111111' : '#ffffff'; }
+
+/** Roles of the brand palette, derived from the kit (or the default palette). */
+function cd_brand_roles(array $kit): array {
+    $colors = array_values(array_filter($kit['colors'] ?? [], fn($c) => is_string($c) && preg_match('/^#[0-9a-f]{6}$/iD', $c)));
+    $colors = array_map('strtolower', $colors ?: ['#233c35', '#c69b61', '#f4efe5']);
+    $primary = $colors[0];
+    $byLum = $colors; usort($byLum, fn($a, $b) => cd_lum($a) <=> cd_lum($b));
+    $dark = cd_lum($byLum[0]) < 0.08 ? $byLum[0] : cd_mix($primary, '#0b0b0b', 0.55);
+    $light = cd_lum(end($byLum)) > 0.75 ? end($byLum) : cd_mix($primary, '#ffffff', 0.92);
+    $accent = null; $bestSat = -1;
+    foreach ($colors as $c) {
+        [$h, $s, $l] = cd_hsl($c);
+        if ($c === $primary || $l < 0.12 || $l > 0.92) continue;
+        $score = $s + (abs($h - cd_hsl($primary)[0]) > 25 ? 0.3 : 0);
+        if ($score > $bestSat) { $bestSat = $score; $accent = $c; }
+    }
+    $accent ??= cd_hsl($primary)[1] > 0.25 ? $primary : '#e2583e';
+    return ['primary' => $primary, 'dark' => $dark, 'light' => $light, 'accent' => $accent, 'all' => $colors];
+}
+
+/** Concrete palette for a strategy, with contrast guaranteed for text. */
+function cd_palette(array $roles, string $strategy): array {
+    [$bg, $ink, $accent] = match ($strategy) {
+        'deep' => [$roles['dark'], $roles['light'], $roles['accent']],
+        'paper' => [$roles['light'], cd_lum($roles['primary']) < 0.2 ? $roles['primary'] : $roles['dark'], $roles['accent']],
+        'pop' => [$roles['accent'], cd_best_ink($roles['accent']) === '#111111' ? $roles['dark'] : $roles['light'], cd_lum($roles['accent']) > 0.4 ? $roles['dark'] : $roles['light']],
+        'tonal' => [cd_mix($roles['primary'], '#ffffff', 0.82), cd_mix($roles['primary'], '#000000', 0.45), $roles['primary']],
+        default => throw new InvalidArgumentException('Estrategia de color desconocida'),
+    };
+    $ink = cd_ensure_contrast($ink, $bg, 7.0);
+    $accentOnBg = cd_ensure_contrast($accent, $bg, 3.0);
+    $soft = cd_mix($bg, $ink, 0.12);
+    $muted = cd_ensure_contrast(cd_mix($ink, $bg, 0.25), $bg, 4.5);
+    return ['strategy' => $strategy, 'bg' => $bg, 'ink' => $ink, 'accent' => $accentOnBg, 'accent_raw' => $accent, 'soft' => $soft, 'muted' => $muted,
+        'on_accent' => cd_ensure_contrast(cd_best_ink($accentOnBg), $accentOnBg, 4.5)];
+}
+
+const CD_STRATEGY_LABEL = ['deep' => 'fondo profundo de marca con texto claro', 'paper' => 'fondo claro tipo papel con tinta de marca', 'pop' => 'bloque del color de acento para máxima detención del scroll', 'tonal' => 'monocromía tonal del color principal'];
+
+// ---------------------------------------------------------------- brief
+
+/** Validate and normalise a creative brief. */
+function cd_brief(array $in): array {
+    $piece = (string)($in['piece'] ?? 'post');
+    $format = (string)($in['format'] ?? 'portrait');
+    if (!isset(CD_PIECES[$piece])) throw new InvalidArgumentException('Tipo de pieza no válido');
+    if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
+    $t = fn(string $k, int $max) => trim(preg_replace('/[ \t]+/u', ' ', (string)($in[$k] ?? '')) ?? '');
+    $b = ['piece' => $piece, 'format' => $format, 'headline' => $t('headline', 0), 'body' => $t('body', 0), 'kicker' => $t('kicker', 0), 'cta' => $t('cta', 0),
+        'offer' => $t('offer', 0), 'visual' => $t('visual', 0), 'image_mode' => (string)($in['image_mode'] ?? 'auto')];
+    foreach (['headline' => 120, 'body' => 400, 'kicker' => 40, 'cta' => 40, 'offer' => 16, 'visual' => 500] as $k => $max) {
+        if (studio_text_length($b[$k]) > $max) throw new InvalidArgumentException('«'.$k.'» admite hasta '.$max.' caracteres');
+    }
+    if (studio_text_length($b['headline']) < 2) throw new InvalidArgumentException('Escribe el titular (el mensaje principal)');
+    if (!in_array($b['image_mode'], ['auto', 'generate', 'brand', 'none'], true)) throw new InvalidArgumentException('Modo de imagen no válido');
+    $rawPoints = is_array($in['points'] ?? null) ? implode("\n", array_map('strval', $in['points'])) : (string)($in['points'] ?? '');
+    $points = array_values(array_filter(array_map('trim', preg_split('/\R/u', $rawPoints) ?: []), fn($s) => $s !== ''));
+    if (count($points) > 8) throw new InvalidArgumentException('Hasta 8 puntos o datos');
+    foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
+    $b['points'] = $points;
+    if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
+    if ($format === 'carousel' && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
+    $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
+    if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
+    $b['photos'] = $refs;
+    $b['stats'] = cd_parse_stats($points);
+    return $b;
+}
+
+/** "45% | repiten compra" or "45 %: repiten" → value/label pairs (null if not data). */
+function cd_parse_stats(array $points): ?array {
+    $out = [];
+    foreach ($points as $p) {
+        if (!preg_match('/^\s*([+\-−]?[0-9][0-9.,]*(?:\s?[^\s|:—–\-0-9]{1,6})?)\s*(?:\||:|—|–|-)\s*(.+)$/u', $p, $m)) return null;
+        $out[] = ['value' => trim($m[1]), 'label' => trim($m[2])];
+    }
+    return count($out) >= 2 ? $out : null;
+}
+
+// ---------------------------------------------------------------- frame & typesetting
+
+function cd_frame(string $format): array {
+    return match ($format) {
+        'story' => ['format' => 'story', 'W' => 1080, 'H' => 1920, 'm' => 90, 'top' => 250, 'bottom' => 1580],
+        'square' => ['format' => 'square', 'W' => 1080, 'H' => 1080, 'm' => 80, 'top' => 80, 'bottom' => 1000],
+        default => ['format' => 'portrait', 'W' => 1080, 'H' => 1350, 'm' => 80, 'top' => 90, 'bottom' => 1260],
+    };
+}
+
+/** Largest size in [$min,$max] at which the text fits its box (never below $min). */
+function cd_fit(array $layer, int $min, int $max): array {
+    $lo = $min; $hi = $max; $best = $min;
+    while ($lo <= $hi) {
+        $mid = intdiv($lo + $hi, 2);
+        $b = DesignRenderer::textBlock($layer, (float)$mid);
+        if ($b['height'] <= $layer['h'] && $b['widest'] <= $layer['w'] + 0.5) { $best = $mid; $lo = $mid + 1; } else $hi = $mid - 1;
+    }
+    $layer['size'] = $best;
+    $need = DesignRenderer::textBlock($layer)['height'];
+    if ($need > $layer['h']) $layer['h'] = (int)ceil($need); // grow rather than clip; quality review flags it
+    return $layer;
+}
+
+function cd_text(string $name, string $text, float $x, float $y, float $w, float $h, string $font, int $weight, string $color, array $extra = []): array {
+    return array_merge(['type' => 'text', 'name' => $name, 'text' => $text, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'font' => $font, 'weight' => $weight, 'color' => $color, 'size' => 40, 'lineHeight' => 1.2, 'align' => 'left'], $extra);
+}
+function cd_rect(string $name, float $x, float $y, float $w, float $h, string $color, array $extra = []): array {
+    return array_merge(['type' => 'rect', 'name' => $name, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'color' => $color], $extra);
+}
+function cd_circle(string $name, float $x, float $y, float $d, string $color, array $extra = []): array {
+    return array_merge(['type' => 'circle', 'name' => $name, 'x' => $x, 'y' => $y, 'w' => $d, 'h' => $d, 'color' => $color], $extra);
+}
+
+/** Image layer, or a visible placeholder named slot:<id> that the image engine replaces when its job finishes. */
+function cd_image(array $c, string $slot, float $x, float $y, float $w, float $h, array $extra = []): array {
+    $img = $c['images'][$slot] ?? null;
+    if ($img && ($img['resource'] ?? 0) > 0) return array_merge(['type' => 'image', 'name' => 'image:'.$slot, 'resource' => $img['resource'], 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'fit' => 'cover'], $extra);
+    return array_merge(cd_rect('slot:'.$slot, $x, $y, $w, $h, $c['pal']['soft']), ['radius' => $extra['radius'] ?? 0, 'fit' => $extra['fit'] ?? 'cover']);
+}
+
+/** Vertical stack of kicker / headline / body / CTA inside a box, sized with a modular scale. */
+function cd_stack(array $c, float $x, float $y, float $w, float $h, array $opt = []): array {
+    // Shrink the scale until the whole stack fits its box: copy is never dropped.
+    for ($try = 0; $try < 6; $try++) {
+        $layers = cd_stack_once($c, $x, $y, $w, $h, $opt);
+        $bottom = 0.0;
+        foreach ($layers as $l) $bottom = max($bottom, $l['y'] + ($l['type'] === 'text' ? DesignRenderer::textBlock($l)['height'] : $l['h']));
+        if ($bottom <= $y + $h + 2) return $layers;
+        $opt['head_max'] = (int)max(40, ($opt['head_max'] ?? 128) * 0.85);
+        $opt['body'] = (int)max(24, ($opt['body'] ?? ($c['frame']['format'] === 'story' ? 40 : 34)) * 0.92);
+    }
+    return $layers;
+}
+
+function cd_stack_once(array $c, float $x, float $y, float $w, float $h, array $opt = []): array {
+    $p = $c['pal']; $f = $c['fonts']; $copy = $c['copy'];
+    $ink = $opt['ink'] ?? $p['ink']; $accent = $opt['accent'] ?? $p['accent']; $align = $opt['align'] ?? 'left';
+    $story = $c['frame']['format'] === 'story';
+    $bodySize = $opt['body'] ?? ($story ? 40 : 34);
+    $layers = []; $cursor = $y; $gap = $bodySize * 0.9;
+    if (($opt['kicker'] ?? true) && $copy['kicker'] !== '') {
+        $layers[] = cd_fit(cd_text('kicker', $copy['kicker'], $x, $cursor, $w, $bodySize * 1.3, $f['accent'], 600, $accent, ['uppercase' => true, 'letterSpacing' => 4, 'align' => $align, 'lineHeight' => 1.1]), (int)($bodySize * 0.62), (int)($bodySize * 0.78));
+        $cursor += $bodySize * 1.3 + $gap * 0.6;
+    }
+    $bodyNeed = 0.0;
+    if ($copy['body'] !== '' && ($opt['body_on'] ?? true)) {
+        $probe = cd_text('body', $copy['body'], 0, 0, $w * ($opt['measure'] ?? 0.92), 10, $f['body'], 400, '#000000', ['lineHeight' => 1.35]);
+        $bodyNeed = DesignRenderer::textBlock($probe, (float)$bodySize)['height'] + $gap;
+    }
+    $reserve = $bodyNeed + ($copy['cta'] !== '' && ($opt['cta'] ?? true) ? $bodySize * 1.9 + $gap : 0);
+    $headH = max($bodySize * 2.4, $h - ($cursor - $y) - $reserve);
+    $head = cd_fit(cd_text('headline', $copy['headline'], $x, $cursor, $w, $headH, $f['head'], $opt['head_weight'] ?? 800, $ink, ['align' => $align, 'lineHeight' => $opt['head_lh'] ?? 1.06, 'uppercase' => $opt['uppercase'] ?? false, 'letterSpacing' => $opt['tracking'] ?? 0]), (int)($bodySize * 1.5), (int)($opt['head_max'] ?? ($story ? 150 : 128)));
+    $head['h'] = (int)ceil(DesignRenderer::textBlock($head)['height']);
+    $layers[] = $head; $cursor += $head['h'] + $gap;
+    if ($copy['body'] !== '' && ($opt['body_on'] ?? true)) {
+        $body = cd_fit(cd_text('body', $copy['body'], $x, $cursor, $w * ($opt['measure'] ?? 0.92), $bodySize * 1.35 * 4.2, $f['body'], 400, $opt['muted'] ?? $p['muted'], ['align' => $align, 'lineHeight' => 1.35]), (int)($bodySize * 0.82), $bodySize);
+        if ($align === 'center') $body['x'] = $x + ($w - $body['w']) / 2;
+        $body['h'] = (int)ceil(DesignRenderer::textBlock($body)['height']);
+        $layers[] = $body; $cursor += $body['h'] + $gap;
+    }
+    if ($copy['cta'] !== '' && ($opt['cta'] ?? true)) {
+        $cta = cd_text('cta', $copy['cta'], $x, $cursor + $bodySize * 0.35, $w, $bodySize * 1.4, $f['accent'], 800, $opt['cta_ink'] ?? $p['on_accent'], ['bg' => $opt['cta_bg'] ?? $p['accent'], 'size' => (int)round($bodySize * 0.82), 'uppercase' => true, 'letterSpacing' => 2, 'radius' => 60, 'lineHeight' => 1.2, 'align' => $align]);
+        $layers[] = $cta;
+    }
+    return $layers;
+}
+
+function cd_signature(array $c, string $ink, ?string $align = 'left', ?float $y = null): array {
+    $f = $c['frame']; $out = [];
+    $y ??= $f['bottom'] - 44;
+    if ($c['handle'] !== '') $out[] = cd_text('handle', $c['handle'], $f['m'], $y, $f['W'] - 2 * $f['m'], 44, $c['fonts']['body'], 600, $ink, ['size' => 26, 'align' => $align === 'center' ? 'center' : 'right', 'opacity' => 0.85]);
+    if ($c['logo']) $out[] = ['type' => 'image', 'name' => 'logo', 'resource' => $c['logo'], 'x' => $f['m'], 'y' => $y - 18, 'w' => 160, 'h' => 72, 'fit' => 'contain', 'focusX' => 0];
+    return $out;
+}
+
+/** Page counter and progress rule for carousels (continuity across slides). */
+function cd_counter(array $c, int $i, int $n, string $ink): array {
+    if ($n < 2) return [];
+    $f = $c['frame'];
+    $y = $f['format'] === 'story' ? 222 : 42; // above the content, inside the safe zone
+    return [cd_text('page', sprintf('%02d / %02d', $i + 1, $n), $f['W'] - $f['m'] - 200, $y, 200, 34, $c['fonts']['accent'], 600, $ink, ['size' => 24, 'align' => 'right', 'letterSpacing' => 2]),
+        cd_rect('progress', $f['m'], $y + 14, ($f['W'] - 2 * $f['m'] - 240) * ($i + 1) / $n, 4, $ink, ['opacity' => 0.5])];
+}
+
+// ---------------------------------------------------------------- concepts
+
+/**
+ * Concept library. family = visual resource; needs = photo|engine|stats|points;
+ * pieces = affinity (0–4) per piece type; mood = personalities it suits.
+ */
+function cd_concepts(): array {
+    return [
+        'editorial_cover' => ['name' => 'Portada editorial', 'family' => 'photo', 'needs' => 'image', 'mood' => ['refined', 'clean'], 'strategies' => ['deep', 'tonal'],
+            'pieces' => ['post' => 3, 'announcement' => 3, 'product' => 3, 'quote' => 2, 'promo' => 1, 'educational' => 1],
+            'why' => 'Fotografía a sangre con el titular en el tercio inferior sobre un degradado: lectura de portada de revista, emoción primero y mensaje después.',
+            'shot' => 'editorial photograph, natural window light, 50mm lens, shallow depth of field, calm empty area in the lower third for a headline'],
+        'split_block' => ['name' => 'Foto y bloque de marca', 'family' => 'photo', 'needs' => 'image', 'mood' => ['clean', 'friendly', 'bold'], 'strategies' => ['paper', 'deep', 'pop'],
+            'pieces' => ['post' => 3, 'promo' => 2, 'product' => 3, 'announcement' => 2, 'educational' => 1],
+            'why' => 'La imagen muestra y el bloque de color explica: separación nítida entre emoción y argumento, máxima legibilidad sin tapar la foto.',
+            'shot' => 'clean commercial photograph, soft diffused light, balanced composition, subject centred'],
+        'framed_gallery' => ['name' => 'Galería con aire', 'family' => 'photo', 'needs' => 'image', 'mood' => ['refined'], 'strategies' => ['paper', 'tonal'],
+            'pieces' => ['post' => 2, 'product' => 2, 'announcement' => 2, 'quote' => 1],
+            'why' => 'Fotografía enmarcada con márgenes generosos y tipografía pequeña: el espacio negativo comunica calidad y calma, como en una galería o un catálogo de lujo.',
+            'shot' => 'fine art still life photograph, soft directional light, muted tones, generous negative space'],
+        'swiss_grid' => ['name' => 'Retícula suiza', 'family' => 'typography', 'needs' => '', 'mood' => ['clean', 'bold'], 'strategies' => ['paper', 'pop', 'deep'],
+            'pieces' => ['post' => 3, 'announcement' => 3, 'educational' => 2, 'infographic' => 2, 'promo' => 2, 'quote' => 2],
+            'why' => 'Estilo tipográfico internacional: retícula de 6 columnas, alineación a la izquierda y jerarquía por tamaño. Sin imagen, el mensaje es el protagonista y se lee en un segundo.'],
+        'type_poster' => ['name' => 'Cartel tipográfico', 'family' => 'typography', 'needs' => '', 'mood' => ['bold', 'friendly'], 'strategies' => ['pop', 'deep'],
+            'pieces' => ['promo' => 3, 'announcement' => 3, 'post' => 2, 'quote' => 2],
+            'why' => 'Titular en mayúsculas condensadas que ocupa el formato y un único color de impacto: detiene el scroll y funciona incluso en miniatura.'],
+        'offer_burst' => ['name' => 'Oferta con sello', 'family' => 'product', 'needs' => '', 'mood' => ['bold', 'friendly', 'clean'], 'strategies' => ['pop', 'paper'],
+            'pieces' => ['promo' => 4, 'product' => 2],
+            'why' => 'El beneficio (la oferta) en un sello circular es lo primero que ve el ojo; el titular explica y la llamada a la acción cierra. Jerarquía clásica de publicidad promocional.',
+            'shot' => 'product hero photograph on a seamless coloured backdrop, studio softbox lighting, crisp shadows'],
+        'stats_board' => ['name' => 'Panel de datos', 'family' => 'data', 'needs' => 'stats', 'mood' => ['clean', 'bold', 'refined', 'friendly'], 'strategies' => ['deep', 'paper'],
+            'pieces' => ['infographic' => 4, 'educational' => 2, 'announcement' => 1],
+            'why' => 'Las cifras en grande y las etiquetas en pequeño: el dato se entiende antes de leer. Rejilla regular para comparar de un vistazo.'],
+        'steps_path' => ['name' => 'Camino en pasos', 'family' => 'data', 'needs' => 'points', 'mood' => ['clean', 'friendly'], 'strategies' => ['paper', 'tonal'],
+            'pieces' => ['infographic' => 4, 'educational' => 3],
+            'why' => 'Un recorrido numerado con conectores guía la mirada de arriba abajo: ideal para procesos y consejos que se guardan.'],
+        'lesson_notes' => ['name' => 'Ficha de aprendizaje', 'family' => 'typography', 'needs' => 'points', 'mood' => ['friendly', 'clean'], 'strategies' => ['tonal', 'paper'],
+            'pieces' => ['educational' => 4, 'infographic' => 2],
+            'why' => 'Formato de apunte: pregunta grande, ideas con marcas de verificación y cierre con llamada a guardar. Favorece el guardado y el compartido, las señales que más pesan en contenido formativo.'],
+        'quote_mark' => ['name' => 'Cita protagonista', 'family' => 'typography', 'needs' => '', 'mood' => ['refined', 'friendly', 'clean'], 'strategies' => ['tonal', 'deep'],
+            'pieces' => ['quote' => 4, 'post' => 1],
+            'why' => 'Comillas tipográficas como elemento gráfico y la frase en serif: la voz de la persona en primer plano, con la firma como prueba social.'],
+        'geo_illustration' => ['name' => 'Ilustración geométrica', 'family' => 'illustration', 'needs' => '', 'mood' => ['bold', 'friendly', 'clean'], 'strategies' => ['pop', 'deep', 'paper'],
+            'pieces' => ['post' => 2, 'announcement' => 2, 'educational' => 2, 'infographic' => 1, 'promo' => 1, 'quote' => 1],
+            'why' => 'Composición vectorial original con formas de la Bauhaus y la paleta de marca: reconocible, sin depender de fotografías y escalable a toda la serie.'],
+        'neural_illustration' => ['name' => 'Ilustración generada', 'family' => 'illustration', 'needs' => 'engine', 'mood' => ['friendly', 'clean', 'bold', 'refined'], 'strategies' => ['paper', 'deep'],
+            'pieces' => ['post' => 2, 'educational' => 3, 'announcement' => 2, 'infographic' => 1],
+            'why' => 'Ilustración editorial generada para este mensaje con la paleta de marca: explica conceptos abstractos mejor que una foto de banco de imágenes.',
+            'shot' => 'flat vector editorial illustration, clean shapes, subtle grain, limited palette, generous empty space at the top'],
+        'product_stage' => ['name' => 'Producto en escena', 'family' => 'product', 'needs' => 'image', 'mood' => ['clean', 'refined', 'bold'], 'strategies' => ['tonal', 'pop'],
+            'pieces' => ['product' => 4, 'promo' => 3],
+            'why' => 'El producto aislado sobre un podio de color: protagonismo absoluto, coherencia de catálogo y espacio para precio u oferta.',
+            'shot' => 'single product on a minimal pedestal, seamless backdrop, soft studio light, centred, nothing else in frame'],
+    ];
+}
+
+/** Brand personality from its kit and context (used to weight concepts). */
+function cd_personality(array $kit, string $context): string {
+    $ctx = mb_strtolower($context);
+    foreach (['refined' => '/lujo|premium|joyer|moda|vino|hotel|boutique|arquitect|interior|elegan|artesan/u', 'bold' => '/deport|fitness|energ|festival|música|gaming|urban|oferta|descuento/u',
+        'friendly' => '/niñ|famil|educa|escuela|mascota|comunidad|salud|bienestar|fundaci|social/u', 'clean' => '/tecnolog|software|app|consult|financ|saas|ingenier|datos/u'] as $p => $re) {
+        if (preg_match($re, $ctx)) return $p;
+    }
+    return match ($kit['heading_font'] ?? 'modern') {
+        'editorial', 'classic', 'display' => 'refined', 'impact', 'condensed', 'expressive' => 'bold', 'rounded', 'script' => 'friendly', default => 'clean',
+    };
+}
+
+/** Type pairing: respect the brand heading font; concept-specific accent face for labels and numbers. */
+function cd_fonts(array $kit, string $concept, string $personality): array {
+    $head = $kit['configured'] ?? false ? ($kit['heading_font'] ?? 'modern') : match ($concept) {
+        'editorial_cover', 'framed_gallery', 'quote_mark' => 'editorial', 'type_poster' => 'condensed', 'swiss_grid', 'stats_board' => 'grotesk',
+        'offer_burst' => 'impact', 'lesson_notes', 'steps_path' => 'expressive', 'geo_illustration' => 'expressive', default => $personality === 'refined' ? 'display' : 'modern',
+    };
+    $body = $kit['configured'] ?? false ? ($kit['body_font'] ?? 'modern') : (in_array($head, ['editorial', 'display', 'classic'], true) ? 'modern' : 'modern');
+    $accent = in_array($head, ['condensed', 'impact'], true) ? 'grotesk' : ($concept === 'stats_board' || $concept === 'swiss_grid' ? 'grotesk' : 'condensed');
+    return ['head' => $head, 'body' => $body, 'accent' => $accent];
+}
+
+/**
+ * Choose three concepts: affinity with the piece, brand personality, available
+ * resources, then diversity (distinct visual family and colour strategy).
+ * $variation explores the next best alternatives on "Otras propuestas".
+ */
+function cd_choose(array $brief, array $kit, string $context, bool $engine, int $variation = 0): array {
+    $personality = cd_personality($kit, $context);
+    $hasPhoto = (bool)$brief['photos'];
+    $imageOk = $brief['image_mode'] !== 'none' && ($hasPhoto || ($engine && $brief['image_mode'] !== 'brand'));
+    $scored = [];
+    foreach (cd_concepts() as $id => $k) {
+        $aff = $k['pieces'][$brief['piece']] ?? 0;
+        if ($aff === 0) continue;
+        if ($k['needs'] === 'image' && !$imageOk) continue;
+        if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
+        if ($k['needs'] === 'stats' && !$brief['stats']) continue;
+        if ($k['needs'] === 'points' && count($brief['points']) < 2) continue;
+        if ($brief['format'] === 'carousel' && in_array($id, ['offer_burst', 'product_stage', 'type_poster'], true) && count($brief['points']) > 0) $aff -= 1;
+        if ($brief['image_mode'] === 'generate' && in_array($k['family'], ['photo', 'illustration'], true) && $k['needs'] !== '') $aff += 1;
+        if ($brief['image_mode'] === 'brand' && $k['family'] === 'photo') $aff += 1;
+        $jitter = (crc32($id.'|'.$variation.'|'.$brief['headline']) % 100) / 100 * ($variation > 0 ? 2.4 : 0.6);
+        $scored[$id] = $aff * 2 + (in_array($personality, $k['mood'], true) ? 1.5 : 0) + $jitter;
+    }
+    arsort($scored);
+    $chosen = []; $families = [];
+    foreach ([true, false] as $strict) {
+        foreach (array_keys($scored) as $id) {
+            if (count($chosen) === 3) break 2;
+            if (in_array($id, $chosen, true)) continue;
+            if ($strict && in_array(cd_concepts()[$id]['family'], $families, true)) continue;
+            $chosen[] = $id; $families[] = cd_concepts()[$id]['family'];
+        }
+    }
+    if (count($chosen) < 3) throw new RuntimeException('No hay suficientes enfoques compatibles con este encargo');
+    $used = []; $out = [];
+    foreach ($chosen as $id) {
+        $strategy = null;
+        foreach (cd_concepts()[$id]['strategies'] as $s) if (!in_array($s, $used, true)) { $strategy = $s; break; }
+        $strategy ??= cd_concepts()[$id]['strategies'][0];
+        $used[] = $strategy;
+        $out[] = ['concept' => $id, 'strategy' => $strategy];
+    }
+    return ['personality' => $personality, 'choices' => $out, 'considered' => $scored];
+}
+
+// ---------------------------------------------------------------- page builders
+
+/** Copy for one page of a carousel: cover uses the headline, slides use one point each, the last one closes. */
+function cd_pages_copy(array $brief): array {
+    $base = ['kicker' => $brief['kicker'], 'headline' => $brief['headline'], 'body' => $brief['body'], 'cta' => $brief['cta'], 'offer' => $brief['offer']];
+    if ($brief['format'] !== 'carousel') return [$base + ['role' => 'single']];
+    $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
+    $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
+    foreach ($points as $i => $p) {
+        $stat = $brief['stats'][$i] ?? null;
+        $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%02d', $i + 1), 'headline' => $stat ? $stat['value'] : $p, 'body' => $stat ? $stat['label'] : '', 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
+    }
+    $pages[] = ['role' => 'close', 'kicker' => '', 'headline' => $brief['cta'] !== '' ? $brief['cta'] : 'Guárdalo para tenerlo a mano', 'body' => $brief['cta'] !== '' ? '' : 'Y compártelo con quien lo necesite.', 'cta' => '', 'offer' => ''];
+    return array_slice($pages, 0, 10);
+}
+
+function cd_build_page(string $concept, array $c, int $i, int $n): array {
+    $f = $c['frame']; $p = $c['pal']; $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $copy = $c['copy']; $role = $copy['role'];
+    $inner = $W - 2 * $m;
+    $bg = $p['bg']; $layers = [];
+    // Inner pages of carousels share one calm system per concept so the series reads as a whole.
+    if ($role === 'point' || $role === 'close') return cd_slide($concept, $c, $i, $n);
+    if ($role === 'cover' && $concept === 'lesson_notes') {
+        // Learning card cover: the promise on top, an index of what is inside below (invites the swipe).
+        $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 70, $inner, ($f['bottom'] - $f['top']) * 0.42, ['head_max' => 112]));
+        $iy = $f['top'] + 70 + ($f['bottom'] - $f['top']) * 0.42 + 50;
+        $layers[] = cd_rect('index-card', $m, $iy, $inner, $f['bottom'] - $iy - 70, $p['soft'], ['radius' => 28]);
+        $layers[] = cd_text('index-title', 'En este carrusel', $m + 40, $iy + 34, $inner - 80, 40, $c['fonts']['accent'], 600, $p['muted'], ['size' => 26, 'uppercase' => true, 'letterSpacing' => 3]);
+        $rows = array_slice($c['points'], 0, 4); $rh = ($f['bottom'] - $iy - 200) / max(1, count($rows));
+        foreach ($rows as $k => $pt) {
+            $layers[] = cd_text('index-n:'.$k, sprintf('%02d', $k + 1), $m + 40, $iy + 100 + $k * $rh, 70, 44, $c['fonts']['accent'], 800, $p['accent'], ['size' => 30]);
+            $layers[] = cd_fit(cd_text('index:'.$k, preg_replace('/\s*\|\s*/u', ' — ', $pt), $m + 120, $iy + 100 + $k * $rh, $inner - 170, max(44, $rh - 16), $c['fonts']['body'], 600, $p['ink'], ['lineHeight' => 1.2]), 24, 32);
+        }
+        $layers[] = cd_text('swipe', 'DESLIZA  ›', $m, $f['bottom'] - 40, $inner, 44, $c['fonts']['accent'], 600, $p['ink'], ['size' => 28, 'align' => 'right']);
+        return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $p['ink']))];
+    }
+    if ($role === 'cover' && in_array($concept, ['stats_board', 'steps_path'], true)) {
+        // Carousel cover of a data/learning piece: promise + how many ideas follow, details on the next slides.
+        $count = count($c['points']);
+        $layers[] = cd_text('count', (string)$count, $m, $f['top'] + 60, $inner, 300, $c['fonts']['head'], 800, $p['accent'], ['size' => 260, 'lineHeight' => 1]);
+        $layers[] = cd_text('count-label', $concept === 'stats_board' ? 'datos clave' : ($concept === 'steps_path' ? 'pasos' : 'ideas para guardar'), $m, $f['top'] + 340, $inner, 60, $c['fonts']['accent'], 600, $p['muted'], ['size' => 34, 'uppercase' => true, 'letterSpacing' => 4]);
+        $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 460, $inner, $f['bottom'] - $f['top'] - 560, ['head_max' => 104]));
+        $layers[] = cd_text('swipe', 'DESLIZA  ›', $m, $f['bottom'] - 40, $inner, 44, $c['fonts']['accent'], 600, $p['ink'], ['size' => 28, 'align' => 'right']);
+        return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $p['ink']))];
+    }
+    switch ($concept) {
+        case 'editorial_cover':
+            $layers[] = cd_image($c, 'hero', 0, 0, $W, $H);
+            $layers[] = cd_rect('scrim', 0, $H * 0.38, $W, $H * 0.62, $p['dark_scrim'], ['fade' => 'down', 'opacity' => 0.92]);
+            $c['copy']['kicker'] = $copy['kicker'] !== '' ? $copy['kicker'] : '';
+            $top = $H * ($f['format'] === 'story' ? 0.5 : 0.46);
+            $layers = array_merge($layers, cd_stack($c, $m, $top, $inner, $f['bottom'] - $top - 70, ['ink' => '#ffffff', 'muted' => '#e9e6e0', 'accent' => $p['accent_light'], 'head_lh' => 1.02]));
+            $layers = array_merge($layers, cd_signature($c, '#ffffff'));
+            break;
+        case 'split_block':
+            $split = $f['format'] === 'story' ? 0.5 : ($f['format'] === 'square' ? 0.5 : 0.52);
+            $layers[] = cd_image($c, 'hero', 0, 0, $W, $H * $split);
+            $layers[] = cd_rect('accent-rule', $m, $H * $split + 70, 140, 12, $p['accent']);
+            $layers = array_merge($layers, cd_stack($c, $m, $H * $split + 120, $inner, $f['bottom'] - $H * $split - 160, ['head_max' => 96]));
+            $layers = array_merge($layers, cd_signature($c, $p['muted']));
+            break;
+        case 'framed_gallery':
+            $fw = $W - 2 * $m * 1.6; $fh = $f['format'] === 'story' ? $H * 0.40 : ($f['format'] === 'square' ? $H * 0.46 : $H * 0.5);
+            $fx = ($W - $fw) / 2; $fy = $f['top'] + 30;
+            $layers[] = cd_rect('frame-shadow', $fx + 14, $fy + 18, $fw, $fh, $p['soft']);
+            $layers[] = cd_image($c, 'hero', $fx, $fy, $fw, $fh);
+            $ty = $fy + $fh + 70;
+            $layers = array_merge($layers, cd_stack($c, $fx, $ty, $fw, $f['bottom'] - $ty - 60, ['align' => 'center', 'head_max' => 72, 'head_weight' => 600, 'head_lh' => 1.12, 'measure' => 1]));
+            $layers = array_merge($layers, cd_signature($c, $p['muted'], 'center'));
+            break;
+        case 'swiss_grid':
+            $col = $inner / 6;
+            $layers[] = cd_rect('rule-top', $m, $f['top'], $inner, 6, $p['ink']);
+            $layers[] = cd_text('index', $copy['kicker'] !== '' ? $copy['kicker'] : CD_PIECES[$c['piece']], $m, $f['top'] + 30, $col * 3, 50, $c['fonts']['accent'], 600, $p['ink'], ['size' => 26, 'uppercase' => true, 'letterSpacing' => 3]);
+            $layers[] = cd_text('year', date('Y'), $m + $col * 4, $f['top'] + 30, $col * 2, 50, $c['fonts']['accent'], 600, $p['ink'], ['size' => 26, 'align' => 'right']);
+            $layers[] = cd_rect('accent-block', $m + $col * 5, $f['bottom'] - $col - 40, $col, $col, $p['accent']);
+            $c['copy']['kicker'] = '';
+            $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 150, $col * 5.2, $f['bottom'] - $f['top'] - 250 - $col, ['head_lh' => 0.98, 'head_max' => $f['format'] === 'story' ? 170 : 140, 'measure' => 0.8]));
+            $layers[] = cd_rect('rule-bottom', $m, $f['bottom'], $inner, 2, $p['ink'], ['opacity' => 0.6]);
+            $layers = array_merge($layers, cd_signature($c, $p['muted'], 'left', $f['bottom'] + 16));
+            break;
+        case 'type_poster':
+            $layers[] = cd_rect('band', 0, $f['bottom'] - ($f['format'] === 'story' ? 330 : 250), $W, $H, $p['ink']);
+            $words = preg_split('/\s+/u', $copy['headline']) ?: [$copy['headline']];
+            $stacked = implode("\n", count($words) <= 6 ? $words : [$copy['headline']]);
+            $headH = $f['bottom'] - $f['top'] - ($f['format'] === 'story' ? 420 : 330);
+            $head = cd_fit(cd_text('headline', $stacked, $m, $f['top'] + 20, $inner, $headH, $c['fonts']['head'], 800, $p['ink'], ['uppercase' => true, 'lineHeight' => 0.92, 'letterSpacing' => -1]), 64, $f['format'] === 'story' ? 260 : 210);
+            $layers[] = $head;
+            $by = $f['bottom'] - ($f['format'] === 'story' ? 290 : 215);
+            if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('body', $copy['body'], $m, $by, $inner * 0.7, 140, $c['fonts']['body'], 400, $p['bg']), 26, 34);
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m + $inner * 0.62, $by + 150, $inner * 0.38, 56, $c['fonts']['accent'], 800, $p['ink'], ['bg' => $p['bg'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'align' => 'right']);
+            $layers = array_merge($layers, cd_signature($c, $p['bg'], 'left', $H - ($f['format'] === 'story' ? 300 : 70)));
+            break;
+        case 'offer_burst':
+            $hasImg = isset($c['images']['hero']);
+            if ($hasImg) $layers[] = cd_image($c, 'hero', 0, $H * 0.36, $W, $H * 0.64);
+            $d = $f['format'] === 'story' ? 420 : 360;
+            $offer = $copy['offer'] !== '' ? $copy['offer'] : '¡Nuevo!';
+            $layers[] = cd_circle('badge', $W - $m - $d, $f['top'] + ($hasImg ? 180 : 330), $d, $p['ink']);
+            $layers[] = cd_fit(cd_text('offer', $offer, $W - $m - $d + 30, $f['top'] + ($hasImg ? 180 : 330) + $d * 0.3, $d - 60, $d * 0.4, $c['fonts']['head'], 800, $p['bg'], ['align' => 'center', 'lineHeight' => 1]), 40, 150);
+            $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 10, $inner * 0.62, $hasImg ? $H * 0.36 - $f['top'] - 30 : $f['bottom'] - $f['top'] - 60, ['head_max' => $hasImg ? 84 : 120, 'body_on' => !$hasImg, 'cta' => !$hasImg]));
+            if ($hasImg && $copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 80, $inner, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 32, 'uppercase' => true, 'radius' => 60, 'letterSpacing' => 2]);
+            if (!$hasImg) $layers[] = cd_circle('decor', -180, $H - 520, 640, $p['soft']);
+            break;
+        case 'stats_board':
+            if (!$c['stats']) return cd_build_page('swiss_grid', $c, $i, $n); // no figures: a data panel would be empty
+            $c2 = $c; $c2['copy']['body'] = ''; $c2['copy']['cta'] = '';
+            $head = cd_stack($c2, $m, $f['top'] + 10, $inner, $f['format'] === 'story' ? 380 : 260, ['head_max' => 80]);
+            $layers = array_merge($layers, $head);
+            $stats = array_slice($c['stats'] ?? [], 0, 4);
+            $gy = $f['top'] + ($f['format'] === 'story' ? 450 : 320); $rows = count($stats) > 2 ? 2 : 1; $cols = count($stats) === 3 ? 3 : min(2, count($stats));
+            if (count($stats) === 3) { $rows = 3; $cols = 1; }
+            $cw = ($inner - ($cols - 1) * 24) / $cols; $chh = ($f['bottom'] - $gy - 120 - ($rows - 1) * 24) / $rows;
+            foreach ($stats as $k => $s) {
+                $cx = $m + ($k % $cols) * ($cw + 24); $cy = $gy + intdiv($k, $cols) * ($chh + 24);
+                $layers[] = cd_rect('stat-card:'.$k, $cx, $cy, $cw, $chh, $p['soft'], ['radius' => 24]);
+                $layers[] = cd_fit(cd_text('stat:'.$k, $s['value'], $cx + 36, $cy + 30, $cw - 72, $chh * 0.5, $c['fonts']['head'], 800, $p['accent']), 44, 150);
+                $layers[] = cd_fit(cd_text('stat-label:'.$k, $s['label'], $cx + 36, $cy + $chh * 0.58, $cw - 72, $chh * 0.36, $c['fonts']['body'], 400, $p['ink'], ['lineHeight' => 1.25]), 22, 34);
+            }
+            if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('source', $copy['body'], $m, $f['bottom'] - 80, $inner, 70, $c['fonts']['body'], 400, $p['muted']), 20, 26);
+            break;
+        case 'steps_path':
+        case 'lesson_notes':
+            $c2 = $c; $c2['copy']['cta'] = ''; $c2['copy']['body'] = '';
+            $headH = $f['format'] === 'story' ? 420 : 300;
+            $layers = array_merge($layers, cd_stack($c2, $m, $f['top'] + 10, $inner, $headH, ['head_max' => 86]));
+            $pts = array_slice($c['points'], 0, $f['format'] === 'square' ? 4 : 5);
+            $y0 = $f['top'] + $headH + 40; $avail = $f['bottom'] - $y0 - ($copy['cta'] !== '' ? 110 : 30); $rowH = $avail / max(1, count($pts));
+            if ($concept === 'steps_path') $layers[] = cd_rect('connector', $m + 38, $y0 + 40, 4, $rowH * (count($pts) - 1), $p['accent'], ['opacity' => 0.5]);
+            foreach ($pts as $k => $pt) {
+                $ry = $y0 + $k * $rowH;
+                if ($concept === 'steps_path') {
+                    $layers[] = cd_circle('step-dot:'.$k, $m, $ry, 80, $p['accent']);
+                    $layers[] = cd_text('step-n:'.$k, (string)($k + 1), $m, $ry + 14, 80, 56, $c['fonts']['head'], 800, $p['on_accent'], ['size' => 40, 'align' => 'center']);
+                } else {
+                    $layers[] = cd_rect('check:'.$k, $m, $ry + 8, 56, 56, $p['accent'], ['radius' => 14]);
+                    $layers[] = cd_text('check-mark:'.$k, '✓', $m, $ry + 10, 56, 52, 'modern', 800, $p['on_accent'], ['size' => 38, 'align' => 'center']);
+                }
+                $pt = preg_replace('/\s*\|\s*/u', ' — ', $pt);
+                $layers[] = cd_fit(cd_text('point:'.$k, $pt, $m + 110, $ry + 6, $inner - 110, max(60, $rowH - 26), $c['fonts']['body'], 600, $p['ink'], ['lineHeight' => 1.25]), 26, $f['format'] === 'story' ? 52 : 44);
+            }
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 70, $inner, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'letterSpacing' => 2]);
+            break;
+        case 'quote_mark':
+            $layers[] = cd_text('quote-mark', '“', $m - 10, $f['top'] - 40, 400, 360, 'display', 400, $p['accent'], ['size' => 380, 'lineHeight' => 1]);
+            $q = cd_fit(cd_text('headline', $copy['headline'], $m, $f['top'] + 250, $inner, $f['bottom'] - $f['top'] - 480, $c['fonts']['head'], 600, $p['ink'], ['lineHeight' => 1.18]), 44, 96);
+            $layers[] = $q;
+            $ay = $q['y'] + DesignRenderer::textBlock($q)['height'] + 50;
+            $layers[] = cd_rect('author-rule', $m, $ay, 80, 6, $p['accent']);
+            if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('author', $copy['body'], $m, $ay + 30, $inner, 110, $c['fonts']['accent'], 600, $p['muted'], ['uppercase' => true, 'letterSpacing' => 3]), 22, 32);
+            $layers = array_merge($layers, cd_signature($c, $p['muted']));
+            break;
+        case 'geo_illustration':
+            $layers = array_merge($layers, cd_geometric($c, $m, $f['top'], $W - 2 * $m, $H * ($f['format'] === 'story' ? 0.34 : 0.36)));
+            $ty = $f['top'] + $H * ($f['format'] === 'story' ? 0.38 : 0.42);
+            $layers = array_merge($layers, cd_stack($c, $m, $ty, $inner, $f['bottom'] - $ty - 70, ['head_max' => 104]));
+            $layers = array_merge($layers, cd_signature($c, $p['muted']));
+            break;
+        case 'neural_illustration':
+            $ih = $H * ($f['format'] === 'story' ? 0.5 : 0.55);
+            $layers[] = cd_image($c, 'hero', $m, $f['top'], $inner, $ih - $f['top'], ['radius' => 32]);
+            $ty = $ih + 50;
+            $layers = array_merge($layers, cd_stack($c, $m, $ty, $inner, $f['bottom'] - $ty - 60, ['head_max' => 92]));
+            $layers = array_merge($layers, cd_signature($c, $p['muted']));
+            break;
+        case 'product_stage':
+            $d = min($W * 0.78, ($f['bottom'] - $H * 0.3 - (($copy['offer'] !== '' ? 110 : 0) + ($copy['cta'] !== '' ? 90 : 0) + 60)) / 0.92);
+            $layers[] = cd_circle('stage', ($W - $d) / 2, $H * 0.3, $d, $p['soft']);
+            $layers[] = cd_rect('podium', ($W - $d * 0.72) / 2, $H * 0.3 + $d * 0.86, $d * 0.72, 36, $p['accent'], ['radius' => 18]);
+            $layers[] = cd_image($c, 'hero', ($W - $d * 0.82) / 2, $H * 0.3 + $d * 0.04, $d * 0.82, $d * 0.82, ['fit' => 'contain']);
+            $c2 = $c; $c2['copy']['body'] = '';
+            $layers = array_merge($layers, cd_stack($c2, $m, $f['top'], $inner, $H * 0.3 - $f['top'] - 20, ['align' => 'center', 'head_max' => 84, 'cta' => false]));
+            $by = $H * 0.3 + $d * 0.86 + 60;
+            if ($copy['offer'] !== '') $layers[] = cd_text('offer', $copy['offer'], $m, $by, $inner, 80, $c['fonts']['head'], 800, $p['accent'], ['size' => 64, 'align' => 'center']);
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $W / 2 - 220, $by + ($copy['offer'] !== '' ? 100 : 0), 440, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'align' => 'center']);
+            break;
+    }
+    return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $concept === 'editorial_cover' ? '#ffffff' : $p['ink']))];
+}
+
+/** Inner carousel slides: big number or stat, one idea, consistent margins and progress. */
+function cd_slide(string $concept, array $c, int $i, int $n): array {
+    $f = $c['frame']; $p = $c['pal']; $m = $f['m']; $W = $f['W']; $inner = $W - 2 * $m; $copy = $c['copy'];
+    $alt = $i % 2 === 0 && in_array($concept, ['swiss_grid', 'type_poster', 'geo_illustration'], true);
+    $bg = $copy['role'] === 'close' ? $p['accent'] : ($alt ? $p['soft'] : $p['bg']);
+    $ink = $copy['role'] === 'close' ? $p['on_accent'] : $p['ink'];
+    $layers = [];
+    if ($copy['role'] === 'close') {
+        $layers[] = cd_fit(cd_text('headline', $copy['headline'], $m, $f['top'] + 200, $inner, 460, $c['fonts']['head'], 800, $ink, ['lineHeight' => 1.04]), 56, 120);
+        if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('body', $copy['body'], $m, $f['top'] + 700, $inner, 160, $c['fonts']['body'], 400, $ink), 28, 38);
+        $layers = array_merge($layers, cd_signature($c, $ink));
+    } else {
+        if (!empty($copy['stat'])) {
+            $layers[] = cd_fit(cd_text('stat', $copy['headline'], $m, $f['top'] + 140, $inner, 330, $c['fonts']['head'], 800, $p['accent'], ['lineHeight' => 1]), 90, 280);
+            $layers[] = cd_fit(cd_text('stat-label', $copy['body'], $m, $f['top'] + 520, $inner, 360, $c['fonts']['body'], 600, $ink, ['lineHeight' => 1.25]), 34, 60);
+        } else {
+            $layers[] = cd_text('number', sprintf('%02d', $copy['n']), $m, $f['top'] + 90, 400, 220, $c['fonts']['accent'], 800, $p['accent'], ['size' => 180, 'lineHeight' => 1]);
+            $layers[] = cd_rect('rule', $m, $f['top'] + 330, 120, 10, $p['accent']);
+            $layers[] = cd_fit(cd_text('headline', $copy['headline'], $m, $f['top'] + 390, $inner, $f['bottom'] - $f['top'] - 520, $c['fonts']['head'], 800, $ink, ['lineHeight' => 1.1]), 44, 92);
+        }
+        $layers = array_merge($layers, cd_signature($c, $p['muted']));
+    }
+    return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $ink))];
+}
+
+/** Original vector illustration: seeded Bauhaus composition in the brand palette. */
+function cd_geometric(array $c, float $x, float $y, float $w, float $h): array {
+    $p = $c['pal']; $seed = crc32($c['copy']['headline'].$c['variation']);
+    $rand = function (int $k) use (&$seed) { $seed = ($seed * 1103515245 + 12345) & 0x7fffffff; return $seed % $k; };
+    $colors = [$p['accent'], $p['ink'], $p['muted'], $p['accent_raw'] === $p['bg'] ? $p['ink'] : $p['accent_raw']];
+    $cols = $c['frame']['format'] === 'square' ? 6 : 4;
+    $cell = min($w / $cols, $h / 2); $out = [];
+    $rows = max(2, (int)floor($h / $cell)); $x += ($w - $cols * $cell) / 2;
+    for ($r = 0; $r < $rows; $r++) for ($k = 0; $k < $cols; $k++) {
+        $cx = $x + $k * $cell; $cy = $y + $r * $cell; $col = $colors[$rand(4)];
+        $shape = $rand(5);
+        if ($shape === 0) $out[] = cd_circle('shape', $cx + 8, $cy + 8, $cell - 16, $col);
+        elseif ($shape === 1) $out[] = cd_rect('shape', $cx, $cy, $cell, $cell, $col);
+        elseif ($shape === 2) { $out[] = cd_rect('shape', $cx, $cy, $cell, $cell, $col); $out[] = cd_circle('shape', $cx + $cell * 0.25, $cy + $cell * 0.25, $cell * 0.5, $p['bg']); }
+        elseif ($shape === 3) $out[] = cd_rect('shape', $cx, $cy + $cell * 0.4, $cell, $cell * 0.2, $col);
+        elseif ($shape === 4) { $out[] = cd_rect('shape', $cx, $cy, $cell / 2, $cell, $col); $out[] = cd_circle('shape', $cx + $cell * 0.1, $cy + $cell * 0.1, $cell * 0.8, $p['bg'], ['opacity' => 0.5]); }
+    }
+    return array_slice($out, 0, 40);
+}
+
+// ---------------------------------------------------------------- proposals
+
+/** Art-direction prompt for the image engine (no text in the image: copy stays editable). */
+function cd_image_prompt(array $brief, string $concept, array $pal, string $brandName, string $context): string {
+    $k = cd_concepts()[$concept];
+    $subject = $brief['visual'] !== '' ? $brief['visual'] : $brief['headline'].($brief['body'] !== '' ? '. '.$brief['body'] : '');
+    $tones = implode(', ', array_unique([$pal['bg'], $pal['accent_raw'], $pal['ink']]));
+    return trim($subject).'. Art direction: '.$k['shot'].'. Colour grading harmonised with the brand palette '.$tones.'. Professional advertising quality for '.$brandName.
+        (trim($context) !== '' ? ' ('.mb_substr(trim($context), 0, 160).')' : '').'. No text, no letters, no logos, no watermark.';
+}
+
+/** Spanish explanation of every decision, readable by a non-designer. */
+function cd_rationale(array $brief, string $concept, array $pal, array $fonts, string $personality, array $images): array {
+    $k = cd_concepts()[$concept];
+    $resource = ['photo' => 'Fotografía', 'typography' => 'Diseño tipográfico', 'data' => 'Infografía', 'illustration' => 'Ilustración', 'product' => 'Composición publicitaria'][$k['family']];
+    $lines = [$resource.': '.$k['why']];
+    $lines[] = 'Color: '.CD_STRATEGY_LABEL[$pal['strategy']].'. Contraste del texto '.number_format(cd_contrast($pal['ink'], $pal['bg']), 1, ',', '').':1 (mínimo AA 4,5:1).';
+    $lines[] = 'Tipografía: '.STUDIO_FONTS[$fonts['head']][0].' para titulares y '.STUDIO_FONTS[$fonts['body']][0].' para textos; '.STUDIO_FONTS[$fonts['accent']][0].' en etiquetas.';
+    $lines[] = 'Personalidad de marca detectada: '.['refined' => 'refinada', 'bold' => 'enérgica', 'friendly' => 'cercana', 'clean' => 'clara y técnica'][$personality].'.';
+    foreach ($images as $slot => $img) $lines[] = match ($img['mode']) {
+        'resource' => 'Imagen: fotografía de la marca seleccionada por ti.',
+        'reference' => 'Imagen: se genera a partir de tus fotos de referencia para mantener el producto o la persona.',
+        'generate' => 'Imagen: original, generada para este encargo (no es de banco de imágenes).',
+        default => '',
+    };
+    return array_values(array_filter($lines));
+}
+
+/**
+ * Build the three proposals for a brief.
+ * $ctx: kit, brand (name, context), engine (bool: a generation route is available),
+ *       variation (int), photo_resources (ids allowed for the brand).
+ */
+function cd_proposals(array $brief, array $ctx): array {
+    $kit = $ctx['kit']; $roles = cd_brand_roles($kit);
+    $pick = cd_choose($brief, $kit, (string)$ctx['brand']['context'], (bool)$ctx['engine'], (int)$ctx['variation']);
+    $frame = cd_frame($brief['format']);
+    $pagesCopy = cd_pages_copy($brief);
+    $out = [];
+    foreach ($pick['choices'] as $idx => ['concept' => $concept, 'strategy' => $strategy]) {
+        $k = cd_concepts()[$concept];
+        $pal = cd_palette($roles, $strategy);
+        $pal['dark_scrim'] = cd_mix($roles['dark'], '#000000', 0.35);
+        $pal['accent_light'] = cd_ensure_contrast($roles['accent'], '#1a1a1a', 4.5);
+        $fonts = cd_fonts($kit, $concept, $pick['personality']);
+        $images = [];
+        $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate')));
+        if ($wantsImage) {
+            $photo = $brief['photos'][$idx % max(1, count($brief['photos']))] ?? 0;
+            if ($photo && ($brief['image_mode'] === 'brand' || !$ctx['engine'] || $k['needs'] !== 'engine') && $brief['image_mode'] !== 'generate') $images['hero'] = ['mode' => 'resource', 'resource' => $photo];
+            elseif ($ctx['engine']) $images['hero'] = ['mode' => $brief['photos'] ? 'reference' : 'generate', 'resource' => 0, 'references' => $brief['photos'],
+                'prompt' => cd_image_prompt($brief, $concept, $pal, (string)$ctx['brand']['name'], (string)$ctx['brand']['context'])];
+        }
+        $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null,
+            'handle' => (string)($kit['handle'] ?? ''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
+        $pages = [];
+        foreach ($pagesCopy as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($concept, $c, $i, count($pagesCopy)); }
+        $doc = studio_document(['format' => $frame['format'], 'pages' => $pages]);
+        $slots = [];
+        foreach ($images as $slot => $img) if (($img['resource'] ?? 0) === 0) {
+            $geo = null;
+            foreach ($doc['pages'][0]['layers'] as $l) if ($l['name'] === 'slot:'.$slot) $geo = $l;
+            if ($geo) {
+                [$gw, $gh] = cd_generation_size($geo['w'], $geo['h']);
+                $slots[] = ['slot' => $slot, 'operation' => $img['mode'] === 'reference' ? 'reference' : 'generate', 'prompt' => $img['prompt'], 'references' => $img['references'] ?? [], 'width' => $gw, 'height' => $gh];
+            }
+        }
+        $out[] = ['position' => $idx, 'concept' => $concept, 'name' => $k['name'], 'family' => $k['family'], 'strategy' => $strategy, 'palette' => $pal, 'fonts' => $fonts,
+            'rationale' => cd_rationale($brief, $concept, $pal, $fonts, $pick['personality'], $images), 'document' => $doc, 'slots' => $slots];
+    }
+    return $out;
+}
+
+/** Generation size for a slot: same aspect, longest side 1280, multiples of 16. */
+function cd_generation_size(float $w, float $h): array {
+    $s = 1280 / max($w, $h);
+    return [max(256, intdiv((int)round($w * $s), 16) * 16), max(256, intdiv((int)round($h * $s), 16) * 16)];
+}

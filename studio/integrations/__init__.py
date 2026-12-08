@@ -1,1 +1,0 @@
-"""Optional external publishing integrations."""

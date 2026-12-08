@@ -1,0 +1,7 @@
+# Integración acumulativa
+Base: runtime-real. Ejecutar migraciones 028 y 029 antes de abrir la aplicación. Mantener copia de base de datos, configuración y recursos.
+- Mi marca: múltiples referencias sociales, variantes de logo y esloganes; el contexto de los agentes orquestados recibe estos datos. No modifica las conexiones OAuth existentes (una por plataforma y marca); las referencias adicionales no son destinos de publicación.
+- Formación: botón para crear reel vertical editable con una escena por paso. La pizarra gráfica anterior se conserva. No transfiere automáticamente audio, cámara o capas de pizarra.
+- Campañas: el worker puede encolar fotografías con el motor ImageEngine existente, máximo cuatro por pasada, y recuperar resultados por vínculo persistente. Activar `campaign_auto_images => true` en configuración privada solo tras verificar proveedor, licencia, cuota y consentimiento económico. Por defecto desactivado. No hay generación ni cobro durante instalación. Las correcciones manuales prevalecen. Los resultados fallidos requieren intervención; no se presentan como fotografías. No es aún una biblioteca semántica reutilizable ni un render de carrusel/reel completo.
+- Se conserva facturación y transferencia manual; no se implementan nuevas pasarelas ni se certifican cobros, publicación o aprendizaje autónomo.
+- Instalación: consultar RUNTIME-REAL.md; para entorno existente ejecutar `php bin/migrate.php` dentro del mismo entorno PHP y reiniciar worker. No reinstalar base de datos.

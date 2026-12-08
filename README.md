@@ -1,116 +1,61 @@
-# Eveliax Creative Studio
+# Creative Studio
 
-**Estudio creativo multiempresa, ejecutable localmente, con generación real de stories PNG y reels MP4 sobre CPU, planificación semanal y adaptador Postiz opcional.**
+Agencia de marketing digital virtual y multicliente: una oficina con profesionales (agentes) que planifican, investigan, escriben, dirigen el arte, preparan el montaje y revisan cada campaña; editores de diseño, retoque, vídeo, voz y sonido; biblioteca de marca; calendario, publicación oficial y analítica. PHP 8.3 + MySQL/MariaDB, sin framework ni dependencias de Composer o npm en producción.
 
-> Estado honesto: versión 0.6.0, **piloto funcional de producción creativa**, NO producto SaaS listo para despliegue público sin revisión ni sistema completo de publicación. La publicación en Instagram, TikTok y Facebook está disponible mediante un adaptador opcional a una instancia Postiz ya autorizada, pero **no se ha verificado con cuentas reales**. El calendario, por sí mismo, solo guarda fechas internas. Ver `PROJECT_STATE.md`.
+- Instalación, actualización, servicios externos, cron y problemas: [CONFIGURACION.md](CONFIGURACION.md)
+- Estado real, auditoría, pruebas, licencias y límites: [PROJECT_STATE.md](PROJECT_STATE.md)
 
-## Qué funciona
+## Arquitectura
 
-- Inicio de sesión privado con scrypt y sesión firmada, protección CSRF, headers y host allowlist.
-- Alta y edición de marcas, Brand Kit, tonos, paleta, briefs y cuotas semanales por marca.
-- Biblioteca de imágenes con decodificación, límites y re-encoding a PNG.
-- Agentes diferenciados en `studio/agents/` y registro de ejecuciones.
-- Plan editorial y guiones con Ollama local opcional. Si Ollama no está disponible, utiliza un texto basado en el brief y registra el fallback. **No se presenta el fallback como IA**.
-- Story 1080×1920 (Pillow) y reel H.264 MP4 1080×1920 (FFmpeg, animación de zoom y fundidos), descargables.
-- Vista previa, edición, aprobación y calendario de contenido.
-- Planificador semanal autónomo en servicio `scheduler`, opt-in por marca, idempotente por semana y con máximo 12 piezas por marca/semana. Crea borradores, no publicaciones sin autorización.
-- Logo original superpuesto en las creatividades cuando se configura correctamente.
-- Adaptador para listar integraciones autorizadas, subir medios y solicitar programación a Postiz autohospedado, inicialmente deshabilitado. TikTok utiliza `UPLOAD`: exige terminar la publicación manualmente en la app.
-- Dashboard y diseño responsive, con un estilo oscuro y acento lima.
+| Capa | Dónde | Qué hace |
+|---|---|---|
+| Núcleo SaaS | `src/`, `public/*.php` | Autenticación, roles, aislamiento por cliente, superadministración, auditoría, marcas, campañas, publicaciones |
+| Orquestador | `src/Orchestrator.php`, `src/OrchestratorRuntime.php` | Campañas como grafo de tareas (DAG) persistente: leases, reintentos con espera, aprobación humana, regeneración parcial, devolución de calidad, presupuesto por campaña, eventos |
+| Motores de coste e IA | `src/CostEngine.php`, `src/IntelligenceEngine.php` | Catálogo de modelos, clases de coste, reservas transaccionales, autorizaciones, caché, circuit breaker, trazas |
+| Control de gasto | `src/SpendGuard.php`, `public/spend.php`, `bin/spend.php` | Única puerta para todo lo facturable: tarifa verificada, presupuesto desglosado, techo garantizado por el proveedor, autorización con alcance y caducidad, reserva del máximo, sin reenvío de resultados inciertos, parada de emergencia, conciliación con facturas |
+| Facturación | `src/Billing.php`, `public/billing.php`, `public/billing-webhook.php`, `bin/billing.php` | Sandbox: planes, impuestos configurables, suscripciones, facturas correlativas, webhooks firmados e idempotentes, impagos y derechos de uso |
+| Departamento gráfico | `src/CreativeDirector.php`, `src/DesignQuality.php`, `src/DesignRender.php`, `src/DesignProposals.php`, `public/graphic-create.php` | Encargo → tres propuestas con dirección de arte diferenciada (fotografía, ilustración, tipografía, datos, publicidad) → revisión profesional medida en píxeles con corrección automática → edición → exportación JPEG en el servidor a un borrador de Instagram; adaptación a story, post y carrusel |
+| Motor de imagen | `src/ImageEngine.php`, `src/ImageOps.php`, `public/image-studio.php`, `public/image-engines.php` | Selección automática de motor por operación (capacidad, calidad, historial, coste cero), cola persistente con leases y reintentos, cuota diaria protegida, procedencia y licencia de cada imagen. Cloudflare Workers AI (FLUX.2 [klein] 4B), worker propio (IS-Net + Real-ESRGAN) y procesado local GD |
+| Render de campaña | `src/ProductionRender.php` | Etapa de montaje del orquestador: clips asignados por escena → MP4 verificado con ffprobe → biblioteca |
+| Procesamiento en navegador | `public/*.js` | Diseño (Canvas), retoque, vídeo por escenas, grabación, secuenciador y mezcla Web Audio, exportación |
+| Workers | `bin/worker.php` (cron) | Tareas de campaña, encargos directos, voz, observatorio social, generación multimedia |
+| Servicios multimedia | `bin/convert-video.php`, FFmpeg | Conversión MP4 H.264/AAC opcional |
+| Motores neuronales | `gpu-workers/voice` (RunPod), `gpu-workers/image` (CPU, Hugging Face Space gratuito o equipo propio), ComfyUI opcional | Fuera del hosting compartido, bajo demanda |
+| Almacenamiento | `private-assets/`, `private-voices/` | Fuera de la raíz web; descargas autenticadas o firmadas |
+| Integraciones | Meta (Facebook/Instagram), TikTok, LinkedIn | OAuth oficial, tokens cifrados, confirmación real de publicación |
 
-## Arranque rápido con Docker
+La raíz web es **solo** `public/`. `config.php`, `src/`, `bin/`, `migrations/`, `private-*` y `backups/` no deben ser accesibles por HTTP.
 
-```bash
-cp .env.example .env
-python3 -c 'import secrets; print(secrets.token_hex(32))' # pega el resultado en APP_SECRET
-# Edita .env: ADMIN_EMAIL y ADMIN_PASSWORD, APP_SECRET
-# En .env local: ALLOWED_HOSTS=localhost,127.0.0.1
-# En .env local: DATABASE_URL=sqlite:////data/creative.db
-docker compose up --build -d
-curl http://localhost:8095/health
+## Estructura
+
+```
+bin/          install, migrate, update (copias y rollback), worker, publish, metrics, preflight, audit, test.sh
+migrations/   migraciones versionadas e idempotentes (001–024)
+fonts/        tipografías OFL para el renderizador del servidor (las web están en public/fonts)
+public/       páginas y recursos estáticos (raíz web)
+src/          dominio: Auth, CostEngine, IntelligenceEngine, Orchestrator, Voice, Design, Social…
+gpu-workers/  worker de voz (RunPod Serverless) y worker de imagen (Docker CPU)
+tests/        unitarias (tests/*.php), integración MySQL (tests/integration), HTTP (tests/http), navegador (tests/browser)
 ```
 
-Abre http://localhost:8095 e inicia sesión con el correo y contraseña de `.env`.
+## Comandos
 
-El puerto solo está vinculado a 127.0.0.1 por seguridad. No exponemos esta aplicación directamente en internet.
+```sh
+php bin/preflight.php                      # requisitos
+php bin/install.php                        # instalación en base vacía
+php bin/update.php --target=/ruta/actual   # actualización con copia y rollback
+php bin/migrate.php                        # migraciones pendientes
+php bin/worker.php --seconds=55            # cron cada minuto (se pueden lanzar varios a la vez)
+php bin/publish.php                        # cron de publicación (desactivada por defecto)
+php bin/spend.php status|stop|cancel|resume|reconcile   # control de gasto y parada de emergencia
+php bin/billing.php run-due                # cron diario: renovaciones e impagos (sandbox)
+php bin/graphic-acceptance.php --tenant=1 --brand=1   # aceptación real del departamento gráfico
+python3 bin/build-fonts.py --verify        # integridad de las tipografías
 
-## Desarrollo sin Docker
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-# Ajusta DATABASE_URL=sqlite:///./runtime/studio.sqlite y genera las credenciales
-set -a; source .env; set +a
-uvicorn studio.main:app --reload --host 127.0.0.1 --port 8095
+docker compose -f docker-compose.test.yml up -d   # base desechable para pruebas
+sh bin/test.sh                                    # sintaxis + unitarias + integración + HTTP
+sh bin/test.sh --browser                          # además, Chrome/Playwright
 ```
 
-## Pruebas
-
-```bash
-pip install -r requirements-dev.txt
-pytest -q
-```
-
-## Probarlo con Doble Turno
-
-1. Crear la marca **Doble Turno** sin inventar sus colores ni claims.
-2. Subir logotipo, fotografía original y referencias autorizadas.
-3. Configurar el Brand Kit y generar una story y un reel desde **Studio**.
-4. Revisar resultados, aprobar y descargar los archivos.
-5. Crear un plan editorial con el botón **Generar plan**. Con Ollama activo se generan titulares IA; sin Ollama se crean borradores deterministas.
-6. Comprobar el registro de agentes en **Agentes IA**.
-
-El logotipo puede cargarse y seleccionarse en Brand Kit y se superpone como archivo original en los renders. El motor usa fotografía aportada o una composición gráfica CPU. No genera fotografía realista mediante IA.
-
-## Organización
-
-`studio/main.py` contiene las rutas, vistas y controles de autorización. `studio/db.py` define modelos persistentes. `studio/agents/` contiene agentes diferenciados (estrategia, investigación, guión, diseño, edición, copy, calidad, publicación y analítica). `studio/creative/renderer.py` renderiza historias y reels. `studio/templates` y `studio/static` contienen la UI. `tests` contiene tests de integración.
-
-## Repositorio y ramas
-
-Destino: https://github.com/evemf/creative-studio
-
-Se recomienda trabajar sobre `develop` y promover cambios revisados a `main` y finalmente `production`, cuando exista entorno productivo validado. No realizar despliegue automático de este piloto a producción.
-
-## Condiciones
-
-Software abierto de terceros sujeto a sus licencias correspondientes. No utilizar música, imágenes ni productos de clientes sin permisos. Proteger `.env`, los archivos de clientes y los tokens sociales. Ver documentación complementaria.
-
-## Postiz autohospedado (opcional)
-
-1. Despliega Postiz según su documentación oficial: https://docs.postiz.com/guide/installation
-2. Configura tus propias aplicaciones de Meta y TikTok y autoriza las cuentas en Postiz.
-3. Genera una API key en Postiz. Introduce `POSTIZ_BASE_URL` y `POSTIZ_API_KEY` **solo en `.env`**, nunca en Git.
-4. Activa `ENABLE_SOCIAL_PUBLISHING=true` únicamente después de verificar permisos y funcionamiento.
-5. En cada marca, vincula las integraciones devueltas por Postiz. Creative Studio verifica el ID y la red antes de guardarlo.
-6. Aprueba una pieza, ábrela en **Editar** y utiliza **Enviar a Postiz** para programarla. Cada envío confirmado se registra en la BD.
-
-No se confirma que el contenido esté finalmente publicado por la plataforma hasta comprobarlo desde Postiz y la red social. En TikTok se elige `UPLOAD` para revisión manual, no Direct Post.
-
-## Presentación a Óscar
-
-El recorrido recomendado está documentado en `docs/DEMO_OSCAR.md`. Las capturas de `docs/previews/` son **ejemplos de interfaz con datos de demostración**, no una cuenta real ni resultados comerciales.
-
-### Piloto 0.7.0
-Configura la marca, sube fotos autorizadas, guarda las cuotas semanales y activa Autopilot. Usa «Generar semana ahora» para iniciar el lote sin esperar al scheduler. Revisa los borradores y exporta o programa mediante Postiz configurado. No compartas la cuenta de operador con clientes independientes: actualmente puede acceder a todas las marcas. El repositorio es público; conserva datos y secretos fuera de Git.
-
-## 0.8.0
-Consultar PROJECT_STATE.md antes de desplegar: esta entrega no es una versión definitiva. Ollama se declara en Compose y se incorporan adaptadores opcionales de imagen/búsqueda y narración básica. Las cuentas sociales y servicios opcionales requieren configuración externa.
-
-### Acceso de Óscar (v0.9.0)
-Inicia sesión como administrador, crea Doble Turno y abre Equipo y accesos (`/team`). Crea una cuenta con correo y contraseña inicial robusta, asignada a esa marca. Comparte la contraseña por un canal seguro. El cliente puede gestionar sus contenidos y recursos; la configuración y publicación externa quedan reservadas al administrador. Revoca el acceso desde la misma pantalla. No exponer públicamente hasta completar la revisión de seguridad y el despliegue HTTPS.
-
-## v0.10.0 — Producción audiovisual
-Los reels ahora montan tres escenas (apertura, desarrollo y CTA), usando el recurso y logo de la marca. Con ENABLE_NARRATION=true cada escena incorpora voz y subtítulos temporizados. El motor incluido es eSpeak NG; Piper es opcional y requiere instalar su CLI y montar un modelo ONNX compatible. No se incluye todavía un modelo neuronal ni música. Las escenas son composiciones gráficas, no vídeo generativo. Los conectores externos y Docker completo siguen pendientes de validación real.
-
-## v0.11.0 — Servicios y sonido
-
-Docker Compose incorpora SearXNG privado y un inicializador de voz Piper en español. La web espera a que se descarguen los modelos de Ollama y Piper. La primera instalación requiere Internet y espacio en disco. `ENABLE_MUSIC=true` mezcla un acompañamiento instrumental procedural original (no es un generador musical neuronal). `PIPER_MODEL=` permite optar por eSpeak. Los fondos generados se reutilizan en las escenas del reel.
-
-La imagen SearXNG usa una etiqueta flotante; debe fijarse a un digest tras validar el despliegue. No se ha ejecutado Docker ni descargado los modelos en el entorno de pruebas. Revisar la licencia de la voz antes de uso comercial. ComfyUI y Postiz siguen requiriendo servicios externos configurados y las autorizaciones sociales correspondientes.
-
-### Inicio rápido (0.13.0)
-
-Ejecuta `python3 scripts/setup.py` para crear `.env` con secretos aleatorios sin sobrescribir una configuración previa. Después ejecuta `docker compose up -d --build`. En Configuración se muestran comprobaciones de disponibilidad de los servicios. ComfyUI y Postiz siguen requiriendo instancias externas; la publicación y analítica reales no se han validado. Esta entrega no constituye una certificación de producción.
+## Sticker Lab
+Crea PNG transparentes localmente en el navegador, descarga o guarda en la biblioteca de marca. No publica en catálogos externos. Los PNG se reutilizan como imágenes; el vídeo no dispone de una pista independiente de stickers.

@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') exit(1);
+require __DIR__.'/../src/core.php';
+$lock = fopen('/state/locks/runtime-worker.lock', 'c');
+if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) exit(1);
+$stop = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGTERM, SIGINT] as $signal) pcntl_signal($signal, function () use (&$stop) { $stop = true; });
+}
+$jobs = ['worker'=>['worker.php','--seconds=45'], 'publish'=>['publish.php'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
+$interval = ['worker'=>60,'publish'=>60,'metrics'=>3600,'billing'=>86400];
+$next = array_fill_keys(array_keys($jobs), 0);
+while (!$stop) {
+    if (getenv('STUDIO_WORKER_ENABLED') === '0') { sleep(5); continue; }
+    foreach ($jobs as $name=>$args) {
+        if ($stop || time() < $next[$name]) continue;
+        $c = studio_config();
+        if (($name==='publish' && empty($c['allow_publish'])) || ($name==='metrics' && empty($c['allow_metrics'])) || ($name==='billing' && empty($c['runtime_billing_enabled']))) { $next[$name]=time()+$interval[$name]; continue; }
+        // Do not admit a new batch under disk or memory pressure. Existing jobs are not deleted.
+        if ($name === 'worker') {
+            $free = disk_free_space('/state');
+            $current = @file_get_contents('/sys/fs/cgroup/memory.current');
+            $limit = @file_get_contents('/sys/fs/cgroup/memory.max');
+            $memoryHigh = is_string($current) && is_string($limit)
+                && ctype_digit(trim($current)) && ctype_digit(trim($limit))
+                && (float)trim($limit) > 0
+                && (float)trim($current) / (float)trim($limit) >= 0.85;
+            if ($free === false || $free < 2 * 1024 * 1024 * 1024 || $memoryHigh) {
+                error_log('Runtime: new worker batch deferred due to resource pressure');
+                $next[$name] = time() + 60;
+                continue;
+            }
+        }
+        $next[$name]=time()+$interval[$name];
+        $cmd = array_merge([PHP_BINARY, __DIR__.'/'.array_shift($args)], $args);
+        $p = proc_open($cmd, [0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR], $pipes);
+        if (!is_resource($p)) { error_log('Runtime: cannot start '.$name); continue; }
+        $start=time();
+        do { $s=proc_get_status($p); if (!$s['running']) break; if ($stop || time()-$start>900) { proc_terminate($p); sleep(2); $s=proc_get_status($p); if ($s['running']) proc_terminate($p,9); break; } sleep(1); } while (true);
+        $exit=proc_close($p);
+        if ($exit!==0 && ($s['exitcode']??-1)!==0) error_log('Runtime: '.$name.' failed');
+    }
+    if (!$stop) sleep(2);
+}

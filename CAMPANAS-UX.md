@@ -1,0 +1,2 @@
+# Campañas visuales
+Bocetos SVG deterministas con paleta de marca, sin peticiones neuronales. Son vistas conceptuales, no archivos multimedia publicados. El enlace Desarrollar diseño abre el estudio gráfico existente con marca, titular, texto y dirección visual precargados y modo sin imágenes neuronales por defecto. La creación del diseño requiere confirmación. No se generan vídeos ni se adjuntan automáticamente recursos a la publicación. No se han probado MySQL ni navegador en esta revisión.

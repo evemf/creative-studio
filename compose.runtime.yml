@@ -1,0 +1,41 @@
+name: creative-studio-runtime
+x-app: &app
+  build:
+    context: .
+    dockerfile: deployment/runtime/Dockerfile
+  image: creative-studio-local:runtime
+  restart: unless-stopped
+  volumes:
+    - ./runtime-config:/config:ro
+    - studio-state:/state
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: studio
+      MARIADB_USER: studio
+      MARIADB_PASSWORD: ${STUDIO_DB_PASSWORD:?Run bin/runtime-init.sh}
+      MARIADB_ROOT_PASSWORD: ${STUDIO_DB_ROOT_PASSWORD:?Run bin/runtime-init.sh}
+    volumes:
+      - studio-db:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8094:80"
+  worker:
+    <<: *app
+    profiles: [automation]
+    user: www-data
+    command: ["php", "bin/runtime-worker.php"]
+volumes:
+  studio-db:
+  studio-state:

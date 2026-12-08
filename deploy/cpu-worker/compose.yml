@@ -1,0 +1,27 @@
+services:
+  image:
+    build: ../../gpu-workers/image
+    restart: unless-stopped
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN}
+      THREADS: "2"
+      WORKER_CONCURRENCY: "1"
+    mem_limit: 4g
+    cpus: 2
+    security_opt:
+      - no-new-privileges:true
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      WORKER_HOST: ${WORKER_HOST:?Set WORKER_HOST}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

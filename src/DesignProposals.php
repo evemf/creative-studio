@@ -1,0 +1,242 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/CreativeDirector.php';
+require_once __DIR__.'/DesignQuality.php';
+require_once __DIR__.'/ImageEngine.php';
+require_once __DIR__.'/BrandKit.php';
+
+/**
+ * Graphic department workflow, end to end:
+ *   brief → three art-directed proposals (reviewed and auto-corrected)
+ *         → image jobs for the generated pictures (filled in when ready)
+ *         → choose / adapt to another format → Design Studio draft
+ *         → server export (JPEG at Instagram size) attached to the draft.
+ * Everything is tenant- and brand-scoped.
+ */
+
+function design_brand_row(PDO $db, int $tenant, int $brand): array {
+    $s = $db->prepare('SELECT id,name,context FROM brands WHERE id=? AND tenant_id=?');
+    $s->execute([$brand, $tenant]);
+    return $s->fetch() ?: throw new InvalidArgumentException('Marca no disponible');
+}
+
+/** Is any engine able to generate images right now (no cost)? */
+function design_engine_available(PDO $db, array $config): bool {
+    try { image_engine_route($db, $config, 'generate'); return true; } catch (Throwable) { return false; }
+}
+
+function design_brief_create(PDO $db, array $config, int $tenant, int $brand, int $user, array $input, int $variation = 0): int {
+    $row = design_brand_row($db, $tenant, $brand);
+    $brief = cd_brief($input);
+    $allowed = array_map('intval', array_column(brand_images($db, $tenant, $brand), 'id'));
+    if (array_diff($brief['photos'], $allowed)) throw new InvalidArgumentException('Una de las fotografías no pertenece a esta marca');
+    $kit = brand_kit($db, $tenant, $brand);
+    $engine = design_engine_available($db, $config);
+    $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
+    $resolve = design_media_resolver($db, $tenant, $brand);
+    $db->beginTransaction();
+    try {
+        $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')
+            ->execute([$tenant, $brand, $user, json_encode($brief + ['engine' => $engine], JSON_UNESCAPED_UNICODE), $variation]);
+        $briefId = (int)$db->lastInsertId();
+        foreach ($proposals as $p) {
+            [$doc, $changes] = design_autofix($p['document'], $resolve);
+            $quality = design_quality($doc, $resolve);
+            $meta = ['name' => $p['name'], 'family' => $p['family'], 'strategy' => $p['strategy'], 'palette' => $p['palette'], 'fonts' => $p['fonts'],
+                'rationale' => $p['rationale'], 'autofix' => $changes, 'quality' => $quality, 'slots' => $p['slots'], 'jobs' => [], 'diversity' => design_diversity($proposals)];
+            $db->prepare('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)')
+                ->execute([$briefId, $tenant, $p['position'], $p['concept'], json_encode($doc, JSON_UNESCAPED_UNICODE), json_encode($meta, JSON_UNESCAPED_UNICODE)]);
+        }
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+    // Image jobs after commit: a refused job must not undo the proposals; the refusal is shown on the card.
+    foreach ($db->query('SELECT id,meta FROM design_proposals WHERE brief_id='.$briefId)->fetchAll() as $prow) {
+        $meta = json_decode($prow['meta'], true);
+        foreach ($meta['slots'] as $slot) {
+            try {
+                $job = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => $slot['operation'], 'prompt' => $slot['prompt'], 'references' => $slot['references'],
+                    'width' => $slot['width'], 'height' => $slot['height'], 'proposal' => (int)$prow['id'], 'slot' => $slot['slot']]);
+                $meta['jobs'][$slot['slot']] = $job;
+            } catch (Throwable $e) { $meta['job_errors'][$slot['slot']] = $e->getMessage(); }
+        }
+        $db->prepare('UPDATE design_proposals SET meta=? WHERE id=?')->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), $prow['id']]);
+    }
+    audit($db, $user, $tenant, 'design.brief', 'brief:'.$briefId, ['piece' => $brief['piece'], 'format' => $brief['format'], 'variation' => $variation]);
+    return $briefId;
+}
+
+/** Replace slot:<name> placeholders by the generated image, in the proposal and in its draft if already chosen. */
+function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $slot, int $resource): void {
+    $replace = function (array $doc) use ($slot, $resource): array {
+        $hit = false;
+        foreach ($doc['pages'] as &$pg) foreach ($pg['layers'] as &$l) if ($l['type'] === 'rect' && $l['name'] === 'slot:'.$slot) {
+            $l = array_merge($l, ['type' => 'image', 'name' => 'image:'.$slot, 'resource' => $resource, 'asset' => 0, 'color' => '#ffffff']);
+            $hit = true;
+        }
+        unset($pg, $l);
+        return [$doc, $hit];
+    };
+    $db->beginTransaction();
+    try {
+        $s = $db->prepare('SELECT p.*, b.brand_id FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
+        $s->execute([$proposal, $tenant]);
+        $p = $s->fetch();
+        if (!$p) { $db->commit(); return; }
+        [$doc, $hit] = $replace(json_decode($p['document'], true));
+        $resolve = design_media_resolver($db, $tenant, (int)$p['brand_id']);
+        if ($hit) {
+            [$doc, $changes] = design_autofix(studio_document($doc), $resolve);
+            $meta = json_decode($p['meta'], true);
+            $meta['quality'] = design_quality($doc, $resolve);
+            $meta['autofix'] = array_values(array_unique(array_merge($meta['autofix'] ?? [], $changes)));
+            $db->prepare('UPDATE design_proposals SET document=?, meta=?, revision=revision+1 WHERE id=?')->execute([json_encode($doc, JSON_UNESCAPED_UNICODE), json_encode($meta, JSON_UNESCAPED_UNICODE), $proposal]);
+        }
+        if ($p['publication_id']) {
+            $q = $db->prepare('SELECT document FROM studio_documents WHERE publication_id=? AND tenant_id=? FOR UPDATE');
+            $q->execute([$p['publication_id'], $tenant]);
+            if ($cur = $q->fetchColumn()) {
+                [$d2, $hit2] = $replace(json_decode($cur, true));
+                if ($hit2) $db->prepare('UPDATE studio_documents SET document=?, revision=revision+1 WHERE publication_id=? AND tenant_id=?')->execute([json_encode(studio_document($d2)), $p['publication_id'], $tenant]);
+            }
+        }
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+}
+
+function design_proposal_row(PDO $db, int $tenant, int $id): array {
+    $s = $db->prepare('SELECT p.*, b.brand_id, b.brief, b.variation FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id WHERE p.id=? AND p.tenant_id=?');
+    $s->execute([$id, $tenant]);
+    return $s->fetch() ?: throw new InvalidArgumentException('Propuesta no disponible');
+}
+
+/** Caption for the draft: headline, body and CTA in the client's words. */
+function design_caption(array $brief): string {
+    $parts = array_filter([$brief['headline'], $brief['body'], $brief['points'] ? '· '.implode("\n· ", $brief['points']) : '', $brief['cta']]);
+    return mb_substr(implode("\n\n", $parts), 0, 2200);
+}
+
+/** Create (once) the Design Studio draft of a proposal, optionally adapted to another format. Returns publication id. */
+function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null): int {
+    $p = design_proposal_row($db, $tenant, $proposal);
+    $brief = json_decode($p['brief'], true);
+    $doc = json_decode($p['document'], true);
+    if ($format !== null && $format !== $brief['format']) {
+        if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
+        $doc = design_adapt($db, $config, $tenant, $p, $format);
+        $brief['format'] = $format;
+    } elseif ($p['publication_id']) {
+        return (int)$p['publication_id'];
+    }
+    $pubFormat = $brief['format'] === 'story' ? 'story' : 'feed';
+    $db->beginTransaction();
+    try {
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,'instagram',?,'draft')")->execute([$tenant, $p['brand_id'], design_caption($brief), $pubFormat]);
+        $pub = (int)$db->lastInsertId();
+        $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
+        if ($format === null || $format === json_decode($p['brief'], true)['format']) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+    audit($db, $user, $tenant, 'design.choose', 'publication:'.$pub, ['proposal' => $proposal, 'format' => $brief['format']]);
+    return $pub;
+}
+
+/** Rebuild the same concept, palette and pictures for another format (re-composed, never stretched). */
+function design_adapt(PDO $db, array $config, int $tenant, array $p, string $format): array {
+    $brief = json_decode($p['brief'], true);
+    $brief['format'] = $format;
+    if ($format === 'carousel' && !$brief['points'] && $brief['body'] === '') $brief['body'] = $brief['headline'];
+    $brief = cd_brief($brief);
+    $meta = json_decode($p['meta'], true);
+    $row = design_brand_row($db, $tenant, (int)$p['brand_id']);
+    $kit = brand_kit($db, $tenant, (int)$p['brand_id']);
+    $images = [];
+    foreach (json_decode($p['document'], true)['pages'][0]['layers'] as $l) if ($l['type'] === 'image' && str_starts_with($l['name'], 'image:')) $images[substr($l['name'], 6)] = ['mode' => 'resource', 'resource' => $l['resource']];
+    $c = ['frame' => cd_frame($format), 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'handle' => (string)($kit['handle'] ?? ''),
+        'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$p['variation'], 'fonts' => $meta['fonts'], 'pal' => $meta['palette']];
+    $pages = [];
+    $copies = cd_pages_copy($brief);
+    foreach ($copies as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($p['concept'], $c, $i, count($copies)); }
+    [$doc] = design_autofix(studio_document(['format' => cd_frame($format)['format'], 'pages' => $pages]), design_media_resolver($db, $tenant, (int)$p['brand_id']));
+    // A picture not generated yet stays a placeholder: generation for the new crop is requested explicitly by the user.
+    return $doc;
+}
+
+/** Store image bytes as a publication asset (same storage as uploads). */
+function design_attach_bytes(PDO $db, int $tenant, int $publication, array $files): array {
+    $root = asset_root();
+    if (!is_dir($root) && !mkdir($root, 0700, true)) throw new RuntimeException('Almacenamiento no disponible');
+    $written = []; $ids = [];
+    $db->beginTransaction();
+    try {
+        $s = $db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND status='draft' FOR UPDATE");
+        $s->execute([$publication, $tenant]);
+        if (!$s->fetchColumn()) throw new InvalidArgumentException('Solo se pueden preparar borradores propios');
+        // Re-export replaces the previous export, so the draft never mixes versions.
+        $old = $db->prepare('SELECT id,filename FROM publication_assets WHERE publication_id=? AND tenant_id=?');
+        $old->execute([$publication, $tenant]);
+        $previous = $old->fetchAll();
+        $db->prepare('DELETE FROM publication_assets WHERE publication_id=? AND tenant_id=?')->execute([$publication, $tenant]);
+        foreach ($files as $i => $bytes) {
+            asset_require_space(strlen($bytes));
+            $name = bin2hex(random_bytes(24));
+            if (file_put_contents($root.'/'.$name, $bytes) !== strlen($bytes)) throw new RuntimeException('Escritura incompleta');
+            $written[] = $root.'/'.$name;
+            $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$publication, $tenant, $name, 'image/jpeg', strlen($bytes), $i + 1]);
+            $ids[] = (int)$db->lastInsertId();
+        }
+        $db->commit();
+        foreach ($previous as $p) if (preg_match('/^[a-f0-9]{48}$/D', $p['filename'])) @unlink($root.'/'.$p['filename']);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        foreach ($written as $f) @unlink($f);
+        throw $e;
+    }
+    return $ids;
+}
+
+/**
+ * Render every page on the server (JPEG, exact Instagram size, sRGB) and attach
+ * them to the draft in order. Refuses when the review finds blocking errors,
+ * unless $force (the user saw the issues and decided to continue).
+ */
+function design_publication_export(PDO $db, int $tenant, int $user, int $publication, bool $force = false): array {
+    $s = $db->prepare("SELECT p.brand_id, d.document FROM publications p JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='draft'");
+    $s->execute([$publication, $tenant]);
+    $row = $s->fetch() ?: throw new InvalidArgumentException('Borrador sin diseño');
+    $doc = studio_document(json_decode($row['document'], true));
+    $resolve = design_media_resolver($db, $tenant, (int)$row['brand_id']);
+    $q = design_quality($doc, $resolve);
+    $pending = array_filter($q['issues'], fn($i) => $i['code'] === 'pending_image');
+    if ($pending) throw new InvalidArgumentException('Hay imágenes pendientes de generar: espera a que terminen o sustitúyelas en el editor.');
+    if ($q['errors'] && !$force) throw new DomainException(json_encode($q, JSON_UNESCAPED_UNICODE));
+    $r = new DesignRenderer($resolve);
+    $files = [];
+    foreach ($doc['pages'] as $i => $_) { $im = $r->page($doc, $i, null, 2); $files[] = $r->encode($im, 'jpeg', 92); imagedestroy($im); }
+    $ids = design_attach_bytes($db, $tenant, $publication, $files);
+    audit($db, $user, $tenant, 'design.export', 'publication:'.$publication, ['pages' => count($files), 'score' => $q['score'], 'forced' => $force && $q['errors'] > 0]);
+    return ['assets' => $ids, 'quality' => $q];
+}
+
+/** Instagram readiness checklist of a draft (what the official API will accept). */
+function design_instagram_ready(PDO $db, int $tenant, int $publication): array {
+    $s = $db->prepare('SELECT format, caption FROM publications WHERE id=? AND tenant_id=?');
+    $s->execute([$publication, $tenant]);
+    $p = $s->fetch() ?: throw new InvalidArgumentException('Publicación no disponible');
+    $a = $db->prepare('SELECT filename, mime, bytes FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position');
+    $a->execute([$publication, $tenant]);
+    $assets = $a->fetchAll();
+    $checks = [];
+    $checks[] = ['ok' => count($assets) >= 1 && count($assets) <= ($p['format'] === 'story' ? 1 : 10), 'label' => count($assets).' imagen(es) adjunta(s)'.($p['format'] === 'story' ? ' (story: 1)' : ' (feed/carrusel: 1–10)')];
+    $dimsOk = true; $sizeOk = true;
+    foreach ($assets as $x) {
+        $d = @getimagesize(asset_root().'/'.$x['filename']);
+        $ratio = $d ? $d[0] / $d[1] : 0;
+        if (!$d || $x['mime'] !== 'image/jpeg' || $d[0] < 320 || $d[0] > 1440 || ($p['format'] === 'story' ? abs($ratio - 9 / 16) > 0.01 : ($ratio < 0.8 - 0.005 || $ratio > 1.91))) $dimsOk = false;
+        if ($x['bytes'] > 8 * 1024 * 1024) $sizeOk = false;
+    }
+    $checks[] = ['ok' => $dimsOk && $assets, 'label' => 'JPEG con proporción admitida por Instagram ('.($p['format'] === 'story' ? '9:16' : '4:5 a 1,91:1').')'];
+    $checks[] = ['ok' => $sizeOk, 'label' => 'Cada imagen ocupa menos de 8 MB'];
+    $tags = preg_match_all('/#[\p{L}\p{N}_]+/u', (string)$p['caption']);
+    $checks[] = ['ok' => mb_strlen((string)$p['caption']) <= 2200 && $tags <= 30, 'label' => 'Texto de hasta 2.200 caracteres y 30 hashtags'];
+    return ['ready' => !in_array(false, array_column($checks, 'ok'), true), 'checks' => $checks];
+}

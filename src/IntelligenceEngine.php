@@ -1,0 +1,222 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/SpendGuard.php';
+require_once __DIR__.'/ComputeSafety.php';
+
+/**
+ * Intelligence Engine: picks the best authorized model for each task, falls
+ * back across providers, caches results per tenant, opens a circuit breaker on
+ * failing models and traces every attempt. Spending always goes through
+ * CostEngine::reserve() before the HTTP request is sent.
+ *
+ * API keys live only in config.php: provider_keys[provider] (or legacy ai_routes).
+ */
+final class IntelligenceEngine {
+    public const CLASS_RANK = ['self_hosted' => 0, 'free_quota' => 1, 'infra' => 2, 'paid' => 3, 'unknown' => 4];
+    private const BREAKER_THRESHOLD = 3;
+    private const BREAKER_SECONDS = 300;
+    private const MAX_CANDIDATES = 4;
+    private const CACHE_TTL_DAYS = 30;
+
+    /** @var callable */
+    private $transport;
+    /** @var callable|null legacy monthly call quota */
+    private $callQuota;
+
+    public function __construct(private PDO $db, private CostEngine $cost, private array $config, ?callable $transport = null, ?callable $callQuota = null) {
+        $this->transport = $transport ?? [self::class, 'httpTransport'];
+        $this->callQuota = $callQuota;
+    }
+
+    public function keyFor(string $provider, string $model): string {
+        $keys = $this->config['provider_keys'] ?? [];
+        if (!empty($keys[$provider]) && is_string($keys[$provider])) return $keys[$provider];
+        foreach ($this->config['ai_routes'] ?? [] as $r) {
+            if (($r['ai_provider'] ?? '') === $provider && ($r['model'] ?? '') === $model && !empty($r['api_key'])) return (string)$r['api_key'];
+        }
+        if (($this->config['ai_provider'] ?? '') === $provider && ($this->config['model'] ?? '') === $model) return (string)($this->config['api_key'] ?? '');
+        if ($provider === 'ollama') return 'local';
+        return '';
+    }
+
+    /** Enabled, permitted, healthy models for the stage, best first. */
+    public function candidates(int $tenant, string $stage, string $language = ''): array {
+        $s = $this->db->prepare('SELECT m.*, h.open_until FROM ai_models m
+            LEFT JOIN provider_health h ON h.model_id=m.id
+            LEFT JOIN ai_model_access a ON a.model_id=m.id AND a.tenant_id=?
+            WHERE m.enabled=1 AND m.kind=\'llm\' AND (a.allowed IS NULL OR a.allowed=1)');
+        $s->execute([$tenant]);
+        $now = gmdate('Y-m-d H:i:s');
+        $out = [];
+        foreach ($s->fetchAll() as $m) {
+            if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
+            $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
+            if ($stages && !in_array($stage, $stages, true)) continue;
+            if ($m['open_until'] !== null && $m['open_until'] > $now) continue;
+            if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota' && !str_ends_with($m['model'], ':free') && $m['model'] !== 'openrouter/free') continue;
+            // A "free" route can still bill if the account has a card: the operator must attest the protection.
+            if (studio_free_only($this->config) && !studio_free_model_allowed($m, $this->config)) continue;
+            if (!spend_free_quota_allowed($m)) continue;
+            if ($this->keyFor($m['provider'], $m['model']) === '') continue;
+            $langs = $m['languages'] ? json_decode($m['languages'], true) : [];
+            $m['language_match'] = !$language || !$langs || in_array(strtolower(substr($language, 0, 2)), $langs, true);
+            $out[] = $m;
+        }
+        $rank = fn($m) => [self::CLASS_RANK[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
+        usort($out, fn($a, $b) => $rank($a) <=> $rank($b));
+        return array_slice($out, 0, self::MAX_CANDIDATES);
+    }
+
+    /**
+     * @param string $taskRef stable identifier of the work item (idempotency + authorizations)
+     * @throws AuthorizationRequired when the only viable routes need a cost decision
+     */
+    public function run(int $tenant, string $stage, array $context, string $taskRef, string $system, callable $validate, int $maxTokens = 2000): array {
+        $language = (string)($context['language'] ?? '');
+        $userContent = json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        $cacheKey = hash('sha256', $tenant.'|'.($this->config['ai_execution_policy'] ?? 'auto').'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent);
+        if (empty($context['no_cache']) && ($hit = $this->cacheGet($cacheKey)) !== null) {
+            $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
+            return $validate($hit);
+        }
+        $pendingAuth = null; $reasons = [];
+        foreach ($this->candidates($tenant, $stage, $language) as $m) {
+            $estimate = CostEngine::estimate($m, strlen($system) + strlen($userContent), $maxTokens);
+            $attemptKey = $taskRef.'|'.$m['id'].'|'.substr($cacheKey, 0, 16);
+            // Billable routes need the operator's grant first (so a client approval is never
+            // consumed by a request the platform cannot pay). Prompt tokens are bounded by bytes
+            // (byte-level tokenizers emit at most one token per byte) and output by max_tokens.
+            $ticket = null;
+            $guard = new SpendGuard($this->db);
+            if (($estimate ?? 0) > 0) {
+                try {
+                    $quote = spend_llm_quote($m, strlen($system) + strlen($userContent) + 64, $maxTokens, (string)($this->config['billing_currency'] ?? studio_setting('billing_currency', 'USD')));
+                    $ticket = $guard->beginWithQuote($tenant, 'platform', $quote, 'llm:'.$attemptKey.'|'.bin2hex(random_bytes(4)));
+                    compute_require_external_authorization((string)$m['provider'], $this->db, $ticket);
+                } catch (SpendBlocked | SpendQuoteUnavailable | SpendDoNotResubmit $e) {
+                    $reasons[] = 'spend_not_authorized';
+                    $this->trace($tenant, $taskRef, $stage, $m, 'blocked', null, null, null, 0, false, 'spend_not_authorized');
+                    continue;
+                }
+            }
+            try {
+                $reservation = $this->cost->reserve($tenant, $m, $estimate, $taskRef, $attemptKey.'|'.bin2hex(random_bytes(4)));
+            } catch (AuthorizationRequired $e) { if ($ticket) $guard->markRejected($ticket, 'Pendiente del cliente'); $pendingAuth ??= $e; $reasons[] = 'authorization'; $this->trace($tenant, $taskRef, $stage, $m, 'needs_auth', null, null, null, 0, false, 'authorization'); continue; }
+            catch (CostUnknown | BudgetExceeded | FreeQuotaExhausted $e) { if ($ticket) $guard->markRejected($ticket, 'Presupuesto'); $reasons[] = $e::class; $this->trace($tenant, $taskRef, $stage, $m, 'blocked', null, null, null, 0, false, (new ReflectionClass($e))->getShortName()); continue; }
+            try {
+                if ($this->callQuota) ($this->callQuota)();
+            } catch (Throwable $e) {
+                $this->cost->release($reservation['id']);
+                if ($ticket) (new SpendGuard($this->db))->markRejected($ticket, 'Cuota local');
+                throw $e;
+            }
+
+            $payload = ['model' => $m['model'], 'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user', 'content' => $userContent],
+            ], 'max_tokens' => $maxTokens];
+            if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota') $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0]];
+
+            $attempts = 0;
+            while (true) {
+                $attempts++;
+                $started = hrtime(true);
+                try {
+                    $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
+                    $resp = ($this->transport)($endpoint, $payload);
+                    $latency = (int)((hrtime(true) - $started) / 1e6);
+                    $status = (int)($resp['status'] ?? 0);
+                    if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
+                    $body = $resp['body'] ?? [];
+                    $raw = trim((string)($body['choices'][0]['message']['content'] ?? ''));
+                    $raw = (string)preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw);
+                    $out = json_decode($raw, true);
+                    if (!is_array($out)) throw new ProviderError('invalid_output', 200);
+                    $out = $validate($out);
+                    $tin = isset($body['usage']['prompt_tokens']) ? (int)$body['usage']['prompt_tokens'] : null;
+                    $tout = isset($body['usage']['completion_tokens']) ? (int)$body['usage']['completion_tokens'] : null;
+                    $actual = ($tin !== null && $tout !== null) ? CostEngine::price($m, $tin, $tout) : null;
+                    $this->cost->settle($reservation['id'], $actual);
+                    if ($ticket) { $g = new SpendGuard($this->db); $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, $actual); }
+                    $this->health((int)$m['id'], null);
+                    $this->trace($tenant, $taskRef, $stage, $m, 'ok', $latency, $tin, $tout, $actual ?? $reservation['estimated'], false, null);
+                    if (empty($context['no_cache'])) $this->cachePut($cacheKey, $tenant, $stage, $out);
+                    return $out;
+                } catch (Throwable $e) {
+                    $latency = (int)((hrtime(true) - $started) / 1e6);
+                    $class = $e instanceof ProviderError ? $e->kind : ($e instanceof RuntimeException ? 'invalid_output' : 'error');
+                    $retryable = $e instanceof ProviderError && in_array($e->kind, ['unavailable'], true) && $attempts < 2 && $reservation['estimated'] === 0;
+                    if ($retryable && $this->callQuota) { $retryable = false; }
+                    if ($retryable) { usleep($e->kind === 'rate_limited' ? 1_500_000 : 400_000); continue; }
+                    // A request that reached the provider may still be billed: settle at estimate for paid routes, release free ones.
+                    if ($reservation['estimated'] > 0) $this->cost->settle($reservation['id'], null);
+                    else $this->cost->release($reservation['id']);
+                    if ($ticket) {
+                        $g = new SpendGuard($this->db);
+                        if ($e instanceof ProviderError && in_array($e->kind, ['rejected', 'rate_limited'], true)) $g->markRejected($ticket, 'HTTP '.$e->status);
+                        elseif ($e instanceof ProviderError && $e->kind === 'unavailable') $g->markUncertain($ticket->id, 'LLM '.$e->kind.' HTTP '.$e->status);
+                        else { $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, null); }
+                    }
+                    if ($class !== 'invalid_output') $this->health((int)$m['id'], $class);
+                    $this->trace($tenant, $taskRef, $stage, $m, 'failed', $latency, null, null, 0, false, $class);
+                    $reasons[] = $class;
+                    break;
+                }
+            }
+        }
+        if ($pendingAuth) throw $pendingAuth;
+        throw new RuntimeException('Ningún proveedor autorizado devolvió un resultado válido ('.($reasons ? implode(', ', array_unique($reasons)) : 'sin modelos habilitados para esta tarea').')');
+    }
+
+    private function cacheGet(string $key): ?array {
+        $s = $this->db->prepare('SELECT response FROM ai_cache WHERE cache_key=? AND expires_at > UTC_TIMESTAMP()');
+        $s->execute([$key]);
+        $r = $s->fetchColumn();
+        if ($r === false) return null;
+        $this->db->prepare('UPDATE ai_cache SET hits=hits+1 WHERE cache_key=?')->execute([$key]);
+        return json_decode((string)$r, true);
+    }
+
+    private function cachePut(string $key, int $tenant, string $stage, array $out): void {
+        $this->db->prepare('INSERT INTO ai_cache(cache_key,tenant_id,stage,response,expires_at) VALUES(?,?,?,?,UTC_TIMESTAMP() + INTERVAL '.self::CACHE_TTL_DAYS.' DAY)
+            ON DUPLICATE KEY UPDATE response=VALUES(response),expires_at=VALUES(expires_at)')->execute([$key, $tenant, $stage, json_encode($out, JSON_THROW_ON_ERROR)]);
+    }
+
+    private function health(int $modelId, ?string $error): void {
+        if ($error === null) { $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures) VALUES(?,0) ON DUPLICATE KEY UPDATE consecutive_failures=0,open_until=NULL')->execute([$modelId]); return; }
+        $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures,last_error) VALUES(?,1,?)
+            ON DUPLICATE KEY UPDATE consecutive_failures=consecutive_failures+1,last_error=VALUES(last_error),
+            open_until=IF(consecutive_failures >= ?, UTC_TIMESTAMP() + INTERVAL ? SECOND, open_until)')
+            ->execute([$modelId, $error, self::BREAKER_THRESHOLD, self::BREAKER_SECONDS]);
+    }
+
+    private function trace(int $tenant, string $ref, string $stage, ?array $m, string $status, ?int $latency, ?int $tin, ?int $tout, int $cost, bool $cache, ?string $error): void {
+        $this->db->prepare('INSERT INTO ai_calls(tenant_id,task_ref,stage,model_id,provider,model,cost_class,status,latency_ms,tokens_in,tokens_out,cost_micros,cache_hit,error_class) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$tenant, substr($ref, 0, 120), $stage, $m['id'] ?? null, $m['provider'] ?? '', $m['model'] ?? '', $m['cost_class'] ?? '', $status, $latency, $tin, $tout, $cost, $cache ? 1 : 0, $error]);
+    }
+
+    /** @return array{status:int,body:array} */
+    public static function httpTransport(array $p, array $payload): array {
+        $ch = curl_init($p['url']);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$p['key']],
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 45,
+            CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP]);
+        $raw = curl_exec($ch);
+        $status = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        $body = is_string($raw) ? json_decode($raw, true) : null;
+        return ['status' => $status, 'body' => is_array($body) ? $body : []];
+    }
+}
+
+final class ProviderError extends RuntimeException {
+    public function __construct(public readonly string $kind, public readonly int $status) { parent::__construct('Provider error: '.$kind); }
+}
+
+/** Builds the engine for a tenant from config, wiring the legacy monthly call quota. */
+function intelligence_engine(PDO $db, int $tenant, array $config): IntelligenceEngine {
+    $config = config_with_service_keys($db, $config);
+    return new IntelligenceEngine($db, new CostEngine($db), $config, null,
+        ($config['monthly_api_calls'] ?? 0) > 0 ? fn() => reserve_call($db, $tenant, $config) : null);
+}
