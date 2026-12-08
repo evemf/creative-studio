@@ -15,7 +15,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Sesión caducada');
         $engine = (string)($_POST['engine'] ?? '');
-        if (($_POST['action'] ?? '') === 'save') { image_engine_save($db, $engine, $_POST, $uid); $msg = 'Configuración guardada.'; }
+        if (($_POST['action'] ?? '') === 'save') {
+            $cat = image_engine_catalog()[$engine] ?? throw new InvalidArgumentException('Motor desconocido');
+            $secret = trim((string)($_POST['secret'] ?? ''));
+            if ($secret !== '' && strlen($secret) < 20) throw new InvalidArgumentException('Clave demasiado corta');
+            if ($secret !== '') service_store_key($db, $config, $cat['secret'], $secret, $uid);
+            image_engine_save($db, $engine, $_POST, $uid);
+            $msg = 'Configuración guardada.';
+        }
         if (($_POST['action'] ?? '') === 'secret') { service_store_key($db, $config, image_engine_catalog()[$engine]['secret'] ?? '', (string)$_POST['secret'], $uid); $msg = 'Credencial guardada y cifrada.'; }
         if (($_POST['action'] ?? '') === 'test') { $r = image_engine_test($db, $config, $engine); $msg = $r['ok'] ? 'Prueba real superada: '.$r['detail'] : ''; $err = $r['ok'] ? '' : 'Prueba fallida: '.$r['detail']; }
     } catch (Throwable $e) { $err = $e instanceof InvalidArgumentException || $e instanceof RuntimeException ? $e->getMessage() : 'No se pudo guardar'; }
@@ -57,28 +64,26 @@ $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE crea
 <body><main class="gx">
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1>Motores de imagen</h1>
-<p>Los motores facturables requieren autorización de coste (90 días).</p></header>
+<p>Administración · Imágenes</p></header>
 <?php if ($msg): ?><p class="gx-engine on" role="status"><?= h($msg) ?></p><?php endif; ?><?php if ($err): ?><p class="gx-alert" role="alert"><?= h($err) ?></p><?php endif; ?>
-<section class="gx-gallery">
+<section class="gx-recent">
 <?php foreach (image_engine_catalog() as $id => $cat): $st = image_engine_state($db, $id); $block = image_engine_blocker($db, $config, $id); ?>
-<article class="gx-card"><div class="gx-body">
+<article class="gx-recent"><div class="gx-body">
 <p class="gx-tag"><?= $block === null ? 'Disponible' : 'Bloqueado' ?></p><h3><?= h($cat['label']) ?></h3>
 <?php if ($block !== null): ?><p class="gx-warn"><?= h($block) ?></p><?php endif; ?>
-<ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
+<details><summary>Modelos, licencias y consumo</summary><ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
 <li><?= h($cat['privacy']) ?></li>
 <?php if ($id !== 'local'): $u = $usage[$id] ?? ['units' => 0, 'requests' => 0]; ?><li>Hoy: <?= (int)$u['units'] ?> <?= h($cat['unit']) ?> en <?= (int)$u['requests'] ?> peticiones (tope <?= (int)($st['settings']['daily_cap'] ?? 0) ?>).</li><?php endif; ?>
-<?php if ($st['last_test']): ?><li>Última prueba real: <?= $st['last_test']['ok'] ? 'superada' : 'fallida' ?> · <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></li><?php endif; ?></ul>
+<?php if ($st['last_test']): ?><li>Última prueba real: <?= $st['last_test']['ok'] ? 'superada' : 'fallida' ?> · <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></li><?php endif; ?></ul></details>
 <?php if (!empty($_SESSION['engine_sample'][$id])): ?><img src="<?= h($_SESSION['engine_sample'][$id]) ?>" alt="Resultado de la prueba" width="180"><?php endif; ?>
 <?php if ($id !== 'local'): ?>
 <form method="post" class="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><input type="hidden" name="action" value="save">
-<?php if ($id === 'cloudflare'): ?><label>ID de cuenta de Cloudflare<input name="account_id" value="<?= h($st['settings']['account_id'] ?? '') ?>" pattern="[a-f0-9]{32}"></label><label>Tope diario de neuronas (máx. 10.000 gratuitas)<input name="daily_cap" type="number" min="100" max="10000" value="<?= (int)($st['settings']['daily_cap'] ?? 9000) ?>"></label>
-<?php else: ?><label>URL del worker<input name="url" value="<?= h($st['settings']['url'] ?? '') ?>" placeholder="https://tu-usuario-eveliax-image.hf.space"></label><label>Peticiones diarias máximas<input name="daily_cap" type="number" min="10" max="5000" value="<?= (int)($st['settings']['daily_cap'] ?? 500) ?>"></label><?php endif; ?>
+<?php if ($id === 'cloudflare'): ?><label>ID de cuenta de Cloudflare<input name="account_id" value="<?= h($st['settings']['account_id'] ?? '') ?>" pattern="[a-f0-9]{32}"></label><details><summary>Cuota y autorización</summary><label>Tope diario de neuronas (máx. 10.000 gratuitas)<input name="daily_cap" type="number" min="100" max="10000" value="<?= (int)($st['settings']['daily_cap'] ?? 9000) ?>"></label>
+<?php else: ?><label>URL del worker<input name="url" value="<?= h($st['settings']['url'] ?? '') ?>" placeholder="https://tu-usuario-eveliax-image.hf.space"></label><details><summary>Cuota y autorización</summary><label>Peticiones diarias máximas<input name="daily_cap" type="number" min="10" max="5000" value="<?= (int)($st['settings']['daily_cap'] ?? 500) ?>"></label><?php endif; ?>
 <label>Declaración de coste autorizado<select name="attestation"><option value="">Sin declarar (bloqueado)</option><?php foreach ($cat['attestations'] as $a): ?><option value="<?= $a ?>" <?= $st['attestation'] === $a ? 'selected' : '' ?>><?= h(IMAGE_ENGINE_ATTESTATIONS[$a]) ?></option><?php endforeach; ?></select></label>
 <label>Evidencia comprobada<input name="evidence" value="<?= h($st['evidence']) ?>" placeholder="Qué has comprobado, dónde y cuándo"></label>
-<label class="gx-force"><input type="checkbox" name="enabled" value="1" <?= $st['enabled'] ? 'checked' : '' ?>> Activado</label>
-<button class="gx-btn">Guardar</button></form>
-<form method="post" class="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><input type="hidden" name="action" value="secret">
-<label><?= $id === 'cloudflare' ? 'Token de API (Workers AI)' : 'Token del worker' ?><input name="secret" type="password" autocomplete="off" minlength="20" required></label><button class="gx-btn ghost">Guardar credencial</button></form>
+</details><label class="gx-force"><input type="checkbox" name="enabled" value="1" <?= $st['enabled'] ? 'checked' : '' ?>> Activado</label>
+<label><?= $id === 'cloudflare' ? 'Token de API (Workers AI)' : 'Token del worker' ?><input name="secret" type="password" autocomplete="new-password" minlength="20" placeholder="Solo para añadir o cambiar la clave"></label><button class="gx-btn">Guardar conexión</button></form>
 <?php endif; ?>
 <form method="post" class="gx-actions"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><button class="gx-btn" name="action" value="test">Ejecutar prueba real</button></form>
 </div></article>
