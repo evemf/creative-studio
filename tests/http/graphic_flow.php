@@ -30,7 +30,7 @@ $briefId = (int)$m[1];
 $r = $a->get('graphic-create.php?brief='.$briefId);
 check(substr_count($r['body'], 'class="gx-card"') === 3, 'three proposal cards');
 check(str_contains($r['body'], 'Desayuno &lt;b&gt;completo&lt;/b&gt;') && !str_contains($r['body'], '<b>completo</b>'), 'copy escaped');
-check(str_contains($r['body'], 'Por qué funciona'), 'rationale shown');
+check(str_contains($r['body'], 'Revisión de diseño'), 'rationale shown');
 preg_match_all('/data-proposal="(\d+)"/', $r['body'], $pm);
 $pids = array_map('intval', $pm[1]);
 $img = $a->get('graphic-preview.php?proposal='.$pids[0].'&page=0');
