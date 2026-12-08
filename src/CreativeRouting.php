@@ -2,10 +2,11 @@
 declare(strict_types=1);
 /** Select only authorized routes; never downgrade a reference request to text-only. */
 function creative_route_select(array $routes,string $kind,bool $reference,string $profile='balanced'): string {
- if(!in_array($kind,['image','video'],true)||!in_array($profile,['economy','balanced','quality'],true))throw new InvalidArgumentException('Perfil creativo inválido');
+ if(!in_array($kind,['image','video','text','speech','music','sound','avatar','presentation','transcription'],true)||!in_array($profile,['economy','balanced','quality'],true))throw new InvalidArgumentException('Perfil creativo inválido');
  $eligible=[];
  foreach($routes as $id=>$r){
   if(($r['kind']??null)!==$kind||($r['reference']??false)!==$reference)continue;
+  if(($r['authorized']??true)!==true||($r['available']??true)!==true)continue;
   $quality=max(0,min(100,(int)($r['quality']??50)));$speed=max(0,min(100,(int)($r['speed']??50)));
   $eligible[$id]=match($profile){'economy'=>2*$speed+$quality,'quality'=>3*$quality+$speed,default=>2*$quality+$speed};
  }
