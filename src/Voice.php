@@ -71,6 +71,7 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
         $s->execute([(int)($p['profile'] ?? 0), $tenant, $brand]);
         $row = $s->fetch();
         if (!$row) throw new InvalidArgumentException('Perfil de voz no disponible o revocado');
+        if ($row['language'] !== $lang) throw new InvalidArgumentException('El idioma debe coincidir con el perfil autorizado.');
         $profile = (int)$row['id'];
         if (!in_array($lang, CHATTERBOX_LANGS, true)) throw new InvalidArgumentException('Idioma no disponible para voz clonada');
     }
@@ -132,8 +133,8 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
     $input = ['engine' => $j['engine'], 'text' => $j['text'], 'language' => $j['language'], 'speed' => (float)$j['speed'], 'format' => 'mp3'];
     if ($j['engine'] === 'kokoro') $input['voice'] = $j['voice'];
     else {
-        $s = $db->prepare("SELECT s.filename FROM voice_profiles p JOIN voice_samples s ON s.id=p.sample_id AND s.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='active'");
-        $s->execute([$j['profile_id'], $j['tenant_id']]);
+        $s = $db->prepare("SELECT s.filename FROM voice_profiles p JOIN voice_samples s ON s.id=p.sample_id AND s.tenant_id=p.tenant_id AND s.brand_id=p.brand_id WHERE p.id=? AND p.tenant_id=? AND p.brand_id=? AND p.language=? AND p.status='active'");
+        $s->execute([$j['profile_id'], $j['tenant_id'], $j['brand_id'], $j['language']]);
         $file = $s->fetchColumn();
         if (!$file || !preg_match('/^[a-f0-9]{48}$/D', $file) || !is_file($path = voice_root().'/'.$file)) { voice_fail($db, (int)$j['id'], 'La muestra autorizada no está disponible o el perfil fue revocado'); return; }
         $input['reference_audio_b64'] = base64_encode((string)file_get_contents($path));
