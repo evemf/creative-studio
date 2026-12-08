@@ -1,16 +1,27 @@
 name: Creative stability
 on:
   push:
-    branches: [feature/open-creative-studio]
+    branches: [develop, main, production, 'feature/**']
   pull_request:
 permissions:
   contents: read
 jobs:
   offline:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: JavaScript syntax
+        run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
+      - name: Compose configuration
+        env:
+          STUDIO_DB_PASSWORD: ci-placeholder
+          STUDIO_DB_ROOT_PASSWORD: ci-placeholder
+          STUDIO_MEDIA_SIGNING_KEY: ci-placeholder
+          STUDIO_OAUTH_ENCRYPTION_KEY: ci-placeholder
+          STUDIO_BILLING_WEBHOOK_SECRET: ci-placeholder
+          STUDIO_PUBLIC_URL: http://localhost:8095
+        run: docker compose -f compose.coolify.yml config --quiet
       - name: PHP syntax
         run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Creative brief regression
