@@ -123,7 +123,7 @@ $fake = function (string $method, string $url, array $headers, mixed $body) use 
 };
 $cfgCf = array_replace($config, ['image_engine_secrets' => ['cloudflare' => str_repeat('k', 40)]]);
 image_engine_save($db, 'cloudflare', ['account_id' => str_repeat('a', 32), 'daily_cap' => 2000, 'enabled' => 1], $ua);
-check(str_contains((string)image_engine_blocker($db, $cfgCf, 'cloudflare'), 'coste cero'), 'enabled but unattested stays blocked');
+check(str_contains((string)image_engine_blocker($db, $cfgCf, 'cloudflare'), 'Sin declaración de coste autorizado'), 'enabled but unattested stays blocked');
 expect(InvalidArgumentException::class, fn() => image_engine_save($db, 'cloudflare', ['account_id' => str_repeat('a', 32), 'attestation' => 'provider_hard_limit', 'evidence' => 'x', 'enabled' => 1], $ua), 'attestation needs evidence');
 expect(InvalidArgumentException::class, fn() => image_engine_save($db, 'cloudflare', ['account_id' => str_repeat('a', 32), 'daily_cap' => 50000, 'attestation' => 'provider_hard_limit', 'evidence' => 'Panel: plan Workers Free', 'enabled' => 1], $ua), 'cap above free allocation refused');
 image_engine_save($db, 'cloudflare', ['account_id' => str_repeat('a', 32), 'daily_cap' => 2000, 'attestation' => 'provider_hard_limit', 'evidence' => 'Panel: plan Workers Free, sin método de pago', 'enabled' => 1], $ua);
