@@ -23,3 +23,6 @@ jobs:
         run: |
           bash -n bin/start-local.sh
           bash -n bin/dev-worker.sh
+
+      - name: Content series regression
+        run: php tests/content_series_regression.php
