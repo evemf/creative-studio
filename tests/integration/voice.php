@@ -135,8 +135,8 @@ $j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'e
 voice_work($db, $config, null, $http); voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error,cost_micros FROM voice_jobs WHERE id=$j5")->fetch();
 check($row['status'] === 'failed' && str_contains($row['error'], 'CUDA OOM') && (int)$row['cost_micros'] === 600, 'failure billed 3 s and explained');
-voice_job_retry($db, $t1, $j5);
-check($db->query("SELECT status FROM voice_jobs WHERE id=$j5")->fetchColumn() === 'queued', 'retry requeues');
+expect(InvalidArgumentException::class, fn() => voice_job_retry($db, $t1, $j5), 'billed remote job cannot be retried');
+$j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 
 // Wrong RunPod key → job fails with a clear message, reservation released.
 service_store_key($db, $config, 'runpod', 'wrong_key_xxx', 1);
