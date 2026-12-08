@@ -211,7 +211,8 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
     $age = (int)($j['age'] ?? 0);
     if ($state === 'COMPLETED') {
         $out = $body['output'] ?? [];
-        $audio = is_array($out) ? base64_decode((string)($out['audio_b64'] ?? ''), true) : false;
+        $encoded = is_array($out) ? ($out['audio_b64'] ?? null) : null;
+        $audio = is_string($encoded) && strlen($encoded) <= 69905068 ? base64_decode($encoded, true) : false;
         $mime = $audio ? voice_sniff($audio) : null;
         if (!$audio || !$mime || strlen($audio) > 50 * 1024 * 1024) {
             voice_settle($db, $j, $actual);
@@ -220,7 +221,9 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
         }
         if (!is_dir($dir = voice_root().'/generated') && !mkdir($dir, 0700, true)) throw new RuntimeException('No se puede crear el directorio de audio');
         $file = bin2hex(random_bytes(24));
-        if (file_put_contents($dir.'/'.$file, $audio, LOCK_EX) === false) throw new RuntimeException('No se pudo guardar el audio');
+        $target = $dir.'/'.$file;
+        if (file_put_contents($target, $audio, LOCK_EX) !== strlen($audio)) { @unlink($target); throw new RuntimeException('No se pudo guardar el audio completo'); }
+        if (!chmod($target, 0600)) { @unlink($target); throw new RuntimeException('No se pudo proteger el audio'); }
         voice_settle($db, $j, $actual);
         $db->prepare("UPDATE voice_jobs SET status='done',output_file=?,output_mime=?,output_bytes=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")
             ->execute([$file, $mime, strlen($audio), $actual ?? (int)$j['estimated_micros'], $j['id']]);
@@ -251,7 +254,7 @@ function voice_sniff(string $b): ?string {
  * Guided recording: short original Catalan sentences covering varied sounds
  * (ny, ll, l·l, x/tx, ix, open/closed vowels, numbers, questions). Each recording
  * is stored with its transcript, building a dataset to train a Catalan voice
- * of the brand's own speaker later (e.g. fine-tuning Matxa-TTS, Apache-2.0).
+ * of the brand's own speaker later (e.g. fine-tuning a Catalan model with verified commercial rights).
  */
 const CATALAN_PROMPTS = [
     'Bon dia, avui us explico una idea senzilla per millorar el vostre negoci.',
