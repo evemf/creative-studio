@@ -2,6 +2,15 @@
 declare(strict_types=1);
 require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/ImageEngine.php';
+/** Generation dimensions, not final export dimensions. */
+function campaign_image_format(string $type):array {
+ $type=strtolower(trim($type));
+ return match($type){
+  'story','stories','reel','reels','tiktok','short','shorts'=>['width'=>576,'height'=>1024,'direction'=>'Vertical 9:16 composition, keep focal subject away from top and bottom interface overlays.'],
+  'carousel','carrusel'=>['width'=>768,'height'=>768,'direction'=>'Square composition, consistent editorial framing and space for typography.'],
+  default=>['width'=>768,'height'=>960,'direction'=>'Portrait 4:5 editorial composition, clear focal point and space for typography.'],
+ };
+}
 /** Explicit global opt-in; existing image engine quotas and route restrictions apply. */
 function campaign_images_tick(PDO $db,array $config):void {
  if(empty($config['campaign_auto_images']))return;
@@ -23,8 +32,9 @@ function campaign_images_tick(PDO $db,array $config):void {
  };
  $subject=trim((string)(($p['visuals'] ?? '') ?: ($p['title'] ?? '')));
  if($subject==='')continue;
- $prompt = mb_substr($style.'. Clear focal point, suitable for social media layout. No lettering, logos or watermarks. '.$subject,0,1800);
- try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>768,'height'=>1024,'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);$budget--;}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
+ $format=campaign_image_format((string)($p['type']??'feed'));
+ $prompt = mb_substr($style.'. '.$format['direction'].' No lettering, logos or watermarks. '.$subject,0,1800);
+ try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);$budget--;}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
  }}
  } while(count($rows)===50 && $budget>0);
 }
