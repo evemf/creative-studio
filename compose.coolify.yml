@@ -5,6 +5,7 @@ x-app: &app
   restart: unless-stopped
   environment:
     STUDIO_CONFIG: /app/deployment/runtime/config.coolify.php
+    STUDIO_CAMPAIGN_SETTINGS: /state/.campaign-images.json
     STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
     STUDIO_MEDIA_SIGNING_KEY: ${STUDIO_MEDIA_SIGNING_KEY:?required}
     STUDIO_OAUTH_ENCRYPTION_KEY: ${STUDIO_OAUTH_ENCRYPTION_KEY:?required}
