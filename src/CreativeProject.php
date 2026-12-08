@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/Text.php';
+require_once __DIR__.'/BrandKit.php';
+
+/**
+ * Video project document (reels, stories in video, feed videos).
+ * v2 adds per-scene text styling, motion and transitions plus project-level
+ * aspect, audio and subtitle settings. v1 documents (scenes with
+ * duration/asset/text/visual/color) still validate and gain defaults.
+ */
+const REEL_ASPECTS = ['9:16', '4:5', '1:1', '16:9'];
+const REEL_TEXT_POS = ['top', 'middle', 'bottom'];
+const REEL_TEXT_STYLE = ['subtitle', 'title', 'caption', 'none'];
+const REEL_MOTION = ['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right'];
+const REEL_TRANSITION = ['cut', 'fade', 'slide', 'zoom'];
+const REEL_MAX_SECONDS = 180;
+
+function creative_project(array $input, array $allowed, array $voiceJobs = [], array $audioResources = []): array {
+    $scenes = $input['scenes'] ?? [];
+    if (!is_array($scenes) || !count($scenes) || count($scenes) > 60) throw new InvalidArgumentException('Entre 1 y 60 escenas');
+    $color = static function ($v, string $def): string {
+        $v = (string)($v ?? $def);
+        if (!preg_match('/^#[a-f0-9]{6}$/iD', $v)) throw new InvalidArgumentException('Color no válido');
+        return strtolower($v);
+    };
+    $pick = static fn($v, array $list, string $def): string => in_array($v, $list, true) ? $v : $def;
+    $out = []; $total = 0.0;
+    foreach ($scenes as $s) {
+        if (!is_array($s)) throw new InvalidArgumentException('Escena no válida');
+        $d = $s['duration'] ?? null;
+        if (!is_numeric($d) || (float)$d < 0.5 || (float)$d > 30) throw new InvalidArgumentException('Cada escena dura entre 0,5 y 30 segundos');
+        $d = round((float)$d * 2) / 2; // half-second steps
+        if ($d == floor($d)) $d = (int)$d;
+        $total += $d;
+        if ($total > REEL_MAX_SECONDS) throw new InvalidArgumentException('El vídeo no puede superar '.REEL_MAX_SECONDS.' segundos');
+        $asset = (int)($s['asset'] ?? 0);
+        if ($asset && !in_array($asset, $allowed, true)) throw new InvalidArgumentException('Recurso no disponible');
+        $text = (string)($s['text'] ?? ''); $visual = (string)($s['visual'] ?? '');
+        if (studio_text_length($text) > 2000 || studio_text_length($visual) > 2000) throw new InvalidArgumentException('Texto demasiado largo');
+        $size = (int)($s['textSize'] ?? 0);
+        $out[] = [
+            'speed' => max(0.25,min(4.0,is_numeric($s['speed'] ?? null)?(float)$s['speed']:1.0)),
+            'sourceStart' => max(0,min(3600,is_numeric($s['sourceStart'] ?? null)?(float)$s['sourceStart']:0)),
+            'brightness' => max(50,min(150,(int)($s['brightness']??100))),
+            'contrast' => max(50,min(150,(int)($s['contrast']??100))),
+            'saturation' => max(0,min(200,(int)($s['saturation']??100))),
+            'duration' => $d, 'asset' => $asset, 'text' => $text, 'visual' => $visual,
+            'color' => $color($s['color'] ?? null, '#18252b'),
+            'textColor' => $color($s['textColor'] ?? null, '#ffffff'),
+            'textBg' => $color($s['textBg'] ?? null, '#000000'),
+            'textPos' => $pick($s['textPos'] ?? null, REEL_TEXT_POS, 'bottom'),
+            'textStyle' => $pick($s['textStyle'] ?? null, REEL_TEXT_STYLE, 'subtitle'),
+            'textSize' => $size >= 20 && $size <= 140 ? $size : 0,
+            'font' => isset(STUDIO_FONTS[$s['font'] ?? '']) ? $s['font'] : 'modern',
+            'motion' => $pick($s['motion'] ?? null, REEL_MOTION, 'none'),
+            'transition' => $pick($s['transition'] ?? null, REEL_TRANSITION, 'cut'),
+            'fit' => ($s['fit'] ?? '') === 'contain' ? 'contain' : 'cover',
+        ];
+    }
+    if (isset($input['audio']) && is_array($input['audio'])) {
+        foreach (['voice'=>'narration','music'=>'music'] as $old=>$new) if (!isset($input[$new]) && !empty($input['audio'][$old])) $input[$new]=['source'=>'resource','id'=>(int)$input['audio'][$old]];
+        $input['musicVolume'] ??= $input['audio']['volume'] ?? 0.2;
+    }
+    $audio = static function ($a) use ($voiceJobs, $audioResources): ?array {
+        if (!is_array($a) || !in_array($a['source'] ?? '', ['upload', 'voice', 'resource'], true)) return null;
+        $id = (int)($a['id'] ?? 0);
+        if ($a['source'] === 'voice' && !in_array($id, $voiceJobs, true)) throw new InvalidArgumentException('Narración de Voice Studio no disponible');
+        if ($a['source'] === 'resource' && !in_array($id, $audioResources, true)) throw new InvalidArgumentException('Audio de biblioteca no disponible');
+        return ['source' => $a['source'], 'id' => $id];
+    };
+    $vol = (float)($input['musicVolume'] ?? 0.2);
+    return [
+        'version' => 2,
+        'aspect' => $pick($input['aspect'] ?? null, REEL_ASPECTS, '9:16'),
+        'subtitles' => (bool)($input['subtitles'] ?? true),
+        'narrationVolume' => max(0,min(1,(float)($input['narrationVolume']??1))),
+        'musicVolume' => max(0, min(1, $vol)),
+        'narration' => $audio($input['narration'] ?? null),
+        'music' => ($input['music']['source'] ?? '') === 'voice' ? null : $audio($input['music'] ?? null),
+        'logo' => (bool)($input['logo'] ?? false),
+        'scenes' => $out,
+    ];
+}

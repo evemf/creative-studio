@@ -1,0 +1,238 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/core.php';
+require __DIR__.'/../src/CreativeProject.php';
+require __DIR__.'/../src/Assets.php';
+session_boot();
+header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
+$db = db();
+$ctx = auth_context($db);
+if (!$ctx) { header('Location: index.php'); exit; }
+$tenant = $ctx['tenant'];
+$uid = (int)$ctx['user']['id'];
+$canEdit = $ctx['user']['platform_admin'] || (ROLES[$ctx['user']['role']] ?? 0) >= ROLES['editor'];
+$csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+$id = (int)($_GET['id'] ?? 0);
+$audioDir = asset_root().'/audio';
+
+function reel_json(int $status, array $body): never { http_response_code($status); header('Content-Type: application/json'); echo json_encode($body); exit; }
+
+// ---------- project list + creation (no campaign needed)
+if (!$id) {
+    $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+    $s->execute([$tenant]);
+    $brands = $s->fetchAll();
+    $error = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        try {
+            if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Solicitud no válida');
+            if (!$canEdit) throw new InvalidArgumentException('Tu rol no permite crear vídeos');
+            $title = trim((string)($_POST['title'] ?? '')) ?: 'Reel sin título';
+            if (mb_strlen($title) > 200) throw new InvalidArgumentException('Título demasiado largo');
+            $brand = (int)($_POST['brand'] ?? 0);
+            if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) throw new InvalidArgumentException('Elige una marca');
+            $resource=(int)($_POST['resource']??0);
+            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
+            $db->beginTransaction();
+            // Manual projects never enter the AI pipeline (status 'manual', stage beyond the last).
+            $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant, $brand, $title]);
+            $new = (int)$db->lastInsertId();
+            $aspect = in_array($_POST['aspect'] ?? '', REEL_ASPECTS, true) ? $_POST['aspect'] : '9:16';
+            $doc = creative_project(['aspect' => $aspect, 'scenes' => [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle'], ['duration' => 4, 'text' => ''], ['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], []);
+            if($resource)$doc=creative_project(['aspect'=>$aspect,'scenes'=>[['asset'=>$resource,'duration'=>5,'text'=>'','motion'=>'none','transition'=>'cut']]],[$resource]);
+            $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new, $tenant, json_encode($doc)]);
+            audit($db, $uid, $tenant, 'reel.create', 'job:'.$new);
+            $db->commit();
+            header('Location: reel.php?id='.$new); exit;
+        } catch (Throwable $e) { if($db->inTransaction())$db->rollBack(); $error=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo crear el proyecto'; }
+    }
+    $s = $db->prepare("SELECT j.id,j.brief,j.status,b.name brand,p.revision FROM jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id
+        LEFT JOIN creative_projects p ON p.job_id=j.id AND p.tenant_id=j.tenant_id
+        WHERE j.tenant_id=? AND (p.job_id IS NOT NULL OR j.status='manual' OR JSON_LENGTH(JSON_EXTRACT(j.results,'$.script.scenes'))>0) ORDER BY j.id DESC LIMIT 100");
+    $s->execute([$tenant]);
+    $projects = $s->fetchAll();
+    ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio</title>
+<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=3"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<body><main class="campaign-workspace"><p><a href="skills.php">Especialidades y modelos utilizados</a> · <a href="generate.php">Modelos multimedia configurados</a> · <a href="providers.php">Proveedores opcionales</a></p><?= auth_banner($db) ?><header class="workspace-heading"><div><small>VÍDEO</small><h1>Editor de vídeo</h1><p><a href="premium-voice.php">Generar locución premium</a></p></div></header>
+<?php if ($error): ?><p class="notice"><?= h($error) ?></p><?php endif; ?>
+<?php if ($canEdit): ?><section class="panel"><h2>Nuevo vídeo</h2><?php if (!$brands): ?><p>Crea primero una <a href="index.php?view=brands">marca</a>.</p><?php else: ?>
+<form method="post" class="reel-new"><input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+<label>Título<input name="title" maxlength="200" placeholder="Ej.: 3 consejos para…"></label>
+<label>Marca<select name="brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
+<label>Formato<select name="aspect"><option value="9:16">Reel / Story (9:16)</option><option value="4:5">Feed vertical (4:5)</option><option value="16:9">Horizontal (16:9)</option><option value="1:1">Feed cuadrado (1:1)</option></select></label>
+<button>Crear vídeo</button></form><?php endif; ?></section><?php endif; ?>
+<section class="panel"><h2>Proyectos</h2><?php if (!$projects): ?><p>Aún no hay vídeos. Crea uno o genera una campaña con guion.</p><?php endif; ?>
+<?php foreach ($projects as $p): ?><div class="ops-line"><a href="reel.php?id=<?= (int)$p['id'] ?>"><strong><?= h(mb_strimwidth($p['brief'], 0, 90, '…')) ?></strong></a><small><?= h($p['brand']) ?> · <?= $p['status'] === 'manual' ? 'Proyecto manual' : 'Desde campaña' ?> · <?= $p['revision'] ? 'versión '.(int)$p['revision'] : 'sin guardar' ?></small></div><?php endforeach; ?>
+</section></main></body></html><?php
+    exit;
+}
+
+// ---------- open a project
+$s = $db->prepare('SELECT j.* FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.id=? AND j.tenant_id=?');
+$s->execute([$id, $tenant]);
+$j = $s->fetch();
+if (!$j) { http_response_code(404); exit('Proyecto no encontrado'); }
+$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') ORDER BY id DESC");
+$s->execute([$tenant, $j['brand_id']]);
+$assets = $s->fetchAll();
+$allowed = array_map('intval', array_column($assets, 'id'));
+$s = $db->prepare("SELECT id,text,language,created_at FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND status='done' ORDER BY id DESC LIMIT 50");
+$s->execute([$tenant, $j['brand_id']]);
+$narrations = $s->fetchAll();
+$q = $db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime LIKE 'audio/%' ORDER BY id DESC");
+$q->execute([$tenant,$j['brand_id']]); $audioResources=$q->fetchAll(); $audioIds=array_map('intval',array_column($audioResources,'id'));
+$voiceIds = array_map('intval', array_column($narrations, 'id'));
+
+// ---------- audio streaming
+if (isset($_GET['audio'])) {
+    $kind = $_GET['audio'] === 'music' ? 'music' : 'narration';
+    $voice = (int)($_GET['voice'] ?? 0);
+    if ($voice) {
+        if (!in_array($voice, $voiceIds, true)) { http_response_code(404); exit; }
+        $q = $db->prepare("SELECT output_file f, output_mime m FROM voice_jobs WHERE id=? AND tenant_id=?");
+        $q->execute([$voice, $tenant]);
+        $row = $q->fetch(); $dir = voice_root().'/generated';
+    } else {
+        $q = $db->prepare('SELECT filename f, mime m FROM project_audio WHERE job_id=? AND tenant_id=? AND kind=?');
+        $q->execute([$id, $tenant, $kind]);
+        $row = $q->fetch(); $dir = $audioDir;
+    }
+    if (!$row || !preg_match('/^[a-f0-9]{48}$/D', (string)$row['f']) || !is_file($p = $dir.'/'.$row['f'])) { http_response_code(404); exit; }
+    header('Content-Type: '.$row['m']); header('Content-Length: '.filesize($p)); header('Cache-Control: private, max-age=300');
+    readfile($p); exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) reel_json(403, ['error' => 'Sesión caducada: recarga la página']);
+    if (!$canEdit) reel_json(403, ['error' => 'Tu rol solo permite ver este proyecto']);
+    $action = (string)($_POST['action'] ?? 'save');
+    try {
+        if ($action === 'audio') {
+            $kind = ($_POST['kind'] ?? '') === 'music' ? 'music' : 'narration';
+            $f = $_FILES['audio'] ?? [];
+            if (($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) throw new InvalidArgumentException('No se recibió el audio');
+            $size = filesize($f['tmp_name']);
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+            if (!$size || $size > 20 * 1024 * 1024) throw new InvalidArgumentException('El audio no puede superar 20 MB');
+            if (!in_array($mime, ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a', 'audio/webm', 'video/webm', 'audio/ogg', 'application/ogg', 'audio/aac'], true)) throw new InvalidArgumentException('Formato de audio no admitido');
+            if (!is_dir($audioDir) && !mkdir($audioDir, 0700, true)) throw new RuntimeException('Almacenamiento no disponible');
+            $name = bin2hex(random_bytes(24));
+            if (!move_uploaded_file($f['tmp_name'], $audioDir.'/'.$name)) throw new RuntimeException('No se pudo guardar');
+            $db->beginTransaction();
+            $q = $db->prepare('SELECT filename FROM project_audio WHERE job_id=? AND tenant_id=? AND kind=? FOR UPDATE');
+            $q->execute([$id, $tenant, $kind]);
+            $old = $q->fetchColumn();
+            $db->prepare('INSERT INTO project_audio(tenant_id,job_id,kind,filename,mime,bytes) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE filename=VALUES(filename),mime=VALUES(mime),bytes=VALUES(bytes)')
+                ->execute([$tenant, $id, $kind, $name, $mime, $size]);
+            $db->commit();
+            if ($old && preg_match('/^[a-f0-9]{48}$/D', $old)) @unlink($audioDir.'/'.$old);
+            reel_json(200, ['ok' => true, 'kind' => $kind]);
+        }
+        if ($action === 'audio_delete') {
+            $kind = ($_POST['kind'] ?? '') === 'music' ? 'music' : 'narration';
+            $q = $db->prepare('SELECT filename FROM project_audio WHERE job_id=? AND tenant_id=? AND kind=?');
+            $q->execute([$id, $tenant, $kind]);
+            if ($old = $q->fetchColumn()) {
+                $db->prepare('DELETE FROM project_audio WHERE job_id=? AND tenant_id=? AND kind=?')->execute([$id, $tenant, $kind]);
+                if (preg_match('/^[a-f0-9]{48}$/D', $old)) @unlink($audioDir.'/'.$old);
+            }
+            reel_json(200, ['ok' => true]);
+        }
+        if (strlen((string)($_POST['document'] ?? '')) > 400000) throw new InvalidArgumentException('Proyecto demasiado grande');
+        $doc = creative_project(json_decode((string)$_POST['document'], true, 512, JSON_THROW_ON_ERROR), $allowed, $voiceIds, $audioIds);
+        $db->beginTransaction();
+        $db->prepare('SELECT id FROM jobs WHERE id=? AND tenant_id=? FOR UPDATE')->execute([$id, $tenant]);
+        $q = $db->prepare('SELECT revision FROM creative_projects WHERE job_id=? AND tenant_id=? FOR UPDATE');
+        $q->execute([$id, $tenant]);
+        $current = (int)$q->fetchColumn();
+        if ($current !== (int)($_POST['revision'] ?? -1)) throw new InvalidArgumentException('Otra persona ha guardado cambios en este vídeo. Recarga para ver la última versión.');
+        $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE document=VALUES(document),revision=revision+1')
+            ->execute([$id, $tenant, json_encode($doc, JSON_THROW_ON_ERROR)]);
+        if (isset($_POST['title']) && $j['status'] === 'manual') {
+            $title = trim((string)$_POST['title']);
+            if ($title !== '' && mb_strlen($title) <= 200) $db->prepare('UPDATE jobs SET brief=? WHERE id=? AND tenant_id=?')->execute([$title, $id, $tenant]);
+        }
+        $db->commit();
+        reel_json(200, ['revision' => $current + 1]);
+    } catch (InvalidArgumentException | JsonException $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        reel_json(400, ['error' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('reel.php: '.$e->getMessage());
+        reel_json(500, ['error' => 'No se pudo guardar. Inténtalo de nuevo.']);
+    }
+}
+
+$s = $db->prepare('SELECT document,revision FROM creative_projects WHERE job_id=? AND tenant_id=?');
+$s->execute([$id, $tenant]);
+$saved = $s->fetch();
+$r = json_decode($j['results'], true) ?: [];
+if ($saved) {
+    $doc = creative_project(json_decode($saved['document'], true), $allowed, $voiceIds, $audioIds);
+} else {
+    $fromScript = array_map(fn($sc) => ['text' => (string)($sc['narration'] ?? ''), 'visual' => (string)($sc['visual'] ?? ''), 'duration' => min(30, max(1, (int)($sc['duration_seconds'] ?? 4)))], $r['media']['scenes'] ?? $r['script']['scenes'] ?? []);
+    $doc = creative_project(['scenes' => $fromScript ?: [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], $allowed, $voiceIds, $audioIds);
+}
+$q = $db->prepare('SELECT kind FROM project_audio WHERE job_id=? AND tenant_id=?');
+$q->execute([$id, $tenant]);
+$uploadedAudio = $q->fetchAll(PDO::FETCH_COLUMN);
+$kit = brand_kit($db, $tenant, (int)$j['brand_id']);
+$payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
+    'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
+    'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=4"><link rel="stylesheet" href="identity.css?v=10">
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=13" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<body><main class="video-app"><?= auth_banner($db) ?>
+<script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
+<header class="video-top">
+ <a href="reel.php" class="back">← Vídeos</a>
+ <input id="title" maxlength="200" aria-label="Título del vídeo" value="<?= h($j['brief']) ?>" <?= $j['status'] === 'manual' && $canEdit ? '' : 'readonly' ?>>
+ <span id="save-state" role="status">Sin cambios</span>
+ <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
+ <button id="save" class="secondary">Guardar</button>
+ <button id="render" class="primary">Exportar vídeo</button>
+</header>
+<div class="video-body">
+ <section class="video-stage">
+  <div class="player"><canvas id="reel" width="720" height="1280" aria-label="Vista previa del vídeo"></canvas></div>
+  <div class="transport"><button id="play" aria-label="Reproducir">▶</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Posición"><span id="clock">0:00 / 0:00</span></div>
+  <div class="timeline-controls"><button id="split-scene">Dividir</button><button id="move-left">← Escena</button><button id="move-right">Escena →</button><label>Zoom <input id="timeline-zoom" type="range" min="1" max="4" step="0.5" value="1"></label></div><div class="timeline-scroll"><div id="timeline-ruler" class="timeline-ruler"></div><div class="timeline" id="timeline" aria-label="Escenas"></div><div id="audio-lanes"></div></div>
+  <div class="timeline-actions"><a class="creative-link" href="social-resources.php" target="_blank" rel="noopener noreferrer">Recursos de redes ↗</a> <a class="creative-link" href="sticker-lab.php" target="_blank" rel="noopener">Crear recursos ↗</a><button id="add-scene">+ Escena</button><button id="dup-scene">Duplicar</button><button id="del-scene">Eliminar</button>
+   <label>Plantilla <select id="template"><option value="">Elegir…</option><option value="hook">Gancho + 3 consejos</option><option value="producto">Presentación de producto</option><option value="historia">Storytelling</option><option value="antesdespues">Antes y después</option><option value="evento">Anuncio de evento</option><option value="testimonio">Cita / opinión real</option></select></label></div>
+  <p id="status" role="status"></p>
+ </section>
+ <aside class="video-panel">
+  <nav class="tabs" role="tablist"><button data-tab="scene" class="active">Escena</button><button data-tab="audio">Audio</button><button data-tab="project">Proyecto</button></nav>
+  <section data-pane="scene" class="pane"></section>
+  <section data-pane="audio" class="pane" hidden>
+   <h3>Narración</h3>
+   <p class="hint">Graba tu voz aquí (por ejemplo en catalán, con tu acento), sube un audio o usa una narración de Voice Studio. Se guarda con el proyecto.</p>
+   <div id="mic" class="mic-controls"><button type="button" data-record>● Grabar narración</button><button type="button" data-stop disabled>■ Detener</button><audio controls hidden></audio><span role="status"></span></div>
+   <button id="save-recording" hidden>Guardar grabación en el proyecto</button>
+   <label>Subir narración<input type="file" id="narration-file" accept="audio/*"></label>
+   <label>Narración de Voice Studio<select id="voice-narration"><option value="">—</option></select></label>
+   <label>Narración de biblioteca<select id="library-narration"><option value="">—</option></select></label><div id="narration-current" class="hint"></div>
+   <button id="fit-narration" class="secondary">Ajustar duraciones a la narración</button>
+   <label>Volumen de narración<input id="narration-volume" type="range" min="0" max="1" step="0.05"></label>
+   <h3>Música</h3>
+   <p class="hint">Usa solo música con licencia para redes sociales.</p>
+   <label>Subir música<input type="file" id="music-file" accept="audio/*"></label>
+   <label>Música de biblioteca<select id="library-music"><option value="">—</option></select></label><div id="music-current" class="hint"></div>
+   <label>Volumen de la música <input id="music-volume" type="range" min="0" max="1" step="0.05"></label>
+  </section>
+  <section data-pane="project" class="pane" hidden>
+   <label>Formato<select id="aspect"><option value="9:16">Reel / Story (9:16)</option><option value="4:5">Feed vertical (4:5)</option><option value="16:9">Horizontal (16:9)</option><option value="1:1">Cuadrado (1:1)</option></select></label>
+   <label class="check"><input type="checkbox" id="subtitles"> Mostrar textos en pantalla</label>
+   <label class="check"><input type="checkbox" id="logo"> Logo de la marca en la esquina</label>
+   <p class="hint"><a href="brand.php">Editar colores, tipografías y logo de la marca</a></p>
+   <h3>Publicar</h3>
+   <label>Texto de la publicación<textarea id="export-caption" maxlength="10000" rows="5"></textarea></label>
+   <button id="draft-export" disabled>Guardar vídeo en publicación</button>
+   <a id="draft-link" href="publications.php" hidden>Continuar publicación</a>
+   <a class="button secondary" href="subtitles.php?id=<?= $id ?>">Descargar subtítulos (SRT)</a>
+  </section>
+ </aside>
+</div>
+</main></body></html>

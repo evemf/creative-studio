@@ -1,0 +1,138 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/Orchestrator.php';
+require_once __DIR__.'/ProductionRender.php';
+
+/**
+ * Wiring between the generic Orchestrator and Creative Studio's agents:
+ * the campaign DAG, the executors per specialty, adoption of legacy jobs and
+ * reconciliation with the campaign actions of the existing UI.
+ */
+
+/** Campaign DAG: copy and art direction run in parallel once the script exists. */
+function orch_campaign_spec(): array {
+    return [
+        ['key' => 'strategy', 'capability' => 'strategy'],
+        ['key' => 'research', 'capability' => 'research', 'deps' => ['strategy'], 'max_attempts' => 2],
+        ['key' => 'script', 'capability' => 'script', 'deps' => ['research']],
+        ['key' => 'copy', 'capability' => 'copy', 'deps' => ['script']],
+        ['key' => 'creative', 'capability' => 'creative', 'deps' => ['script']],
+        ['key' => 'media', 'capability' => 'media', 'deps' => ['script', 'copy', 'creative'], 'max_attempts' => 1, 'timeout' => 3600],
+        ['key' => 'quality', 'capability' => 'quality', 'deps' => ['media'], 'approval' => true, 'max_attempts' => 1],
+    ];
+}
+
+/** Quality supervisor: structural validation plus return-to-professional instructions. */
+function orch_quality(array $previous): array {
+    $base = quality_agent(['previous' => $previous]);
+    $returns = [];
+    foreach (['script', 'copy', 'creative'] as $stage) {
+        try { stage_result($stage, $previous[$stage] ?? []); }
+        catch (Throwable $e) { $returns[$stage] = 'El entregable no cumple el formato requerido ('.$e->getMessage().'). Rehazlo completo.'; }
+    }
+    $scenes = $previous['script']['scenes'] ?? [];
+    if (is_array($scenes) && $scenes) {
+        $total = array_sum(array_map(fn($s) => is_array($s) && is_numeric($s['duration_seconds'] ?? null) ? (float)$s['duration_seconds'] : 0, $scenes));
+        if ($total > 180) $returns['script'] = 'La duración total ('.round($total).' s) supera 180 s; acórtalo.';
+    }
+    $caption = (string)($previous['copy']['caption'] ?? '');
+    if (mb_strlen($caption) > 2200) $returns['copy'] = 'El texto supera 2.200 caracteres (límite de Instagram); acórtalo.';
+    $notes = [];
+    foreach ($base['errors'] ?? [] as $e) {
+        if (preg_match('/^(strategy|script|copy|creative):/', (string)$e, $m)) $notes[] = orch_task_label($m[1]).': entregable incompleto';
+        else $notes[] = (string)$e;
+    }
+    return ['status' => $base['status'] === 'blocked' ? 'pending_checks' : 'ready_for_review', 'errors' => $notes, 'returns' => $returns,
+        'summary' => $notes ? 'Revisión humana necesaria: '.implode(' · ', $notes) : 'Sin observaciones automáticas; revisa y aprueba.'];
+}
+
+/** @return array<string,callable(array,array):array> */
+function orch_executors(PDO $db, array $config): array {
+    $llm = function (string $stage) use ($db, $config): callable {
+        return function (array $task, array $ctx) use ($db, $config, $stage): array {
+            $c = $config;
+            $tenant = (int)$task['tenant_id'];
+            $c['tenant'] = $tenant;
+            $c['task_ref'] = $ctx['task_ref'];
+            $c['reserve_attempt'] = fn() => reserve_call($db, $tenant, $config);
+            $c['engine'] = intelligence_engine($db, $tenant, $c);
+            $agentCtx = ['brand' => $ctx['brand'], 'context' => $ctx['context'], 'brief' => $ctx['brief'], 'previous' => $ctx['previous'],
+                'brand_identity' => brand_profile($db,$tenant,(int)$ctx['brand_id']), 'approved_preferences' => learning_notes($db, $tenant, (int)$ctx['brand_id'], $stage)];
+            if (in_array($stage, ['strategy','copy','creative'], true)) {
+                $agentCtx['observed_metrics'] = learning_observations($db, $tenant, (int)$ctx['brand_id']);
+                $agentCtx['metrics_instruction'] = 'Observaciones históricas, no causalidad. No inventes datos ni deduzcas preferencias sin evidencia.';
+            }
+            if ($ctx['feedback'] !== '') { $agentCtx['revision_request'] = $ctx['feedback']; $agentCtx['previous_version'] = $ctx['previous_output']; $agentCtx['no_cache'] = true; }
+            if ($stage === 'creative') {
+                $q = $db->prepare('SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 30');
+                $q->execute([$tenant, $ctx['brand_id']]);
+                $agentCtx['resources'] = $q->fetchAll();
+            }
+            return agent($stage, $agentCtx, $c);
+        };
+    };
+    return [
+        'strategy' => $llm('strategy'), 'script' => $llm('script'), 'copy' => $llm('copy'), 'creative' => $llm('creative'),
+        'research' => fn(array $t, array $ctx) => research_agent(['previous' => $ctx['previous']],null,$config),
+        'media' => function (array $t, array $ctx) use ($db, $config): array {
+            try { $plan = media_agent(['previous' => $ctx['previous']]); }
+            catch (RuntimeException $e) { throw new PermanentTaskError('El guion no tiene escenas válidas para preparar el montaje'); }
+            // Autonomous assembly of the clips assigned to each scene; 'exported' only with a verified file.
+            $series=$db->prepare('SELECT s.style,s.language FROM content_series_pieces p JOIN content_series s ON s.id=p.series_id JOIN orch_runs r ON r.job_id=p.job_id AND r.tenant_id=s.tenant_id WHERE r.id=? AND s.tenant_id=?');
+            $series->execute([$t['run_id'],$t['tenant_id']]);
+            $settings=$series->fetch(PDO::FETCH_ASSOC)?:[];
+            $plan['production_style']=$settings['style']??'';
+            $plan['language']=$settings['language']??'';
+            return production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
+        },
+        'quality' => fn(array $t, array $ctx) => orch_quality($ctx['previous']),
+    ];
+}
+
+function orchestrator(PDO $db, ?array $config = null): Orchestrator {
+    $config ??= studio_config();
+    return new Orchestrator($db, orch_executors($db, $config), max(1, (int)($config['orchestrator_tenant_concurrency'] ?? 3)));
+}
+
+/** Creates (idempotently) the run behind a campaign job; earlier stages already in results are kept. */
+function orch_adopt_job(PDO $db, Orchestrator $o, array $job): int {
+    $results = json_decode((string)$job['results'], true) ?: [];
+    $spec = orch_campaign_spec();
+    foreach ($spec as &$t) {
+        $idx = array_search($t['capability'], STAGES_PIPELINE, true);
+        if (isset($results[$t['capability']]) && $idx !== false && $idx < (int)$job['stage']) $t['output'] = $results[$t['capability']];
+    }
+    unset($t);
+    try {
+        return $o->createRun((int)$job['tenant_id'], (int)$job['brand_id'], $spec, ['brief' => (string)$job['brief']], ['job_id' => (int)$job['id'], 'idempotency_key' => 'job:'.$job['id']]);
+    } catch (PDOException $e) {
+        if ($e->getCode() !== '23000') throw $e;
+        $s = $db->prepare('SELECT id FROM orch_runs WHERE job_id=?');
+        $s->execute([$job['id']]);
+        return (int)$s->fetchColumn();
+    }
+}
+
+/** Applies the campaign actions of the legacy UI (cancel/resume on jobs) to the runs. */
+function orch_reconcile(PDO $db, Orchestrator $o, ?int $tenant = null): void {
+    $where = $tenant === null ? '' : ' AND j.tenant_id='.(int)$tenant;
+    foreach ($db->query("SELECT j.* FROM jobs j LEFT JOIN orch_runs r ON r.job_id=j.id JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status='queued' AND j.stage<7 AND r.id IS NULL$where ORDER BY j.id LIMIT 20")->fetchAll() as $j) orch_adopt_job($db, $o, $j);
+    foreach ($db->query("SELECT r.id,r.tenant_id FROM orch_runs r JOIN jobs j ON j.id=r.job_id WHERE j.status='cancelled' AND r.status<>'cancelled'$where LIMIT 20")->fetchAll() as $r) $o->cancel((int)$r['tenant_id'], (int)$r['id']);
+    foreach ($db->query("SELECT r.id,r.tenant_id FROM orch_runs r JOIN jobs j ON j.id=r.job_id WHERE j.status='queued' AND r.status IN ('failed','cancelled','stalled')$where LIMIT 20")->fetchAll() as $r) $o->resume((int)$r['tenant_id'], (int)$r['id']);
+}
+
+/** One orchestration step (used by bin/worker.php and the office "tick"). */
+function orch_step(PDO $db, ?int $tenant = null, ?array $config = null): ?int {
+    $o = orchestrator($db, $config);
+    orch_reconcile($db, $o, $tenant);
+    return $o->tick($tenant);
+}
+
+function orch_task_label(string $capability): string {
+    return (agent_registry()[$capability][0] ?? null) ?? ucfirst($capability);
+}
+
+function orch_status_label(string $s): string {
+    return ['pending' => 'En espera', 'ready' => 'Preparada', 'running' => 'Trabajando', 'waiting_approval' => 'Pendiente de tu aprobación', 'done' => 'Terminada',
+        'failed' => 'Incidencia', 'blocked' => 'Bloqueada', 'cancelled' => 'Cancelada', 'stalled' => 'Detenida', 'queued' => 'En cola'][$s] ?? $s;
+}

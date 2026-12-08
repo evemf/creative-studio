@@ -1,0 +1,3 @@
+<?php
+require __DIR__.'/../src/StoryComposer.php';
+$kit=['colors'=>['#ffffff','#d4b578'],'heading_font'=>'editorial'];foreach(story_styles() as $style=>$label){$d=story_document('Una història per compartir', $style==='abstract'?0:42,$style,$kit);[$a,$r]=studio_document_media($d);if($r!==($style==='abstract'?[]:[42]))throw new RuntimeException('Media');foreach($d['pages'][0]['layers'] as $l){if($l['type']==='text'&&($l['font']!=='editorial'||$l['color']!=='#111111'))throw new RuntimeException('Brand');if($l['x']<0||$l['y']<0||$l['x']+$l['w']>1080||$l['y']+$l['h']>1920)throw new RuntimeException('Bounds');}}echo "Six story compositions OK\n";

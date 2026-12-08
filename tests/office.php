@@ -1,0 +1,1 @@
+<?php require __DIR__.'/../src/core.php';require __DIR__.'/../src/Agents/Office.php';$a=office_activity('strategy',[['stage'=>0,'status'=>'queued','results'=>'{}'],['stage'=>1,'status'=>'failed','results'=>'{"strategy":{}}']]);if($a['queued']!==1||$a['done']!==1||$a['failed']!==0)throw new RuntimeException('activity mismatch');echo "Office activity OK\n";

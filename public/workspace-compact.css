@@ -1,0 +1,10 @@
+/* Shared application density; scoped to page headings, not artwork previews. */
+body main > header, body main > .workspace-heading, body main > .gx-head {margin-block:0 18px;padding-block:0 10px;gap:10px}
+body main > header h1, body main > .workspace-heading h1, body main > .gx-head h1, body main > h1 {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:clamp(23px,2.1vw,30px);line-height:1.2;letter-spacing:-.025em;margin:0 0 8px;font-weight:650}
+body main > header p {font-size:14px;line-height:1.45;margin:6px 0;max-width:80ch}
+body main > header nav {display:flex;flex-wrap:wrap;gap:8px 16px;margin-block:8px}
+body main > header .gx-engine {border-radius:8px;padding:8px 12px;max-width:100%;width:fit-content}
+body main > header .gx-engine a {margin-inline-start:8px}
+body main > header a:focus-visible, .studio-nav a:focus-visible {outline:2px solid #805b20;outline-offset:3px}
+body main > header h1 + button {margin-block:4px}
+@media(max-width:640px){body main > header,body main > .workspace-heading,body main > .gx-head{margin-bottom:12px;padding-bottom:8px}body main > header h1{font-size:23px}body main > header nav{gap:8px 12px}}

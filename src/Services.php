@@ -1,0 +1,108 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Services panel: one place that says, for every external service, whether it
+ * is free, free with limits, pay-per-use or a subscription, and whether it is
+ * configured. Credentials pasted in the panel are sealed with libsodium using
+ * config oauth_encryption_key; they are never shown again (only a short hint).
+ */
+const BILLING_LABELS = [
+    'free' => 'Gratis',
+    'free_limited' => 'Gratis con límite',
+    'pay_per_use' => 'Pago por uso',
+    'subscription' => 'Suscripción',
+    'unknown' => 'Coste sin verificar',
+];
+
+/** Services whose key can be pasted in the panel. */
+const PANEL_SERVICES = [
+    'runpod' => ['RunPod (GPU bajo demanda)', 'pay_per_use', 'Voz, imagen y vídeo con modelos abiertos. La facturación puede incluir arranque, espera y tiempo inactivo según configuración. Configura un límite de gasto en tu cuenta de RunPod.', 'https://www.runpod.io/console/user/settings'],
+    'groq' => ['Groq (texto)', 'free_limited', 'Modelos abiertos de texto. Plan Free sin cargo mientras la cuenta no tenga método de pago.', 'https://console.groq.com/keys'],
+    'openrouter' => ['OpenRouter (texto)', 'free_limited', 'Modelos «:free» con límite diario por cuenta. El resto son de pago.', 'https://openrouter.ai/keys'],
+    'google' => ['Google AI Studio (texto)', 'free_limited', 'Nivel gratuito con condiciones de datos distintas al de pago: no usar con datos de clientes sin revisar.', 'https://aistudio.google.com/apikey'],
+    'mistral' => ['Mistral (texto)', 'unknown', 'Revisa el plan de tu cuenta antes de clasificar.', 'https://console.mistral.ai/api-keys'],
+    'cerebras' => ['Cerebras (texto)', 'free_limited', 'Nivel gratuito con cuota diaria.', 'https://cloud.cerebras.ai'],
+    'deepseek' => ['DeepSeek (texto)', 'pay_per_use', 'API de pago por tokens.', 'https://platform.deepseek.com/api_keys'],
+    'cloudflare_ai' => ['Cloudflare Workers AI (imagen FLUX.2)', 'free_limited', 'Token con permiso «Workers AI: Read/Edit». Plan Workers Free: 10.000 neuronas/día; por encima, la API devuelve error y no cobra. No actives Workers Paid. El ID de cuenta se indica en Motores de imagen.', 'https://dash.cloudflare.com/profile/api-tokens'],
+    'image_worker' => ['Worker de imagen propio (fondos y resolución)', 'free', 'Token Bearer del worker gpu-workers/image (Hugging Face Space CPU gratuito o tu equipo). Mínimo 32 caracteres.', ''],
+];
+
+function secret_key(array $config): string {
+    $raw = base64_decode((string)($config['oauth_encryption_key'] ?? ''), true);
+    if (!is_string($raw) || strlen($raw) !== SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
+        throw new InvalidArgumentException('Falta oauth_encryption_key válida en config.php (base64 de 32 bytes). Ver CONFIGURACION.md.');
+    }
+    return $raw;
+}
+
+function secret_seal(string $plain, array $config): string {
+    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    return base64_encode($nonce.sodium_crypto_secretbox($plain, $nonce, secret_key($config)));
+}
+
+function secret_open(string $sealed, array $config): string {
+    $b = base64_decode($sealed, true);
+    if (!is_string($b) || strlen($b) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) throw new RuntimeException('Credencial dañada');
+    $plain = sodium_crypto_secretbox_open(substr($b, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), substr($b, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), secret_key($config));
+    if ($plain === false) throw new RuntimeException('No se puede descifrar la credencial (¿cambió oauth_encryption_key?)');
+    return $plain;
+}
+
+function service_store_key(PDO $db, array $config, string $service, string $key, int $userId): void {
+    if (!isset(PANEL_SERVICES[$service])) throw new InvalidArgumentException('Servicio no válido');
+    $key = trim($key);
+    if ($key === '' || strlen($key) > 500 || preg_match('/[\s]/', $key)) throw new InvalidArgumentException('Clave no válida');
+    $db->prepare('INSERT INTO service_credentials(service,sealed,hint,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE sealed=VALUES(sealed),hint=VALUES(hint),updated_by=VALUES(updated_by)')
+        ->execute([$service, secret_seal($key, $config), '…'.substr($key, -4), $userId]);
+    audit($db, $userId, null, 'service.key_set', 'service:'.$service);
+}
+
+function service_delete_key(PDO $db, string $service, int $userId): void {
+    $db->prepare('DELETE FROM service_credentials WHERE service=?')->execute([$service]);
+    audit($db, $userId, null, 'service.key_removed', 'service:'.$service);
+}
+
+/** Key from the panel, falling back to config.php provider_keys. */
+function service_key(PDO $db, array $config, string $service): string {
+    $s = $db->prepare('SELECT sealed FROM service_credentials WHERE service=?');
+    $s->execute([$service]);
+    $sealed = $s->fetchColumn();
+    if (is_string($sealed)) return secret_open($sealed, $config);
+    if ($service === 'runpod') return (string)($config['runpod_api_key'] ?? '');
+    return (string)($config['provider_keys'][$service] ?? '');
+}
+
+/** Merge panel keys into config so IntelligenceEngine can use them. */
+function config_with_service_keys(PDO $db, array $config): array {
+    try {
+        foreach ($db->query('SELECT service FROM service_credentials')->fetchAll(PDO::FETCH_COLUMN) as $svc) {
+            if ($svc === 'runpod') continue;
+            $config['provider_keys'][$svc] = service_key($db, $config, $svc);
+        }
+    } catch (Throwable) { /* table may not exist before migrating; keys stay as in config.php */ }
+    return $config;
+}
+
+/** Overview rows for the panel. */
+function services_overview(PDO $db, array $config): array {
+    $configured = $db->query('SELECT service,hint,updated_at FROM service_credentials')->fetchAll(PDO::FETCH_UNIQUE);
+    $rows = [];
+    foreach (PANEL_SERVICES as $id => [$name, $billing, $desc, $url]) {
+        $fromConfig = $id === 'runpod' ? !empty($config['runpod_api_key']) : !empty($config['provider_keys'][$id]);
+        $rows[] = ['id' => $id, 'name' => $name, 'billing' => $billing, 'description' => $desc, 'url' => $url,
+            'status' => isset($configured[$id]) ? 'Configurado ('.$configured[$id]['hint'].')' : ($fromConfig ? 'Configurado en config.php' : 'Sin configurar'),
+            'configured' => isset($configured[$id]) || $fromConfig, 'editable' => true];
+    }
+    $fixed = [
+        ['Kokoro TTS (voces predefinidas)', 'free', 'Modelo abierto Apache-2.0. Gratis como software; se ejecuta en tu GPU (RunPod), que se paga por uso.'],
+        ['Chatterbox Multilingual (clonación de voz)', 'free', 'Modelo abierto MIT con marca de agua en cada audio. Se ejecuta en tu GPU (RunPod).'],
+        ['FFmpeg (conversión de vídeo)', 'free', !empty($config['allow_media_conversion']) ? 'Activado en el servidor.' : 'Desactivado (allow_media_conversion).'],
+        ['Meta: Facebook e Instagram', 'free_limited', !empty($config['meta_app_id']) ? 'Aplicación configurada.' : 'Sin configurar. API gratuita sujeta a revisión de la app y a límites.'],
+        ['TikTok', 'free_limited', !empty($config['tiktok_client_key']) ? 'Aplicación configurada.' : 'Sin configurar. Publicación directa requiere aprobación.'],
+        ['LinkedIn', 'free_limited', !empty($config['linkedin_client_id']) ? 'Aplicación configurada.' : 'Sin configurar.'],
+        ['Hosting CDMON', 'subscription', 'Tu alojamiento actual (PHP + MySQL + cron).'],
+    ];
+    foreach ($fixed as [$name, $billing, $desc]) $rows[] = ['id' => '', 'name' => $name, 'billing' => $billing, 'description' => $desc, 'url' => '', 'status' => '', 'configured' => true, 'editable' => false];
+    return $rows;
+}

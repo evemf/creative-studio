@@ -1,0 +1,3 @@
+{$IMAGE_DOMAIN} {
+    reverse_proxy image-worker:7860
+}

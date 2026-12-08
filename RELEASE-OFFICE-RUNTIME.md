@@ -1,0 +1,2 @@
+# Oficina: revisión de reproducción
+Los cuatro fotogramas existentes se reproducen con fase y cadencia por profesional, precarga y pausa de avance en pestañas ocultas. Respeta reducción de movimiento. Se evita reabrir un diálogo modal ya abierto al guardar identidad. No se han creado poses nuevas ni alterado recursos gráficos. No se ha probado el navegador autenticado. No se han ejecutado servicios externos ni inferencia. Validaciones: node --check, php -l, tests/office.php.

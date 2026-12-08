@@ -1,0 +1,10 @@
+services:
+  image-worker:
+    build: ./gpu-workers/image
+    restart: unless-stopped
+    env_file: .image-worker.env
+    ports:
+      - '127.0.0.1:${STUDIO_IMAGE_PORT:-7860}:7860'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

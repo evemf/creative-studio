@@ -1,0 +1,1 @@
+<?php require __DIR__.'/../src/Agents/SocialPractice.php';if(count(social_channel_guidance())!==4||!str_contains(social_practice_instruction('creative'),'tiktok')||social_practice_instruction('unknown')!=='')exit(1);echo "Social guidance OK\n";

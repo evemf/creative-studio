@@ -1,0 +1,17 @@
+<?php
+declare(strict_types=1);
+/** Professional playbooks, independent of model/provider. External tools are references, not installed adapters. */
+function professional_skills(): array {return [
+ 'strategy'=>['Estrategia','Segmentación, posicionamiento, embudo, objetivos medibles y experimentos.','HubSpot · Semrush · Similarweb','Mautic · Matomo','Define hipótesis, audiencia, objetivo medible, distribución por canal y calendario viable. Distingue hipótesis de hechos; evita prometer resultados.'],
+ 'research'=>['Investigación','Evidencias, tendencias, competencia y contraste de fuentes.','Ahrefs · Semrush · Perplexity','SearXNG · Crawl4AI · SerpBear','Registra fuente, fecha, evidencia y limitaciones. No presentes datos sin verificar.'],
+ 'script'=>['Guion','Storytelling, ritmo, storyboard y dirección de cámara.','Jasper · Descript · Storyboarder alternatives','Storyboarder · FFmpeg','Construye gancho, desarrollo y cierre; especifica encuadre, luz, movimiento, continuidad, sonido y referencias por escena. Ajusta narración a duración realista.'],
+ 'copy'=>['Redacción','Voz de marca, persuasión, variantes y adaptación por canal.','Jasper · Writer · Anyword','LanguageTool · Qwen','Escribe con voz de marca, lenguaje natural y CTA concreto; adapta a canal y audiencia. Propón variantes de gancho sin inventar testimonios ni urgencia.'],
+ 'creative'=>['Dirección de arte','Branding, tipografía, composición, ilustración, publicidad y motion.','Canva · Adobe Firefly · Recraft · Leonardo','Fabric.js · Penpot · ComfyUI · Qwen-Image','Aplica síntesis de marca, jerarquía tipográfica, retícula, espacio negativo, metáfora visual, color y dirección fotográfica. Propón dos conceptos diferenciados y justifica la elección. Incluye formatos, zonas seguras, capas editables, referencias autorizadas, continuidad y revisión de legibilidad. No imites obras concretas ni afirmes haber renderizado.'],
+ 'media'=>['Edición audiovisual','Montaje, ritmo, continuidad, mezcla, subtítulos y exportación.','CapCut · Descript · Runway · Higgsfield · Kling · Veo','FFmpeg · OpenCut · Mediabunny · Wan · LTX-Video','Planifica cortes, continuidad, audio y formatos; distingue proyecto preparado de vídeo exportado.'],
+ 'voice'=>['Voz y sonido','Locución, pronunciación, consentimiento y mezcla.','ElevenLabs · PlayHT · Adobe Podcast','Chatterbox · OpenVoice · faster-whisper · Demucs','Respeta consentimiento, idioma, dicción y duración; no simules síntesis.'],
+ 'quality'=>['Control de calidad','Legibilidad, evidencias, derechos, formatos y revisión.','Grammarly · Adobe Acrobat · Frame.io','LanguageTool · OpenCV · FFprobe','Comprueba entregables reales y devuelve defectos concretos al responsable.'],
+ 'publisher'=>['Community management','Calendario, aprobaciones, publicación y conciliación.','Metricool · Buffer · Hootsuite · Sprout Social','Postiz · Mixpost','Publica solo con autorización y confirma respuesta oficial.'],
+ 'analytics'=>['Analítica','KPIs, atribución, experimentos e informes.','AgencyAnalytics · Supermetrics · Databox','Matomo · Metabase · Umami','Distingue métricas ausentes de cero, correlación de causalidad y resultados de hipótesis.'],
+ 'social'=>['Inteligencia social','Competencia, escucha y oportunidades editoriales.','Brandwatch · Talkwalker · Sprout Social','SearXNG · APIs oficiales','Usa datos públicos o autorizados; no infieras visitantes privados.'],
+];}
+function professional_instruction(string $stage): string {return professional_skills()[$stage][4]??'';}

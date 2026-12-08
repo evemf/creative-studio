@@ -1,0 +1,1 @@
+<?php require __DIR__.'/../src/core.php';if(count(STAGES)!==9||agent('publisher',[],[])['status']!=='blocked'||agent('research',[],[])['sources']!==[]||h('<x>')!=='&lt;x&gt;')exit(1);try{agent('strategy',[],[]);exit(1);}catch(RuntimeException $e){}echo "Smoke OK\n";

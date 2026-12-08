@@ -1,0 +1,14 @@
+<?php
+require __DIR__.'/../src/MediaGeneration.php';
+function check(bool $ok):void{if(!$ok)throw new RuntimeException('Assertion failed');}
+$r=['enabled'=>true,'operator_confirmed'=>true,'commercial_license_confirmed'=>true,'cost_class'=>'self_hosted','url'=>'http://127.0.0.1:8188'];
+check(media_generation_config(['media_generation'=>['image'=>$r]],'image')['url']===$r['url']);
+foreach(['https://external.example','http://127.0.0.1@evil.example','http://127.0.0.1:8188/path'] as $url){try{media_generation_config(['media_generation'=>['image'=>array_replace($r,['url'=>$url])]],'image');throw new LogicException('accepted unsafe URL');}catch(RuntimeException $e){}}
+$g=media_generation_graph(['1'=>['inputs'=>['text'=>'__PROMPT__','seed'=>'__SEED__']]],'Hola món',42);check($g['1']['inputs']['text']==='Hola món'&&$g['1']['inputs']['seed']===42);echo "media generation policy OK\n";
+$r['kind']='video';$r['label']='Wan';$c=['media_routes'=>['wan'=>$r,'disabled'=>array_replace($r,['enabled'=>false])]];
+check(media_generation_routes($c)===[]);
+$c['media_routes']['wan']['billing_mode']='owned_hardware';
+$c['media_routes']['wan']['no_external_billing_confirmed']=true;
+check(array_keys(media_generation_routes($c))===['video:wan']);
+check(media_generation_config($c,'video','wan')['label']==='Wan');
+try{media_generation_config($c,'image','wan');throw new LogicException('wrong modality accepted');}catch(RuntimeException $e){}

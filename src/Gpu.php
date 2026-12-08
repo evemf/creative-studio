@@ -1,0 +1,92 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/ComputeSafety.php';
+
+/**
+ * RunPod Serverless client. Endpoints are rows of ai_models with kind='gpu'.
+ * Pricing: price_micros_per_second (USD micro-units per GPU second). RunPod
+ * bills per second from worker start until stop; we estimate before running
+ * and settle with the executionTime + delayTime RunPod reports.
+ */
+const GPU_COLD_START_SECONDS = 25;
+
+/** Hard execution limit sent to the provider: generous over the expected work, never unbounded. */
+function gpu_execution_timeout(string $engine, string $text): int {
+    $chars = mb_strlen($text);
+    $work = $engine === 'chatterbox' ? $chars / 40 : $chars / 400;
+    return (int)max(30, ceil($work * 2) + 15);
+}
+
+function gpu_endpoints(PDO $db, string $capability, bool $enabledOnly = true): array {
+    $s = $db->prepare("SELECT * FROM ai_models WHERE kind='gpu' AND capability=?".($enabledOnly ? ' AND enabled=1' : '').' ORDER BY priority DESC, id');
+    $s->execute([$capability]);
+    return $s->fetchAll();
+}
+
+/** Seconds of GPU time we expect, plus cold start. */
+function gpu_estimate_seconds(string $engine, string $text): int {
+    $chars = mb_strlen($text);
+    // Conservative: Kokoro ~ 400 chars/s on a 4090; Chatterbox ~ 40 chars/s.
+    $work = $engine === 'chatterbox' ? $chars / 40 : $chars / 400;
+    return (int)ceil($work + 5 + GPU_COLD_START_SECONDS);
+}
+
+function gpu_estimate_micros(array $endpoint, int $seconds): ?int {
+    if (($endpoint['price_micros_per_second'] ?? null) === null) return null;
+    return (int)$endpoint['price_micros_per_second'] * $seconds;
+}
+
+/** @return callable(string $method, string $url, string $key, ?array $body): array{status:int,body:array} */
+function gpu_http(): callable {
+    return static function (string $method, string $url, string $key, ?array $body): array {
+        $ch = curl_init($url);
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$key],
+            CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 30, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS];
+        if ($method === 'POST') { $opts[CURLOPT_POST] = true; $opts[CURLOPT_POSTFIELDS] = json_encode($body ?? new stdClass(), JSON_THROW_ON_ERROR); }
+        curl_setopt_array($ch, $opts);
+        $raw = curl_exec($ch);
+        $status = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        $json = is_string($raw) ? json_decode($raw, true) : null;
+        return ['status' => $status, 'body' => is_array($json) ? $json : []];
+    };
+}
+
+final class RunPod {
+    private const BASE = 'https://api.runpod.ai/v2/';
+    /** @var callable */
+    private $http;
+    public function __construct(private string $key, ?callable $http = null) {
+        if ($key === '') throw new InvalidArgumentException('RunPod no está configurado: añade la clave en Superadministración → Servicios');
+        $this->http = $http ?? gpu_http();
+    }
+    private static function endpoint(string $id): string {
+        if (!preg_match('/^[a-z0-9]{6,40}$/D', $id)) throw new InvalidArgumentException('Endpoint de RunPod no válido');
+        return self::BASE.$id;
+    }
+    public function health(string $endpoint): array { return ($this->http)('GET', self::endpoint($endpoint).'/health', $this->key, null); }
+    /**
+     * Sends a job only with a live SpendGuard ticket. The execution timeout sent to RunPod
+     * is the one the ticket was quoted with, so the provider stops billing at that point.
+     * Throws RemoteOutcomeUncertain when the job may have been created (timeout, 5xx).
+     */
+    public function submit(string $endpoint, array $input, PDO $db, SpendTicket $ticket, int $ttlMs = 900000): string {
+        compute_require_external_authorization('RunPod', $db, $ticket);
+        $timeout = $ticket->executionTimeoutSeconds();
+        if ($timeout === null || $timeout < 1) throw new SpendBlocked('El ticket de RunPod no fija un tiempo máximo de ejecución');
+        $r = ($this->http)('POST', self::endpoint($endpoint).'/run', $this->key, ['input' => $input, 'policy' => ['executionTimeout' => $timeout * 1000, 'ttl' => $ttlMs]]);
+        $id = $r['body']['id'] ?? '';
+        if ($r['status'] === 200 && is_string($id) && preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $id)) return $id;
+        if ($r['status'] === 0 || $r['status'] >= 500 || $r['status'] === 200) {
+            throw new RemoteOutcomeUncertain('RunPod no confirmó el trabajo (HTTP '.$r['status'].'): puede haberse creado');
+        }
+        throw new RuntimeException($r['status'] === 401 ? 'Clave de RunPod rechazada' : 'RunPod no aceptó el trabajo (HTTP '.$r['status'].')');
+    }
+    public function status(string $endpoint, string $job): array {
+        if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
+        return ($this->http)('GET', self::endpoint($endpoint).'/status/'.$job, $this->key, null);
+    }
+    public function cancel(string $endpoint, string $job): void {
+        if (preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
+    }
+}

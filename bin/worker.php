@@ -1,0 +1,52 @@
+<?php
+declare(strict_types=1);
+/**
+ * Background worker. Designed for cron (every minute) on shared hosting:
+ *   php bin/worker.php                    one pass of every queue (legacy behaviour)
+ *   php bin/worker.php --seconds=55       keep processing campaign tasks for up to 55 s
+ *   php bin/worker.php --max-tasks=20     stop after 20 campaign tasks
+ * Several processes may run at once: tasks are claimed atomically with leases,
+ * and tasks of a crashed process are recovered when their lease expires.
+ */
+require __DIR__.'/../src/core.php';
+require __DIR__.'/../src/Worker.php';
+if (PHP_SAPI !== 'cli') exit(1);
+require __DIR__.'/../src/Team.php';
+require_once __DIR__.'/../src/SocialIntelligence.php';
+require_once __DIR__.'/../src/MediaGeneration.php';
+require_once __DIR__.'/../src/Runway.php';
+require_once __DIR__.'/../src/ImageEngine.php';
+require_once __DIR__.'/../src/CampaignImages.php';
+
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet']);
+$seconds = max(0, min(3600, (int)($opt['seconds'] ?? 0)));
+$maxTasks = max(1, min(1000, (int)($opt['max-tasks'] ?? ($seconds ? 1000 : 1))));
+$stop = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGTERM, SIGINT] as $sig) pcntl_signal($sig, function () use (&$stop) { $stop = true; });
+}
+$db = db();
+$config = studio_config();
+require_once __DIR__."/../src/ContentSeries.php";
+try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("series: ".$e->getMessage()); }
+// Housekeeping: reservations left by crashed processes and expired cache.
+try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
+catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
+foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4)] as $step) {
+    try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
+}
+$deadline = microtime(true) + $seconds;
+$done = 0;
+$o = orchestrator($db, $config);
+do {
+    try {
+        image_jobs_work($db, $config, 1);
+        orch_reconcile($db, $o);
+        $id = $o->tick();
+    } catch (Throwable $e) { error_log('worker orchestrator: '.$e->getMessage()); $id = null; }
+    if ($id !== null) { $done++; continue; }
+    if ($seconds === 0) break;
+    usleep(500000);
+} while (!$stop && $done < $maxTasks && microtime(true) < $deadline);
+if (!isset($opt['quiet'])) echo "Tareas de campaña procesadas: $done\n";

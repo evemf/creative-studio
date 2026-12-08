@@ -1,0 +1,4 @@
+.lab{display:grid;gap:18px;margin-top:18px}.lab-result{background:#fff;border:1px solid var(--line,#e8e1d6);border-radius:18px;padding:16px}
+.lab-result h2{margin-top:0;font-family:"S-editorial",Georgia,serif}.lab-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lab-pair figure{margin:0}.lab-pair img{width:100%;height:auto;border-radius:8px;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/20px 20px}
+.lab-pair figcaption{font-size:13px;color:var(--muted,#716b63)}.lab-mask{position:relative;max-width:520px}.lab-mask canvas{width:100%;height:auto;touch-action:none;border-radius:8px;cursor:crosshair}
+@media(min-width:980px){.lab{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}.lab-result{position:sticky;top:16px}}

@@ -1,0 +1,1 @@
+<?php require __DIR__.'/../src/core.php';$d=validate_design(['title'=>'Hola','format'=>'story']);if($d['title']!=='Hola'||$d['format']!=='story')exit(1);foreach([['background'=>'red'],['format'=>'bad'],['title'=>str_repeat('a',241)]] as $bad){try{validate_design($bad);exit(1);}catch(InvalidArgumentException $e){}}echo "Design validation OK\n";

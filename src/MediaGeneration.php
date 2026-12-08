@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/Assets.php';
+require_once __DIR__.'/ReferenceMedia.php';
+require_once __DIR__.'/ComputeSafety.php';
+require_once __DIR__.'/OpenImageRoutes.php';
+require_once __DIR__.'/CreativeRouting.php';
+function media_generation_config(array $c,string $kind,string $route="legacy"):array {
+ $c=studio_open_image_config($c);
+ if(!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Formato inválido');
+ $r=$route==='legacy'?($c['media_generation'][$kind]??[]):($c['media_routes'][$route]??[]);
+ if($route!=='legacy'&&($r['kind']??'')!==$kind)throw new RuntimeException('Ruta incompatible');
+ if(empty($r['enabled'])||($r['cost_class']??'')!=='self_hosted'||empty($r['operator_confirmed'])||empty($r['commercial_license_confirmed']))throw new RuntimeException('Motor propio no autorizado o licencia pendiente');
+ $url=rtrim((string)($r['url']??''),'/');
+ if(!preg_match('~^https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$~D',$url)){
+  if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$~D',$url)||empty($r['remote_authorized'])||!is_string($r['gateway_token']??null)||!preg_match('/^[A-Za-z0-9._~-]{32,256}$/D',$r['gateway_token']))throw new RuntimeException('Gateway remoto HTTPS no autorizado');
+ }
+ $r['url']=$url;return $r;
+}
+function media_generation_routes(array $c):array {
+ $c=studio_open_image_config($c);
+ $out=[];foreach(['image','video'] as $kind){try{$r=media_generation_config($c,$kind);compute_require_zero_charge($r);$out[$kind.':legacy']=['label'=>$r['label']??'Motor propio','kind'=>$kind,'reference'=>!empty($r['reference_image'])];}catch(Throwable $e){}}
+ foreach($c['media_routes']??[] as $id=>$r){if(!preg_match('/^[a-z0-9_-]{1,48}$/D',(string)$id)||$id==='legacy')continue;try{$kind=$r['kind']??'';$r=media_generation_config($c,$kind,$id);compute_require_zero_charge($r);$out[$kind.':'.$id]=['label'=>$r['label']??$id,'kind'=>$kind,'reference'=>!empty($r['reference_image']),'quality'=>$r['quality_score']??50,'speed'=>$r['speed_score']??50];}catch(Throwable $e){}}
+ return $out;
+}
+function media_generation_graph(array $graph,string $prompt,int $seed):array {
+ if(strlen(trim($prompt))<3||strlen($prompt)>4000)throw new InvalidArgumentException('Describe el contenido (3–4000 bytes)');
+ $count=0;foreach($graph as &$node){if(!is_array($node)||!is_array($node['inputs']??null))throw new InvalidArgumentException('Workflow API inválido');foreach($node['inputs'] as &$v){if($v==='__PROMPT__'){$v=$prompt;$count++;}elseif($v==='__SEED__')$v=$seed;}unset($v);}unset($node);
+ if(!$count)throw new InvalidArgumentException('Workflow sin entrada __PROMPT__');return $graph;
+}
+function media_gateway_headers(array $r):array {return empty($r['gateway_token'])?[]:['Authorization: Bearer '.$r['gateway_token']];}
+function media_generation_http(array $r,string $path,?array $body=null,bool $binary=false):mixed {
+ $ch=curl_init($r['url'].$path);$data='';$limit=$binary?52428800:2097152;
+ curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>30,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTP|CURLPROTO_HTTPS,CURLOPT_WRITEFUNCTION=>static function($ch,$chunk)use(&$data,$limit){if(strlen($data)+strlen($chunk)>$limit)return 0;$data.=$chunk;return strlen($chunk);}]);
+ curl_setopt($ch,CURLOPT_HTTPHEADER,media_gateway_headers($r));
+ if($body!==null)curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>array_merge(media_gateway_headers($r),['Content-Type: application/json']),CURLOPT_POSTFIELDS=>json_encode($body,JSON_THROW_ON_ERROR)]);
+ $ok=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);if(!$ok||$status!==200)throw new RuntimeException('Motor multimedia no disponible');return $binary?$data:json_decode($data,true,512,JSON_THROW_ON_ERROR);
+}
+function media_generation_enqueue(PDO $db,int $tenant,int $brand,string $kind,string $prompt,array $c,string $route="legacy",?int $reference=null):void {
+ $r=media_generation_config($c,$kind,$route);compute_require_zero_charge($r);if($reference!==null){if(empty($r['reference_image']))throw new RuntimeException('Modelo sin soporte de referencia');reference_media_path($db,$tenant,$brand,$reference);reference_media_graph($r['workflow']??[],'studio-'.str_repeat('a',32).'.png');}elseif(!empty($r['reference_image']))throw new RuntimeException('Selecciona una imagen de referencia');if(strlen(trim($prompt))<3||strlen($prompt)>4000)throw new InvalidArgumentException('Describe el contenido (3–4000 bytes)');
+ $db->beginTransaction();try{$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Cliente no disponible');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$s=$db->prepare("SELECT COUNT(*) FROM media_generation WHERE tenant_id=? AND (status IN ('queued','submitting','running') OR created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY)");$s->execute([$tenant]);if($s->fetchColumn()>=10)throw new RuntimeException('Límite de 10 encargos diarios o activos');$db->prepare('INSERT INTO media_generation(tenant_id,brand_id,kind,prompt,engine_route,reference_resource_id) VALUES(?,?,?,?,?,?)')->execute([$tenant,$brand,$kind,$prompt,$route,$reference]);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}
+}
+function media_generation_work(PDO $db,array $c):void {
+ if(!$db->query("SELECT GET_LOCK('studio_media_generation',0)")->fetchColumn())return;
+ try{$db->exec("UPDATE media_generation SET status='uncertain' WHERE status='submitting' AND updated_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE");$j=$db->query("SELECT j.* FROM media_generation j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.engine_route<>'runway-gen45' AND j.status IN ('queued','running') ORDER BY j.updated_at,j.id LIMIT 1")->fetch();if(!$j)return;$id=(int)$j['id'];try{$r=media_generation_config($c,$j['kind'],$j['engine_route']??'legacy');}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=? AND status='queued'")->execute([$id]);$db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);return;}
+ if($j['status']==='queued'){try{compute_require_zero_charge($r);$graph=media_generation_graph($r['workflow']??[],$j['prompt'],random_int(1,2147483647));if(!empty($j['reference_resource_id'])){if(empty($r['reference_image']))throw new RuntimeException('Ruta modificada');$path=reference_media_path($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['reference_resource_id']);$graph=reference_media_graph($graph,reference_media_upload($r,$path));}}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}$db->prepare("UPDATE media_generation SET status='submitting' WHERE id=?")->execute([$id]);try{$out=media_generation_http($r,'/prompt',['prompt'=>$graph]);$remote=$out['prompt_id']??'';if(!is_string($remote)||!preg_match('/^[a-zA-Z0-9-]{1,80}$/D',$remote))throw new RuntimeException('Respuesta inválida');$db->prepare("UPDATE media_generation SET status='running',remote_id=? WHERE id=?")->execute([$remote,$id]);}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='uncertain' WHERE id=?")->execute([$id]);throw $e;}return;}
+ $db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);$history=media_generation_http($r,'/history/'.rawurlencode($j['remote_id']));$result=$history[$j['remote_id']]??null;if(!$result){if(strtotime($j['created_at'].' UTC')<time()-86400){$db->prepare("UPDATE media_generation SET status='uncertain' WHERE id=?")->execute([$id]);return;}$db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);return;}if(($result['status']['status_str']??'')!=='success'){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}
+ $file=null;foreach($result['outputs']??[] as $o)foreach(['images','gifs','videos'] as $k)foreach($o[$k]??[] as $f){if(($f['type']??'')==='output'&&preg_match($j['kind']==='image'?'/\.(png|jpe?g)$/i':'/\.mp4$/i',$f['filename']??'')){$file=$f;break 3;}}
+ if(!$file){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}
+ $bytes=media_generation_http($r,'/view?'.http_build_query(['filename'=>$file['filename'],'subfolder'=>$file['subfolder']??'','type'=>'output']),null,true);if($j['kind']==='image'){ $info=@getimagesizefromstring($bytes);if(!$info||!in_array($info['mime'],['image/png','image/jpeg'],true)||$info[0]<1||$info[1]<1||$info[0]*$info[1]>40000000){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;} }asset_require_space(strlen($bytes));$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;if(file_put_contents($path,$bytes)!==strlen($bytes)){@unlink($path);throw new RuntimeException('Escritura incompleta');}
+ try{$mime=asset_type($path);if(!str_starts_with($mime,$j['kind'].'/'))throw new RuntimeException('Formato incorrecto');$db->beginTransaction();$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Cliente inactivo');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$j['brand_id'],$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,?,?,?)')->execute([$j['tenant_id'],$j['brand_id'],$name,'IA-'.$id.($mime==='image/png'?'.png':($mime==='image/jpeg'?'.jpg':'.mp4')),$mime,strlen($bytes)]);$resource=$db->lastInsertId();$db->prepare("UPDATE media_generation SET status='completed',resource_id=? WHERE id=?")->execute([$resource,$id]);$db->commit();}catch(Throwable $e){if($db->inTransaction())$db->rollBack();@unlink($path);$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);throw $e;}
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_media_generation')");}
+}
