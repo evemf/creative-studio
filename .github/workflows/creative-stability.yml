@@ -1,0 +1,17 @@
+name: Creative stability
+on:
+  push:
+    branches: [feature/open-creative-studio]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax
+        run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Creative brief regression
+        run: php tests/creative_brief.php
