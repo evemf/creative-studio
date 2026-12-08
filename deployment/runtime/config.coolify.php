@@ -1,0 +1,23 @@
+<?php
+declare(strict_types=1);
+$required = static function(string $name): string {
+    $value = getenv($name);
+    if ($value === false || $value === '') throw new RuntimeException('Missing environment variable: '.$name);
+    return $value;
+};
+$enc = $required('STUDIO_OAUTH_ENCRYPTION_KEY');
+if (strlen(base64_decode($enc, true) ?: '') !== 32) throw new RuntimeException('Invalid encryption key');
+$sign = $required('STUDIO_MEDIA_SIGNING_KEY');
+if (!preg_match('/^[a-f0-9]{64}$/D', $sign)) throw new RuntimeException('Invalid signing key');
+return array_replace(require '/app/config.example.php', [
+    'dsn'=>'mysql:host=db;dbname=studio;charset=utf8mb4',
+    'user'=>'studio', 'password'=>$required('STUDIO_DB_PASSWORD'),
+    'public_url'=>$required('STUDIO_PUBLIC_URL'),
+    'media_signing_key'=>$sign, 'oauth_encryption_key'=>$enc,
+    'billing_webhook_secret'=>$required('STUDIO_BILLING_WEBHOOK_SECRET'),
+    'asset_root'=>'/state/assets', 'voice_root'=>'/state/voices',
+    'generation_free_only'=>true, 'allow_publish'=>false,
+    'allow_media_conversion'=>true, 'allow_local_narration'=>true,
+    'local_narration_binary'=>'/usr/bin/espeak-ng',
+    'allow_educational_render'=>true, 'allow_autonomous_render'=>true,
+]);
