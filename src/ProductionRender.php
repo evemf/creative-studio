@@ -11,7 +11,7 @@ require_once __DIR__.'/Subtitles.php';
 function production_render(string $ffmpeg,array $clips,string $output):void {
  if(!$clips||count($clips)>30)throw new InvalidArgumentException('Invalid clip count');
  $args=[];$filters=[];$labels=[];$total=0;
- foreach(array_values($clips) as $i=>$clip){$path=$clip['path']??'';$seconds=$clip['seconds']??0;if(!is_file($path)||!is_numeric($seconds)||$seconds<1||$seconds>30||($total+=$seconds)>180)throw new InvalidArgumentException('Invalid clip');$args=array_merge($args,['-stream_loop','-1','-i',$path]);$filters[]="[$i:v]trim=duration=$seconds,setpts=PTS-STARTPTS,scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v$i]";$labels[]="[v$i]";}
+ foreach(array_values($clips) as $i=>$clip){$path=$clip['path']??'';$seconds=$clip['seconds']??0;if(!is_file($path)||!is_numeric($seconds)||!is_finite((float)$seconds)||$seconds<1||$seconds>30||($total+=$seconds)>180)throw new InvalidArgumentException('Invalid clip');$mime=asset_type($path);$args=array_merge($args,str_starts_with($mime,'image/')?['-loop','1','-framerate','25','-i',$path]:['-stream_loop','-1','-i',$path]);$filters[]="[$i:v]trim=duration=$seconds,setpts=PTS-STARTPTS,scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v$i]";$labels[]="[v$i]";}
  $filters[]=implode('',$labels).'concat=n='.count($labels).':v=1:a=0[out]';
  media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters),'-map','[out]','-an','-c:v','libx264','-threads','2','-preset','veryfast','-movflags','+faststart','-f','mp4',$output]));
  if(!is_file($output)||filesize($output)<1024)throw new RuntimeException('Invalid render');
@@ -66,7 +66,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         if (!is_finite($seconds) || $seconds < 1 || $seconds > 30) return array_replace($plan, ['status'=>'awaiting_assets','reason'=>'Duración inválida en escena '.($i+1)]);
         $a = $assigned[$i] ?? null;
         $path = $a && preg_match('/^[a-f0-9]{48}$/D', (string)$a['filename']) ? $root.'/'.$a['filename'] : '';
-        if (!$a || $a['mime'] !== 'video/mp4' || !is_file($path)) { $missing[] = $i + 1; continue; }
+        if (!$a || !in_array($a['mime'],['video/mp4','image/png','image/jpeg'],true) || !is_file($path)) { $missing[] = $i + 1; continue; }
         if ($seconds < 1 || $seconds > 30) return array_replace($plan, ['status' => 'awaiting_assets', 'reason' => 'La escena '.($i + 1).' debe durar entre 1 y 30 s.']);
         $clips[] = ['path' => $path, 'seconds' => $seconds];
     }
@@ -109,6 +109,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         if (asset_type($tmp) !== 'video/mp4') throw new RuntimeException('El render no es MP4');
         $bytes = (int)filesize($tmp);
         $hash = hash_file('sha256', $tmp);
+        if (!chmod($tmp,0600)) throw new RuntimeException('No se pudo proteger el render');
         if (!rename($tmp, $root.'/'.$name)) throw new RuntimeException('No se pudo guardar el render');
     } catch (Throwable $e) {
         @unlink($tmp);
@@ -155,9 +156,9 @@ function production_assign_scene(PDO $db, int $tenant, int $runId, int $scene, ?
         $db->prepare('DELETE FROM orch_scene_assets WHERE run_id=? AND scene_index=? AND tenant_id=?')->execute([$runId, $scene, $tenant]);
         return;
     }
-    $s = $db->prepare("SELECT 1 FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");
+    $s = $db->prepare("SELECT 1 FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg')");
     $s->execute([$resource, $tenant, $brand]);
-    if (!$s->fetchColumn()) throw new InvalidArgumentException('El clip debe ser un MP4 de la misma marca');
+    if (!$s->fetchColumn()) throw new InvalidArgumentException('El recurso debe ser una imagen o MP4 de la misma marca');
     $db->prepare('INSERT INTO orch_scene_assets(run_id,scene_index,tenant_id,resource_id,assigned_by) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE resource_id=VALUES(resource_id),assigned_by=VALUES(assigned_by)')
         ->execute([$runId, $scene, $tenant, $resource, $user]);
 }
