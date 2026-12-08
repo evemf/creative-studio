@@ -1,0 +1,16 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/ContentSeries.php';
+foreach(ContentSeries::FREQUENCIES as $frequency=>$count){
+ $slots=ContentSeries::slots($frequency,'2026-12-28');
+ if(count($slots)!==$count || array_column($slots,'position')!==range(1,$count))throw new RuntimeException('Incorrect weekly production count');
+ foreach($slots as $slot)if($slot['date']<'2026-12-28'||$slot['date']>'2027-01-03')throw new RuntimeException('Slot outside editorial week');
+}
+$valid=['title'=>'Educació','brief'=>'Explica la ciència','language'=>'ca','style'=>'motion','frequency'=>'intensive','next_date'=>'2026-12-28','platforms'=>['instagram','instagram','facebook']];
+$fields=ContentSeries::fields($valid);
+if(json_decode($fields[4],true)!==['instagram','facebook'])throw new RuntimeException('Duplicate channels');
+foreach([['next_date'=>'2026-02-30'],['platforms'=>['unknown']],['brief'=>"\xff"],['frequency'=>'unknown']] as $bad){
+ try{ContentSeries::fields(array_replace($valid,$bad));}catch(InvalidArgumentException $e){continue;}
+ throw new RuntimeException('Invalid series accepted');
+}
+echo "Content series regression OK\n";
