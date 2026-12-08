@@ -59,8 +59,8 @@ services:
         condition: service_healthy
     user: www-data
     command: [php, bin/runtime-worker.php]
-    mem_limit: 3g
-    cpus: 2
+    mem_limit: 12g
+    cpus: 6
     stop_grace_period: 30s
 volumes:
   studio-db:
