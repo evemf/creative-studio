@@ -18,7 +18,7 @@ require_once __DIR__.'/../src/Runway.php';
 require_once __DIR__.'/../src/ImageEngine.php';
 require_once __DIR__.'/../src/CampaignImages.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only']);
 $seconds = max(0, min(3600, (int)($opt['seconds'] ?? 0)));
 $maxTasks = max(1, min(1000, (int)($opt['max-tasks'] ?? ($seconds ? 1000 : 1))));
 $stop = false;
@@ -28,6 +28,18 @@ if (function_exists('pcntl_async_signals')) {
 }
 $db = db();
 $config = studio_config();
+// Isolated image queue: no social collection, publishing, voice or other providers.
+if (isset($opt['images-only'])) {
+    $deadline = microtime(true) + $seconds;
+    $done = 0;
+    do {
+        $count = image_jobs_work($db, $config, 1);
+        $done += $count;
+        if (!$count && $seconds > 0) usleep(500000);
+    } while (!$stop && $done < $maxTasks && microtime(true) < $deadline);
+    if (!isset($opt['quiet'])) echo "Operaciones de imagen procesadas: $done\n";
+    exit(0);
+}
 require_once __DIR__."/../src/ContentSeries.php";
 try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("series: ".$e->getMessage()); }
 // Housekeeping: reservations left by crashed processes and expired cache.
