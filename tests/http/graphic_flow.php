@@ -5,6 +5,7 @@ declare(strict_types=1);
 // engines page restricted to superadministration; isolation and CSRF.
 require __DIR__.'/lib.php';
 require_once TEST_ROOT.'/src/DesignProposals.php';
+require_once TEST_ROOT.'/src/ImageEngine.php';
 
 $db = test_db_fresh();
 $A = test_tenant($db, 'Cliente A');
@@ -94,8 +95,10 @@ check($r['status'] === 400 && str_contains(json_decode($r['body'], true)['error'
 check($a->get('image-engines.php')['status'] === 403, 'editor cannot open engines');
 $root = new HttpClient($env); $root->login('root@example.test', $pwR);
 $r = $root->get('image-engines.php');
-check($r['status'] === 200 && str_contains($r['body'], 'FLUX.2 [klein] 4B') && str_contains($r['body'], 'Bloqueado'), 'engines page');
-$root->post('image-engines.php', ['action' => 'secret', 'engine' => 'cloudflare', 'secret' => 'cf-secret-token-0123456789-abcdef']);
+check($r['status'] === 200 && str_contains($r['body'], 'FLUX.2 [klein] 4B') && str_contains($r['body'], 'No configurado / bloqueado'), 'engines page (HTTP '.$r['status'].')');
+$r = $root->post('image-engines.php', ['action' => 'save', 'engine' => 'cloudflare', 'account_id' => str_repeat('a', 32), 'daily_cap' => '9000', 'secret' => 'cf-secret-token-0123456789-abcdef']);
+check($r['status'] === 200 && str_contains($r['body'], 'Conexión guardada') && str_contains($r['body'], 'Credencial guardada · cifrada'), 'disabled engine credentials saved');
+check(image_engine_state($db, 'cloudflare')['enabled'] === false, 'saving credentials does not enable engine');
 check(!str_contains($root->get('image-engines.php')['body'], 'cf-secret-token'), 'token not echoed');
 $r = $root->post('image-engines.php', ['action' => 'test', 'engine' => 'local']);
 check(str_contains($r['body'], 'Prueba real superada'), 'local engine real test');
