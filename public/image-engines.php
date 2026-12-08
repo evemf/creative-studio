@@ -76,18 +76,20 @@ $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE crea
 <body><main class="gx">
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1>Motores de imagen</h1>
-<p>Conexiones de la plataforma</p></header>
+<p>Generación, retoque y procesamiento · <a href="infrastructure.php">Infraestructura</a> · <a href="providers.php">Inteligencia textual</a> · <a href="engine-options.php">Herramientas creativas</a></p></header>
 <?php if ($msg): ?><p class="gx-engine on" role="status"><?= h($msg) ?></p><?php endif; ?><?php if ($err): ?><p class="gx-alert" role="alert"><?= h($err) ?></p><?php endif; ?>
 <section class="engine-list">
 <?php foreach (image_engine_catalog() as $id => $cat): $st = image_engine_state($db, $id); $block = image_engine_blocker($db, $config, $id); $hasKey = $id !== 'local' && image_engine_secret($db, $config, $id) !== ''; ?>
 <article class="engine-panel"><div class="gx-body">
-<div class="engine-heading"><h3><?= h($id === 'cloudflare' ? 'Cloudflare · Generación de imágenes' : ($id === 'worker' ? 'Worker propio · Retoque neuronal' : 'Procesamiento local')) ?></h3><span class="engine-state <?= $block === null ? 'ready' : 'pending' ?>"><?= $block === null ? 'Disponible' : 'Bloqueado' ?></span></div>
+<div class="engine-heading"><h3><?= h($id === 'cloudflare' ? 'Cloudflare · Generación de imágenes' : ($id === 'worker' ? 'Worker propio · Retoque neuronal' : 'Procesamiento local')) ?></h3><span class="engine-state <?= $block === null && !empty($st['last_test']['ok']) ? 'ready' : 'pending' ?>"><?= $block !== null ? 'No configurado / bloqueado' : (empty($st['last_test']) ? 'Pendiente de prueba' : (!empty($st['last_test']['ok']) ? 'Prueba superada' : 'Prueba fallida')) ?></span></div>
+<?php if ($id === 'worker' && $block !== null): ?><p>Requiere un servidor remoto con el worker de retoque instalado. <a href="infrastructure.php">Preparar infraestructura</a></p><?php endif; ?>
 <?php if ($block !== null): ?><p class="gx-warn"><?= h($block) ?></p><?php endif; ?>
 <?php if ($id !== 'local'): $used = (int)($usage[$id]['units'] ?? 0); $cap = (int)($st['settings']['daily_cap'] ?? 0); ?><p class="engine-usage">Hoy: <?= $used ?> / <?= $cap ?> <?= h($cat['unit']) ?><?php if ($cap > 0): ?><progress aria-label="Consumo diario" value="<?= min($used,$cap) ?>" max="<?= $cap ?>"></progress><?php endif; ?></p><?php endif; ?><details><summary>Modelos y licencias</summary><ul><?php foreach ($cat['models'] as $model => $m): ?><li><strong><?= h($model) ?></strong>: <?= h(implode(', ', array_map(fn($o) => IMAGE_OPERATIONS[$o], $m['ops']))) ?> · <?= h($m['license']) ?></li><?php endforeach; ?>
 <li><?= h($cat['privacy']) ?></li>
 <?php if ($id !== 'local'): $u = $usage[$id] ?? ['units' => 0, 'requests' => 0]; ?><li>Hoy: <?= (int)$u['units'] ?> <?= h($cat['unit']) ?> en <?= (int)$u['requests'] ?> peticiones (tope <?= (int)($st['settings']['daily_cap'] ?? 0) ?>).</li><?php endif; ?>
 <?php if ($st['last_test']): ?><li>Última prueba real: <?= $st['last_test']['ok'] ? 'superada' : 'fallida' ?> · <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></li><?php endif; ?></ul></details>
 <?php if (!empty($_SESSION['engine_sample'][$id])): ?><img src="<?= h($_SESSION['engine_sample'][$id]) ?>" alt="Resultado de la prueba" width="180"><?php endif; ?>
+<?php if ($st['last_test']): ?><p>Última prueba: <?= h($st['last_test']['detail']) ?> · <?= h($st['last_test']['at']) ?></p><?php endif; ?>
 <?php if ($id !== 'local'): ?>
 <p class="engine-key-status"><?= $hasKey ? 'Credencial guardada · cifrada' : 'Token pendiente de guardar' ?></p>
 <details class="engine-config" <?= $id === 'cloudflare' && !$hasKey ? 'open' : '' ?>><summary><?= $hasKey ? 'Editar conexión' : 'Configurar conexión' ?></summary><form method="post" class="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><input type="hidden" name="action" value="save">
