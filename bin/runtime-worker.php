@@ -13,6 +13,7 @@ $jobs = ['worker'=>['worker.php','--seconds=45'], 'publish'=>['publish.php'], 'm
 $interval = ['worker'=>60,'publish'=>60,'metrics'=>3600,'billing'=>86400];
 $next = array_fill_keys(array_keys($jobs), 0);
 while (!$stop) {
+    if (getenv('STUDIO_WORKER_ENABLED') === '0') { sleep(5); continue; }
     foreach ($jobs as $name=>$args) {
         if ($stop || time() < $next[$name]) continue;
         $c = studio_config();
