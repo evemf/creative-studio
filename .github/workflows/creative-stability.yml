@@ -26,3 +26,6 @@ jobs:
 
       - name: Content series regression
         run: php tests/content_series_regression.php
+
+      - name: Owned text compute regression
+        run: php tests/owned_text_compute.php
