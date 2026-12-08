@@ -19,9 +19,11 @@ function campaign_images_tick(PDO $db,array $config):void {
      'collage' => 'Layered editorial collage, cohesive visual composition',
      'minimal' => 'Minimal illustration, clean shapes and generous negative space',
      'poster' => 'Bold graphic illustration, strong focal point and clear composition',
-     default => 'Original editorial visual, coherent composition and natural lighting',
+     default => 'Professional editorial photography where appropriate, believable anatomy and materials, coherent composition, natural lighting, realistic texture',
  };
- $prompt = mb_substr($style.'. No lettering, logos or watermarks. '.(($p['visuals'] ?? '') ?: ($p['title'] ?? '')),0,1800);
+ $subject=trim((string)(($p['visuals'] ?? '') ?: ($p['title'] ?? '')));
+ if($subject==='')continue;
+ $prompt = mb_substr($style.'. Clear focal point, suitable for social media layout. No lettering, logos or watermarks. '.$subject,0,1800);
  try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>768,'height'=>1024,'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);$budget--;}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
  }}
  } while(count($rows)===50 && $budget>0);
