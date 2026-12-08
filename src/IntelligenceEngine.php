@@ -49,6 +49,7 @@ final class IntelligenceEngine {
         $now = gmdate('Y-m-d H:i:s');
         $out = [];
         foreach ($s->fetchAll() as $m) {
+            if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
             $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
             if ($stages && !in_array($stage, $stages, true)) continue;
             if ($m['open_until'] !== null && $m['open_until'] > $now) continue;
@@ -73,7 +74,7 @@ final class IntelligenceEngine {
     public function run(int $tenant, string $stage, array $context, string $taskRef, string $system, callable $validate, int $maxTokens = 2000): array {
         $language = (string)($context['language'] ?? '');
         $userContent = json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-        $cacheKey = hash('sha256', $tenant.'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent);
+        $cacheKey = hash('sha256', $tenant.'|'.($this->config['ai_execution_policy'] ?? 'auto').'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent);
         if (empty($context['no_cache']) && ($hit = $this->cacheGet($cacheKey)) !== null) {
             $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
             return $validate($hit);
