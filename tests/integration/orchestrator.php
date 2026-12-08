@@ -35,7 +35,7 @@ $st = $status($run);
 check($st['copy'] === 'ready' && $st['creative'] === 'ready', 'copy y dirección creativa se habilitan en paralelo');
 $drain($o);
 $st = $status($run);
-check($st['quality'] === 'waiting_approval' && $st['media'] === 'done', 'calidad queda pendiente de aprobación humana');
+check($st['quality'] === 'waiting_approval' && $st['media'] === 'done', 'calidad queda pendiente de aprobación humana: '.json_encode($db->query("SELECT task_key,status,error,attempts,available_at FROM orch_tasks WHERE run_id=$run")->fetchAll()));
 $media = $o->task((int)$db->query("SELECT id FROM orch_tasks WHERE run_id=$run AND task_key='media'")->fetchColumn());
 $saw = json_decode($media['output'], true)['saw'];
 sort($saw);

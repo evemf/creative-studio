@@ -29,7 +29,7 @@ $a = new HttpClient($env); $a->login('owner-a@example.test', $pwA);
 $r = $a->post('billing.php', ['action' => 'plan', 'code' => 'free', 'name' => 'Gratis', 'currency' => 'EUR', 'price' => '0', 'interval' => '1']);
 check(str_contains($r['body'], 'Solo la superadministración') && (int)$db->query('SELECT COUNT(*) FROM billing_plans')->fetchColumn() === 1, 'client cannot create plans');
 // Campaign creation blocked without an active plan (enforcement on).
-$r = $a->post('index.php', ['action' => 'job', 'brand' => (string)$brandA, 'brief' => 'Campaña de prueba']);
+$r = $a->post('index.php', ['action' => 'job', 'formats' => ['carousel'], 'language' => 'es', 'brand' => (string)$brandA, 'brief' => 'Campaña de prueba']);
 check($r['status'] === 402 && (int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 0, 'no plan, no campaign');
 $a->get('billing.php');
 $a->post('billing.php', ['action' => 'profile', 'legal_name' => 'Agencia A SL', 'tax_id' => 'B00000000', 'country' => 'ES', 'email' => 'fact@a.test', 'address' => 'Sabadell', 'tax_code' => 'ES_IVA21']);
@@ -61,9 +61,9 @@ check($post($body, billing_sandbox_sign($secret, $body, time()))[1]['result'] ==
 
 // Entitlement: 1 campaign per month.
 $a->get('index.php');
-$r = $a->post('index.php', ['action' => 'job', 'brand' => (string)$brandA, 'brief' => 'Primera campaña']);
+$r = $a->post('index.php', ['action' => 'job', 'formats' => ['carousel'], 'language' => 'es', 'brand' => (string)$brandA, 'brief' => 'Primera campaña']);
 check($r['status'] < 400 && (int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 1, 'first campaign allowed by plan');
-$r = $a->post('index.php', ['action' => 'job', 'brand' => (string)$brandA, 'brief' => 'Segunda campaña']);
+$r = $a->post('index.php', ['action' => 'job', 'formats' => ['carousel'], 'language' => 'es', 'brand' => (string)$brandA, 'brief' => 'Segunda campaña']);
 check($r['status'] === 402 && str_contains($r['body'], 'límite') && (int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 1, 'second campaign blocked by plan limit');
 check(!str_contains($env->log(), 'Fatal'), 'no fatal errors: '.substr($env->log(), -300));
 echo 'HTTP billing OK ('.test_checks()." checks)\n";

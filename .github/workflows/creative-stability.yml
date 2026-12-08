@@ -1,0 +1,36 @@
+name: Creative stability
+on:
+  push:
+    branches: [feature/open-creative-studio]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax
+        run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Creative brief regression
+        run: php tests/creative_brief.php
+
+      - name: Multimodal routing regression
+        run: php tests/creative_routing.php
+
+      - name: Lightweight launcher syntax
+        run: |
+          bash -n bin/start-local.sh
+          bash -n bin/dev-worker.sh
+
+      - name: Content series regression
+        run: php tests/content_series_regression.php
+
+      - name: Owned text compute regression
+        run: php tests/owned_text_compute.php
+
+      - name: Install offline rendering dependencies
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg php-gd
+      - name: Real video export regression
+        run: php tests/production_stills.php

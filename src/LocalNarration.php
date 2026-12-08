@@ -15,7 +15,7 @@ function local_narration_binary(?string $configured=null): string {
 }
 /** Offline synthetic speech. No network, credentials or paid API. */
 function local_narration(string $binary,string $language,string $text,string $output):void {
-    if(!in_array($language,['ca','es','en'],true)||!is_executable($binary)||trim($text)===''||studio_text_length($text)>600||preg_match('/[\x00-\x08\x0B-\x1F]/',$text))throw new InvalidArgumentException('Locución local no disponible o texto inválido');
+    if(!in_array($language,['ca','es','en'],true)||!is_executable($binary)||!preg_match('//u',$text)||trim($text)===''||studio_text_length($text)>600||preg_match('/[\x00-\x08\x0B-\x1F]/',$text))throw new InvalidArgumentException('Locución local no disponible o texto inválido');
     $input=tempnam(sys_get_temp_dir(),'studio-speech-');
     if($input===false)throw new RuntimeException('Temporal no disponible');
     try {
@@ -40,8 +40,10 @@ function local_narration_track(string $ffmpeg,string $ffprobe,string $binary,str
     try{foreach(array_values($scenes) as $i=>$scene){$seconds=(float)($scene['duration_seconds']??0);if(!is_finite($seconds)||$seconds<1||$seconds>30||($total+=$seconds)>180)throw new InvalidArgumentException('Duración inválida');
         $file=tempnam(sys_get_temp_dir(),'studio-wave-');if($file===false)throw new RuntimeException('Temporal no disponible');$files[]=$file;
         local_narration($binary,$language,(string)($scene['narration']??''),$file);
-        if(narration_duration($ffprobe,$file)>$seconds)throw new InvalidArgumentException('La locución de la escena '.($i+1).' supera su duración; amplía la escena o acorta el guion.');
-        $args=array_merge($args,['-i',$file]);$filters[]="[$i:a]aresample=48000,apad,atrim=duration=$seconds,asetpts=PTS-STARTPTS[a$i]";$labels[]="[a$i]";
+        $spoken=narration_duration($ffprobe,$file);
+        $tempo=max(1.0,$spoken/$seconds*1.02);
+        if($tempo>1.18)throw new InvalidArgumentException('La locución de la escena '.($i+1).' supera su duración; amplía la escena o acorta el guion.');
+        $args=array_merge($args,['-i',$file]);$filters[]="[$i:a]aresample=48000,atempo=$tempo,apad,atrim=duration=$seconds,asetpts=PTS-STARTPTS[a$i]";$labels[]="[a$i]";
     }$filters[]=implode('',$labels).'concat=n='.count($labels).':v=0:a=1[out]';media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex',implode(';',$filters),'-map','[out]','-c:a','aac','-f','ipod',$output]));
     }finally{foreach($files as $file)@unlink($file);}
 }
@@ -58,6 +60,7 @@ function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,st
         if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
         $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
         local_narration(local_narration_binary(studio_setting('local_narration_binary')), $lang,$text,$path);
+        if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el audio');
         $mime=library_asset_type($path);$bytes=filesize($path);
         if(!in_array($mime,['audio/wav','audio/x-wav'],true)||!$bytes||$bytes>20*1024*1024)throw new RuntimeException('Audio generado inválido');
         $db->beginTransaction();$q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new RuntimeException('Marca no disponible');

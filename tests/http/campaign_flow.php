@@ -22,7 +22,7 @@ $db->prepare("INSERT INTO office_workers(tenant_id,role,name,slot) VALUES(?,'cop
 
 $c = new HttpClient($env);
 $c->login('flow@example.test', $pw);
-$c->post('index.php', ['action' => 'job', 'brand' => $brand, 'brief' => 'Campaña de cinco reels para enero']);
+$c->post('index.php', ['action' => 'job', 'formats' => ['reel'], 'language' => 'es', 'brand' => $brand, 'brief' => 'Campaña de cinco reels para enero']);
 $job = (int)$db->query("SELECT id FROM jobs WHERE tenant_id=$t")->fetchColumn();
 check($job > 0, 'campaña creada desde la interfaz');
 

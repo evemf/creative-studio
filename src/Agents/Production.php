@@ -4,7 +4,13 @@ function media_agent(array $context):array {
  $p=$context['previous']??[]; $scenes=$p['script']['scenes']??[];
  if(!$scenes)throw new RuntimeException('No scenes available');
  stage_result('script',$p['script']);
- return ['status'=>'awaiting_export','scenes'=>$scenes,'duration'=>array_sum(array_column($scenes,'duration_seconds')),'caption'=>$p['copy']['caption']??'','creative'=>$p['creative']??[]];
+ $duration=0.0;
+ foreach($scenes as $scene){
+  $seconds=$scene['duration_seconds']??null;
+  if(!is_numeric($seconds)||!is_finite((float)$seconds)||(float)$seconds<=0)throw new RuntimeException('Duración de escena inválida');
+  $duration+=(float)$seconds;
+ }
+ return ['status'=>'awaiting_export','scenes'=>$scenes,'duration'=>$duration,'caption'=>$p['copy']['caption']??'','creative'=>$p['creative']??[]];
 }
 function quality_agent(array $context):array {
  $p=$context['previous']??[];$errors=[];

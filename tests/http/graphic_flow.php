@@ -5,6 +5,7 @@ declare(strict_types=1);
 // engines page restricted to superadministration; isolation and CSRF.
 require __DIR__.'/lib.php';
 require_once TEST_ROOT.'/src/DesignProposals.php';
+require_once TEST_ROOT.'/src/ImageEngine.php';
 
 $db = test_db_fresh();
 $A = test_tenant($db, 'Cliente A');
@@ -21,7 +22,7 @@ check($v->get('graphic-create.php')['status'] === 403, 'viewer cannot open the b
 
 $a = new HttpClient($env); $a->login('editor-a@example.test', $pwA);
 $r = $a->get('graphic-create.php');
-check($r['status'] === 200 && str_contains($r['body'], 'Crear tres propuestas') && str_contains($r['body'], 'no activa'), 'brief form shows honest engine status');
+check($r['status'] === 200 && str_contains($r['body'], 'Crear tres propuestas') && str_contains($r['body'], 'Motor de imágenes no configurado'), 'brief form shows honest engine status');
 check(str_contains($r['headers'], "default-src 'self'"), 'CSP on brief page');
 check($a->request('POST', 'graphic-create.php', ['action' => 'create', 'brand' => $brand, 'piece' => 'post', 'format' => 'portrait', 'headline' => 'Hola'])['status'] !== 302, 'create without CSRF rejected');
 $r = $a->post('graphic-create.php', ['action' => 'create', 'brand' => (string)$brand, 'piece' => 'promo', 'format' => 'story', 'headline' => 'Desayuno <b>completo</b>', 'body' => 'Café y croissant.', 'offer' => '-30%', 'cta' => 'Reserva', 'image_mode' => 'auto']);
@@ -30,7 +31,7 @@ $briefId = (int)$m[1];
 $r = $a->get('graphic-create.php?brief='.$briefId);
 check(substr_count($r['body'], 'class="gx-card"') === 3, 'three proposal cards');
 check(str_contains($r['body'], 'Desayuno &lt;b&gt;completo&lt;/b&gt;') && !str_contains($r['body'], '<b>completo</b>'), 'copy escaped');
-check(str_contains($r['body'], 'Por qué funciona'), 'rationale shown');
+check(str_contains($r['body'], 'Revisión de diseño'), 'rationale shown');
 preg_match_all('/data-proposal="(\d+)"/', $r['body'], $pm);
 $pids = array_map('intval', $pm[1]);
 $img = $a->get('graphic-preview.php?proposal='.$pids[0].'&page=0');
@@ -94,8 +95,10 @@ check($r['status'] === 400 && str_contains(json_decode($r['body'], true)['error'
 check($a->get('image-engines.php')['status'] === 403, 'editor cannot open engines');
 $root = new HttpClient($env); $root->login('root@example.test', $pwR);
 $r = $root->get('image-engines.php');
-check($r['status'] === 200 && str_contains($r['body'], 'FLUX.2 [klein] 4B') && str_contains($r['body'], 'Bloqueado'), 'engines page');
-$root->post('image-engines.php', ['action' => 'secret', 'engine' => 'cloudflare', 'secret' => 'cf-secret-token-0123456789-abcdef']);
+check($r['status'] === 200 && str_contains($r['body'], 'FLUX.2 [klein] 4B') && str_contains($r['body'], 'No configurado / bloqueado'), 'engines page (HTTP '.$r['status'].')');
+$r = $root->post('image-engines.php', ['action' => 'save', 'engine' => 'cloudflare', 'account_id' => str_repeat('a', 32), 'daily_cap' => '9000', 'secret' => 'cf-secret-token-0123456789-abcdef']);
+check($r['status'] === 200 && str_contains($r['body'], 'Conexión guardada') && str_contains($r['body'], 'Credencial guardada · cifrada'), 'disabled engine credentials saved');
+check(image_engine_state($db, 'cloudflare')['enabled'] === false, 'saving credentials does not enable engine');
 check(!str_contains($root->get('image-engines.php')['body'], 'cf-secret-token'), 'token not echoed');
 $r = $root->post('image-engines.php', ['action' => 'test', 'engine' => 'local']);
 check(str_contains($r['body'], 'Prueba real superada'), 'local engine real test');

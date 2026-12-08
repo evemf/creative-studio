@@ -8,4 +8,5 @@ if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8094/; then
   echo 'Ya responde un servidor en 8094; comprueba que sea Creative Studio.'
   exit 0
 fi
-exec php -S 127.0.0.1:8094 -t public
+export STUDIO_DEVELOPMENT_LIGHT=1
+exec php -d memory_limit=256M -S 127.0.0.1:8094 -t public

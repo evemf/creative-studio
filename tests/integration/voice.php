@@ -109,13 +109,13 @@ check($row['status'] === 'uncertain' && count($remote) === $before + 1, 'uncerta
 expect(InvalidArgumentException::class, fn() => voice_job_retry($db, $t1, $ju), 'uncertain job cannot be retried');
 check($guard->operation((int)$row['spend_operation_id'])['status'] === 'uncertain', 'spend operation uncertain');
 
-@unlink(voice_root().'/generated/'.$row['output_file']);
+
 
 // Cloned voice requires an active consented profile; revocation blocks it.
 @mkdir(voice_root(), 0700, true);
 $sampleFile = bin2hex(random_bytes(24));
 file_put_contents(voice_root().'/'.$sampleFile, 'RIFF....WAVEfmt ');
-$db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes) VALUES(?,?,?,'audio/wav',16)")->execute([$t1, $b1, $sampleFile]);
+$db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,language) VALUES(?,?,?,'audio/wav',16,'es')")->execute([$t1, $b1, $sampleFile]);
 $sample = (int)$db->lastInsertId();
 expect(InvalidArgumentException::class, fn() => voice_profile_create($db, $t1, $b1, 1, ['name' => 'Corporativa', 'holder' => 'Ana', 'sample' => $sample]), 'consent required');
 expect(InvalidArgumentException::class, fn() => voice_profile_create($db, $t2, $b2, 1, ['name' => 'X', 'holder' => 'Y', 'sample' => $sample, 'consent' => 1]), 'cannot use another tenant sample');
@@ -130,13 +130,13 @@ check($db->query("SELECT status FROM voice_jobs WHERE id=$j4")->fetchColumn() ==
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'chatterbox', 'language' => 'es', 'profile' => $profile, 'text' => 'x']), 'revoked profile unusable');
 check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action IN ('voice.profile_consent','voice.profile_revoked')")->fetchColumn() === 2, 'consent and revocation audited');
 
-// GPU failure: billed for the seconds used, job failed with reason, retry allowed.
+// A billed GPU failure must not be retried automatically.
 $j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 voice_work($db, $config, null, $http); voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error,cost_micros FROM voice_jobs WHERE id=$j5")->fetch();
 check($row['status'] === 'failed' && str_contains($row['error'], 'CUDA OOM') && (int)$row['cost_micros'] === 600, 'failure billed 3 s and explained');
-voice_job_retry($db, $t1, $j5);
-check($db->query("SELECT status FROM voice_jobs WHERE id=$j5")->fetchColumn() === 'queued', 'retry requeues');
+expect(InvalidArgumentException::class, fn() => voice_job_retry($db, $t1, $j5), 'billed remote job cannot be retried');
+$j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 
 // Wrong RunPod key → job fails with a clear message, reservation released.
 service_store_key($db, $config, 'runpod', 'wrong_key_xxx', 1);

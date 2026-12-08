@@ -29,8 +29,8 @@ function voice_profile_create(PDO $db, int $tenant, int $brand, int $userId, arr
     if ($name === '' || mb_strlen($name) > 100 || $holder === '' || mb_strlen($holder) > 150) throw new InvalidArgumentException('Indica el nombre del perfil y de la persona titular');
     if (!in_array($lang, CHATTERBOX_LANGS, true)) throw new InvalidArgumentException('Idioma no disponible para clonación');
     if (empty($p['consent'])) throw new InvalidArgumentException('Se necesita la autorización expresa de la persona titular');
-    $s = $db->prepare('SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=?');
-    $s->execute([(int)($p['sample'] ?? 0), $tenant, $brand]);
+    $s = $db->prepare('SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language=?');
+    $s->execute([(int)($p['sample'] ?? 0), $tenant, $brand, $lang]);
     $sample = (int)$s->fetchColumn();
     if (!$sample) throw new InvalidArgumentException('Elige una muestra de esta marca');
     $db->prepare('INSERT INTO voice_profiles(tenant_id,brand_id,name,language,sample_id,consent_holder,consent_text,consent_user_id,consent_ip) VALUES(?,?,?,?,?,?,?,?,?)')
@@ -60,8 +60,8 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
     $text = trim(str_replace("\r", '', (string)($p['text'] ?? '')));
     $speed = round((float)($p['speed'] ?? 1), 2);
     if (!isset(VOICE_ENGINES[$engine]) || !isset(VOICE_LANGS[$lang])) throw new InvalidArgumentException('Motor o idioma no válido');
-    if ($text === '' || mb_strlen($text) > VOICE_MAX_CHARS) throw new InvalidArgumentException('El texto debe tener entre 1 y '.VOICE_MAX_CHARS.' caracteres');
-    if ($speed < 0.7 || $speed > 1.3) throw new InvalidArgumentException('Velocidad fuera de rango');
+    if ($text === '' || !preg_match('//u', $text) || mb_strlen($text) > VOICE_MAX_CHARS) throw new InvalidArgumentException('El texto debe tener entre 1 y '.VOICE_MAX_CHARS.' caracteres');
+    if (!is_finite($speed) || $speed < 0.7 || $speed > 1.3) throw new InvalidArgumentException('Velocidad fuera de rango');
     $profile = null; $voice = '';
     if ($engine === 'kokoro') {
         $voice = (string)($p['voice'] ?? '');
@@ -71,6 +71,7 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
         $s->execute([(int)($p['profile'] ?? 0), $tenant, $brand]);
         $row = $s->fetch();
         if (!$row) throw new InvalidArgumentException('Perfil de voz no disponible o revocado');
+        if ($row['language'] !== $lang) throw new InvalidArgumentException('El idioma debe coincidir con el perfil autorizado.');
         $profile = (int)$row['id'];
         if (!in_array($lang, CHATTERBOX_LANGS, true)) throw new InvalidArgumentException('Idioma no disponible para voz clonada');
     }
@@ -90,7 +91,7 @@ function voice_job_cancel(PDO $db, int $tenant, int $id): void {
 }
 
 function voice_job_retry(PDO $db, int $tenant, int $id): void {
-    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5");
+    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5 AND remote_id IS NULL AND spend_operation_id IS NULL AND reservation_id IS NULL");
     $s->execute([$id, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Encargo no reintentable');
 }
@@ -132,8 +133,8 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
     $input = ['engine' => $j['engine'], 'text' => $j['text'], 'language' => $j['language'], 'speed' => (float)$j['speed'], 'format' => 'mp3'];
     if ($j['engine'] === 'kokoro') $input['voice'] = $j['voice'];
     else {
-        $s = $db->prepare("SELECT s.filename FROM voice_profiles p JOIN voice_samples s ON s.id=p.sample_id AND s.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='active'");
-        $s->execute([$j['profile_id'], $j['tenant_id']]);
+        $s = $db->prepare("SELECT s.filename FROM voice_profiles p JOIN voice_samples s ON s.id=p.sample_id AND s.tenant_id=p.tenant_id AND s.brand_id=p.brand_id WHERE p.id=? AND p.tenant_id=? AND p.brand_id=? AND p.language=? AND p.status='active'");
+        $s->execute([$j['profile_id'], $j['tenant_id'], $j['brand_id'], $j['language']]);
         $file = $s->fetchColumn();
         if (!$file || !preg_match('/^[a-f0-9]{48}$/D', $file) || !is_file($path = voice_root().'/'.$file)) { voice_fail($db, (int)$j['id'], 'La muestra autorizada no está disponible o el perfil fue revocado'); return; }
         $input['reference_audio_b64'] = base64_encode((string)file_get_contents($path));
@@ -210,7 +211,8 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
     $age = (int)($j['age'] ?? 0);
     if ($state === 'COMPLETED') {
         $out = $body['output'] ?? [];
-        $audio = is_array($out) ? base64_decode((string)($out['audio_b64'] ?? ''), true) : false;
+        $encoded = is_array($out) ? ($out['audio_b64'] ?? null) : null;
+        $audio = is_string($encoded) && strlen($encoded) <= 69905068 ? base64_decode($encoded, true) : false;
         $mime = $audio ? voice_sniff($audio) : null;
         if (!$audio || !$mime || strlen($audio) > 50 * 1024 * 1024) {
             voice_settle($db, $j, $actual);
@@ -219,7 +221,9 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
         }
         if (!is_dir($dir = voice_root().'/generated') && !mkdir($dir, 0700, true)) throw new RuntimeException('No se puede crear el directorio de audio');
         $file = bin2hex(random_bytes(24));
-        if (file_put_contents($dir.'/'.$file, $audio, LOCK_EX) === false) throw new RuntimeException('No se pudo guardar el audio');
+        $target = $dir.'/'.$file;
+        if (file_put_contents($target, $audio, LOCK_EX) !== strlen($audio)) { @unlink($target); throw new RuntimeException('No se pudo guardar el audio completo'); }
+        if (!chmod($target, 0600)) { @unlink($target); throw new RuntimeException('No se pudo proteger el audio'); }
         voice_settle($db, $j, $actual);
         $db->prepare("UPDATE voice_jobs SET status='done',output_file=?,output_mime=?,output_bytes=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")
             ->execute([$file, $mime, strlen($audio), $actual ?? (int)$j['estimated_micros'], $j['id']]);
@@ -250,7 +254,7 @@ function voice_sniff(string $b): ?string {
  * Guided recording: short original Catalan sentences covering varied sounds
  * (ny, ll, l·l, x/tx, ix, open/closed vowels, numbers, questions). Each recording
  * is stored with its transcript, building a dataset to train a Catalan voice
- * of the brand's own speaker later (e.g. fine-tuning Matxa-TTS, Apache-2.0).
+ * of the brand's own speaker later (e.g. fine-tuning a Catalan model with verified commercial rights).
  */
 const CATALAN_PROMPTS = [
     'Bon dia, avui us explico una idea senzilla per millorar el vostre negoci.',
