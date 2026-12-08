@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Sesión caducada');
         $engine = (string)($_POST['engine'] ?? '');
+        if (!isset(image_engine_catalog()[$engine])) throw new InvalidArgumentException('Motor desconocido');
         if (($_POST['action'] ?? '') === 'save') {
             $cat = image_engine_catalog()[$engine] ?? throw new InvalidArgumentException('Motor desconocido');
             $secret = trim((string)($_POST['secret'] ?? ''));
@@ -39,11 +40,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 /** Real acceptance test of an engine (one tiny call). Result stored for the dashboard. */
 function image_engine_test(PDO $db, array $config, string $engine): array {
     $start = microtime(true);
+    $tmp = null;
     try {
         $why = image_engine_blocker($db, $config, $engine);
         if ($why !== null) throw new RuntimeException($why);
         $st = image_engine_state($db, $engine);
         $tmp = tempnam(sys_get_temp_dir(), 'imgt');
+        if ($tmp === false) throw new RuntimeException('No se pudo crear el archivo temporal');
         $im = imagecreatetruecolor(256, 256); imagefilledrectangle($im, 0, 0, 255, 255, imagecolorallocate($im, 250, 250, 250)); imagefilledellipse($im, 128, 128, 120, 120, imagecolorallocate($im, 200, 60, 40)); imagepng($im, $tmp);
         if ($engine === 'cloudflare') {
             if (!image_engine_reserve($db, 'cloudflare', image_engine_units('cloudflare', CF_KLEIN, 512, 512), (int)$st['settings']['daily_cap'])) throw new RuntimeException('Tope diario alcanzado');
@@ -53,12 +56,13 @@ function image_engine_test(PDO $db, array $config, string $engine): array {
         } else {
             $bytes = image_local_execute('retouch', [], $tmp);
         }
-        @unlink($tmp);
         $info = @getimagesizefromstring($bytes);
         if (!$info) throw new RuntimeException('La respuesta no es una imagen');
         $r = ['ok' => true, 'detail' => sprintf('%s %dx%d en %.1f s', $info['mime'], $info[0], $info[1], microtime(true) - $start), 'at' => gmdate('c'), 'sample' => 'data:'.$info['mime'].';base64,'.base64_encode($bytes)];
     } catch (Throwable $e) {
         $r = ['ok' => false, 'detail' => $e->getMessage(), 'at' => gmdate('c')];
+    } finally {
+        if (is_string($tmp) && is_file($tmp)) unlink($tmp);
     }
     $db->prepare("INSERT INTO image_engines(id,enabled,settings,last_test) VALUES(?,0,'{}',?) ON DUPLICATE KEY UPDATE last_test=VALUES(last_test)")->execute([$engine, json_encode(array_diff_key($r, ['sample' => 1]))]);
     $_SESSION['engine_sample'][$engine] = $r['sample'] ?? null;
@@ -93,7 +97,7 @@ $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE crea
 </details><label class="gx-force"><input type="checkbox" name="enabled" value="1" <?= $st['enabled'] ? 'checked' : '' ?>> Activado</label>
 <label><?= $id === 'cloudflare' ? 'Token de API (Workers AI)' : 'Token del worker' ?><input name="secret" type="password" autocomplete="new-password" minlength="20" placeholder="Solo para añadir o cambiar la clave"></label><button class="gx-btn">Guardar conexión</button></form>
 <?php endif; ?>
-<form method="post" class="gx-actions"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><button class="gx-btn" name="action" value="test">Ejecutar prueba real</button></form>
+<form method="post" class="gx-actions"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="engine" value="<?= $id ?>"><button class="gx-btn" name="action" value="test" <?= $block !== null ? 'disabled' : '' ?>>Probar motor</button></form>
 </div></article>
 <?php endforeach; ?>
 </section>
