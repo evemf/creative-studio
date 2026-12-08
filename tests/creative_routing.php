@@ -12,3 +12,9 @@ foreach(['image','video','text','speech','music','sound','avatar','presentation'
  if(creative_route_select($routes,$kind,false)!=='ready')throw new RuntimeException('Ruta no disponible seleccionada');
 }
 echo "Multimodal routing OK\n";
+
+$routes=['api'=>['kind'=>'image','cost_class'=>'commercial','authorized'=>true,'available'=>true,'quality'=>100], 'own'=>['kind'=>'image','cost_class'=>'self_hosted','authorized'=>true,'available'=>true,'quality'=>40], 'unknown'=>['kind'=>'image','cost_class'=>'self_hosted','quality'=>100]];
+if(creative_route_select($routes,'image',false,'quality','self_hosted')!=='own')throw new RuntimeException('Self-hosted policy violated');
+unset($routes['own']);
+try{creative_route_select($routes,'image',false,'quality','self_hosted');throw new LogicException('External fallback accepted');}catch(RuntimeException $e){}
+echo "Execution policy OK\n";
