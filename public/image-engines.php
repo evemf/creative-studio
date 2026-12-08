@@ -19,8 +19,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cat = image_engine_catalog()[$engine] ?? throw new InvalidArgumentException('Motor desconocido');
             $secret = trim((string)($_POST['secret'] ?? ''));
             if ($secret !== '' && strlen($secret) < 20) throw new InvalidArgumentException('Clave demasiado corta');
-            if ($secret !== '') service_store_key($db, $config, $cat['secret'], $secret, $uid);
-            image_engine_save($db, $engine, $_POST, $uid);
+            if ($engine === 'local') throw new InvalidArgumentException('Motor sin configuración');
+            $db->beginTransaction();
+            try {
+                image_engine_save($db, $engine, $_POST, $uid);
+                if ($secret !== '') service_store_key($db, $config, $cat['secret'], $secret, $uid);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
             $msg = 'Configuración guardada.';
         }
         if (($_POST['action'] ?? '') === 'secret') { service_store_key($db, $config, image_engine_catalog()[$engine]['secret'] ?? '', (string)$_POST['secret'], $uid); $msg = 'Credencial guardada y cifrada.'; }
