@@ -13,7 +13,7 @@ $jobs = ['worker'=>['worker.php','--seconds=45'], 'publish'=>['publish.php'], 'm
 $interval = ['worker'=>60,'publish'=>60,'metrics'=>3600,'billing'=>86400];
 $next = array_fill_keys(array_keys($jobs), 0);
 while (!$stop) {
-    if (getenv('STUDIO_WORKER_ENABLED') === '0') { sleep(5); continue; }
+    if (getenv('STUDIO_WORKER_ENABLED') !== '1') { sleep(5); continue; }
     foreach ($jobs as $name=>$args) {
         if ($stop || time() < $next[$name]) continue;
         $c = studio_config();
@@ -27,7 +27,15 @@ while (!$stop) {
                 && ctype_digit(trim($current)) && ctype_digit(trim($limit))
                 && (float)trim($limit) > 0
                 && (float)trim($current) / (float)trim($limit) >= 0.85;
-            if ($free === false || $free < 2 * 1024 * 1024 * 1024 || $memoryHigh) {
+            $total = disk_total_space('/state');
+            $meminfo = @file_get_contents('/proc/meminfo');
+            $hostMemoryLow = !is_string($meminfo) || !preg_match('/^MemAvailable:\s+(\d+)\s+kB/m', $meminfo, $match)
+                || (float)$match[1] < 5 * 1024 * 1024;
+            $cpuPressure = @file_get_contents('/proc/pressure/cpu');
+            $cpuHigh = !is_string($cpuPressure) || !preg_match('/^some avg10=([0-9.]+)/m', $cpuPressure, $cpuMatch)
+                || (float)$cpuMatch[1] >= 25;
+            if ($free === false || $total === false || $total <= 0 || $free < 10 * 1024 * 1024 * 1024
+                || $free / $total < 0.15 || $memoryHigh || $hostMemoryLow || $cpuHigh) {
                 error_log('Runtime: new worker batch deferred due to resource pressure');
                 $next[$name] = time() + 60;
                 continue;
