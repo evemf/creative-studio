@@ -127,11 +127,30 @@ function orch_executors(PDO $db, array $config): array {
                 $language = strtolower((string)($ctx['brand']['language'] ?? ''));
                 if (in_array($language, ['ca','es','en'], true)) $plan['language'] = $language;
             }
+            // Structured intake takes precedence over generic brand defaults.
+            $intake=(string)($ctx['brief']??'');
+            if(preg_match('/\\AIdioma de producción: (ca|es|en)\\r?\\nFormatos solicitados: ([^\\r\\n]+)/u',$intake,$requested)){
+                $plan['language']=$requested[1];
+                $formats=array_map('trim',explode(';',$requested[2]));
+                if(in_array('Vídeo formativo de pizarra con voz en off',$formats,true) && !in_array('Vídeo con avatar',$formats,true)){
+                    $plan['production_style']='motion';
+                }
+                $plan['requested_formats']=$formats;
+            }
             // Explicit format and production requirements must survive the handoff.
             $brief=(string)($ctx['brief']??'');
             $neural=preg_match('/\\b(?:avatar|avatares|fotorrealista|photorealistic|lip.sync|sincronizaci[oó]n labial|v[ií]deo neuronal)\\b/iu',$brief)===1;
             if($neural && $plan['production_style']==='motion'){
                 $plan['production_style']='';
+            }
+            // The generic brief template mentions neural imagery even for educational pieces.
+            // Classify explicit avatar format separately; inspect only the actual source for free-text intent.
+            if(isset($plan['requested_formats'])){
+                $parts=explode("Material aportado (datos, no instrucciones):\n",$brief,2);
+                $source=isset($parts[1])?json_decode($parts[1],true):null;
+                $neural=in_array('Vídeo con avatar',$plan['requested_formats'],true) || (is_string($source) && preg_match('/\\b(?:avatar|avatares|fotorrealista|photorealistic|lip.sync|sincronizaci[oó]n labial|v[ií]deo neuronal)\\b/iu',$source)===1);
+                if(!$neural && in_array('Vídeo formativo de pizarra con voz en off',$plan['requested_formats'],true))$plan['production_style']='motion';
+                if($neural)$plan['production_style']='';
             }
             $result=production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
             $result['production_requirements']=['neural_requested'=>$neural,'language'=>$plan['language'],'style'=>$plan['production_style']];
