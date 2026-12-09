@@ -33,7 +33,14 @@ function campaign_images_tick(PDO $db,array $config):void {
  $subject=trim((string)(($p['visuals'] ?? '') ?: ($p['title'] ?? '')));
  if($subject==='')continue;
  if(!empty($p['caption']))$subject.=' Context for visual storytelling (do not render as text): '.mb_substr((string)$p['caption'],0,350);
- $format=campaign_image_format((string)($p['type']??'feed'));
+ $type=strtolower(trim((string)($p['type']??'feed')));
+ if(in_array($type,['podcast','debate','article'],true))continue;
+ $format=campaign_image_format($type);
+ $brandQuery=$db->prepare('SELECT name FROM brands WHERE id=? AND tenant_id=?');
+ $brandQuery->execute([$brand,$tenant]);
+ if(!$brandQuery->fetchColumn())continue;
+ if(in_array($type,['story','stories','reel','reels'],true))$subject.=' Compose for mobile viewing with uncluttered space for separate caption overlays.';
+ if(in_array($type,['carousel','carrusel'],true))$subject.=' Establish a reusable visual palette and consistent lighting for subsequent slides.';
  $prompt = mb_substr($style.'. '.$format['direction'].' No lettering, logos or watermarks. '.$subject,0,1800);
  try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);$budget--;}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
  }}
