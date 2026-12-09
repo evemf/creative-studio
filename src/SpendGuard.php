@@ -290,6 +290,7 @@ final class SpendGuard {
     /** For catalog-priced routes (LLM tokens) whose quote is built from ai_models. */
     public function beginWithQuote(int $tenant, string $payer, array $quote, string $key): SpendTicket {
         studio_require_paid_enabled();
+        if (strtolower((string)($quote['provider'] ?? '')) === 'runpod') throw new SpendBlocked('RunPod bloqueado hasta verificar saldo real y techo acumulado de 10 USD.');
         $exhausted = null;
         try {
             return $this->beginTx($tenant, $payer, $quote, $key, $exhausted);
@@ -332,6 +333,7 @@ final class SpendGuard {
     /** Last check right before the HTTP request leaves. */
     public function assertLive(SpendTicket $t, string $provider): void {
         studio_require_paid_enabled();
+        if (strtolower($provider) === 'runpod') throw new SpendBlocked('RunPod bloqueado hasta verificar el techo de 10 USD.');
         if ($t->provider !== $provider) throw new SpendBlocked('El ticket de gasto no corresponde a este proveedor');
         $s = $this->db->prepare("SELECT o.status, g.status gstatus, g.expires_at>UTC_TIMESTAMP() valid FROM spend_operations o JOIN spend_grants g ON g.id=o.grant_id WHERE o.id=?");
         $s->execute([$t->id]);
