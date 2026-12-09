@@ -96,21 +96,32 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
                 $clips[]=['path'=>$path,'seconds'=>$scene['duration_seconds']];
             }
         }
-        // Preserve the original audio of a single supplied video (e.g. restaurant ambience).
-        // Multi-scene audio mixing remains a separate production operation.
+        // Assemble ambient audio for every scene, inserting silence for stills and silent clips.
         $originalAudio=false;
-        if(!$educational && count($clips)===1 && library_asset_type($clips[0]['path'])==='video/mp4'){
-            $source=$clips[0]['path'];
-            $audioProbe=proc_open([$ffprobe,'-v','error','-select_streams','a:0','-show_entries','stream=codec_type','-of','csv=p=0',$source],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
-            if(is_resource($audioProbe)){
-                $kind=trim((string)stream_get_contents($pipes[1],1024));fclose($pipes[1]);
-                $originalAudio=proc_close($audioProbe)===0 && $kind==='audio';
+        $audioArgs=[];$audioFilters=[];$audioLabels=[];
+        if(!$educational){
+            foreach($clips as $i=>$clip){
+                $hasAudio=false;
+                if(library_asset_type($clip['path'])==='video/mp4'){
+                    $p=proc_open([$ffprobe,'-v','error','-select_streams','a:0','-show_entries','stream=codec_type','-of','csv=p=0',$clip['path']],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
+                    if(is_resource($p)){
+                        $kind=trim((string)stream_get_contents($pipes[1],1024));fclose($pipes[1]);
+                        $hasAudio=proc_close($p)===0 && $kind==='audio';
+                    }
+                }
+                $seconds=(float)$clip['seconds'];
+                $input=$i+1;
+                $audioArgs=array_merge($audioArgs,$hasAudio?['-stream_loop','-1','-i',$clip['path']]:['-f','lavfi','-i','anullsrc=r=48000:cl=stereo']);
+                $audioFilters[]="[$input:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=$seconds,asetpts=PTS-STARTPTS[a$i]";
+                $audioLabels[]="[a$i]";
+                $originalAudio=$originalAudio||$hasAudio;
             }
         }
         production_render($ffmpeg, $clips, $tmp, $educational ? 'contain' : 'cover');
         if($originalAudio){
             $mux=$tmp.'.ambient.mp4';$generated[]=$mux;
-            media_ffmpeg($ffmpeg,['-i',$tmp,'-stream_loop','-1','-i',$clips[0]['path'],'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','128k','-af','apad','-t',(string)$expected,'-movflags','+faststart',$mux]);
+            $audioFilters[]=implode('',$audioLabels).'concat=n='.count($audioLabels).':v=0:a=1[aout]';
+            media_ffmpeg($ffmpeg,array_merge(['-i',$tmp],$audioArgs,['-filter_complex_threads','1','-filter_complex',implode(';',$audioFilters),'-map','0:v:0','-map','[aout]','-c:v','copy','-c:a','aac','-b:a','128k','-t',(string)$expected,'-movflags','+faststart',$mux]));
             if(!rename($mux,$tmp))throw new RuntimeException('No se pudo conservar el audio original');
         }
         $narrated = $educational && !empty($config['allow_local_narration']);
@@ -149,7 +160,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         throw $e;
     }
     return array_replace($plan, ['status' => 'exported', 'resource_id' => $resource, 'sha256' => $hash, 'bytes' => $bytes,
-        'production_mode' => $originalAudio ? 'assigned_clip_original_audio' : ($narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : ($stillCount === count($scenes) ? 'still_image_slideshow_silent' : ($stillCount > 0 ? 'mixed_stills_and_clips_silent' : 'assigned_clips_silent')))), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2)]]);
+        'production_mode' => $originalAudio ? 'assigned_scenes_original_audio' : ($narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : ($stillCount === count($scenes) ? 'still_image_slideshow_silent' : ($stillCount > 0 ? 'mixed_stills_and_clips_silent' : 'assigned_clips_silent')))), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2)]]);
 }
 
 /** Burn scene-timed captions into the actual publication video, not just a sidecar. */
