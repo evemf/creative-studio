@@ -18,7 +18,7 @@ return array_replace(require '/app/config.example.php', [
     'asset_root'=>'/state/assets', 'voice_root'=>'/state/voices',
     // Private Docker service, provisioned separately on the fixed-price VPS.
     'ollama_url'=>'http://eveliax-ollama:11434',
-    'ollama_owned_hardware_confirmed'=>true,
+    'ollama_owned_hardware_confirmed'=>false,
     'generation_free_only'=>true, 'allow_publish'=>false,
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',
