@@ -53,9 +53,20 @@ final class DesignRenderer
 
     public function encode(GdImage $im, string $type = 'png', int $quality = 92): string
     {
+        if (!in_array($type, ['png', 'jpeg'], true)) throw new InvalidArgumentException('Formato de exportación no válido');
         ob_start();
-        $type === 'jpeg' ? imagejpeg($im, null, $quality) : imagepng($im, null, 6);
-        return (string)ob_get_clean();
+        try {
+            $ok = $type === 'jpeg' ? imagejpeg($im, null, max(1,min(100,$quality))) : imagepng($im, null, 6);
+            $bytes = (string)ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        $info = $bytes !== '' ? @getimagesizefromstring($bytes) : false;
+        $expected = $type === 'jpeg' ? IMAGETYPE_JPEG : IMAGETYPE_PNG;
+        if (!$ok || !$info || $info[2] !== $expected || $info[0] !== imagesx($im) || $info[1] !== imagesy($im)) {
+            throw new RuntimeException('La exportación gráfica no es válida');
+        }
+        return $bytes;
     }
 
     // ------------------------------------------------------------------ text metrics shared with quality checks
