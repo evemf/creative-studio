@@ -136,6 +136,16 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         if ($probe['codec'] !== 'h264' || $probe['width'] !== 720 || $probe['height'] !== 1280 || abs($probe['duration'] - $expected) > 0.5) {
             throw new RuntimeException(sprintf('Render no válido: %s %dx%d %.2fs (esperado h264 720x1280 %.2fs)', $probe['codec'], $probe['width'], $probe['height'], $probe['duration'], $expected));
         }
+        // Verify that promised audio actually exists in the exported artifact.
+        $audioVerified=false;
+        if($originalAudio || $narrated){
+            $p=proc_open([$ffprobe,'-v','error','-select_streams','a:0','-show_entries','stream=codec_name','-of','csv=p=0',$tmp],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
+            if(!is_resource($p))throw new RuntimeException('No se pudo verificar el audio exportado');
+            stream_set_timeout($pipes[1],30);
+            $codec=trim((string)stream_get_contents($pipes[1],1024));fclose($pipes[1]);
+            $audioVerified=proc_close($p)===0 && $codec==='aac';
+            if(!$audioVerified)throw new RuntimeException('El vídeo exportado no contiene el audio AAC esperado');
+        }
         if (asset_type($tmp) !== 'video/mp4') throw new RuntimeException('El render no es MP4');
         $bytes = (int)filesize($tmp);
         $hash = hash_file('sha256', $tmp);
@@ -160,7 +170,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         throw $e;
     }
     return array_replace($plan, ['status' => 'exported', 'resource_id' => $resource, 'sha256' => $hash, 'bytes' => $bytes,
-        'production_mode' => $originalAudio ? 'assigned_scenes_original_audio' : ($narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : ($stillCount === count($scenes) ? 'still_image_slideshow_silent' : ($stillCount > 0 ? 'mixed_stills_and_clips_silent' : 'assigned_clips_silent')))), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2)]]);
+        'production_mode' => $originalAudio ? 'assigned_scenes_original_audio' : ($narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : ($stillCount === count($scenes) ? 'still_image_slideshow_silent' : ($stillCount > 0 ? 'mixed_stills_and_clips_silent' : 'assigned_clips_silent')))), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2), 'audio_verified' => $audioVerified]]);
 }
 
 /** Burn scene-timed captions into the actual publication video, not just a sidecar. */
