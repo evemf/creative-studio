@@ -71,6 +71,21 @@ expect(SpendBlocked::class, fn() => $g->begin($tB, 'client', 'runpod', 'gpu:abc1
 expect(SpendBlocked::class, fn() => $g->begin($tA, 'platform', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'k-wrong-payer'), 'client grant does not pay platform spend');
 expect(SpendQuoteUnavailable::class, fn() => $g->begin($tA, 'client', 'runpod', 'gpu:other999', 'tts', 60, 'k-other-model'), 'other model has no tariff');
 
+// --- Account-wide RunPod ceiling: fail closed until the real balance is verified.
+expect(SpendBlocked::class, fn() => $g->begin($tA, 'client', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'k-unverified-1'), 'runpod blocked without verified balance');
+check($g->accountCap('runpod', 'USD')['cap_micros'] == 10_000_000, 'runpod pilot cap seeded at 10 USD');
+expect(SpendBlocked::class, fn() => $g->verifyAccount('runpod', 'USD', 5_000_000, false, 'operator', 'Panel', $root), 'auto-recharge on cannot be verified');
+expect(InvalidArgumentException::class, fn() => $g->verifyAccount('runpod', 'USD', 5_000_000, true, 'operator', 'Panel', $adminA), 'client admin cannot verify provider account');
+expect(InvalidArgumentException::class, fn() => $g->setAccountCap('runpod', 'USD', 50_000_000, $root, ''), 'raising cap needs a reason');
+$g->verifyAccount('runpod', 'USD', 5_000_000, true, 'operator', 'Panel RunPod: 5 USD, auto-pay off', $root);
+check($g->accountUsage('runpod', 'USD')['verified'] === true, 'verified account usable');
+$g->setAccountCap('runpod', 'USD', 20_000, $root, '');
+expect(SpendBlocked::class, fn() => $g->begin($tA, 'client', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'k-cap-low-1'), 'request above remaining lifetime cap refused');
+$g->setAccountCap('runpod', 'USD', 10_000_000, $root, 'Restaurar presupuesto piloto');
+$g->verifyAccount('runpod', 'USD', 20_000, true, 'operator', 'Saldo bajo', $root);
+expect(SpendBlocked::class, fn() => $g->begin($tA, 'client', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'k-low-balance-1'), 'request above verified balance refused');
+$g->verifyAccount('runpod', 'USD', 5_000_000, true, 'operator', 'Panel RunPod: 5 USD, auto-pay off', $root);
+
 // --- Reservation of the full maximum, idempotency, no resubmission.
 $t1 = $g->begin($tA, 'client', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'voice:1:a1');
 check($t1->maxMicros === 28738 && $t1->executionTimeoutSeconds() === 60, 'ticket carries maximum and timeout');
@@ -197,5 +212,15 @@ check(spend_free_quota_allowed(['cost_class' => 'self_hosted']), 'self-hosted un
 expect(SpendQuoteUnavailable::class, fn() => spend_llm_quote(['provider' => 'x', 'model' => 'm', 'input_micros_per_mtok' => 1, 'output_micros_per_mtok' => 1, 'verified_at' => null], 10, 10, 'USD'), 'unverified LLM price refused');
 $lq = spend_llm_quote(['provider' => 'groq', 'model' => 'm', 'input_micros_per_mtok' => 590_000, 'output_micros_per_mtok' => 790_000, 'verified_at' => $today], 1000, 2000, 'USD');
 check($lq['max_total'] === 2170, 'LLM maximum with max_tokens: '.$lq['max_total']);
+
+// RunPod read-only balance snapshot: parsed from GraphQL, refuses malformed answers.
+require_once TEST_ROOT.'/src/Gpu.php';
+$calls = [];
+$rp = new RunPod('rp_test_key', function (string $m, string $u, string $k, ?array $b) use (&$calls) { $calls[] = [$m, $u, $b];
+    return ['status' => 200, 'body' => ['data' => ['myself' => ['clientBalance' => 9.87654, 'currentSpendPerHr' => 0, 'spendLimit' => 10]]]]; });
+$snap = $rp->accountSnapshot();
+check($snap['balance_micros'] === 9_876_540 && $calls[0][1] === 'https://api.runpod.io/graphql' && !str_contains(json_encode($calls[0][2]), 'mutation'), 'balance read via read-only query');
+$bad = new RunPod('rp_test_key', fn() => ['status' => 200, 'body' => ['errors' => [['message' => 'no']]]]);
+expect(RuntimeException::class, fn() => $bad->accountSnapshot(), 'malformed balance refused');
 
 echo 'SpendGuard integration OK ('.test_checks()." checks)\n";

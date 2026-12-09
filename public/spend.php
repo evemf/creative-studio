@@ -96,6 +96,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit($db, (int)$user['id'], null, 'spend.free_attest', 'model:'.(int)$_POST['model_id'], ['attestation' => $kind]);
                 $flash = $kind ? 'Protección de la cuenta registrada.' : 'Ruta gratuita desactivada hasta nueva comprobación.';
                 break;
+            case 'account_verify':
+                if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
+                $off = !empty($_POST['autoreload_off']);
+                if (!empty($_POST['from_api'])) {
+                    $snap = (new RunPod(service_key($db, studio_config(), 'runpod')))->accountSnapshot();
+                    $guard->verifyAccount('runpod', 'USD', $snap['balance_micros'], $off, 'provider_api', 'API GraphQL myself.clientBalance', $actor);
+                    $flash = 'Saldo leído de RunPod: '.money($snap['balance_micros'], 'USD').($snap['spend_per_hour_micros'] > 0 ? ' · AVISO: gasto activo de '.money($snap['spend_per_hour_micros'], 'USD').'/h' : '').'.';
+                } else {
+                    $guard->verifyAccount(spend_str('provider', 30), 'USD', money_parse(spend_str('balance', 20)), $off, 'operator', spend_str('note', 300), $actor);
+                    $flash = 'Saldo registrado manualmente.';
+                }
+                break;
+            case 'account_cap':
+                if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
+                $guard->setAccountCap(spend_str('provider', 30), 'USD', money_parse(spend_str('cap', 20)), $actor, spend_str('reason', 300));
+                $flash = 'Techo acumulado actualizado.';
+                break;
             case 'charges':
                 if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
                 $rows = [];
@@ -120,6 +137,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (InvalidArgumentException | SpendBlocked | SpendQuoteUnavailable $e) {
         $error = $e->getMessage();
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
     }
 }
 
@@ -130,6 +149,8 @@ $profiles = $db->query('SELECT * FROM spend_price_profiles ORDER BY provider, mo
 $switches = $isRoot ? $db->query('SELECT * FROM spend_switches WHERE stopped=1')->fetchAll() : [];
 $free = $isRoot ? $db->query("SELECT id,provider,model,billing_attestation,billing_attested_at,billing_evidence FROM ai_models WHERE cost_class='free_quota' ORDER BY provider, model")->fetchAll() : [];
 $pendingCharges = $isRoot ? $db->query('SELECT * FROM provider_charges WHERE operation_id IS NULL AND acknowledged_by IS NULL ORDER BY id DESC LIMIT 30')->fetchAll() : [];
+$accountCaps = [];
+if ($isRoot) foreach ($db->query('SELECT provider,currency FROM provider_account_caps ORDER BY provider')->fetchAll() as $c) $accountCaps[] = $c + $guard->accountUsage($c['provider'], $c['currency']);
 $tenants = $isRoot ? $db->query('SELECT id,name FROM tenants ORDER BY name')->fetchAll() : [];
 $today = gmdate('Y-m-d');
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
@@ -189,6 +210,23 @@ $today = gmdate('Y-m-d');
 </tbody></table></div><?php endif ?></section>
 
 <?php if ($isRoot): ?>
+<section class="card"><h2>Techo acumulado por cuenta de proveedor</h2>
+<p class="muted">Límite de vida de la cuenta, independiente de las autorizaciones. Cada solicitud reserva su máximo contra este techo y contra el último saldo real verificado (vigencia <?= SPEND_ACCOUNT_VERIFY_MAX_HOURS ?> h). Sin verificación reciente, nada se envía.</p>
+<?php foreach ($accountCaps as $c): $cur = $c['currency']; ?>
+<article class="spend-grant status-<?= $c['verified'] ? 'approved' : 'suspended' ?>"><header><strong><?=h($c['provider'])?> · <?=h($cur)?></strong><span class="pill"><?= $c['verified'] ? 'Saldo verificado' : 'Sin verificar · bloqueado' ?></span></header>
+<dl class="spend-figures"><div><dt>Techo acumulado</dt><dd><?=h(money((int)$c['cap'], $cur))?></dd></div><div><dt>Comprometido</dt><dd><?=h(money($c['committed'], $cur))?></dd></div>
+<div><dt>Disponible</dt><dd><?=h(money((int)$c['remaining'], $cur))?></dd></div><div><dt>Saldo estimado</dt><dd><?= $c['balance_after_verification'] === null ? '—' : h(money($c['balance_after_verification'], $cur)) ?></dd></div></dl>
+<p class="muted">Gastado <?=h(money($c['spent'], $cur))?> · reservado <?=h(money($c['reserved'], $cur))?> · cargos importados sin asociar <?=h(money($c['unmatched_charges'], $cur))?><?= $c['verified_at'] ? ' · última verificación '.h($c['verified_at']).' UTC' : '' ?>.</p>
+<?php if ($c['provider'] === 'runpod'): ?><form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="account_verify"><input type="hidden" name="from_api" value="1">
+<label class="wide"><input type="checkbox" name="autoreload_off" value="1" required> Confirmo que la recarga automática está desactivada en RunPod</label><button>Leer saldo real desde RunPod</button></form><?php endif ?>
+<details><summary>Registrar saldo manualmente o cambiar el techo</summary>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="account_verify"><input type="hidden" name="provider" value="<?=h($c['provider'])?>">
+<label>Saldo del panel<input name="balance" inputmode="decimal" required></label><label class="wide">Evidencia<input name="note" required minlength="10" maxlength="300"></label>
+<label class="wide"><input type="checkbox" name="autoreload_off" value="1" required> Recarga automática desactivada</label><button class="secondary">Registrar saldo</button></form>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="account_cap"><input type="hidden" name="provider" value="<?=h($c['provider'])?>">
+<label>Nuevo techo acumulado<input name="cap" inputmode="decimal" required></label><label class="wide">Motivo (obligatorio para aumentar)<input name="reason" maxlength="300"></label><button class="secondary">Cambiar techo</button></form></details></article>
+<?php endforeach ?></section>
+
 <section class="card"><h2>Tarifas verificadas</h2>
 <?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
 <?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>

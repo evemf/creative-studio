@@ -9,6 +9,8 @@ declare(strict_types=1);
  *   php bin/spend.php reconcile <provider> <file.csv> [invoice|usage_export|manual]
  *       CSV lines: external_ref,remote_ref,amount,currency,YYYY-MM-DD
  *   php bin/spend.php expire                         marks expired grants
+ *   php bin/spend.php account [provider] [currency]  lifetime ceiling, committed, remaining, verification
+ *   php bin/spend.php runpod-verify --autoreload-off  reads the real RunPod balance (read-only API) and records it
  */
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/SpendGuard.php';
@@ -28,6 +30,21 @@ try {
             foreach ($db->query("SELECT id,provider,status,remote_ref,max_micros FROM spend_operations WHERE status IN ('reserved','submitted','uncertain') ORDER BY id") as $o) {
                 printf("op %d %s %s %s máx=%s\n", $o['id'], $o['provider'], $o['status'], $o['remote_ref'] ?? '-', money((int)$o['max_micros']));
             }
+            break;
+        case 'account':
+            $u = $g->accountUsage((string)($argv[2] ?? 'runpod'), (string)($argv[3] ?? 'USD'));
+            $c = (string)($argv[3] ?? 'USD');
+            if ($u['cap'] === null) { echo "Sin techo acumulado configurado.\n"; break; }
+            printf("techo=%s comprometido=%s (reservado=%s gastado=%s cargos sin asociar=%s) disponible=%s saldo estimado=%s verificado=%s %s\n", money($u['cap'], $c), money($u['committed'], $c),
+                money($u['reserved'], $c), money($u['spent'], $c), money($u['unmatched_charges'], $c), money((int)$u['remaining'], $c),
+                $u['balance_after_verification'] === null ? '—' : money($u['balance_after_verification'], $c), $u['verified'] ? 'sí' : 'NO', $u['verified_at'] ?? '');
+            break;
+        case 'runpod-verify':
+            if (!in_array('--autoreload-off', $argv, true)) throw new InvalidArgumentException('Confirma con --autoreload-off que la recarga automática está desactivada en RunPod');
+            $snap = (new RunPod(service_key($db, studio_config(), 'runpod')))->accountSnapshot();
+            if ($snap['spend_per_hour_micros'] > 0) echo 'AVISO: RunPod informa gasto activo de '.money($snap['spend_per_hour_micros'], 'USD')."/h (workers o pods encendidos).\n";
+            $g->verifyAccount('runpod', 'USD', $snap['balance_micros'], true, 'provider_api', 'API GraphQL myself.clientBalance', $cli);
+            echo 'Saldo verificado: '.money($snap['balance_micros'], 'USD').". Vigencia: ".SPEND_ACCOUNT_VERIFY_MAX_HOURS." h.\n";
             break;
         case 'stop':
             $ops = $g->stop((string)($argv[2] ?? '*'), $cli, (string)($argv[3] ?? 'Parada desde CLI'));

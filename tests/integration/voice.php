@@ -66,6 +66,7 @@ $grant = $guard->requestGrant($root, ['payer' => 'platform', 'tenant_id' => 0, '
     'max_total_micros' => 1_000_000, 'max_per_request_micros' => 200_000, 'ceiling_basis' => 'prepaid_no_autoreload', 'ceiling_amount_micros' => 5_000_000,
     'ceiling_evidence' => 'Panel de facturación: saldo prepago, recarga automática desactivada', 'ceiling_attested_at' => gmdate('Y-m-d'),
     'expires_at' => gmdate('Y-m-d', time() + 30 * 86400), 'sample_units' => 60]);
+$guard->verifyAccount('runpod', 'USD', 5_000_000, true, 'operator', 'Panel RunPod: saldo prepago, auto-pay off', $root);
 $guard->approveGrant($grant, $root, (string)$db->query("SELECT quote_hash FROM spend_grants WHERE id=$grant")->fetchColumn());
 
 // Client policy still blocks paid GPU usage: job fails with explanation, nothing sent, grant released.
