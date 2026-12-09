@@ -33,6 +33,25 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
  if(!preg_match('~^https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$~D',$url)){
   if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$~D',$url)||empty($r['remote_authorized'])||!is_string($r['gateway_token']??null)||!preg_match('/^[A-Za-z0-9._~-]{32,256}$/D',$r['gateway_token']))throw new RuntimeException('Gateway remoto HTTPS no autorizado');
  }
+ if(($r['workflow_builder']??'')==='wan_i2v'){
+  if($kind!=='video')throw new RuntimeException('Wan I2V requiere una ruta de vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $m=$r['models']??[];
+  // Single-stage Wan 2.1 I2V weights; not the dual-stage Wan 2.2 architecture.
+  $g=NeuralVideoWorkflow::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),(int)($r['width']??480),(int)($r['height']??832),(int)($r['frames']??81),(int)($r['fps']??16));
+  $vision=(string)($m['clip_vision']??'');
+  if(!preg_match('/^[A-Za-z0-9_.-]+\\.safetensors$/D',$vision))throw new InvalidArgumentException('Modelo CLIP Vision requerido');
+  $g['12']=['class_type'=>'LoadImage','inputs'=>['image'=>'__REFERENCE_IMAGE__']];
+  $g['13']=['class_type'=>'CLIPVisionLoader','inputs'=>['clip_name'=>$vision]];
+  $g['14']=['class_type'=>'CLIPVisionEncode','inputs'=>['clip_vision'=>['13',0],'image'=>['12',0],'crop'=>'center']];
+  $dims=$g['6']['inputs'];
+  $g['6']=['class_type'=>'WanImageToVideo','inputs'=>['positive'=>['4',0],'negative'=>['5',0],'vae'=>['3',0],'width'=>$dims['width'],'height'=>$dims['height'],'length'=>$dims['length'],'batch_size'=>1,'start_image'=>['12',0],'clip_vision_output'=>['14',0]]];
+  $g['8']['inputs']['positive']=['6',0];
+  $g['8']['inputs']['negative']=['6',1];
+  $g['8']['inputs']['latent_image']=['6',2];
+  $r['workflow']=$g;
+  $r['reference_image']=true;
+ }
  if(($r['workflow_builder']??'')==='wan_t2v'){
   if($kind!=='video')throw new RuntimeException('Wan requiere una ruta de vídeo');
   require_once __DIR__.'/NeuralVideoWorkflow.php';
