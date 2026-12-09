@@ -17,6 +17,7 @@ require_once __DIR__.'/../src/MediaGeneration.php';
 require_once __DIR__.'/../src/Runway.php';
 require_once __DIR__.'/../src/ImageEngine.php';
 require_once __DIR__.'/../src/CampaignImages.php';
+require_once __DIR__.'/../src/DirectProduction.php';
 
 $opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
@@ -50,7 +51,7 @@ try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("seri
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
-foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4)] as $step) {
+foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => production_tick($db, $config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;

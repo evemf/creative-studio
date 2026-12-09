@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $ref = trim((string)$_POST['endpoint_ref']);
                 if (!preg_match('/^[a-z0-9]{6,40}$/D', $ref)) throw new InvalidArgumentException('ID de endpoint no válido (minúsculas y números, como aparece en RunPod)');
                 $cap = (string)$_POST['capability'];
-                if (!in_array($cap, ['tts', 'image', 'video'], true)) throw new InvalidArgumentException('Uso no válido');
+                if (!in_array($cap, ['tts', 'image', 'video', 'sfx', 'music'], true)) throw new InvalidArgumentException('Uso no válido');
                 $hour = trim((string)$_POST['price_hour']);
                 $perSecond = $hour === '' ? null : (int)ceil(money_parse($hour) / 3600);
                 $vals = ['runpod', 'gpu:'.$ref, mb_substr(trim((string)$_POST['label']), 0, 190), 'infra', 'gpu', $cap, $ref, $perSecond, mb_substr(trim((string)$_POST['region']), 0, 40), empty($_POST['enabled']) ? 0 : 1, (int)($_POST['priority'] ?? 0), 'yes', 'MIT / Apache-2.0 (modelos del worker)'];
@@ -206,7 +206,7 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <form method="post" class="admin-grid"><?= $token ?><input type="hidden" name="action" value="gpu_save"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>">
 <label>Nombre<input name="label" maxlength="190" value="<?= h($g['label'] ?? 'Voz · RTX 4090 UE') ?>"></label>
 <label>ID del endpoint<input name="endpoint_ref" required pattern="[a-z0-9]{6,40}" value="<?= h($g['endpoint_ref'] ?? '') ?>"></label>
-<label>Uso<select name="capability"><?php foreach (['tts' => 'Voz', 'image' => 'Imagen', 'video' => 'Vídeo'] as $k => $l): ?><option value="<?= $k ?>" <?= ($g['capability'] ?? 'tts') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+<label>Uso<select name="capability"><?php foreach (['tts' => 'Voz', 'image' => 'Imagen', 'video' => 'Vídeo', 'sfx' => 'Efectos y ambientes', 'music' => 'Música'] as $k => $l): ?><option value="<?= $k ?>" <?= ($g['capability'] ?? 'tts') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
 <label>Precio por hora de GPU<input name="price_hour" inputmode="decimal" placeholder="0.69" value="<?= isset($g['price_micros_per_second']) && $g['price_micros_per_second'] !== null ? h(rtrim(rtrim(number_format((int)$g['price_micros_per_second'] * 3600 / 1e6, 4, '.', ''), '0'), '.')) : '' ?>"></label>
 <label>Región<input name="region" maxlength="40" placeholder="EU-RO-1" value="<?= h($g['region'] ?? '') ?>"></label>
 <label>Prioridad<input name="priority" type="number" value="<?= (int)($g['priority'] ?? 0) ?>"></label>

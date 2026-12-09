@@ -1,0 +1,19 @@
+# Creative Studio music worker (ACE-Step v1 3.5B, Apache-2.0) for RunPod Serverless.
+# Build:  docker build -f Dockerfile.music -t <registry>/studio-audio-music:1 .
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HF_HOME=/models AUDIO_ENGINE=music
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv python3-dev git ffmpeg build-essential \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/audio
+ENV PATH=/opt/audio/bin:$PATH
+# Pinned upstream commit (verified 2026-12-10): ace-step/ACE-Step.
+ARG ACE_COMMIT=1bee4c9f5b43e30995f8d4d33b3919197ce1bd68
+RUN pip install --no-cache-dir torch==2.5.1 torchaudio==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124 \
+    && git clone https://github.com/ace-step/ACE-Step.git /src/ace && git -C /src/ace checkout $ACE_COMMIT \
+    && pip install --no-cache-dir -e /src/ace && pip install --no-cache-dir runpod==1.7.13
+WORKDIR /app
+COPY handler.py warmup.py ./
+ARG MODEL_REVISION=82cd0d7b6322bd28cd4e830fe675ddb6180ce36c
+RUN python warmup.py music $MODEL_REVISION
+ENV MODEL_DIR=/models/ace-step
+CMD ["python", "-u", "handler.py"]
