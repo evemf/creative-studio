@@ -275,7 +275,11 @@ final class DesignRenderer
         $key = ($l['resource'] ? 'r' : 'a').($l['resource'] ?: $l['asset']);
         if (array_key_exists($key, $this->imageCache)) return $this->imageCache[$key];
         $path = ($this->resolve)($l);
-        $img = $path && is_file($path) ? @imagecreatefromstring((string)file_get_contents($path)) : false;
+        if (!$path || !is_file($path) || filesize($path) > 50 * 1024 * 1024) throw new RuntimeException('Recurso gráfico no disponible o demasiado grande');
+        $dim = @getimagesize($path);
+        if (!$dim || $dim[0] < 1 || $dim[1] < 1 || $dim[0] * $dim[1] > 40000000) throw new RuntimeException('Dimensiones de imagen inválidas');
+        $img = @imagecreatefromstring((string)file_get_contents($path));
+        if (!$img) throw new RuntimeException('No se pudo decodificar el recurso gráfico');
         if ($img) { imagepalettetotruecolor($img); imagealphablending($img, true); imagesavealpha($img, true); }
         return $this->imageCache[$key] = $img;
     }
