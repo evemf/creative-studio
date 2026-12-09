@@ -44,6 +44,9 @@ function orch_quality(array $previous): array {
     if (($media['status'] ?? '') !== 'exported') {
         $notes[] = 'Producción audiovisual no exportada: '.(string)($media['reason'] ?? 'faltan recursos o validación del archivo');
     }
+    if (($media['production_requirements']['neural_requested'] ?? false) && ($media['status'] ?? '') === 'exported') {
+        $notes[] = 'Montaje exportado; verificar que los clips cumplen la identidad, movimiento y realismo solicitados. El montaje no acredita generación neuronal.';
+    }
     foreach (($previous['research']['sources'] ?? []) as $source) {
         if (is_array($source) && empty($source['verified'])) {
             $notes[] = 'Hay fuentes de investigación pendientes de contraste humano.';
@@ -124,7 +127,18 @@ function orch_executors(PDO $db, array $config): array {
                 $language = strtolower((string)($ctx['brand']['language'] ?? ''));
                 if (in_array($language, ['ca','es','en'], true)) $plan['language'] = $language;
             }
-            return production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
+            // Explicit format and production requirements must survive the handoff.
+            $brief=(string)($ctx['brief']??'');
+            $neural=preg_match('/\\b(?:avatar|avatares|fotorrealista|photorealistic|lip.sync|sincronizaci[oó]n labial|v[ií]deo neuronal)\\b/iu',$brief)===1;
+            if($neural && $plan['production_style']==='motion'){
+                $plan['production_style']='';
+            }
+            $result=production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
+            $result['production_requirements']=['neural_requested'=>$neural,'language'=>$plan['language'],'style'=>$plan['production_style']];
+            if($neural && ($result['status']??'')!=='exported'){
+                $result['reason']='Producción neuronal solicitada; requiere clips generados o autorizados. '.($result['reason']??'');
+            }
+            return $result;
         },
         'quality' => fn(array $t, array $ctx) => orch_quality($ctx['previous']),
     ];
