@@ -8,10 +8,12 @@ require_once __DIR__.'/LocalNarration.php';
 require_once __DIR__.'/ReelMotion.php';
 require_once __DIR__.'/Subtitles.php';
 /** Assemble approved, already available clips. No synthetic placeholders. */
-function production_render(string $ffmpeg,array $clips,string $output):void {
+function production_render(string $ffmpeg,array $clips,string $output,string $fit='contain'):void {
+ if(!in_array($fit,['contain','cover'],true))throw new InvalidArgumentException('Invalid framing');
+ $framing=$fit==='cover'?'scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2,crop=720:1280':'scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2';
  if(!$clips||count($clips)>30)throw new InvalidArgumentException('Invalid clip count');
  $args=[];$filters=[];$labels=[];$total=0;
- foreach(array_values($clips) as $i=>$clip){$path=$clip['path']??'';$seconds=$clip['seconds']??0;if(!is_file($path)||!is_numeric($seconds)||!is_finite((float)$seconds)||$seconds<1||$seconds>30||($total+=$seconds)>180)throw new InvalidArgumentException('Invalid clip');$mime=library_asset_type($path);if(!in_array($mime,['image/jpeg','image/png','image/webp','video/mp4'],true))throw new InvalidArgumentException('Invalid visual clip');$args=array_merge($args,str_starts_with($mime,'image/')?['-loop','1','-framerate','25','-i',$path]:['-stream_loop','-1','-i',$path]);$filters[]="[$i:v]trim=duration=$seconds,setpts=PTS-STARTPTS,scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v$i]";$labels[]="[v$i]";}
+ foreach(array_values($clips) as $i=>$clip){$path=$clip['path']??'';$seconds=$clip['seconds']??0;if(!is_file($path)||!is_numeric($seconds)||!is_finite((float)$seconds)||$seconds<1||$seconds>30||($total+=$seconds)>180)throw new InvalidArgumentException('Invalid clip');$mime=library_asset_type($path);if(!in_array($mime,['image/jpeg','image/png','image/webp','video/mp4'],true))throw new InvalidArgumentException('Invalid visual clip');$args=array_merge($args,str_starts_with($mime,'image/')?['-loop','1','-framerate','25','-i',$path]:['-stream_loop','-1','-i',$path]);$filters[]="[$i:v]trim=duration=$seconds,setpts=PTS-STARTPTS,$framing,setsar=1,fps=25,format=yuv420p[v$i]";$labels[]="[v$i]";}
  $filters[]=implode('',$labels).'concat=n='.count($labels).':v=1:a=0[out]';
  media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters),'-map','[out]','-an','-c:v','libx264','-threads','2','-preset','veryfast','-movflags','+faststart','-f','mp4',$output]));
  if(!is_file($output)||filesize($output)<1024)throw new RuntimeException('Invalid render');
@@ -94,7 +96,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
                 $clips[]=['path'=>$path,'seconds'=>$scene['duration_seconds']];
             }
         }
-        production_render($ffmpeg, $clips, $tmp);
+        production_render($ffmpeg, $clips, $tmp, $educational ? 'contain' : 'cover');
         $narrated = $educational && !empty($config['allow_local_narration']);
         if ($narrated) {
             $audio=$tmp.'.m4a'; $mux=$tmp.'.narrated.mp4'; $generated[]=$audio; $generated[]=$mux;
