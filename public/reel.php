@@ -171,7 +171,19 @@ $r = json_decode($j['results'], true) ?: [];
 if ($saved) {
     $doc = creative_project(json_decode($saved['document'], true), $allowed, $voiceIds, $audioIds);
 } else {
-    $fromScript = array_map(fn($sc) => ['text' => (string)($sc['narration'] ?? ''), 'visual' => (string)($sc['visual'] ?? ''), 'duration' => min(30, max(1, (int)($sc['duration_seconds'] ?? 4)))], $r['media']['scenes'] ?? $r['script']['scenes'] ?? []);
+    // Import the producer's actual scene assignments into the editable timeline.
+    $q = $db->prepare('SELECT a.scene_index,a.resource_id FROM orch_scene_assets a JOIN orch_runs o ON o.id=a.run_id AND o.tenant_id=a.tenant_id JOIN brand_resources b ON b.id=a.resource_id AND b.tenant_id=o.tenant_id AND b.brand_id=o.brand_id WHERE o.job_id=? AND o.tenant_id=? AND o.brand_id=?');
+    $q->execute([$id,$tenant,$j['brand_id']]);
+    $sceneAssets=[];
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $a){
+        $resource=(int)$a['resource_id'];
+        if(in_array($resource,$allowed,true))$sceneAssets[(int)$a['scene_index']]=$resource;
+    }
+    $fromScript=[];
+    foreach(array_values($r['media']['scenes'] ?? $r['script']['scenes'] ?? []) as $i=>$sc){
+        if(!is_array($sc))continue;
+        $fromScript[]=['text'=>(string)($sc['narration']??''),'visual'=>(string)($sc['visual']??''),'duration'=>min(30,max(1,(float)($sc['duration_seconds']??4))),'asset'=>$sceneAssets[$i]??0,'motion'=>'none','transition'=>'cut'];
+    }
     $doc = creative_project(['scenes' => $fromScript ?: [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], $allowed, $voiceIds, $audioIds);
 }
 $q = $db->prepare('SELECT kind FROM project_audio WHERE job_id=? AND tenant_id=?');
