@@ -89,6 +89,17 @@ function orch_executors(PDO $db, array $config): array {
             $settings=$series->fetch(PDO::FETCH_ASSOC)?:[];
             $plan['production_style']=$settings['style']??'';
             $plan['language']=$settings['language']??'';
+            // Explicit educational briefs can use the existing CPU renderer outside content series.
+            if ($plan['production_style'] === '') {
+                $brief = (string)($ctx['brief'] ?? '');
+                if (preg_match('/\b(?:pizarra|pissarra|whiteboard)\b/iu', $brief)) {
+                    $plan['production_style'] = 'motion';
+                }
+            }
+            if ($plan['language'] === '') {
+                $language = strtolower((string)($ctx['brand']['language'] ?? ''));
+                if (in_array($language, ['ca','es','en'], true)) $plan['language'] = $language;
+            }
             return production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
         },
         'quality' => fn(array $t, array $ctx) => orch_quality($ctx['previous']),
