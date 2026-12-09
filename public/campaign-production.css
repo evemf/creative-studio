@@ -1,0 +1,13 @@
+.campaign-card .draft-art {isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:12px;box-sizing:border-box}
+.campaign-card .draft-art.format-carousel {justify-content:flex-start;background:#f4efe5;color:#183b35}
+.campaign-card .draft-art.format-carousel .art-headline {position:relative;inset:auto;color:inherit;font-size:clamp(12px,1.3vw,19px);line-height:1.15}
+.campaign-card .draft-art.format-carousel .art-kicker {position:relative;inset:auto;color:inherit}
+.campaign-card .draft-art.format-carousel::before,.campaign-card .draft-art.format-carousel::after {display:none}
+.art-slide-preview {position:relative;display:grid;gap:6px;z-index:2;overflow:hidden}
+.art-slide-preview div {display:flex;gap:6px;align-items:flex-start;background:#fff9;padding:6px;border-radius:6px;font-size:10px;line-height:1.25;color:#183b35}
+.art-slide-preview b {flex:none;background:#183b35;color:white;border-radius:50%;width:18px;height:18px;display:grid;place-items:center}
+.campaign-card .draft-art.format-reel {background:linear-gradient(145deg,#172e35,#325e60);color:white}
+.campaign-card .draft-art.format-reel::after {content:"▶";position:absolute;inset:30% auto auto 50%;transform:translateX(-50%);display:grid;place-items:center;width:44px;height:44px;border:1px solid #fff9;border-radius:50%;background:#0003;color:white;font-size:20px}
+.campaign-card .draft-art.format-story {background:linear-gradient(155deg,#e9d8b8,#f8f3e8);color:#242b28}
+.campaign-card .draft-art.format-story .art-headline {color:#242b28}
+.campaign-card .draft-art.format-reel .art-headline {color:white}
