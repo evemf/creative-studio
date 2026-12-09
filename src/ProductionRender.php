@@ -56,7 +56,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
     $q->execute([$brand, $runId, $tenant]);
     $assigned = [];
     foreach ($q->fetchAll() as $r) $assigned[(int)$r['scene_index']] = $r;
-    $clips = []; $missing = [];
+    $clips = []; $missing = []; $stillCount = 0;
     $educational = !empty($config['allow_educational_render']) && ($plan['production_style'] ?? '') === 'motion';
     $generated = [];
     $illustrated = $educational && !empty($config['allow_illustrated_reels']);
@@ -66,8 +66,9 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         if (!is_finite($seconds) || $seconds < 1 || $seconds > 30) return array_replace($plan, ['status'=>'awaiting_assets','reason'=>'Duración inválida en escena '.($i+1)]);
         $a = $assigned[$i] ?? null;
         $path = $a && preg_match('/^[a-f0-9]{48}$/D', (string)$a['filename']) ? $root.'/'.$a['filename'] : '';
-        if (!$a || !in_array($a['mime'],['video/mp4','image/png','image/jpeg'],true) || !is_file($path)) { $missing[] = $i + 1; continue; }
+        if (!$a || !in_array($a['mime'],['video/mp4','image/png','image/jpeg','image/webp'],true) || !is_file($path)) { $missing[] = $i + 1; continue; }
         if ($seconds < 1 || $seconds > 30) return array_replace($plan, ['status' => 'awaiting_assets', 'reason' => 'La escena '.($i + 1).' debe durar entre 1 y 30 s.']);
+        if (str_starts_with($a['mime'], 'image/')) $stillCount++;
         $clips[] = ['path' => $path, 'seconds' => $seconds];
     }
     if ($missing && !$educational) {
@@ -130,7 +131,7 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         throw $e;
     }
     return array_replace($plan, ['status' => 'exported', 'resource_id' => $resource, 'sha256' => $hash, 'bytes' => $bytes,
-        'production_mode' => $narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : 'assigned_clips_silent'), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2)]]);
+        'production_mode' => $narrated ? ($illustrated ? 'illustrated_motion_local_speech' : 'educational_local_speech') : ($educational ? 'educational_text_silent' : ($stillCount === count($scenes) ? 'still_image_slideshow_silent' : ($stillCount > 0 ? 'mixed_stills_and_clips_silent' : 'assigned_clips_silent'))), 'verified' => ['codec' => $probe['codec'], 'width' => $probe['width'], 'height' => $probe['height'], 'duration' => round($probe['duration'], 2)]]);
 }
 
 /** Burn scene-timed captions into the actual publication video, not just a sidecar. */
@@ -156,7 +157,7 @@ function production_assign_scene(PDO $db, int $tenant, int $runId, int $scene, ?
         $db->prepare('DELETE FROM orch_scene_assets WHERE run_id=? AND scene_index=? AND tenant_id=?')->execute([$runId, $scene, $tenant]);
         return;
     }
-    $s = $db->prepare("SELECT 1 FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg')");
+    $s = $db->prepare("SELECT 1 FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg','image/webp')");
     $s->execute([$resource, $tenant, $brand]);
     if (!$s->fetchColumn()) throw new InvalidArgumentException('El recurso debe ser una imagen o MP4 de la misma marca');
     $db->prepare('INSERT INTO orch_scene_assets(run_id,scene_index,tenant_id,resource_id,assigned_by) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE resource_id=VALUES(resource_id),assigned_by=VALUES(assigned_by)')
