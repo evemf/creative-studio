@@ -16,6 +16,9 @@ return array_replace(require '/app/config.example.php', [
     'media_signing_key'=>$sign, 'oauth_encryption_key'=>$enc,
     'billing_webhook_secret'=>$required('STUDIO_BILLING_WEBHOOK_SECRET'),
     'asset_root'=>'/state/assets', 'voice_root'=>'/state/voices',
+    // Private Docker service, provisioned separately on the fixed-price VPS.
+    'ollama_url'=>'http://eveliax-ollama:11434',
+    'ollama_owned_hardware_confirmed'=>true,
     'generation_free_only'=>true, 'allow_publish'=>false,
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',
