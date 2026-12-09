@@ -19,6 +19,9 @@ x-app: &app
 services:
   db:
     image: mariadb:10.11
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 512
     restart: unless-stopped
     environment:
       MARIADB_DATABASE: studio
@@ -34,6 +37,9 @@ services:
       retries: 30
   web:
     <<: *app
+    mem_limit: 2g
+    cpus: 1.5
+    pids_limit: 256
     networks: [default, eveliax-ai]
     ports:
       - "127.0.0.1:8095:80"
@@ -61,8 +67,9 @@ services:
         condition: service_healthy
     user: www-data
     command: [php, bin/runtime-worker.php]
-    mem_limit: 6g
-    cpus: 3
+    mem_limit: 3g
+    cpus: 1.5
+    pids_limit: 256
     stop_grace_period: 30s
 
 networks:
