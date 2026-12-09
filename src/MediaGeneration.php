@@ -33,6 +33,12 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
  if(!preg_match('~^https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$~D',$url)){
   if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$~D',$url)||empty($r['remote_authorized'])||!is_string($r['gateway_token']??null)||!preg_match('/^[A-Za-z0-9._~-]{32,256}$/D',$r['gateway_token']))throw new RuntimeException('Gateway remoto HTTPS no autorizado');
  }
+ if(($r['workflow_builder']??'')==='wan_t2v'){
+  if($kind!=='video')throw new RuntimeException('Wan requiere una ruta de vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $m=$r['models']??[];
+  $r['workflow']=NeuralVideoWorkflow::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),(int)($r['width']??480),(int)($r['height']??832),(int)($r['frames']??81),(int)($r['fps']??16));
+ }
  $r['url']=$url;return $r;
 }
 function media_generation_routes(array $c):array {
