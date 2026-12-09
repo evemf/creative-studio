@@ -34,6 +34,9 @@ final class DesignRenderer
         [$W, $H] = DESIGN_FORMATS[$doc['format']];
         $page = $doc['pages'][$index] ?? throw new InvalidArgumentException('Página inexistente');
         $outWidth ??= $W;
+        if ($outWidth < 1 || $outWidth > 4096) throw new InvalidArgumentException('Resolución de exportación fuera de límites');
+        $factor = max(1, min(3, $supersample));
+        if ($outWidth * $outWidth * ($H / $W) * $factor * $factor > 24000000) throw new InvalidArgumentException('La resolución y el sobremuestreo exceden el límite de renderizado');
         $this->s = max(1, min(3, $supersample)) * $outWidth / $W;
         $cw = (int)round($W * $this->s); $ch = (int)round($H * $this->s);
         $im = imagecreatetruecolor($cw, $ch);
