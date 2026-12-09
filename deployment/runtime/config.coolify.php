@@ -19,6 +19,8 @@ return array_replace(require '/app/config.example.php', [
     // Private Docker service, provisioned separately on the fixed-price VPS.
     'ollama_url'=>'http://eveliax-ollama:11434',
     'ollama_owned_hardware_confirmed'=>false,
+    // Operator-managed private search; no paid search API.
+    'searxng_url'=>'http://eveliax-searxng:8080',
     'generation_free_only'=>true, 'allow_publish'=>false,
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',
