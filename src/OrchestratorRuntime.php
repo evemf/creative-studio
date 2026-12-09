@@ -39,6 +39,16 @@ function orch_quality(array $previous): array {
     $caption = (string)($previous['copy']['caption'] ?? '');
     if (mb_strlen($caption) > 2200) $returns['copy'] = 'El texto supera 2.200 caracteres (límite de Instagram); acórtalo.';
     $notes = [];
+    $media = $previous['media'] ?? [];
+    if (($media['status'] ?? '') !== 'exported') {
+        $notes[] = 'Producción audiovisual no exportada: '.(string)($media['reason'] ?? 'faltan recursos o validación del archivo');
+    }
+    foreach (($previous['research']['sources'] ?? []) as $source) {
+        if (is_array($source) && empty($source['verified'])) {
+            $notes[] = 'Hay fuentes de investigación pendientes de contraste humano.';
+            break;
+        }
+    }
     foreach ($base['errors'] ?? [] as $e) {
         if (preg_match('/^(strategy|script|copy|creative):/', (string)$e, $m)) $notes[] = orch_task_label($m[1]).': entregable incompleto';
         else $notes[] = (string)$e;
