@@ -381,7 +381,7 @@ function design_media_resolver(PDO $db, int $tenant, int $brand): callable
 {
     return static function (array $l) use ($db, $tenant, $brand): ?string {
         if ($l['resource']) {
-            $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+            $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp')");
             $s->execute([$l['resource'], $tenant, $brand]);
         } else {
             $s = $db->prepare("SELECT filename FROM publication_assets WHERE id=? AND tenant_id=? AND mime IN ('image/jpeg','image/png')");
