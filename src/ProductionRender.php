@@ -70,6 +70,12 @@ function production_render_run(PDO $db, array $config, int $tenant, int $brand, 
         $path = $a && preg_match('/^[a-f0-9]{48}$/D', (string)$a['filename']) ? $root.'/'.$a['filename'] : '';
         if (!$a || !in_array($a['mime'],['video/mp4','image/png','image/jpeg','image/webp'],true) || !is_file($path)) { $missing[] = $i + 1; continue; }
         if ($seconds < 1 || $seconds > 30) return array_replace($plan, ['status' => 'awaiting_assets', 'reason' => 'La escena '.($i + 1).' debe durar entre 1 y 30 s.']);
+        // A still reference is not a generated motion clip. Do not silently export
+        // a slideshow when the production contract explicitly requires neural video.
+        if (!empty($plan['require_motion_clips']) && $a['mime'] !== 'video/mp4') {
+            $missing[]=$i+1;
+            continue;
+        }
         if (str_starts_with($a['mime'], 'image/')) $stillCount++;
         $clips[] = ['path' => $path, 'seconds' => $seconds];
     }
