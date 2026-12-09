@@ -38,7 +38,7 @@ function campaign_resource_match(array $piece,array $resources,array $used=[]): 
   $matches=count(array_intersect($wanted,campaign_resource_tokens($name)));
   if($matches<2)continue;
   $rank=$matches*2-(isset($used[(int)$resource['id']])?1:0);
-  if($rank>$score){$score=$rank;$best=(int)$resource['id'];}
+  if($rank>$score || ($rank===$score && $best!==null && (int)$resource['id']<$best)){$score=$rank;$best=(int)$resource['id'];}
  }
  return $best;
 }
