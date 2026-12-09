@@ -79,7 +79,12 @@ function orch_executors(PDO $db, array $config): array {
     };
     return [
         'strategy' => $llm('strategy'), 'script' => $llm('script'), 'copy' => $llm('copy'), 'creative' => $llm('creative'),
-        'research' => fn(array $t, array $ctx) => research_agent(['previous' => $ctx['previous']],null,$config),
+        'research' => fn(array $t, array $ctx) => research_agent([
+            'previous' => $ctx['previous'],
+            'brief' => $ctx['brief'],
+            'brand' => $ctx['brand'],
+            'specialist' => studio_specialist_catalog()['journalist'],
+        ],null,$config),
         'media' => function (array $t, array $ctx) use ($db, $config): array {
             try { $plan = media_agent(['previous' => $ctx['previous']]); }
             catch (RuntimeException $e) { throw new PermanentTaskError('El guion no tiene escenas válidas para preparar el montaje'); }
