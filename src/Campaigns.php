@@ -6,8 +6,39 @@ function campaign_items(array $r): array {
 function campaign_status(string $s):string{return ['queued'=>'En cola','review'=>'Para revisión','failed'=>'Incidencia','cancelled'=>'Cancelada','published'=>'Publicada','authorization'=>'Pendiente de autorización de coste','manual'=>'Proyecto manual'][$s]??$s;}
 
 function campaign_edit_items(PDO $db,int $tenant,int $job,array $results):array {
- $items=campaign_items($results);$q=$db->prepare('SELECT piece,document FROM campaign_art_edits WHERE tenant_id=? AND job_id=?');$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];$d=json_decode($row['document'],true);if(isset($items[$i])&&is_array($d))$items[$i]=array_replace($items[$i],$d);} $q=$db->prepare("SELECT l.piece,i.status,i.result_resource_id FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources b ON b.id=i.result_resource_id AND b.tenant_id=j.tenant_id AND b.brand_id=j.brand_id WHERE l.tenant_id=? AND l.job_id=? AND (i.result_resource_id IS NULL OR b.id IS NOT NULL)");$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];if(!isset($items[$i])||array_key_exists('image_id',$items[$i]))continue;$items[$i]['image_status']=$row['status'];if($row['status']==='completed'&&$row['result_resource_id'])$items[$i]['image_id']=(int)$row['result_resource_id'];}return $items;
+ $items=campaign_items($results);$q=$db->prepare('SELECT piece,document FROM campaign_art_edits WHERE tenant_id=? AND job_id=?');$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];$d=json_decode($row['document'],true);if(isset($items[$i])&&is_array($d))$items[$i]=array_replace($items[$i],$d);} $q=$db->prepare("SELECT l.piece,i.status,i.result_resource_id FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources b ON b.id=i.result_resource_id AND b.tenant_id=j.tenant_id AND b.brand_id=j.brand_id WHERE l.tenant_id=? AND l.job_id=? AND (i.result_resource_id IS NULL OR b.id IS NOT NULL)");$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];if(!isset($items[$i])||array_key_exists('image_id',$items[$i]))continue;$items[$i]['image_status']=$row['status'];if($row['status']==='completed'&&$row['result_resource_id'])$items[$i]['image_id']=(int)$row['result_resource_id'];}// Only suggest matching images from the campaign's own brand. Explicit edits win.
+ $q=$db->prepare("SELECT b.id,b.original_name FROM brand_resources b JOIN jobs j ON j.tenant_id=b.tenant_id AND j.brand_id=b.brand_id WHERE j.id=? AND j.tenant_id=? AND b.mime IN ('image/jpeg','image/png','image/webp') ORDER BY b.id DESC LIMIT 300");
+ $q->execute([$job,$tenant]);$resources=$q->fetchAll(PDO::FETCH_ASSOC);
+ $used=[];foreach($items as $p)if(!empty($p['image_id']))$used[(int)$p['image_id']]=true;
+ foreach($items as &$p){
+  if(array_key_exists('image_id',$p)||isset($p['image_status']))continue;
+  $id=campaign_resource_match($p,$resources,$used);
+  if($id!==null){$p['image_id']=$id;$p['image_source']='library_suggestion';$used[$id]=true;}
+ }unset($p);
+ return $items;
 }
 function campaign_edit_validate(array $p):array {
  $d=[];foreach(['title'=>240,'caption'=>4000,'visuals'=>1000,'script'=>10000] as $k=>$max){$v=$p[$k]??'';if(!is_string($v)||strlen($v)>$max||!preg_match('//u',$v))throw new InvalidArgumentException('Campo inválido: '.$k);$d[$k]=trim($v);}if($d['title']==='')throw new InvalidArgumentException('Introduce un titular');$d['art_style']=in_array($p['art_style']??'', ['editorial','collage','minimal','poster'],true)?$p['art_style']:'editorial';$d['image_id']=max(0,(int)($p['image_id']??0));return $d;
+}
+
+/** Conservative local matching: no network, inference, or cross-brand reuse. */
+function campaign_resource_tokens(string $text): array {
+ $text=mb_strtolower($text,'UTF-8');
+ $text=strtr($text,['á'=>'a','à'=>'a','é'=>'e','è'=>'e','í'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ú'=>'u','ü'=>'u','ç'=>'c']);
+ $words=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY)?:[];
+ return array_values(array_unique(array_filter($words,fn($w)=>mb_strlen($w)>=4&&!in_array($w,['para','como','amb','with','from','image','imagen','imatge','foto','photo','jpeg','webp','png','junt','sobre','esta','este','dels','les','the','logo','avatar','recurso','resource','visual','post','story'],true))));
+}
+function campaign_resource_match(array $piece,array $resources,array $used=[]): ?int {
+ $wanted=campaign_resource_tokens(($piece['title']??'').' '.($piece['visuals']??''));
+ if(!$wanted)return null;
+ $best=null;$score=0;
+ foreach($resources as $resource){
+  $name=(string)$resource['original_name'];
+  if(preg_match('/(?:^|[^\p{L}])(?:logo|avatar|sprite|icon|icono|icona)(?:[^\p{L}]|$)/iu',$name))continue;
+  $matches=count(array_intersect($wanted,campaign_resource_tokens($name)));
+  if($matches<2)continue;
+  $rank=$matches*2-(isset($used[(int)$resource['id']])?1:0);
+  if($rank>$score){$score=$rank;$best=(int)$resource['id'];}
+ }
+ return $best;
 }
