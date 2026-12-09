@@ -32,7 +32,7 @@ if (!$id) {
             $brand = (int)($_POST['brand'] ?? 0);
             if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) throw new InvalidArgumentException('Elige una marca');
             $resource=(int)($_POST['resource']??0);
-            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
+            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg','image/webp')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
             $db->beginTransaction();
             // Manual projects never enter the AI pipeline (status 'manual', stage beyond the last).
             $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant, $brand, $title]);
@@ -72,7 +72,7 @@ $s = $db->prepare('SELECT j.* FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND
 $s->execute([$id, $tenant]);
 $j = $s->fetch();
 if (!$j) { http_response_code(404); exit('Proyecto no encontrado'); }
-$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') ORDER BY id DESC");
+$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4') ORDER BY id DESC");
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
 $allowed = array_map('intval', array_column($assets, 'id'));
