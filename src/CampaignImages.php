@@ -21,7 +21,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  $q->execute([$cursor]);
  $rows=$q->fetchAll();
  foreach($rows as $j){$cursor=(int)$j['id'];if(!$j['uid'])continue;$tenant=(int)$j['tenant_id'];$job=(int)$j['id'];$brand=(int)$j['brand_id'];
- foreach(campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[]) as $i=>$p){if(!empty($p['image_id'])||array_key_exists('image_id',$p))continue;
+ foreach(campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[]) as $i=>$p){if(array_key_exists('image_id',$p)&&($p['image_source']??'')!=='library_suggestion')continue;
  $s=$db->prepare('SELECT image_job_id FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?');$s->execute([$tenant,$job,$i]);if($s->fetchColumn())continue;
  if($budget<=0)return;
  $style = match ($p['art_style'] ?? 'editorial') {
@@ -32,6 +32,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  };
  $subject=trim((string)(($p['visuals'] ?? '') ?: ($p['title'] ?? '')));
  if($subject==='')continue;
+ if(!empty($p['caption']))$subject.=' Context for visual storytelling (do not render as text): '.mb_substr((string)$p['caption'],0,350);
  $format=campaign_image_format((string)($p['type']??'feed'));
  $prompt = mb_substr($style.'. '.$format['direction'].' No lettering, logos or watermarks. '.$subject,0,1800);
  try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);$budget--;}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
