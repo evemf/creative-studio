@@ -8,7 +8,7 @@ function asset_require_space(int $bytes):void {
  if($free===false||$free<$bytes+104857600)throw new RuntimeException('Espacio insuficiente en el servidor (reserva de seguridad: 100 MB)');
 }
 function asset_type(string $path):string {$mime=(new finfo(FILEINFO_MIME_TYPE))->file($path);if(!in_array($mime,['image/jpeg','image/png','video/mp4'],true))throw new InvalidArgumentException('Solo JPEG, PNG y MP4');if(str_starts_with($mime,'image/')){$dim=@getimagesize($path);if(!$dim||$dim[0]<1||$dim[1]<1||$dim[0]*$dim[1]>40000000)throw new InvalidArgumentException('Imagen inválida o demasiado grande');}return $mime;}
-function library_asset_type(string $path):string { $mime=(new finfo(FILEINFO_MIME_TYPE))->file($path); if(in_array($mime,['audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/ogg','audio/webm','audio/aac'],true))return $mime;return asset_type($path); }
+function library_asset_type(string $path):string { $mime=(new finfo(FILEINFO_MIME_TYPE))->file($path); if(in_array($mime,['audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/ogg','audio/webm','audio/aac'],true))return $mime;if($mime==='image/webp'){ $dim=@getimagesize($path);if(!$dim||$dim[0]<1||$dim[1]<1||$dim[0]*$dim[1]>40000000)throw new InvalidArgumentException('WebP inválido');return $mime;}return asset_type($path); }
 function asset_upload(PDO $db,int $tenant,int $post,array $files):void {
  $db->beginTransaction();$written=[];try{
  $s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');
