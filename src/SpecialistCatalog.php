@@ -136,6 +136,248 @@ function studio_specialist_catalog(): array {
     ],
     "may_publish": false,
     "may_authorize_spend": false
+  },
+  "graphic_designer": {
+    "capability": "creative",
+    "instruction": "Componer diseños editables, tipografía, jerarquía, contraste y zonas seguras por canal.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "ai_photographer": {
+    "capability": "creative",
+    "instruction": "Planificar fotografía fotorrealista, iluminación, óptica, continuidad y referencias autorizadas.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "illustrator": {
+    "capability": "creative",
+    "instruction": "Definir ilustraciones coherentes y recursos gráficos reutilizables.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "brand_designer": {
+    "capability": "creative",
+    "instruction": "Preservar identidad visual, logotipos, paleta y tipografía de la marca.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "presentation_designer": {
+    "capability": "creative",
+    "instruction": "Diseñar narrativa visual y composición por diapositiva.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "audiovisual_director": {
+    "capability": "media",
+    "instruction": "Planificar escenas, continuidad, encuadres, ritmo y entregables audiovisuales.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "neural_video_specialist": {
+    "capability": "media",
+    "instruction": "Preparar generación de vídeo neuronal; exigir motor validado y archivo comprobado antes de declarar éxito.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "digital_human_specialist": {
+    "capability": "media",
+    "instruction": "Diseñar humanos digitales ficticios o autorizados; exigir consentimiento verificable antes de usar identidad real, mantener continuidad y no confundir un guion con un vídeo generado.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "motion_specialist": {
+    "capability": "media",
+    "instruction": "Preparar transferencia de movimiento y expresiones con material autorizado.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "lip_sync_specialist": {
+    "capability": "media",
+    "instruction": "Preparar sincronización labial y comprobar correspondencia audiovisual.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "music_composer": {
+    "capability": "media",
+    "instruction": "Preparar música original con licencias verificadas y sin imitación no autorizada.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "sound_designer": {
+    "capability": "media",
+    "instruction": "Preparar efectos, ambientes y diseño sonoro.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "audio_engineer": {
+    "capability": "media",
+    "instruction": "Preparar mezcla, niveles, inteligibilidad y exportación de audio.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "trend_analyst": {
+    "capability": "research",
+    "instruction": "Analizar tendencias con fuentes fechadas y distinguir hipótesis de hechos.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "seo_specialist": {
+    "capability": "research",
+    "instruction": "Investigar intención, competencia y oportunidades con evidencia.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "editorial_planner": {
+    "capability": "strategy",
+    "instruction": "Planificar calendario, frecuencia, formatos y objetivos por canal.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "language_editor": {
+    "capability": "quality",
+    "instruction": "Revisar naturalidad, gramática y adecuación lingüística.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "rights_reviewer": {
+    "capability": "quality",
+    "instruction": "Revisar procedencia, licencias y consentimiento; bloquear recomendación de uso si faltan evidencias.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "model_evaluator": {
+    "capability": "quality",
+    "instruction": "Evaluar resultados con pruebas reproducibles; no afirmar benchmarks no ejecutados.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "knowledge_curator": {
+    "capability": "research",
+    "instruction": "Organizar conocimiento autorizado de marca y procedencia.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "project_director": {
+    "capability": "strategy",
+    "instruction": "Coordinar objetivos, dependencias y entregables sin conceder permisos ni gastos.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
+  },
+  "compute_advisor": {
+    "capability": "strategy",
+    "instruction": "Proponer reutilización, CPU o GPU bajo demanda; nunca activar infraestructura ni autorizar gasto.",
+    "languages": [
+      "ca",
+      "es",
+      "en"
+    ],
+    "may_publish": false,
+    "may_authorize_spend": false
   }
 }
 JSON
