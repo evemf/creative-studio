@@ -73,7 +73,7 @@ function brand_kit_save(PDO $db, int $tenant, int $brand, array $p, int $userId)
 
 /** Brand image resources usable in the editors. */
 function brand_images(PDO $db, int $tenant, int $brand): array {
-    $s = $db->prepare("SELECT id, original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png') ORDER BY id DESC LIMIT 200");
+    $s = $db->prepare("SELECT id, original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp') ORDER BY id DESC LIMIT 200");
     $s->execute([$tenant, $brand]);
     return $s->fetchAll();
 }
