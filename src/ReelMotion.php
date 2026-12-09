@@ -9,7 +9,7 @@ function reel_motion_clip(string $ffmpeg,string $image,string $out,float $second
  $file=tempnam(sys_get_temp_dir(),'reel-caption-');if($file===false)throw new RuntimeException('Temporal no disponible');
  try {
   $lines=wordwrap($text,30,"\n",false);file_put_contents($file,$lines);
-  $filter="scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,zoompan=z='min(1.12,1+on*0.00025)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=".(int)ceil($seconds*25).":s=720x1280:fps=25,drawbox=x=0:y=850:w=720:h=330:color=0x".substr($color,1)."@0.95:t=fill,drawtext=font=DejaVu Sans:fontsize=32:fontcolor=white:textfile=$file:expansion=none:line_spacing=8:x=(w-text_w)/2:y=900";
+  $filter="scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,zoompan=z='min(1.12,1+on*0.00025)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=".(int)ceil($seconds*25).":s=720x1280:fps=25,drawbox=x=0:y=850:w=720:h=330:color=0x".substr($color,1)."@0.95:t=fill,drawtext=fontfile=".media_font_file().":fontsize=32:fontcolor=white:textfile=$file:expansion=none:line_spacing=8:x=(w-text_w)/2:y=900";
   media_ffmpeg($ffmpeg,['-i',$image,'-t',(string)$seconds,'-vf',$filter,'-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',$out]);
  }finally{@unlink($file);}
 }
