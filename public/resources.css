@@ -3,3 +3,5 @@
 .resource-actions{display:flex;gap:10px;flex-wrap:wrap;font-size:12px}.library-page .resource-grid.list article{grid-template-columns:80px minmax(0,1fr) 75px 70px minmax(100px,160px)}@media(max-width:650px){.library-page .resource-grid.list article{grid-template-columns:65px minmax(0,1fr)}}
 
 .published-library{margin-top:24px}.published-library h2{margin-bottom:4px}.published-library p{font-size:13px;color:var(--muted)}
+
+.library-upload .library-drop{display:grid;gap:6px;flex:1 1 240px;border:1px dashed #aa9b80;border-radius:10px;padding:12px;background:#faf9f6;cursor:pointer}.library-drop.is-dragging{border-color:#795d2e;background:#eee5d3}.library-drop [data-upload-count]{font-size:12px;color:#625c53;overflow-wrap:anywhere}.library-page .library-heading{flex-wrap:wrap}.library-page .library-tools form{align-items:center}.library-page .library-upload button{min-height:44px}

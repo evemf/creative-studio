@@ -1,0 +1,100 @@
+<?php
+declare(strict_types=1);
+/**
+ * Self-hosted CPU speech service (deployment/speech): Piper voices for ca/es/en and
+ * faster-whisper transcription. Zero marginal cost on the platform's own server.
+ * Config: speech_url (http only to internal hostnames/localhost, https otherwise) and speech_token (≥ 32 chars).
+ */
+function speech_service(?array $config = null): ?array {
+    $config ??= function_exists('studio_config') ? studio_config() : [];
+    $url = rtrim((string)($config['speech_url'] ?? ''), '/');
+    $token = (string)($config['speech_token'] ?? '');
+    if ($url === '' || $token === '') return null;
+    $internal = preg_match('~^http://(?:localhost|127\.0\.0\.1|[a-z0-9][a-z0-9_-]{0,62})(?::\d{1,5})?$~D', $url);
+    if (!$internal && !preg_match('~^https://[a-z0-9.-]+(?::\d{1,5})?$~iD', $url)) throw new RuntimeException('URL del servicio de voz no válida: usa un nombre interno de Docker o HTTPS');
+    if (!preg_match('/^[A-Za-z0-9._~-]{32,256}$/D', $token)) throw new RuntimeException('Token del servicio de voz no válido');
+    return ['url' => $url, 'token' => $token];
+}
+
+/** @return callable(string $method, string $url, array $headers, mixed $body, int $timeout): array{0:int,1:string} */
+function speech_http(): callable {
+    return static function (string $method, string $url, array $headers, mixed $body, int $timeout): array {
+        $ch = curl_init($url);
+        $data = '';
+        curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HTTPHEADER => $headers, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_WRITEFUNCTION => static function ($ch, $chunk) use (&$data) { if (strlen($data) + strlen($chunk) > 80 * 1024 * 1024) return 0; $data .= $chunk; return strlen($chunk); }]);
+        if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        $ok = curl_exec($ch);
+        $status = $ok === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        return [$status, $data];
+    };
+}
+
+function speech_call(array $svc, string $path, mixed $body, bool $json, int $timeout, ?callable $http): array {
+    $headers = ['Authorization: Bearer '.$svc['token'], 'Accept: application/json'];
+    if ($json) $headers[] = 'Content-Type: application/json';
+    [$status, $raw] = ($http ?? speech_http())('POST', $svc['url'].$path, $headers, $json ? json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : $body, $timeout);
+    if ($status === 503) throw new RuntimeException('Servicio de voz ocupado o sin modelos: inténtalo en unos segundos');
+    if ($status !== 200) throw new RuntimeException('Servicio de voz no disponible (HTTP '.$status.')');
+    $d = json_decode($raw, true);
+    if (!is_array($d)) throw new RuntimeException('Respuesta del servicio de voz no válida');
+    return $d;
+}
+
+/** Neural narration. Returns WAV bytes and sentence timings (exact subtitle cues). */
+function speech_tts(array $svc, string $text, string $language, float $speed = 1.0, ?callable $http = null): array {
+    $text = trim($text);
+    if (!in_array($language, ['ca', 'es', 'en'], true)) throw new InvalidArgumentException('Idioma de locución no disponible');
+    if (!preg_match('//u', $text) || $text === '' || mb_strlen($text) > 5000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $text)) throw new InvalidArgumentException('Texto de locución no válido');
+    if ($speed < 0.7 || $speed > 1.4) throw new InvalidArgumentException('Velocidad no válida');
+    $d = speech_call($svc, '/tts', ['text' => $text, 'language' => $language, 'speed' => $speed], true, 120, $http);
+    $wav = is_string($d['audio_b64'] ?? null) ? base64_decode($d['audio_b64'], true) : false;
+    if (!is_string($wav) || !str_starts_with($wav, 'RIFF') || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('El servicio de voz no devolvió un WAV');
+    $segments = [];
+    foreach ((array)($d['segments'] ?? []) as $s) {
+        if (!is_array($s) || !is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null) || !is_string($s['text'] ?? null)) throw new RuntimeException('Tiempos de locución no válidos');
+        $segments[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => $s['text']];
+    }
+    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? '')];
+}
+
+/** Whisper transcription of an audio or video file with word timings. */
+function speech_transcribe(array $svc, string $path, ?string $language = null, ?callable $http = null): array {
+    if (!is_file($path) || filesize($path) > 100 * 1024 * 1024) throw new InvalidArgumentException('Archivo no válido para transcribir');
+    if ($language !== null && !in_array($language, ['ca', 'es', 'en'], true)) throw new InvalidArgumentException('Idioma no válido');
+    $body = ['file' => new CURLFile($path, 'application/octet-stream', 'media')];
+    if ($language !== null) $body['language'] = $language;
+    $d = speech_call($svc, '/transcribe', $body, false, 600, $http);
+    $out = [];
+    foreach ((array)($d['segments'] ?? []) as $s) {
+        if (!is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null)) continue;
+        $out[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => trim((string)($s['text'] ?? ''))];
+    }
+    return ['language' => (string)($d['language'] ?? ''), 'duration' => (float)($d['duration'] ?? 0), 'segments' => $out];
+}
+
+/** SRT from timed segments, split into readable cues of ≤ 42 characters per line, two lines max. */
+function speech_segments_srt(array $segments): string {
+    $out = []; $n = 0;
+    foreach ($segments as $s) {
+        $text = trim(preg_replace('/\s+/u', ' ', (string)$s['text']) ?? '');
+        if ($text === '' || $s['end'] <= $s['start']) continue;
+        $words = explode(' ', $text); $cues = []; $cur = '';
+        foreach ($words as $w) { if ($cur !== '' && mb_strlen($cur.' '.$w) > 84) { $cues[] = $cur; $cur = $w; } else $cur = trim($cur.' '.$w); }
+        $cues[] = $cur;
+        $total = array_sum(array_map('mb_strlen', $cues)); $t = (float)$s['start']; $span = (float)$s['end'] - (float)$s['start'];
+        foreach ($cues as $c) {
+            $d = $span * mb_strlen($c) / max(1, $total);
+            $lines = mb_strlen($c) > 42 ? wordwrap($c, 42, "\n", true) : $c;
+            $out[] = ++$n."\n".speech_srt_time($t).' --> '.speech_srt_time($t + $d)."\n".$lines."\n";
+            $t += $d;
+        }
+    }
+    return implode("\n", $out);
+}
+function speech_srt_time(float $s): string {
+    $ms = (int)round(max(0, $s) * 1000);
+    return sprintf('%02d:%02d:%02d,%03d', intdiv($ms, 3600000), intdiv($ms % 3600000, 60000), intdiv($ms % 60000, 1000), $ms % 1000);
+}

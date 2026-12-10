@@ -2,8 +2,12 @@
 declare(strict_types=1);
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/Text.php';
+require_once __DIR__.'/SpeechService.php';
+/** Sentinel returned when the self-hosted neural speech service (Piper) replaces espeak. */
+const LOCAL_NARRATION_SERVICE = 'service:piper';
 /** Resolve only known system paths; an explicit operator path must be executable. */
 function local_narration_binary(?string $configured=null): string {
+    if (speech_service() !== null) return LOCAL_NARRATION_SERVICE;
     if ($configured !== null && $configured !== '' && $configured !== '/usr/bin/espeak') {
         if (str_starts_with($configured,'/') && is_file($configured) && is_executable($configured)) return $configured;
         throw new RuntimeException('Ruta de locución configurada no ejecutable');
@@ -13,8 +17,14 @@ function local_narration_binary(?string $configured=null): string {
     }
     throw new RuntimeException('Instala espeak o espeak-ng para activar la locución local');
 }
-/** Offline synthetic speech. No network, credentials or paid API. */
+/** Speech on own infrastructure: Piper (neural, self-hosted service) when configured, otherwise offline espeak. No paid API. */
 function local_narration(string $binary,string $language,string $text,string $output):void {
+    if ($binary === LOCAL_NARRATION_SERVICE) {
+        $svc = speech_service() ?? throw new RuntimeException('Servicio de voz no configurado');
+        $r = speech_tts($svc, $text, $language);
+        if (file_put_contents($output, $r['wav']) !== strlen($r['wav'])) throw new RuntimeException('No se pudo guardar la locución');
+        return;
+    }
     if(!in_array($language,['ca','es','en'],true)||!is_executable($binary)||!preg_match('//u',$text)||trim($text)===''||studio_text_length($text)>600||preg_match('/[\x00-\x08\x0B-\x1F]/',$text))throw new InvalidArgumentException('Locución local no disponible o texto inválido');
     $input=tempnam(sys_get_temp_dir(),'studio-speech-');
     if($input===false)throw new RuntimeException('Temporal no disponible');

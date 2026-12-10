@@ -1,0 +1,146 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/SpeechService.php';
+
+/**
+ * Registry of the open neural models Creative Studio uses or has evaluated.
+ * Licences were checked on 2026-12-10 against each Hugging Face model card (cardData.license)
+ * and the code repositories; "review" means the licence is custom and needs a legal reading
+ * before commercial use. Status:
+ *   integrated  code, adapter and tests exist in this repository
+ *   candidate   licence compatible, not yet integrated
+ *   review      custom licence or non-commercial dependency: not usable until reviewed
+ *   rejected    licence incompatible with a commercial SaaS
+ */
+const MODEL_REGISTRY = [
+    // ---- Image
+    'flux2-klein-4b' => ['task' => 'image', 'label' => 'FLUX.2 [klein] 4B', 'repo' => 'black-forest-labs/FLUX.2-klein-4B', 'revision' => 'e7b7dc27f91d', 'weights' => 'Apache-2.0', 'runtime' => 'Cloudflare Workers AI (plan gratuito)', 'status' => 'integrated', 'notes' => 'Generación, referencias y edición. src/ImageEngine.php'],
+    'flux1-schnell' => ['task' => 'image', 'label' => 'FLUX.1 [schnell]', 'repo' => 'black-forest-labs/FLUX.1-schnell', 'revision' => '169573f54945', 'weights' => 'Apache-2.0', 'runtime' => 'Cloudflare Workers AI', 'status' => 'integrated', 'notes' => 'Respaldo rápido de texto a imagen.'],
+    'qwen-image' => ['task' => 'image', 'label' => 'Qwen-Image / Qwen-Image-Edit', 'repo' => 'Qwen/Qwen-Image', 'revision' => '75e0b4be04f6', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI en GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Mejor tipografía dentro de la imagen; 20B parámetros, requiere GPU de 24 GB+ con fp8.'],
+    'z-image-turbo' => ['task' => 'image', 'label' => 'Z-Image-Turbo', 'repo' => 'Tongyi-MAI/Z-Image-Turbo', 'revision' => 'f332072aa78b', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI en GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Fotorrealismo rápido (pocos pasos).'],
+    'flux2-klein-9b' => ['task' => 'image', 'label' => 'FLUX.2 [klein] 9B', 'repo' => 'black-forest-labs/FLUX.2-klein-9B', 'revision' => '1498bcb8aaeb', 'weights' => 'FLUX Non-Commercial', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia no comercial.'],
+    'flux1-dev' => ['task' => 'image', 'label' => 'FLUX.1 [dev]', 'repo' => 'black-forest-labs/FLUX.1-dev', 'revision' => '45d95c497444', 'weights' => 'FLUX.1-dev Non-Commercial', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia no comercial.'],
+    'isnet' => ['task' => 'image_edit', 'label' => 'IS-Net general use (rembg)', 'repo' => null, 'revision' => null, 'weights' => 'Apache-2.0', 'runtime' => 'Worker CPU propio (eveliax-image)', 'status' => 'integrated', 'notes' => 'Quitar fondos. gpu-workers/image'],
+    'realesrgan' => ['task' => 'image_edit', 'label' => 'Real-ESRGAN realesr-general-x4v3', 'repo' => null, 'revision' => null, 'weights' => 'BSD-3-Clause', 'runtime' => 'Worker CPU propio (eveliax-image)', 'status' => 'integrated', 'notes' => 'Ampliación ×4 sin PyTorch.'],
+    'birefnet' => ['task' => 'image_edit', 'label' => 'BiRefNet', 'repo' => 'ZhengPeng7/BiRefNet', 'revision' => 'e2bf8e4460fc', 'weights' => 'MIT', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Recortes de mayor calidad; lento en CPU.'],
+    'rmbg2' => ['task' => 'image_edit', 'label' => 'BRIA RMBG-2.0', 'repo' => 'briaai/RMBG-2.0', 'revision' => '6a88d6a65119', 'weights' => 'BRIA RMBG-2.0 (no comercial sin acuerdo)', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Uso comercial requiere licencia de BRIA.'],
+    // ---- Video
+    'wan21-i2v-14b' => ['task' => 'video', 'label' => 'Wan 2.1 I2V 14B 480p', 'repo' => 'Wan-AI/Wan2.1-I2V-14B-480P', 'revision' => '6b73f84e6637', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_i2v)', 'status' => 'integrated', 'notes' => 'Imagen a vídeo; src/NeuralVideoWorkflow.php. Pendiente de despliegue con GPU.'],
+    'wan21-t2v-1.3b' => ['task' => 'video', 'label' => 'Wan 2.1 T2V 1.3B', 'repo' => 'Wan-AI/Wan2.1-T2V-1.3B', 'revision' => '37ec512624d6', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_t2v)', 'status' => 'integrated', 'notes' => 'Texto a vídeo ligero (8 GB VRAM).'],
+    'wan22-ti2v-5b' => ['task' => 'video', 'label' => 'Wan 2.2 TI2V 5B', 'repo' => 'Wan-AI/Wan2.2-TI2V-5B', 'revision' => '921dbaf3f167', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod Serverless (gpu-workers/comfyui)', 'status' => 'integrated', 'notes' => 'Texto e imagen a vídeo en un modelo; src/NeuralJobs.php. Pendiente de despliegue y autorización de gasto.'],
+    'ltx-video' => ['task' => 'video', 'label' => 'LTX-Video / LTX-2', 'repo' => 'Lightricks/LTX-2', 'revision' => '64f65d09e0b7', 'weights' => 'LTX-2 Community License', 'runtime' => '—', 'status' => 'review', 'notes' => 'Licencia propia con condiciones comerciales: revisar antes de usar.'],
+    'hunyuanvideo' => ['task' => 'video', 'label' => 'HunyuanVideo', 'repo' => 'tencent/HunyuanVideo', 'revision' => '6204ad6aea1a', 'weights' => 'Tencent Hunyuan Community', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'La licencia excluye su uso en la UE.'],
+    // ---- Avatars
+    'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
+    'liveportrait' => ['task' => 'avatar', 'label' => 'LivePortrait', 'repo' => 'KwaiVGI/LivePortrait', 'revision' => '82a4fa6735ca', 'weights' => 'MIT (depende de InsightFace, no comercial)', 'runtime' => '—', 'status' => 'review', 'notes' => 'El detector de caras de InsightFace no permite uso comercial: sustituirlo antes de integrar.'],
+    // ---- Voice
+    'piper' => ['task' => 'voice', 'label' => 'Piper (ca_ES-upc_ona, es_ES-davefx, en_US-ljspeech)', 'repo' => 'rhasspy/piper-voices', 'revision' => 'v1.0.0', 'weights' => 'CC BY-SA 3.0 ES · CC0 · dominio público', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'piper-tts GPL-3.0 aislado como servicio de red. deployment/speech'],
+    'kokoro' => ['task' => 'voice', 'label' => 'Kokoro 82M', 'repo' => 'hexgrad/Kokoro-82M', 'revision' => 'f3ff3571791e', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/voice)', 'status' => 'integrated', 'notes' => 'Voces predefinidas es/en.'],
+    'chatterbox' => ['task' => 'voice', 'label' => 'Chatterbox Multilingual', 'repo' => 'ResembleAI/chatterbox', 'revision' => '5bb1f6ee58e5', 'weights' => 'MIT', 'runtime' => 'RunPod (gpu-workers/voice)', 'status' => 'integrated', 'notes' => 'Clonación con consentimiento; marca de agua PerTh. Sin catalán.'],
+    'openvoice-v2' => ['task' => 'voice', 'label' => 'OpenVoice V2 (conversor de timbre)', 'repo' => 'myshell-ai/OpenVoiceV2', 'revision' => 'f36e7edfe168', 'weights' => 'MIT', 'runtime' => 'CPU/GPU', 'status' => 'candidate', 'notes' => 'Vía para clonar voz en catalán sobre Piper.'],
+    'cosyvoice' => ['task' => 'voice', 'label' => 'Fun-CosyVoice 3 0.5B', 'repo' => 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512', 'revision' => '29e01c4e8d00', 'weights' => 'Apache-2.0', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Clonación multilingüe (es/en); sin catalán.'],
+    'xtts-v2' => ['task' => 'voice', 'label' => 'XTTS-v2', 'repo' => 'coqui/XTTS-v2', 'revision' => '6c2b0d75eae4', 'weights' => 'Coqui Public Model License', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
+    'f5-tts' => ['task' => 'voice', 'label' => 'F5-TTS', 'repo' => 'SWivid/F5-TTS', 'revision' => '84e5a410d9ce', 'weights' => 'CC BY-NC 4.0', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
+    'faster-whisper' => ['task' => 'speech_to_text', 'label' => 'Whisper small (faster-whisper)', 'repo' => 'Systran/faster-whisper-small', 'revision' => '536b0662742c', 'weights' => 'MIT', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'Transcripción y subtítulos con marcas de tiempo.'],
+    'whisper-turbo' => ['task' => 'speech_to_text', 'label' => 'Whisper large-v3-turbo', 'repo' => 'openai/whisper-large-v3-turbo', 'revision' => '41f01f3fe87f', 'weights' => 'MIT', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Mayor precisión para catalán en GPU.'],
+    // ---- Sound and music
+    'moss-sfx' => ['task' => 'sound', 'label' => 'MOSS-SoundEffect v2.0', 'repo' => 'OpenMOSS-Team/MOSS-SoundEffect-v2.0', 'revision' => '517659da401f', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, sfx)', 'status' => 'integrated', 'notes' => 'Ambientes y efectos 48 kHz, hasta 30 s.'],
+    'ace-step' => ['task' => 'music', 'label' => 'ACE-Step v1 3.5B', 'repo' => 'ACE-Step/ACE-Step-v1-3.5B', 'revision' => '82cd0d7b6322', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, music)', 'status' => 'integrated', 'notes' => 'Música con o sin letra, hasta 240 s.'],
+    'stable-audio-open' => ['task' => 'sound', 'label' => 'Stable Audio Open', 'repo' => 'stabilityai/stable-audio-open-1.0', 'revision' => 'f21265c1e271', 'weights' => 'Stability AI Community', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia comunitaria con umbral de ingresos.'],
+    'musicgen' => ['task' => 'music', 'label' => 'MusicGen', 'repo' => 'facebook/musicgen-small', 'revision' => '4c8334b02c6e', 'weights' => 'CC BY-NC 4.0', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
+    // ---- Language and vision
+    'qwen25-7b' => ['task' => 'language', 'label' => 'Qwen2.5 7B Instruct', 'repo' => 'Qwen/Qwen2.5-7B-Instruct', 'revision' => 'a09a35458c70', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Interpretación, guiones y copy. deployment/contabo/install.sh'],
+    'qwen3-8b' => ['task' => 'language', 'label' => 'Qwen3 8B', 'repo' => 'Qwen/Qwen3-8B', 'revision' => 'b968826d9c46', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Desactivar el modo de razonamiento para respuestas JSON.'],
+    'qwen25-vl-7b' => ['task' => 'vision', 'label' => 'Qwen2.5-VL 7B', 'repo' => 'Qwen/Qwen2.5-VL-7B-Instruct', 'revision' => 'cc594898137f', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama / GPU', 'status' => 'candidate', 'notes' => 'Lectura de imágenes y PDF escaneados para expertos.'],
+];
+
+function model_registry(): array { return MODEL_REGISTRY; }
+
+/** Live, read-only health of the runtimes behind the registry. Never queues work or spends. */
+function model_runtime_health(PDO $db, array $config, ?callable $get = null): array {
+    $get ??= static function (string $url, array $headers = []): array {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 8, CURLOPT_HTTPHEADER => $headers, CURLOPT_FOLLOWLOCATION => false]);
+        $body = curl_exec($ch); $status = $body === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return [$status, is_string($body) ? $body : ''];
+    };
+    $out = [];
+    try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
+    if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
+    elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_SPEECH_URL)'];
+    $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
+    if ($ollama !== '') {
+        [$st, $body] = $get($ollama.'/api/tags');
+        $models = $st === 200 ? array_column((array)(json_decode($body, true)['models'] ?? []), 'name') : [];
+        $out['ollama'] = ['ok' => $st === 200 && $models, 'detail' => $st === 200 ? ($models ? implode(', ', $models) : 'sin modelos descargados') : 'HTTP '.$st];
+    } else $out['ollama'] = ['ok' => false, 'detail' => 'No configurado'];
+    if (function_exists('image_engine_blocker')) foreach (['cloudflare', 'worker'] as $e) {
+        try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
+        $out['image:'.$e] = ['ok' => $why === null, 'detail' => $why ?? 'Disponible'];
+    }
+    foreach (['tts' => 'Voz GPU', 'sfx' => 'Ambientes GPU', 'music' => 'Música GPU', 'video' => 'Vídeo GPU', 'image' => 'Imagen GPU'] as $cap => $label) {
+        $s = $db->prepare("SELECT COUNT(*) n, SUM(price_micros_per_second IS NOT NULL) priced FROM ai_models WHERE kind='gpu' AND capability=? AND enabled=1");
+        $s->execute([$cap]); $r = $s->fetch();
+        $out['runpod:'.$cap] = ['ok' => (int)$r['n'] > 0 && (int)$r['priced'] === (int)$r['n'], 'detail' => (int)$r['n'] ? $r['n'].' endpoint(s) '.$label.((int)$r['priced'] < (int)$r['n'] ? ', alguno sin precio' : '') : 'Sin endpoint '.$label];
+    }
+    $out['paid_generation'] = ['ok' => true, 'detail' => function_exists('studio_free_only') && studio_free_only($config) ? 'Bloqueada (modo gratuito)' : 'Permitida con autorizaciones de gasto'];
+    return $out;
+}
+
+/** Compare pinned revisions with the current Hugging Face revision (read-only, free API). */
+function model_check_updates(PDO $db, ?callable $get = null): array {
+    $get ??= static function (string $url): array {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 2, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
+        $body = curl_exec($ch); $status = $body === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return [$status, is_string($body) ? $body : ''];
+    };
+    $results = [];
+    $up = $db->prepare('INSERT INTO model_checks(model_key,latest_revision,latest_license,update_available,checked_at,error) VALUES(?,?,?,?,UTC_TIMESTAMP(),?) ON DUPLICATE KEY UPDATE latest_revision=VALUES(latest_revision),latest_license=VALUES(latest_license),update_available=VALUES(update_available),checked_at=VALUES(checked_at),error=VALUES(error)');
+    foreach (MODEL_REGISTRY as $key => $m) {
+        if (!$m['repo'] || !preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~D', $m['repo']) || !preg_match('/^[0-9a-f]{12,40}$/D', (string)$m['revision'])) continue;
+        [$st, $body] = $get('https://huggingface.co/api/models/'.$m['repo']);
+        $d = $st === 200 ? json_decode($body, true) : null;
+        if (!is_array($d) || !is_string($d['sha'] ?? null)) { $up->execute([$key, null, null, 0, 'HTTP '.$st]); $results[$key] = ['error' => 'HTTP '.$st]; continue; }
+        $license = (string)($d['cardData']['license_name'] ?? $d['cardData']['license'] ?? '');
+        $update = !str_starts_with($d['sha'], (string)$m['revision']);
+        $up->execute([$key, substr($d['sha'], 0, 40), mb_substr($license, 0, 120), $update ? 1 : 0, null]);
+        $results[$key] = ['latest' => substr($d['sha'], 0, 12), 'update' => $update, 'license' => $license];
+    }
+    return $results;
+}
+
+/**
+ * Real evaluation of the speech stack: Piper narration in ca/es/en and Whisper round trip.
+ * Metric: word recall of the reference sentence in the transcription (0–1) and synthesis time.
+ */
+function model_evaluate_speech(PDO $db, array $config, int $actor, ?callable $http = null): array {
+    $svc = speech_service($config) ?? throw new RuntimeException('Servicio de voz no configurado');
+    $refs = ['ca' => 'Bon dia. Avui aprendrem a fer pa de massa mare a casa.', 'es' => 'Buenos días. Hoy aprenderemos a hacer pan de masa madre en casa.', 'en' => 'Good morning. Today we will learn to bake sourdough bread at home.'];
+    $ins = $db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
+    $report = [];
+    foreach ($refs as $lang => $text) {
+        $t0 = hrtime(true);
+        $r = speech_tts($svc, $text, $lang, 1.0, $http);
+        $synth = (hrtime(true) - $t0) / 1e9;
+        $tmp = tempnam(sys_get_temp_dir(), 'eval-');
+        file_put_contents($tmp, $r['wav']);
+        try { $tr = speech_transcribe($svc, $tmp, $lang, $http); } finally { @unlink($tmp); }
+        $words = fn(string $s) => array_values(array_filter(preg_split('/[^\p{L}\p{N}·]+/u', mb_strtolower($s)) ?: [], fn($w) => mb_strlen($w) > 2));
+        $ref = $words($text); $heard = $words(implode(' ', array_column($tr['segments'], 'text')));
+        $recall = $ref ? count(array_intersect($ref, $heard)) / count($ref) : 0.0;
+        $rtf = $r['duration'] > 0 ? $synth / $r['duration'] : null;
+        $detail = json_encode(['voice' => $r['voice'], 'heard' => implode(' ', array_column($tr['segments'], 'text')), 'audio_seconds' => $r['duration']], JSON_UNESCAPED_UNICODE);
+        $ins->execute(['piper', 'voice:'.$lang, 'roundtrip_word_recall', round($recall, 3), 'ratio', $recall >= 0.6 ? 1 : 0, $detail, $actor]);
+        if ($rtf !== null) $ins->execute(['piper', 'voice:'.$lang, 'synthesis_real_time_factor', round($rtf, 3), 'x', $rtf < 1.5 ? 1 : 0, $detail, $actor]);
+        $report[$lang] = ['recall' => round($recall, 3), 'rtf' => $rtf === null ? null : round($rtf, 3), 'heard' => implode(' ', array_column($tr['segments'], 'text'))];
+    }
+    return $report;
+}
+
+function model_latest_evaluations(PDO $db): array {
+    $rows = $db->query('SELECT e.* FROM model_evaluations e JOIN (SELECT model_key,task,metric,MAX(id) id FROM model_evaluations GROUP BY model_key,task,metric) l ON l.id=e.id ORDER BY e.model_key,e.task,e.metric')->fetchAll();
+    $out = [];
+    foreach ($rows as $r) $out[$r['model_key']][] = $r;
+    return $out;
+}

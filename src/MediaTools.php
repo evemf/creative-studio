@@ -1,14 +1,32 @@
 <?php
 declare(strict_types=1);
-function media_ffmpeg(string $binary,array $args):void {
+function media_ffmpeg(string $binary,array $args,int $timeout=120):void {
  if(!is_file($binary)||!is_executable($binary)||!function_exists('proc_open'))throw new RuntimeException('FFmpeg no disponible');
  $p=proc_open(array_merge([$binary,'-nostdin','-hide_banner','-loglevel','error','-y'],$args),[0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pipes);
  if(!is_resource($p))throw new RuntimeException('Error de conversión multimedia');
- $deadline=microtime(true)+120;
+ $deadline=microtime(true)+max(10,min(900,$timeout));
  do{$status=proc_get_status($p);if(!$status['running'])break;if(microtime(true)>$deadline){proc_terminate($p,9);proc_close($p);throw new RuntimeException('Tiempo máximo de conversión superado');}usleep(100000);}while(true);
  $exit=$status['exitcode'];$closed=proc_close($p);if(($exit>=0?$exit:$closed)!==0)throw new RuntimeException('Error de conversión multimedia');
+}
+/** Bundled OFL font for drawtext: avoids fontconfig scans and keeps renders identical across hosts. */
+function media_font_file(string $family='modern',int $weight=600):string {
+ $f=dirname(__DIR__)."/fonts/$family-$weight.ttf";
+ if(!is_file($f)||!preg_match('#^[A-Za-z0-9_./-]+$#D',$f))throw new RuntimeException('Tipografía de render no disponible');
+ return $f;
 }
 function media_convert_mp4(string $binary,string $input,string $output):void {
  if(!is_file($input)||filesize($input)>52428800)throw new InvalidArgumentException('Archivo inválido');
  media_ffmpeg($binary,['-i',$input,'-t','180','-map','0:v:0','-map','0:a:0?','-vf','scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1','-r','30','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',$output]);
+}
+/** Every stream with its type and codec plus container duration; for measured quality checks. */
+function media_streams(string $ffprobe,string $path):array {
+ if(!is_file($ffprobe)||!is_executable($ffprobe)||!is_file($path))throw new RuntimeException('ffprobe no disponible');
+ $p=proc_open([$ffprobe,'-v','error','-show_entries','stream=codec_type,codec_name,width,height,sample_rate,channels:format=duration,format_name','-of','json',$path],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
+ if(!is_resource($p))throw new RuntimeException('ffprobe no disponible');
+ stream_set_timeout($pipes[1],30);$out=(string)stream_get_contents($pipes[1],262144);fclose($pipes[1]);
+ if(proc_close($p)!==0)throw new RuntimeException('Archivo multimedia no válido');
+ $j=json_decode($out,true);if(!is_array($j)||!isset($j['format']['duration']))throw new RuntimeException('Archivo multimedia no válido');
+ $r=['duration'=>(float)$j['format']['duration'],'format'=>(string)($j['format']['format_name']??''),'video'=>null,'audio'=>null];
+ foreach($j['streams']??[] as $s){$t=$s['codec_type']??'';if($t==='video'&&!$r['video'])$r['video']=['codec'=>(string)($s['codec_name']??''),'width'=>(int)($s['width']??0),'height'=>(int)($s['height']??0)];elseif($t==='audio'&&!$r['audio'])$r['audio']=['codec'=>(string)($s['codec_name']??''),'sample_rate'=>(int)($s['sample_rate']??0),'channels'=>(int)($s['channels']??0)];}
+ return $r;
 }

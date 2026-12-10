@@ -34,6 +34,16 @@ function compute_require_external_authorization(string $provider, ?PDO $db = nul
     (new SpendGuard($db))->assertLive($ticket, strtolower($provider));
 }
 
+// The fixed Coolify deployment reaches its own Ollama via an explicitly
+// trusted private Docker service, not a localhost tunnel or arbitrary URL.
+// This exception is limited to Ollama; it cannot authorize paid media routes.
+function studio_ollama_private_service(array $config): bool {
+    return ($config['ollama_private_docker_confirmed'] ?? false) === true
+        && ($config['ollama_owned_hardware_confirmed'] ?? false) === true
+        && ($config['ollama_url'] ?? '') === 'http://eveliax-ollama:11434'
+        && empty($config['ollama_gateway_token']);
+}
+
 /** A zero price label alone is insufficient for an arbitrary remote endpoint. */
 function studio_free_model_allowed(array $model, array $config): bool {
     $class = $model['cost_class'] ?? '';
@@ -42,11 +52,11 @@ function studio_free_model_allowed(array $model, array $config): bool {
         if (($model['provider'] ?? '') === 'openrouter' && !str_ends_with((string)($model['model'] ?? ''), ':free') && ($model['model'] ?? '') !== 'openrouter/free') return false;
         return spend_free_quota_allowed($model);
     }
-    return $class === 'self_hosted' && ($model['provider'] ?? '') === 'ollama' && compute_zero_charge_route([
+    return $class === 'self_hosted' && ($model['provider'] ?? '') === 'ollama' && (studio_ollama_private_service($config) || compute_zero_charge_route([
         'url'=>$config['ollama_url'] ?? '', 'billing_mode'=>'owned_hardware',
         'no_external_billing_confirmed'=>$config['ollama_owned_hardware_confirmed'] ?? false,
         'remote_authorized'=>$config['ollama_remote_authorized'] ?? false,
         'remote_owned_confirmed'=>$config['ollama_remote_owned_confirmed'] ?? false,
         'gateway_token'=>$config['ollama_gateway_token'] ?? '',
-    ]);
+    ]));
 }

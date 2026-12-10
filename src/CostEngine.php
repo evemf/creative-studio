@@ -334,6 +334,14 @@ function task_ref_requeue(PDO $db, int $tenant, string $ref): void {
     if (preg_match('/^job:(\d+):/', $ref, $m)) $db->prepare("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
     elseif (preg_match('/^task:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE office_tasks SET status='queued' WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
     elseif (preg_match('/^voice:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
+    elseif (preg_match('/^audio:(\d+)$/D', $ref, $m)) {
+        $db->prepare("UPDATE audio_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
+        $db->prepare("UPDATE production_items SET status='waiting',error=NULL WHERE audio_job_id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
+    }
+    elseif (preg_match('/^neural:(\d+)$/D', $ref, $m)) {
+        $db->prepare("UPDATE neural_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
+        $db->prepare("UPDATE production_items SET status='waiting',error=NULL WHERE neural_job_id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
+    }
     elseif (preg_match('/^orch:\d+:(\d+):v\d+$/D', $ref, $m)) { require_once __DIR__.'/Orchestrator.php'; (new Orchestrator($db))->unblock($tenant, (int)$m[1], true); }
 }
 
@@ -341,5 +349,7 @@ function task_ref_fail(PDO $db, int $tenant, string $ref, string $reason): void 
     if (preg_match('/^job:(\d+):/', $ref, $m)) $db->prepare("UPDATE jobs SET status='failed',error=? WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$reason, (int)$m[1], $tenant]);
     elseif (preg_match('/^task:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE office_tasks SET status='failed' WHERE id=? AND tenant_id=? AND status='authorization'")->execute([(int)$m[1], $tenant]);
     elseif (preg_match('/^voice:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE voice_jobs SET status='failed',error=? WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$reason, (int)$m[1], $tenant]);
+    elseif (preg_match('/^audio:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE audio_jobs SET status='failed',error=? WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$reason, (int)$m[1], $tenant]);
+    elseif (preg_match('/^neural:(\d+)$/D', $ref, $m)) $db->prepare("UPDATE neural_jobs SET status='failed',error=? WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$reason, (int)$m[1], $tenant]);
     elseif (preg_match('/^orch:\d+:(\d+):v\d+$/D', $ref, $m)) { require_once __DIR__.'/Orchestrator.php'; (new Orchestrator($db))->unblock($tenant, (int)$m[1], false, $reason); }
 }

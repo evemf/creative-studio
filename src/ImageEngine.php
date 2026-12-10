@@ -110,7 +110,7 @@ function image_engine_save(PDO $db, string $id, array $input, int $userId): void
         $settings = ['account_id' => $acc, 'daily_cap' => $cap];
     } else {
         $url = rtrim(trim((string)($input['url'] ?? '')), '/');
-        if ($url !== '' && !preg_match('~^(https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?)$~D', $url)) throw new InvalidArgumentException('URL del worker: HTTPS (o localhost para un worker en el mismo servidor)');
+        if ($url !== '' && !preg_match('~^(https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost|[a-z0-9][a-z0-9_-]{0,62})(:[0-9]{1,5})?)$~D', $url)) throw new InvalidArgumentException('URL del worker: HTTPS, localhost o un nombre interno de Docker (p. ej. http://eveliax-image:7860)');
         $settings = ['url' => $url, 'daily_cap' => max(10, min(5000, (int)($input['daily_cap'] ?? 500)))];
     }
     $att = (string)($input['attestation'] ?? '');

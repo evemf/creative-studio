@@ -9,6 +9,8 @@ declare(strict_types=1);
  *   php bin/spend.php reconcile <provider> <file.csv> [invoice|usage_export|manual]
  *       CSV lines: external_ref,remote_ref,amount,currency,YYYY-MM-DD
  *   php bin/spend.php expire                         marks expired grants
+ *   php bin/spend.php account [provider] [currency]  lifetime ceiling, committed, remaining, verification
+ *   php bin/spend.php runpod-verify --autoreload-off  reads the real RunPod balance (read-only API) and records it
  */
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/SpendGuard.php';
@@ -29,15 +31,56 @@ try {
                 printf("op %d %s %s %s máx=%s\n", $o['id'], $o['provider'], $o['status'], $o['remote_ref'] ?? '-', money((int)$o['max_micros']));
             }
             break;
+        case 'account':
+            $u = $g->accountUsage((string)($argv[2] ?? 'runpod'), (string)($argv[3] ?? 'USD'));
+            $c = (string)($argv[3] ?? 'USD');
+            if ($u['cap'] === null) { echo "Sin techo acumulado configurado.\n"; break; }
+            printf("techo=%s comprometido=%s (reservado=%s gastado=%s cargos sin asociar=%s) disponible=%s saldo estimado=%s verificado=%s %s\n", money($u['cap'], $c), money($u['committed'], $c),
+                money($u['reserved'], $c), money($u['spent'], $c), money($u['unmatched_charges'], $c), money((int)$u['remaining'], $c),
+                $u['balance_after_verification'] === null ? '—' : money($u['balance_after_verification'], $c), $u['verified'] ? 'sí' : 'NO', $u['verified_at'] ?? '');
+            break;
+        case 'runpod-verify':
+            if (!in_array('--autoreload-off', $argv, true)) throw new InvalidArgumentException('Confirma con --autoreload-off que la recarga automática está desactivada en RunPod');
+            $snap = (new RunPod(service_key($db, studio_config(), 'runpod')))->accountSnapshot();
+            if ($snap['spend_per_hour_micros'] > 0) echo 'AVISO: RunPod informa gasto activo de '.money($snap['spend_per_hour_micros'], 'USD')."/h (workers o pods encendidos).\n";
+            $g->verifyAccount('runpod', 'USD', $snap['balance_micros'], true, 'provider_api', 'API GraphQL myself.clientBalance', $cli);
+            echo 'Saldo verificado: '.money($snap['balance_micros'], 'USD').". Vigencia: ".SPEND_ACCOUNT_VERIFY_MAX_HOURS." h.\n";
+            break;
         case 'stop':
             $ops = $g->stop((string)($argv[2] ?? '*'), $cli, (string)($argv[3] ?? 'Parada desde CLI'));
             echo 'Parada activa. Trabajos enviados: '.count($ops).". Ejecuta 'php bin/spend.php cancel' para cancelarlos en el proveedor.\n";
             break;
+        case 'runpod-status':
+            $config = studio_config();
+            echo 'Modo de pago: '.(studio_free_only($config) ? 'BLOQUEADO (modo gratuito)' : 'HABILITADO, sujeto a autorizaciones')."\n";
+            $u = $g->accountUsage('runpod', 'USD');
+            echo 'Techo acumulado: '.($u['cap'] === null ? 'NO CONFIGURADO' : money((int)$u['cap'], 'USD'))."\n";
+            echo 'Comprometido: '.money((int)$u['committed'], 'USD')."\n";
+            echo 'Verificación de saldo vigente: '.($u['verified'] ? 'sí' : 'NO')."\n";
+            $key=service_key($db,$config,'runpod');
+            echo 'Credencial RunPod: '.($key !== '' ? 'configurada' : 'NO CONFIGURADA')."\n";
+            if($key !== '') {
+                try {
+                    $snap=(new RunPod($key))->accountSnapshot();
+                    echo 'Saldo real: '.money($snap['balance_micros'],'USD')."\n";
+                    echo 'Gasto activo informado: '.money($snap['spend_per_hour_micros'],'USD')."/h\n";
+                } catch(Throwable $e) { echo "Saldo real no disponible: consulta el panel RunPod.\n"; }
+            }
+            $rows=$db->query("SELECT capability,model,endpoint_ref,enabled,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,model")->fetchAll();
+            if(!$rows)echo "No hay endpoints registrados.\n";
+            foreach($rows as $r){
+                printf("%s | %s | endpoint=%s | %s | tarifa=%s/h\n",$r['capability'],$r['model'],$r['endpoint_ref']??'—',$r['enabled']?'habilitado':'deshabilitado',$r['price_micros_per_second']===null?'sin tarifa':money((int)$r['price_micros_per_second']*3600,'USD'));
+            }
+            echo "Consulta de solo lectura: no crea workers ni trabajos.\n";
+            break;
         case 'cancel':
-            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
+            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN audio_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN neural_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
             if ($rows) {
                 $rp = new RunPod(service_key($db, studio_config(), 'runpod'));
-                foreach ($rows as $r) { $rp->cancel((string)$r['endpoint_ref'], (string)$r['remote_id']); echo "RunPod cancelado: {$r['remote_id']} (op {$r['id']})\n"; }
+                foreach ($rows as $r) {
+                    try { $rp->cancelConfirmed((string)$r['endpoint_ref'], (string)$r['remote_id']); echo "Solicitud de cancelación aceptada: {$r['remote_id']} (op {$r['id']})\n"; }
+                    catch(Throwable $e) { fwrite(STDERR,"Cancelación no confirmada (op {$r['id']}): comprueba RunPod.\n"); }
+                }
             }
             $other = (int)$db->query("SELECT COUNT(*) FROM spend_operations WHERE status='submitted' AND provider<>'runpod'")->fetchColumn();
             if ($other) echo "$other trabajo(s) de otros proveedores siguen enviados: cancélalos desde su panel (no hay cancelación automática verificada).\n";
@@ -65,7 +108,7 @@ try {
             echo 'Caducadas: '.$g->expireGrants()."\n";
             break;
         default:
-            fwrite(STDERR, "Uso: php bin/spend.php status|stop|cancel|resume|reconcile|expire\n");
+            fwrite(STDERR, "Uso: php bin/spend.php status|account|runpod-status|runpod-verify|stop|cancel|resume|reconcile|expire\n");
             exit(64);
     }
 } catch (Throwable $e) {

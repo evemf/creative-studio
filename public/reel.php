@@ -32,7 +32,7 @@ if (!$id) {
             $brand = (int)($_POST['brand'] ?? 0);
             if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) throw new InvalidArgumentException('Elige una marca');
             $resource=(int)($_POST['resource']??0);
-            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
+            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg','image/webp')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
             $db->beginTransaction();
             // Manual projects never enter the AI pipeline (status 'manual', stage beyond the last).
             $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant, $brand, $title]);
@@ -72,7 +72,7 @@ $s = $db->prepare('SELECT j.* FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND
 $s->execute([$id, $tenant]);
 $j = $s->fetch();
 if (!$j) { http_response_code(404); exit('Proyecto no encontrado'); }
-$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') ORDER BY id DESC");
+$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4') ORDER BY id DESC");
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
 $allowed = array_map('intval', array_column($assets, 'id'));
@@ -171,7 +171,19 @@ $r = json_decode($j['results'], true) ?: [];
 if ($saved) {
     $doc = creative_project(json_decode($saved['document'], true), $allowed, $voiceIds, $audioIds);
 } else {
-    $fromScript = array_map(fn($sc) => ['text' => (string)($sc['narration'] ?? ''), 'visual' => (string)($sc['visual'] ?? ''), 'duration' => min(30, max(1, (int)($sc['duration_seconds'] ?? 4)))], $r['media']['scenes'] ?? $r['script']['scenes'] ?? []);
+    // Import the producer's actual scene assignments into the editable timeline.
+    $q = $db->prepare('SELECT a.scene_index,a.resource_id FROM orch_scene_assets a JOIN orch_runs o ON o.id=a.run_id AND o.tenant_id=a.tenant_id JOIN brand_resources b ON b.id=a.resource_id AND b.tenant_id=o.tenant_id AND b.brand_id=o.brand_id WHERE o.job_id=? AND o.tenant_id=? AND o.brand_id=?');
+    $q->execute([$id,$tenant,$j['brand_id']]);
+    $sceneAssets=[];
+    foreach($q->fetchAll(PDO::FETCH_ASSOC) as $a){
+        $resource=(int)$a['resource_id'];
+        if(in_array($resource,$allowed,true))$sceneAssets[(int)$a['scene_index']]=$resource;
+    }
+    $fromScript=[];
+    foreach(array_values($r['media']['scenes'] ?? $r['script']['scenes'] ?? []) as $i=>$sc){
+        if(!is_array($sc))continue;
+        $fromScript[]=['text'=>(string)($sc['narration']??''),'visual'=>(string)($sc['visual']??''),'duration'=>min(30,max(1,(float)($sc['duration_seconds']??4))),'asset'=>$sceneAssets[$i]??0,'motion'=>'none','transition'=>'cut'];
+    }
     $doc = creative_project(['scenes' => $fromScript ?: [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], $allowed, $voiceIds, $audioIds);
 }
 $q = $db->prepare('SELECT kind FROM project_audio WHERE job_id=? AND tenant_id=?');

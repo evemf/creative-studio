@@ -5,6 +5,24 @@ require_once __DIR__.'/ReferenceMedia.php';
 require_once __DIR__.'/ComputeSafety.php';
 require_once __DIR__.'/OpenImageRoutes.php';
 require_once __DIR__.'/CreativeRouting.php';
+require_once __DIR__.'/MediaTools.php';
+/** Validate a configured neural workflow against the actual ComfyUI node catalog.
+ * Read-only; never queues a generation. Model files still require a real acceptance run.
+ */
+function media_neural_preflight(array $config,string $kind,string $route):array {
+ $r=media_generation_config($config,$kind,$route);
+ compute_require_zero_charge($r);
+ $graph=media_generation_graph($r['workflow']??[],'Neural engine acceptance sample',1);
+ $catalog=media_generation_http($r,'/object_info');
+ if(!is_array($catalog)||!$catalog)throw new RuntimeException('Catálogo de nodos no disponible');
+ $missing=[];
+ foreach($graph as $node){
+  $class=$node['class_type']??null;
+  if(!is_string($class)||!isset($catalog[$class]))$missing[]=is_string($class)?$class:'class_type ausente';
+ }
+ return ['ready_for_test'=>!$missing,'missing_nodes'=>array_values(array_unique($missing)),'route'=>$route,'kind'=>$kind,'generation_verified'=>false];
+}
+
 function media_generation_config(array $c,string $kind,string $route="legacy"):array {
  $c=studio_open_image_config($c);
  if(!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Formato inválido');
@@ -14,6 +32,31 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
  $url=rtrim((string)($r['url']??''),'/');
  if(!preg_match('~^https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$~D',$url)){
   if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$~D',$url)||empty($r['remote_authorized'])||!is_string($r['gateway_token']??null)||!preg_match('/^[A-Za-z0-9._~-]{32,256}$/D',$r['gateway_token']))throw new RuntimeException('Gateway remoto HTTPS no autorizado');
+ }
+ if(($r['workflow_builder']??'')==='wan_i2v'){
+  if($kind!=='video')throw new RuntimeException('Wan I2V requiere una ruta de vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $m=$r['models']??[];
+  // Single-stage Wan 2.1 I2V weights; not the dual-stage Wan 2.2 architecture.
+  $g=NeuralVideoWorkflow::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),(int)($r['width']??480),(int)($r['height']??832),(int)($r['frames']??81),(int)($r['fps']??16));
+  $vision=(string)($m['clip_vision']??'');
+  if(!preg_match('/^[A-Za-z0-9_.-]+\\.safetensors$/D',$vision))throw new InvalidArgumentException('Modelo CLIP Vision requerido');
+  $g['12']=['class_type'=>'LoadImage','inputs'=>['image'=>'__REFERENCE_IMAGE__']];
+  $g['13']=['class_type'=>'CLIPVisionLoader','inputs'=>['clip_name'=>$vision]];
+  $g['14']=['class_type'=>'CLIPVisionEncode','inputs'=>['clip_vision'=>['13',0],'image'=>['12',0],'crop'=>'center']];
+  $dims=$g['6']['inputs'];
+  $g['6']=['class_type'=>'WanImageToVideo','inputs'=>['positive'=>['4',0],'negative'=>['5',0],'vae'=>['3',0],'width'=>$dims['width'],'height'=>$dims['height'],'length'=>$dims['length'],'batch_size'=>1,'start_image'=>['12',0],'clip_vision_output'=>['14',0]]];
+  $g['8']['inputs']['positive']=['6',0];
+  $g['8']['inputs']['negative']=['6',1];
+  $g['8']['inputs']['latent_image']=['6',2];
+  $r['workflow']=$g;
+  $r['reference_image']=true;
+ }
+ if(($r['workflow_builder']??'')==='wan_t2v'){
+  if($kind!=='video')throw new RuntimeException('Wan requiere una ruta de vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $m=$r['models']??[];
+  $r['workflow']=NeuralVideoWorkflow::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),(int)($r['width']??480),(int)($r['height']??832),(int)($r['frames']??81),(int)($r['fps']??16));
  }
  $r['url']=$url;return $r;
 }
@@ -36,9 +79,10 @@ function media_generation_http(array $r,string $path,?array $body=null,bool $bin
  if($body!==null)curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>array_merge(media_gateway_headers($r),['Content-Type: application/json']),CURLOPT_POSTFIELDS=>json_encode($body,JSON_THROW_ON_ERROR)]);
  $ok=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);if(!$ok||$status!==200)throw new RuntimeException('Motor multimedia no disponible');return $binary?$data:json_decode($data,true,512,JSON_THROW_ON_ERROR);
 }
-function media_generation_enqueue(PDO $db,int $tenant,int $brand,string $kind,string $prompt,array $c,string $route="legacy",?int $reference=null):void {
+function media_generation_enqueue(PDO $db,int $tenant,int $brand,string $kind,string $prompt,array $c,string $route="legacy",?int $reference=null,bool $withinTransaction=false):int {
  $r=media_generation_config($c,$kind,$route);compute_require_zero_charge($r);if($reference!==null){if(empty($r['reference_image']))throw new RuntimeException('Modelo sin soporte de referencia');reference_media_path($db,$tenant,$brand,$reference);reference_media_graph($r['workflow']??[],'studio-'.str_repeat('a',32).'.png');}elseif(!empty($r['reference_image']))throw new RuntimeException('Selecciona una imagen de referencia');if(strlen(trim($prompt))<3||strlen($prompt)>4000)throw new InvalidArgumentException('Describe el contenido (3–4000 bytes)');
- $db->beginTransaction();try{$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Cliente no disponible');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$s=$db->prepare("SELECT COUNT(*) FROM media_generation WHERE tenant_id=? AND (status IN ('queued','submitting','running') OR created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY)");$s->execute([$tenant]);if($s->fetchColumn()>=10)throw new RuntimeException('Límite de 10 encargos diarios o activos');$db->prepare('INSERT INTO media_generation(tenant_id,brand_id,kind,prompt,engine_route,reference_resource_id) VALUES(?,?,?,?,?,?)')->execute([$tenant,$brand,$kind,$prompt,$route,$reference]);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}
+ media_generation_graph($r['workflow']??[],$prompt,1);
+ if($withinTransaction&&!$db->inTransaction())throw new LogicException('Transaction required');if(!$withinTransaction)$db->beginTransaction();try{$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Cliente no disponible');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$s=$db->prepare("SELECT COUNT(*) FROM media_generation WHERE tenant_id=? AND (status IN ('queued','submitting','running') OR created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY)");$s->execute([$tenant]);if($s->fetchColumn()>=10)throw new RuntimeException('Límite de 10 encargos diarios o activos');$db->prepare('INSERT INTO media_generation(tenant_id,brand_id,kind,prompt,engine_route,reference_resource_id) VALUES(?,?,?,?,?,?)')->execute([$tenant,$brand,$kind,$prompt,$route,$reference]);$id=(int)$db->lastInsertId();if(!$withinTransaction)$db->commit();return $id;}catch(Throwable $e){if(!$withinTransaction&&$db->inTransaction())$db->rollBack();throw $e;}
 }
 function media_generation_work(PDO $db,array $c):void {
  if(!$db->query("SELECT GET_LOCK('studio_media_generation',0)")->fetchColumn())return;
@@ -48,6 +92,6 @@ function media_generation_work(PDO $db,array $c):void {
  $file=null;foreach($result['outputs']??[] as $o)foreach(['images','gifs','videos'] as $k)foreach($o[$k]??[] as $f){if(($f['type']??'')==='output'&&preg_match($j['kind']==='image'?'/\.(png|jpe?g)$/i':'/\.mp4$/i',$f['filename']??'')){$file=$f;break 3;}}
  if(!$file){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}
  $bytes=media_generation_http($r,'/view?'.http_build_query(['filename'=>$file['filename'],'subfolder'=>$file['subfolder']??'','type'=>'output']),null,true);if($j['kind']==='image'){ $info=@getimagesizefromstring($bytes);if(!$info||!in_array($info['mime'],['image/png','image/jpeg'],true)||$info[0]<1||$info[1]<1||$info[0]*$info[1]>40000000){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;} }asset_require_space(strlen($bytes));$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;if(file_put_contents($path,$bytes,LOCK_EX)!==strlen($bytes)||!chmod($path,0600)){@unlink($path);throw new RuntimeException('Escritura incompleta');}
- try{$mime=asset_type($path);if(!str_starts_with($mime,$j['kind'].'/'))throw new RuntimeException('Formato incorrecto');$db->beginTransaction();$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Cliente inactivo');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$j['brand_id'],$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,?,?,?)')->execute([$j['tenant_id'],$j['brand_id'],$name,'IA-'.$id.($mime==='image/png'?'.png':($mime==='image/jpeg'?'.jpg':'.mp4')),$mime,strlen($bytes)]);$resource=$db->lastInsertId();$db->prepare("UPDATE media_generation SET status='completed',resource_id=? WHERE id=?")->execute([$resource,$id]);$db->commit();}catch(Throwable $e){if($db->inTransaction())$db->rollBack();@unlink($path);$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);throw $e;}
+ try{$mime=asset_type($path);if(!str_starts_with($mime,$j['kind'].'/'))throw new RuntimeException('Formato incorrecto');if($j['kind']==='video'){require_once __DIR__.'/ProductionRender.php';$probe=media_probe((string)($c['ffprobe_binary']??'/usr/bin/ffprobe'),$path);if(!is_finite($probe['duration'])||$probe['duration']<=0||$probe['duration']>180||$probe['width']<1||$probe['height']<1||$probe['width']*$probe['height']>16777216)throw new RuntimeException('Vídeo neuronal inválido');}$db->beginTransaction();$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Cliente inactivo');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$j['brand_id'],$j['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,?,?,?)')->execute([$j['tenant_id'],$j['brand_id'],$name,'IA-'.$id.($mime==='image/png'?'.png':($mime==='image/jpeg'?'.jpg':'.mp4')),$mime,strlen($bytes)]);$resource=$db->lastInsertId();$db->prepare("UPDATE media_generation SET status='completed',resource_id=? WHERE id=?")->execute([$resource,$id]);$db->commit();}catch(Throwable $e){if($db->inTransaction())$db->rollBack();@unlink($path);$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);throw $e;}
  }finally{$db->query("SELECT RELEASE_LOCK('studio_media_generation')");}
 }

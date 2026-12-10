@@ -34,6 +34,9 @@ final class DesignRenderer
         [$W, $H] = DESIGN_FORMATS[$doc['format']];
         $page = $doc['pages'][$index] ?? throw new InvalidArgumentException('Página inexistente');
         $outWidth ??= $W;
+        if ($outWidth < 1 || $outWidth > 4096) throw new InvalidArgumentException('Resolución de exportación fuera de límites');
+        $factor = max(1, min(3, $supersample));
+        if ($outWidth * $outWidth * ($H / $W) * $factor * $factor > 24000000) throw new InvalidArgumentException('La resolución y el sobremuestreo exceden el límite de renderizado');
         $this->s = max(1, min(3, $supersample)) * $outWidth / $W;
         $cw = (int)round($W * $this->s); $ch = (int)round($H * $this->s);
         $im = imagecreatetruecolor($cw, $ch);
@@ -53,9 +56,20 @@ final class DesignRenderer
 
     public function encode(GdImage $im, string $type = 'png', int $quality = 92): string
     {
+        if (!in_array($type, ['png', 'jpeg'], true)) throw new InvalidArgumentException('Formato de exportación no válido');
         ob_start();
-        $type === 'jpeg' ? imagejpeg($im, null, $quality) : imagepng($im, null, 6);
-        return (string)ob_get_clean();
+        try {
+            $ok = $type === 'jpeg' ? imagejpeg($im, null, max(1,min(100,$quality))) : imagepng($im, null, 6);
+            $bytes = (string)ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        $info = $bytes !== '' ? @getimagesizefromstring($bytes) : false;
+        $expected = $type === 'jpeg' ? IMAGETYPE_JPEG : IMAGETYPE_PNG;
+        if (!$ok || !$info || $info[2] !== $expected || $info[0] !== imagesx($im) || $info[1] !== imagesy($im)) {
+            throw new RuntimeException('La exportación gráfica no es válida');
+        }
+        return $bytes;
     }
 
     // ------------------------------------------------------------------ text metrics shared with quality checks
@@ -275,7 +289,11 @@ final class DesignRenderer
         $key = ($l['resource'] ? 'r' : 'a').($l['resource'] ?: $l['asset']);
         if (array_key_exists($key, $this->imageCache)) return $this->imageCache[$key];
         $path = ($this->resolve)($l);
-        $img = $path && is_file($path) ? @imagecreatefromstring((string)file_get_contents($path)) : false;
+        if (!$path || !is_file($path) || filesize($path) > 50 * 1024 * 1024) throw new RuntimeException('Recurso gráfico no disponible o demasiado grande');
+        $dim = @getimagesize($path);
+        if (!$dim || $dim[0] < 1 || $dim[1] < 1 || $dim[0] * $dim[1] > 40000000) throw new RuntimeException('Dimensiones de imagen inválidas');
+        $img = @imagecreatefromstring((string)file_get_contents($path));
+        if (!$img) throw new RuntimeException('No se pudo decodificar el recurso gráfico');
         if ($img) { imagepalettetotruecolor($img); imagealphablending($img, true); imagesavealpha($img, true); }
         return $this->imageCache[$key] = $img;
     }
@@ -381,7 +399,7 @@ function design_media_resolver(PDO $db, int $tenant, int $brand): callable
 {
     return static function (array $l) use ($db, $tenant, $brand): ?string {
         if ($l['resource']) {
-            $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+            $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp')");
             $s->execute([$l['resource'], $tenant, $brand]);
         } else {
             $s = $db->prepare("SELECT filename FROM publication_assets WHERE id=? AND tenant_id=? AND mime IN ('image/jpeg','image/png')");

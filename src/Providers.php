@@ -12,7 +12,7 @@ function ai_provider(array $c): array {
  if($id==='ollama'){
   require_once __DIR__.'/ComputeSafety.php';
   if(!studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$c))throw new RuntimeException('Ollama no autorizado como infraestructura propia');
-  if(!preg_match('~^http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]{1,5})?$~D',$base))$key=$c['ollama_gateway_token']??'';
+  if(!studio_ollama_private_service($c)&&!preg_match('~^http://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$~D',$base))$key=$c['ollama_gateway_token']??'';
  } $model=$c['model']??'';
  if(!is_string($key)||preg_match('/[\r\n]/',$key)||!is_string($model)||trim($model)==='')throw new InvalidArgumentException('Invalid provider configuration');
  return ['url'=>$urls[$id],'key'=>$key,'model'=>$model];

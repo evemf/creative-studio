@@ -1,0 +1,28 @@
+# CPU speech service for Contabo, joined to the shared eveliax-ai network (no public port).
+services:
+  speech:
+    build: .
+    image: eveliax/studio-speech:1
+    container_name: eveliax-speech
+    restart: unless-stopped
+    environment:
+      SPEECH_TOKEN: ${SPEECH_TOKEN:?run install.sh}
+      SPEECH_SLOTS: "1"
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_THREADS: "4"
+    volumes:
+      - speech-models:/models
+    networks: [eveliax-ai]
+    mem_limit: 3g
+    cpus: 4
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+networks:
+  eveliax-ai:
+    external: true
+    name: eveliax-ai
+volumes:
+  speech-models:

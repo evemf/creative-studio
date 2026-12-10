@@ -56,6 +56,7 @@ final class IntelligenceEngine {
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota' && !str_ends_with($m['model'], ':free') && $m['model'] !== 'openrouter/free') continue;
             // A "free" route can still bill if the account has a card: the operator must attest the protection.
             if (studio_free_only($this->config) && !studio_free_model_allowed($m, $this->config)) continue;
+            if ($m['provider'] === 'ollama' && !studio_free_model_allowed($m, $this->config)) continue;
             if (!spend_free_quota_allowed($m)) continue;
             if ($this->keyFor($m['provider'], $m['model']) === '') continue;
             $langs = $m['languages'] ? json_decode($m['languages'], true) : [];
@@ -200,7 +201,7 @@ final class IntelligenceEngine {
         $ch = curl_init($p['url']);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$p['key']],
-            CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 45,
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => str_starts_with($p['url'], 'http://eveliax-ollama:11434/') ? 180 : 45,
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP]);
         $raw = curl_exec($ch);
         $status = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

@@ -86,7 +86,24 @@ final class RunPod {
         if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
         return ($this->http)('GET', self::endpoint($endpoint).'/status/'.$job, $this->key, null);
     }
+    /**
+     * Read-only account snapshot (GraphQL `myself`): costs nothing and starts no worker.
+     * Auto-recharge is not exposed by the API: the operator still declares it off.
+     * @return array{balance_micros:int,spend_per_hour_micros:int,spend_limit:?float}
+     */
+    public function accountSnapshot(): array {
+        $r = ($this->http)('POST', 'https://api.runpod.io/graphql', $this->key, ['query' => 'query { myself { clientBalance currentSpendPerHr spendLimit } }']);
+        $me = $r['body']['data']['myself'] ?? null;
+        if ($r['status'] !== 200 || !is_array($me) || !is_numeric($me['clientBalance'] ?? null)) throw new RuntimeException('RunPod no devolvió el saldo de la cuenta (HTTP '.$r['status'].')');
+        return ['balance_micros' => (int)floor((float)$me['clientBalance'] * 1_000_000), 'spend_per_hour_micros' => (int)ceil((float)($me['currentSpendPerHr'] ?? 0) * 1_000_000),
+            'spend_limit' => is_numeric($me['spendLimit'] ?? null) ? (float)$me['spendLimit'] : null];
+    }
     public function cancel(string $endpoint, string $job): void {
         if (preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
+    }
+    public function cancelConfirmed(string $endpoint, string $job): void {
+        if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
+        $r = ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
+        if ($r['status'] < 200 || $r['status'] >= 300) throw new RemoteOutcomeUncertain('RunPod no confirmó la cancelación (HTTP '.$r['status'].')');
     }
 }
