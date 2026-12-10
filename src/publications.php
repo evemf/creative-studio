@@ -5,3 +5,30 @@ function publication_fields(array $input): array {
  if($caption===''||strlen($caption)>10000||!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))throw new InvalidArgumentException('Contenido o red no válidos');
  $when=null;if($date!==''){$d=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$date,new DateTimeZone('UTC'));if(!$d||$d->format('Y-m-d\TH:i')!==$date)throw new InvalidArgumentException('Fecha no válida');$when=$d->format('Y-m-d H:i:s');}return [$caption,$platform,$when];
 }
+
+
+/** Reuse a published piece as a fresh draft, never resend its remote identifiers or date. */
+function publication_reuse(PDO $db,int $tenant,int $id,int $actor):int {
+ require_once __DIR__.'/Assets.php';
+ $written=[];$db->beginTransaction();
+ try {
+  $q=$db->prepare("SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE");$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');
+  $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='published' FOR UPDATE");
+  $q->execute([$id,$tenant]);$p=$q->fetch();if(!$p)throw new InvalidArgumentException('Publicación original no disponible.');
+  $assets=asset_list($db,$tenant,$id);if(count($assets)>10)throw new InvalidArgumentException('Demasiados recursos en la publicación original.');
+  // Deliberately reset network-specific collaboration, poll, approval and remote delivery metadata.
+  $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status,social_options) VALUES(?,?,?,?,?,'draft','{}')")
+     ->execute([$tenant,$p['brand_id'],$p['caption'],$p['platform'],$p['format']]);
+  $new=(int)$db->lastInsertId();$root=asset_root();
+  foreach($assets as $a){
+   if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename'])||!is_file($source=$root.'/'.$a['filename']))throw new InvalidArgumentException('Falta un recurso original; no se ha creado una copia incompleta.');
+   $bytes=filesize($source);if(!$bytes||$bytes>50*1024*1024)throw new InvalidArgumentException('Recurso original no válido.');
+   $mime=asset_type($source);if($mime!==$a['mime'])throw new InvalidArgumentException('El formato original ha cambiado.');
+   asset_require_space($bytes);$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$written[]=$path;
+   if(!copy($source,$path)||filesize($path)!==$bytes||!chmod($path,0600))throw new RuntimeException('No se pudo copiar el recurso.');
+   $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$new,$tenant,$name,$mime,$bytes,$a['position']]);
+  }
+  audit($db,$actor,$tenant,'publication.reuse','publication:'.$new,['source'=>$id,'assets'=>count($assets)]);
+  $db->commit();return $new;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
+}
