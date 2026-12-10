@@ -1,0 +1,39 @@
+<?php
+declare(strict_types=1);
+/** Editorial starting points owned by Studio. No tenant data, external requests or model calls. */
+function starter_proposals():array {
+ return [
+ '01'=>['kind'=>'post','platform'=>'instagram','title'=>'Pequeños detalles, grandes diferencias','caption'=>'Una pieza visual para destacar el cuidado que hay detrás de un producto o servicio.','lines'=>['Los pequeños','detalles.'],'tag'=>'DETALLES QUE IMPORTAN','theme'=>'object','colors'=>['#e9d8bd','#322b25','#b76a4e']],
+ '02'=>['kind'=>'carousel','platform'=>'instagram','title'=>'Tres ideas para empezar mejor el día','caption'=>'Una secuencia de consejos prácticos, una idea por diapositiva.','lines'=>['3 ideas','para empezar','mejor.'],'tag'=>'01 / GUÍA PRÁCTICA','theme'=>'steps','colors'=>['#193e38','#f5e8ce','#eab36d'],'points'=>['Define una prioridad','Reserva tiempo para ella','Revisa qué ha funcionado']],
+ '03'=>['kind'=>'story','platform'=>'instagram','title'=>'¿Qué prefieres?','caption'=>'Invita a tu comunidad a elegir entre dos opciones. La encuesta se añade en la red social.','lines'=>['¿Qué','prefieres?'],'tag'=>'TU OPINIÓN CUENTA','theme'=>'choice','colors'=>['#ece1fb','#342457','#b38ce1']],
+ '04'=>['kind'=>'reel','platform'=>'instagram','title'=>'El proceso en 15 segundos','caption'=>'Storyboard: detalle inicial, proceso y resultado.','lines'=>['Así empieza','una buena idea.'],'tag'=>'REEL / 15 S','theme'=>'process','colors'=>['#192635','#e8f4ed','#8bd2af']],
+ '05'=>['kind'=>'post','platform'=>'facebook','title'=>'Un momento para compartir','caption'=>'Una publicación cercana que abre una conversación con la comunidad.','lines'=>['Un momento','para compartir.'],'tag'=>'COMUNIDAD','theme'=>'landscape','colors'=>['#f5d9c7','#432d38','#d97865']],
+ '06'=>['kind'=>'story','platform'=>'facebook','title'=>'Una novedad en camino','caption'=>'Anuncia algo nuevo con un diseño vertical. Preparación asistida si no hay ruta de publicación.','lines'=>['Algo nuevo','está en camino.'],'tag'=>'PRÓXIMAMENTE','theme'=>'object','colors'=>['#ecd6a5','#333225','#cf792d']],
+ '07'=>['kind'=>'reel','platform'=>'facebook','title'=>'De principio a fin','caption'=>'Storyboard para explicar una transformación con planos de antes, durante y después.','lines'=>['De principio','a fin.'],'tag'=>'VÍDEO / STORYBOARD','theme'=>'process','colors'=>['#213843','#f3e7d2','#e1a966']],
+ '08'=>['kind'=>'reel','platform'=>'tiktok','title'=>'Lo que nadie te cuenta del proceso','caption'=>'Gancho directo, demostración breve y cierre. Sin inventar afirmaciones.','lines'=>['Mira lo que','hay detrás.'],'tag'=>'TIKTOK / 15 S','theme'=>'process','colors'=>['#24233b','#fff5e2','#f68099']],
+ '09'=>['kind'=>'carousel','platform'=>'tiktok','title'=>'Guarda estas tres ideas','caption'=>'Secuencia fotográfica vertical. Adaptación y publicación asistida cuando corresponda.','lines'=>['3 ideas','para guardar.'],'tag'=>'FOTO / 01','theme'=>'steps','colors'=>['#f1e7cf','#283b36','#77a799'],'points'=>['Observa','Prueba','Mejora']],
+ '10'=>['kind'=>'post','platform'=>'linkedin','title'=>'Una idea que mejora cómo trabajamos','caption'=>'Un aprendizaje profesional acompañado de una ilustración editorial.','lines'=>['Trabajar','mejor.'],'tag'=>'APRENDIZAJE PROFESIONAL','theme'=>'object','colors'=>['#dce8eb','#203849','#5e91ab']],
+ '11'=>['kind'=>'carousel','platform'=>'linkedin','title'=>'Una guía visual en tres pasos','caption'=>'Concepto para documento multipágina; requiere preparar el PDF y revisar la ruta disponible.','lines'=>['De la idea','a la acción.'],'tag'=>'DOCUMENTO / 01','theme'=>'steps','colors'=>['#28374a','#f7eddc','#d6ae6e'],'points'=>['Define el objetivo','Elige la acción','Mide el resultado']],
+ '12'=>['kind'=>'reel','platform'=>'linkedin','title'=>'Una explicación visual de un proceso','caption'=>'Storyboard de vídeo profesional con una idea clara y subtítulos.','lines'=>['Una idea.','Un proceso.'],'tag'=>'VÍDEO PROFESIONAL','theme'=>'process','colors'=>['#e8e4d7','#273d43','#a5b997']],
+ ];
+}
+function starter_proposal(string $id):array {return starter_proposals()[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');}
+function starter_entries():array {
+ $out=[];foreach(starter_proposals() as $id=>$p)$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'starter-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'];
+ return $out;
+}
+/** Original vector illustration, not a photograph or a claimed neural output. Fixed catalogue only. */
+function starter_svg(string $id):string {
+ $p=starter_proposal($id);[$bg,$ink,$accent]=$p['colors'];$vertical=in_array($p['kind'],['story','reel'],true)||$p['platform']==='tiktok';$w=1080;$h=$vertical?1920:1350;
+ $esc=static fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_XML1,'UTF-8');
+ $lines='';foreach($p['lines'] as $i=>$line)$lines.='<text x="84" y="'.(240+$i*125).'" font-size="110" font-weight="700" letter-spacing="-6">'.$esc($line).'</text>';
+ $y=$h-630;
+ $art=match($p['theme']){
+ 'object'=>'<ellipse cx="550" cy="'.($y+490).'" rx="350" ry="55" fill="'.$ink.'" opacity=".12"/><rect x="260" y="'.($y+40).'" width="560" height="420" rx="210" fill="'.$accent.'"/><path d="M360 '.($y+410).' Q400 '.($y+30).' 690 '.($y+120).' Q820 '.($y+210).' 620 '.($y+410).'" fill="'.$bg.'"/><circle cx="690" cy="'.($y+120).'" r="62" fill="'.$ink.'" opacity=".85"/>',
+ 'steps'=>'<g transform="translate(95 '.$y.')"><rect width="270" height="430" rx="22" fill="'.$accent.'"/><rect x="300" width="270" height="430" rx="22" fill="'.$ink.'" opacity=".16"/><rect x="600" width="270" height="430" rx="22" fill="'.$accent.'" opacity=".55"/>'.implode('',array_map(fn($i)=>'<text x="'.(135+300*$i).'" y="255" fill="'.$ink.'" font-size="135" text-anchor="middle" font-weight="700">'.($i+1).'</text>',[0,1,2])).'</g>',
+ 'choice'=>'<g transform="translate(100 '.$y.')"><rect width="880" height="184" rx="92" fill="'.$accent.'"/><rect y="218" width="880" height="184" rx="92" fill="'.$ink.'"/><text x="440" y="118" text-anchor="middle" font-size="70" fill="'.$ink.'">Opción A</text><text x="440" y="336" text-anchor="middle" font-size="70" fill="'.$bg.'">Opción B</text></g>',
+ 'landscape'=>'<g transform="translate(85 '.$y.')"><rect width="910" height="480" rx="28" fill="'.$accent.'"/><circle cx="700" cy="130" r="95" fill="'.$bg.'"/><path d="M0 400L250 130 480 370 660 220 910 450V480H0Z" fill="'.$ink.'" opacity=".7"/><path d="M0 440L220 280 510 480H0Z" fill="'.$bg.'"/></g>',
+ default=>'<g transform="translate(100 '.$y.')"><rect width="880" height="480" rx="36" fill="'.$accent.'" opacity=".22"/><circle cx="440" cy="240" r="160" fill="'.$accent.'"/><path d="M405 155L535 240 405 325Z" fill="'.$ink.'"/><path d="M65 440H815" stroke="'.$ink.'" stroke-width="8" opacity=".6"/><circle cx="290" cy="440" r="13" fill="'.$ink.'"/></g>'
+ };
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'"><rect width="100%" height="100%" fill="'.$bg.'"/><g fill="'.$ink.'" font-family="Arial, sans-serif"><text x="85" y="103" font-size="28" font-weight="700" letter-spacing="4">'.$esc($p['tag']).'</text><path d="M85 130H995" stroke="'.$ink.'" stroke-width="2" opacity=".4"/>'.$lines.$art.'<text x="85" y="'.($h-52).'" font-size="24" letter-spacing="3">IDEA EDITORIAL / '.$esc(strtoupper($p['platform'])).'</text></g></svg>';
+}
