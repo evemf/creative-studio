@@ -9,16 +9,17 @@ function agent_media_brand(array $ctx): int {
     return $brand;
 }
 function agent_media_owned_job(array $ctx,string $tool,int $id,string $table): void {
-    if(!in_array($table,['image_jobs','neural_jobs','audio_jobs'],true))throw new InvalidArgumentException('Cola no válida');
+    if(!in_array($table,['image_jobs','neural_jobs','audio_jobs','podcasts','presentations'],true))throw new InvalidArgumentException('Cola no válida');
     $brand=agent_media_brand($ctx);
     $s=$ctx['db']->prepare("SELECT 1 FROM $table WHERE id=? AND tenant_id=? AND brand_id=?");
     $s->execute([$id,$ctx['tenant'],$brand]);
     if(!$s->fetchColumn())throw new InvalidArgumentException('Trabajo no disponible en este encargo');
     $s=$ctx['db']->prepare("SELECT output FROM agent_run_steps WHERE run_id=? AND tenant_id=? AND kind='tool_result' AND tool=? AND ok=1 ORDER BY n DESC");
     $s->execute([$ctx['run'],$ctx['tenant'],$tool]);
+    $resultKey=match($table){'podcasts'=>'podcast_id','presentations'=>'presentation_id',default=>'job_id'};
     foreach($s->fetchAll(PDO::FETCH_COLUMN) as $raw){
         $r=json_decode((string)$raw,true);
-        if((int)($r['result']['job_id']??0)===$id)return;
+        if((int)($r['result'][$resultKey]??0)===$id)return;
     }
     throw new InvalidArgumentException('El trabajo no fue creado por este encargo');
 }
@@ -61,4 +62,20 @@ function agent_tool_media_library(array $ctx,array $in):array {
     $s=$ctx['db']->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND (mime LIKE 'image/%' OR mime LIKE 'video/%' OR mime LIKE 'audio/%') ORDER BY id DESC LIMIT ".min(20,(int)($in['limit']??12)));
     $s->execute([$ctx['tenant'],$brand]);
     return ['result'=>['resources'=>$s->fetchAll()],'untrusted'=>true];
+}
+
+/** Return only stored results from the same run and brand; never claim an unfinished export is ready. */
+function agent_tool_podcast_status(array $ctx,array $in):array {
+    $id=(int)$in['podcast_id'];
+    agent_media_owned_job($ctx,'create_podcast',$id,'podcasts');
+    $s=$ctx['db']->prepare('SELECT status,resource_id,duration_seconds,error FROM podcasts WHERE id=? AND tenant_id=? AND brand_id=?');
+    $s->execute([$id,$ctx['tenant'],$ctx['brand']]);$r=$s->fetch()?:throw new InvalidArgumentException('Pódcast no disponible');
+    return ['result'=>['podcast_id'=>$id,'status'=>$r['status'],'resource'=>$r['status']==='done'?(int)$r['resource_id']:null,'duration_seconds'=>$r['status']==='done'?(float)$r['duration_seconds']:null,'error'=>$r['error']]];
+}
+function agent_tool_presentation_status(array $ctx,array $in):array {
+    $id=(int)$in['presentation_id'];
+    agent_media_owned_job($ctx,'create_presentation',$id,'presentations');
+    $s=$ctx['db']->prepare('SELECT status,pdf_resource_id,pptx_resource_id,error FROM presentations WHERE id=? AND tenant_id=? AND brand_id=?');
+    $s->execute([$id,$ctx['tenant'],$ctx['brand']]);$r=$s->fetch()?:throw new InvalidArgumentException('Presentación no disponible');
+    return ['result'=>['presentation_id'=>$id,'status'=>$r['status'],'pdf'=>$r['status']==='done'?(int)$r['pdf_resource_id']:null,'pptx'=>$r['status']==='done'?(int)$r['pptx_resource_id']:null,'error'=>$r['error']]];
 }
