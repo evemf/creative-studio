@@ -19,12 +19,17 @@ function starter_proposals():array {
 }
 function starter_proposal(string $id):array {return starter_proposals()[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');}
 function starter_entries():array {
- $out=[];foreach(starter_proposals() as $id=>$p)$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'starter-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'];
+ $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial')];}
  return $out;
 }
 /** Original vector illustration, not a photograph or a claimed neural output. Fixed catalogue only. */
-function starter_svg(string $id):string {
- $p=starter_proposal($id);[$bg,$ink,$accent]=$p['colors'];$vertical=in_array($p['kind'],['story','reel'],true)||$p['platform']==='tiktok';$w=1080;$h=$vertical?1920:1350;
+function starter_svg(string $id,int $scene=0):string {
+ $p=starter_proposal($id);
+ if($scene>0&&$p['kind']==='reel'){
+  if($scene===1){$p['lines']=['Observa.','Prueba.'];$p['theme']='steps';$p['tag']='02 / EL PROCESO';}
+  elseif($scene===2){$p['lines']=['Cada paso','cuenta.'];$p['theme']='object';$p['tag']='03 / EL RESULTADO';}
+ }
+ [$bg,$ink,$accent]=$p['colors'];$vertical=in_array($p['kind'],['story','reel'],true)||$p['platform']==='tiktok';$w=1080;$h=$vertical?1920:1350;
  $esc=static fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_XML1,'UTF-8');
  $lines='';foreach($p['lines'] as $i=>$line)$lines.='<text x="84" y="'.(240+$i*125).'" font-size="110" font-weight="700" letter-spacing="-6">'.$esc($line).'</text>';
  $y=$h-630;
