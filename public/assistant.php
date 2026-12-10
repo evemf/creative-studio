@@ -130,6 +130,10 @@ $statusText=['planned'=>'Planificado','producing'=>'En producción','review'=>'L
 $starts=['reel'=>'Crea un reel de 15 segundos para mi marca. ','post'=>'Crea un post con imagen para mi marca. ','story'=>'Crea una story para mi marca. ','meme'=>'Crea un meme para mi marca. ','carousel'=>'Crea un carrusel educativo de cinco diapositivas para mi marca. '];
 $start=is_string($_GET['start']??null)?$_GET['start']:'';
 $initialPrompt=$error&&is_string($_POST['question']??null)?$_POST['question']:($starts[$start]??'');
+if(!$error&&is_string($_GET['starter']??null)){
+ require_once __DIR__.'/../src/StarterProposals.php';
+ try{$p=starter_proposal($_GET['starter']);$initialPrompt='Crea un vídeo de 15 segundos para '.ucfirst($p['platform']).': '.$p['title'].'. '.$p['caption'].' Adapta el contenido al contexto real de la marca, sin inventar datos.';}catch(InvalidArgumentException $e){}
+}
 $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=1"><link rel="stylesheet" href="assistant-landing.css?v=3"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
 <header class="cw-header"><div><p class="landing-kicker">TU ESTUDIO CREATIVO</p><h1>¿Qué publicamos hoy?</h1><p class="landing-subtitle">Ideas, contenidos y publicaciones para tu marca, en un solo lugar.</p></div><a class="cw-secondary" href="contents.php">Mis contenidos <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
