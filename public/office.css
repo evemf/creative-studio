@@ -41,3 +41,4 @@
 .office #team-floor:not(.arranging) .room-seats{align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
 .office #team-floor:not(.arranging) .office-room{border-left:1px solid #d4c9b8;border-bottom:3px solid #b9aa95;box-shadow:0 3px 10px #493d3012;background:repeating-linear-gradient(90deg,#eee7dc 0 44px,#e4dacb 45px 46px)}
 .office .office-wall{height:42px}.office .office-wall i{height:28px}.office .room-plant{top:55px}.office .team-desk.occupied{min-width:0}
+#production-activity h2{margin-top:1rem}#production-activity>p{font-size:.85rem;opacity:.8}.production-item{display:grid;gap:2px;text-align:left}.production-item a{font-size:.8rem}
