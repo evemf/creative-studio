@@ -19,7 +19,26 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   try{
    if($_POST['action']==='produce'){
     $saved=$_SESSION[$planKey]??null;if(!is_array($saved)||!hash_equals((string)$saved['token'],(string)($_POST['plan_token']??'')))throw new InvalidArgumentException('El plan ha caducado: vuelve a pedirlo.');
-    $over=[];foreach($saved['plan']['items'] as $i=>$it){$o=[];if($it['kind']==='meme')$o['caption']=['top'=>(string)($_POST['caption_top'][$i]??''),'bottom'=>(string)($_POST['caption_bottom'][$i]??'')];if(!empty($_POST['without_audio'][$i]))$o['without_audio']=true;if(!empty($_POST['camera'][$i]))$o['motion']='camera';$over[$i]=$o;}
+    $brand=(int)$saved['brand'];
+    $qBrand=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$qBrand->execute([$brand,$tenant]);if(!$qBrand->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+    $over=[];foreach($saved['plan']['items'] as $i=>$it){$o=[];
+    if(in_array($it['kind'],PRODUCTION_VISUAL,true)){
+      $source=filter_var($_POST['source_resource'][$i]??0,FILTER_VALIDATE_INT);
+      $upload=$_FILES['reference']??[];
+      $code=$upload['error'][$i]??UPLOAD_ERR_NO_FILE;
+      if($code!==UPLOAD_ERR_NO_FILE){
+        if($source)throw new InvalidArgumentException('Elige un archivo de la biblioteca o sube una imagen, no ambos.');
+        $tmp=$upload['tmp_name'][$i]??null;
+        if($code!==UPLOAD_ERR_OK||!is_string($tmp)||!is_uploaded_file($tmp))throw new InvalidArgumentException('La imagen no se ha recibido correctamente.');
+        $bytes=filesize($tmp);if(!$bytes||$bytes>50*1024*1024)throw new InvalidArgumentException('La imagen debe ocupar como máximo 50 MB.');
+        $mime=asset_type($tmp);if(!in_array($mime,['image/jpeg','image/png'],true))throw new InvalidArgumentException('La imagen de partida debe ser JPEG o PNG.');
+        $name=mb_substr(basename((string)($upload['name'][$i]??'referencia')),0,240);
+        if(!preg_match('//u',$name))$name='referencia';
+        $source=production_store($db,$tenant,$brand,$tmp,$mime,$name,['origin'=>'assistant_upload','generated'=>false]);
+      }
+      if($source){image_resource_path($db,$tenant,$brand,(int)$source);$o['source_resource_id']=(int)$source;}
+    }
+    if($it['kind']==='meme')$o['caption']=['top'=>(string)($_POST['caption_top'][$i]??''),'bottom'=>(string)($_POST['caption_bottom'][$i]??'')];if(!empty($_POST['without_audio'][$i]))$o['without_audio']=true;if(!empty($_POST['camera'][$i]))$o['motion']='camera';$over[$i]=$o;}
     $order=production_create($db,$tenant,(int)$saved['brand'],(int)$ctx['user']['id'],$saved['plan'],$over);unset($_SESSION[$planKey]);
     header('Location: assistant.php?order='.$order.'#order');exit;
    }
@@ -87,11 +106,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 $s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
 $savedPlan=$_SESSION[$planKey]??null;
+$referenceImages=[];if(is_array($savedPlan)){$s=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png') ORDER BY id DESC LIMIT 200");$s->execute([$tenant,(int)$savedPlan['brand']]);$referenceImages=$s->fetchAll();}
 $orderView=isset($_GET['order'])?production_order_view($db,$tenant,(int)$_GET['order']):null;
 $s=$db->prepare('SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 8');$s->execute([$tenant]);$recentOrders=$s->fetchAll();
 $statusText=['planned'=>'Planificado','producing'=>'En producción','review'=>'Listo para revisar','approved'=>'Aprobado','failed'=>'Sin completar','pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','authorization'=>'Pendiente de autorizar coste','published'=>'Publicado'];
 $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=3"><script src="studio.js?v=25" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=1" defer></script></head><body><main class="assistant-workspace"><?=auth_banner($db)?>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><script src="studio.js?v=25" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script></head><body><main class="assistant-workspace"><?=auth_banner($db)?>
 <header class="assistant-heading"><span class="assistant-eyebrow">TU ESTUDIO CREATIVO</span><h1>¿Qué vamos a crear hoy?</h1><p>Cuéntanos qué necesita tu negocio. Prepararemos el encargo para que revises el resultado esperado y cualquier coste antes de confirmar.</p></header>
 <?php if($error):?><p class="assistant-error" role="alert"><?=h($error)?></p><?php endif;?>
 <form method="post" class="assistant-composer" id="creative-composer"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
@@ -112,9 +132,10 @@ $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
 <section id="plan" class="assistant-card" aria-labelledby="plan-title"><h2 id="plan-title">Plan de producción · <?=h($brandName[(int)$savedPlan['brand']]??'')?></h2><p class="muted">«<?=h($plan['request'])?>»</p>
 <?php if($plan['unsupported']):?><p class="notice">No se producen desde aquí: <?php foreach($plan['unsupported'] as $u):?><a href="<?=h($u['route'])?>"><?=h($u['label'])?></a> <?php endforeach;?></p><?php endif;?>
 <?php foreach($plan['notes'] as $n):?><p class="muted"><?=h($n)?></p><?php endforeach;?>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="plan_token" value="<?=h($savedPlan['token'])?>">
+<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="plan_token" value="<?=h($savedPlan['token'])?>">
 <ol class="production-items"><?php foreach($plan['items'] as $i=>$it):?><li class="production-item <?=$it['blocked']?'is-blocked':''?>"><h3><?=h($it['label'])?><?=isset($it['seconds'])?' · '.(int)$it['seconds'].' s':''?><?=isset($it['width'])?' · '.(int)$it['width'].'×'.(int)$it['height']:''?></h3><p><?=h($it['subject'])?></p>
 <?php foreach($it['requirements'] as $r):if(!$r['blocker'])continue;?><p class="production-error"><strong><?=h($r['what'])?>:</strong> <?=h($r['blocker'])?></p><?php endforeach;?><details class="production-technical"><summary>Detalles de producción</summary><ul class="production-reqs"><?php foreach($it['requirements'] as $r):?><li class="<?=$r['blocker']?'req-blocked':'req-ok'?>"><strong><?=h($r['what'])?></strong><?=$r['engine']?' · '.h($r['engine']):''?><?php if($r['blocker']):?><br><span><?=h($r['blocker'])?></span><?php endif;?></li><?php endforeach;?></ul></details>
+<?php if(in_array($it['kind'],PRODUCTION_VISUAL,true)):?><details class="production-reference"><summary>Usar una imagen propia como punto de partida</summary><p>Opcional. La imagen sustituirá a la generación de la imagen inicial; en vídeo se usará como fotograma de partida. Si subes un archivo se guardará en la biblioteca de esta marca, incluso si el encargo no llega a confirmarse.</p><label>Imagen de la biblioteca<select name="source_resource[<?=$i?>]"><option value="0">Generar una imagen nueva</option><?php foreach($referenceImages as $img):?><option value="<?=(int)$img['id']?>"><?=h($img['original_name'])?></option><?php endforeach;?></select></label><label class="reference-drop">O selecciona / arrastra una imagen JPEG o PNG<input type="file" name="reference[<?=$i?>]" accept="image/jpeg,image/png" data-reference-file><span data-reference-name aria-live="polite">Hasta 50 MB, sujeto al límite del servidor</span></label></details><?php endif;?>
 <?php if($it['kind']==='meme'):?><div class="production-caption"><label>Texto superior<input name="caption_top[<?=$i?>]" maxlength="90" value="<?=h((string)($it['caption']['top']??''))?>"></label><label>Texto inferior<input name="caption_bottom[<?=$i?>]" maxlength="90" required value="<?=h((string)($it['caption']['bottom']??''))?>"></label><?php if(!empty($it['caption']['proposed'])):?><small>Propuesta del asistente: edítala si quieres.</small><?php endif;?></div><?php endif;?>
 <?php if(isset($it['audio'])):?><label class="check"><input type="checkbox" name="without_audio[<?=$i?>]" value="1"> Producir sin audio</label><?php endif;?>
 <?php if(($it['motion']??'')==='neural'):?><label class="check"><input type="checkbox" name="camera[<?=$i?>]" value="1"> Usar movimiento de cámara en lugar de vídeo neuronal</label><?php endif;?>
