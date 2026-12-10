@@ -53,7 +53,7 @@ $r = $a->post('graphic-create.php', ['action' => 'publish', 'proposal' => (strin
 check($r['status'] === 302 && preg_match('/ready=(\d+)/', $r['headers'], $m), 'publish redirects to readiness');
 $pub = (int)$m[1];
 $r = $a->get('graphic-create.php?ready='.$pub);
-check(str_contains($r['body'], 'Publicación lista para Instagram'), 'ready for Instagram: '.strip_tags(substr($r['body'], strpos($r['body'], 'gx-ready') ?: 0, 600)));
+check(str_contains($r['body'], 'Composición exportada · revisa la red de destino'), 'export ready, destination reviewed: '.strip_tags(substr($r['body'], strpos($r['body'], 'gx-ready') ?: 0, 600)));
 $asset = $db->query("SELECT filename FROM publication_assets WHERE publication_id=$pub")->fetchColumn();
 check(getimagesize($env->dir.'/assets/'.$asset)[1] === 1920, 'story exported at 1080x1920');
 check($db->query("SELECT format FROM publications WHERE id=$pub")->fetchColumn() === 'story', 'story draft');
