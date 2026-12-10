@@ -3,11 +3,11 @@ import pathlib, shutil
 from huggingface_hub import hf_hub_download
 root=pathlib.Path("/models")
 entries=[
- ("ebellob/ZipVoice-CA","373b5f1","zipvoice_ca.pt","zipvoice_ca.pt"),
- ("k2-fsa/ZipVoice","6e1814d","zipvoice/model.json","model.json"),
- ("k2-fsa/ZipVoice","6e1814d","zipvoice/tokens.txt","tokens.txt"),
- ("charactr/vocos-mel-24khz","0feb3fd","config.yaml","vocos/config.yaml"),
- ("charactr/vocos-mel-24khz","0feb3fd","pytorch_model.bin","vocos/pytorch_model.bin"),
+ ("ebellob/ZipVoice-CA","e895347631e9fea67e6ca40c5f8ce61484d5b0d1","zipvoice_ca.pt","zipvoice_ca.pt"),
+ ("k2-fsa/ZipVoice","c2bef530e0708c19833c94b239d935e341c85ece","zipvoice/model.json","model.json"),
+ ("k2-fsa/ZipVoice","c2bef530e0708c19833c94b239d935e341c85ece","zipvoice/tokens.txt","tokens.txt"),
+ ("charactr/vocos-mel-24khz","0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21","config.yaml","vocos/config.yaml"),
+ ("charactr/vocos-mel-24khz","0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21","pytorch_model.bin","vocos/pytorch_model.bin"),
 ]
 for repo,rev,file,dest in entries:
     path=root/dest
