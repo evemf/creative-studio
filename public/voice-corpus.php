@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
-require __DIR__.'/../src/core.php';session_boot();$db=db();$ctx=auth_context($db);
-if(!$ctx||(!$ctx['user']['platform_admin']&&(ROLES[$ctx['user']['role']]??0)<ROLES['admin'])){http_response_code(403);exit;}
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/CatalanVoiceAccess.php';session_boot();$db=db();$ctx=auth_context($db);
+if(!catalan_voice_can_manage($db,$ctx)){http_response_code(403);exit;}
 if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals($_SESSION['csrf']??'',(string)($_POST['csrf']??''))||empty($_POST['consent'])){http_response_code(403);exit;}
 $brand=(int)($_POST['brand']??0);$q=$db->prepare("SELECT s.id,s.transcript,s.filename,s.mime,s.bytes FROM voice_samples s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.brand_id=? AND s.language='ca' AND s.transcript IS NOT NULL ORDER BY s.id DESC");$q->execute([$ctx['tenant'],$brand]);$rows=[];$seen=[];foreach($q as $r){if(!in_array($r['transcript'],CATALAN_PROMPTS,true)||isset($seen[$r['transcript']])||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file(voice_root().'/'.$r['filename']))continue;$seen[$r['transcript']]=true;$rows[]=$r;}
 if(!$rows){http_response_code(400);exit('No hi ha enregistraments.');}
