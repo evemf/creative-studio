@@ -1,0 +1,35 @@
+/* Scoped consumption dashboard; aligned with Eveliax identity tokens. */
+body main.cost-page{box-sizing:border-box;width:100%;max-width:1450px;min-width:0;color:var(--ink,#302d29);padding:24px clamp(14px,2.4vw,36px);font-size:14px;line-height:1.5}
+.cost-page .cost-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px}
+.cost-page .cost-heading h1{margin:3px 0 5px}
+.cost-page .cost-kicker{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.cost-page .cost-heading p,.cost-page .cost-panel-head p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.cost-page .cost-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:0}
+.cost-page .cost-button{display:inline-flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-weight:600;font-size:12px;text-decoration:none}
+.cost-page .cost-button:hover{border-color:var(--accent);color:var(--accent)}
+.cost-page .cost-primary{background:var(--accent);border-color:var(--accent);color:#fff}.cost-page .cost-primary:hover{color:#fff;filter:brightness(.92)}
+.cost-page .cost-panel{margin:0 0 14px;padding:18px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);min-width:0;box-shadow:0 3px 12px #53401905}
+.cost-page h2{font-size:17px;font-weight:650;margin:0 0 12px;line-height:1.4}
+.cost-page .cost-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:14px}.cost-page .cost-panel-head h2{margin:0}.cost-page .cost-panel-head>a{font-size:12px;font-weight:600;color:var(--accent)}
+.cost-page .cost-pill{border-radius:6px;padding:5px 9px;background:#f5f0e5;color:#675126;font-size:12px}
+.cost-page .cost-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cost-page .cost-metrics>div{background:#faf8f4;border:1px solid var(--line);padding:14px;border-radius:10px;min-width:0}
+.cost-page .cost-metrics>div:last-child{background:#eef5ee;border-color:#dbe8db}
+.cost-page .cost-metrics small{display:block;color:var(--muted);font-size:12px;line-height:1.3}
+.cost-page .cost-metrics strong{display:block;margin-top:8px;font-size:clamp(18px,2.2vw,27px);font-variant-numeric:tabular-nums;letter-spacing:-.035em;overflow-wrap:anywhere;line-height:1.25}
+.cost-page .cost-meter{margin-top:16px}.cost-page .cost-meter label{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}.cost-page meter{width:100%;height:12px;accent-color:var(--accent)}
+.cost-page .cost-explanation{font-size:12px;margin:10px 0 0;color:var(--muted)}
+.cost-page .cost-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.cost-page .cost-count{font-size:12px;margin-left:5px;color:var(--muted);background:#f3efe7;border-radius:6px;padding:2px 6px}
+.cost-page .cost-empty{padding:16px;border:1px dashed var(--line);border-radius:9px;background:#faf9f6;color:var(--muted);margin:0;font-size:13px}
+.cost-page .ops-line{flex-wrap:wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:10px 0}.cost-page .ops-line:last-child{border-bottom:0}.cost-page .ops-table .ops-line{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:10px}
+.cost-page .ops-head{flex-wrap:wrap}.cost-page .ops-head h2{margin:0}.cost-page .ops-head+ p{margin-top:10px}
+.cost-page .cost-provider{display:block;color:var(--muted);font-size:11px}
+.cost-page .admin-table-wrap{width:100%;overflow:auto}.cost-page .admin-table{width:100%;border-collapse:collapse;font-size:12px;min-width:640px}
+.cost-page .admin-table th{text-align:left;font-weight:600;background:#f7f4ed;color:var(--muted);padding:11px 9px}
+.cost-page .admin-table td{padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere;max-width:260px}
+.cost-page .admin-table td:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cost-page .plain-form.inline{display:flex;gap:6px;flex-wrap:wrap}.cost-page .plain-form{margin:0}
+@media(max-width:1100px){.cost-page .cost-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.cost-page .cost-columns{grid-template-columns:1fr}}
+@media(max-width:580px){body main.cost-page{padding:14px}.cost-page .cost-panel{padding:13px}.cost-page .cost-actions{gap:6px}.cost-page .cost-metrics>div{padding:10px}.cost-page .cost-metrics strong{font-size:19px}}
