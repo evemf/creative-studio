@@ -144,7 +144,12 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
                 case 'contrast_uneven':
                     if ($l['size'] < 48) { $l['bg'] = $doc['pages'][$issue['page']]['background']; $l['color'] = cd_best_ink($l['bg']); $l['radius'] = 12; $changes[] = 'Fondo sólido detrás de «'.$issue['layer'].'».'; break; }
                     $found = false;
-                    foreach ($layers as $xi => $x) if ($x['type'] === 'rect' && str_starts_with($x['name'], 'scrim')) { $layers[$xi]['opacity'] = 1.0; $layers[$xi]['y'] = max(0, min($x['y'], $l['y'] - 260)); $layers[$xi]['h'] = $H - $layers[$xi]['y']; $found = true; }
+                    // Strengthen only graduated scrims (a flat block at full opacity would hide the photograph).
+                    foreach ($layers as $xi => $x) if ($x['type'] === 'rect' && str_starts_with($x['name'], 'scrim')) {
+                        if (($x['fade'] ?? '') !== '') { $layers[$xi]['opacity'] = 1.0; $layers[$xi]['y'] = max(0, min($x['y'], $l['y'] - 260)); $layers[$xi]['h'] = $H - $layers[$xi]['y']; }
+                        else $layers[$xi]['opacity'] = min(0.78, max((float)$x['opacity'], 0.7));
+                        $found = true;
+                    }
                     unset($x);
                     if ($found) { $changes[] = 'Degradado reforzado bajo «'.$issue['layer'].'».'; break; }
                     // no scrim yet: same treatment as insufficient contrast
@@ -158,8 +163,11 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
                     $uneven = $hi - $lo > 0.25;
                     if ($uneven) {
                         // Busy photo: a soft scrim behind the text, as a photographer would use a grad filter.
-                        $dark = $mean < 0.5 || true;
-                        $scrim = ['type' => 'rect', 'name' => 'scrim:auto', 'x' => 0, 'y' => max(0, $l['y'] - 160), 'w' => $W, 'h' => min($H, $b['height'] + 320), 'color' => '#000000', 'opacity' => 0.62, 'fade' => '', 'radius' => 0];
+                        // Graduated filter towards the nearest edge, so the photograph stays visible.
+                        $lower = $l['y'] + $b['height'] / 2 > $H / 2;
+                        $top = $lower ? max(0, $l['y'] - 220) : 0;
+                        $bottom = $lower ? $H : min($H, $l['y'] + $b['height'] + 220);
+                        $scrim = ['type' => 'rect', 'name' => 'scrim:auto', 'x' => 0, 'y' => $top, 'w' => $W, 'h' => $bottom - $top, 'color' => '#000000', 'opacity' => 0.82, 'fade' => $lower ? 'down' : 'up', 'radius' => 0];
                         $scrim = studio_document(['format' => $doc['format'], 'pages' => [['background' => '#000000', 'layers' => [$scrim]]]])['pages'][0]['layers'][0];
                         array_splice($layers, $idx, 0, [$scrim]);
                         $idx++;
