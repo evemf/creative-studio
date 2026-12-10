@@ -42,3 +42,55 @@ function catalan_voice_can_use(PDO $db,?array $ctx):bool {
     $allowed=array_filter(array_map('trim',explode(',',(string)getenv('STUDIO_CATALAN_SHARED_TENANT_IDS'))),static fn($v)=>ctype_digit($v)&&(int)$v>0);
     return in_array((string)(int)$ctx['tenant'],$allowed,true);
 }
+
+/** Worker authorization uses persisted requester identity, not a browser session. */
+function catalan_voice_job_allowed(PDO $db,int $tenant,int $user):bool {
+    $q=$db->prepare('SELECT id,tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');
+    $q->execute([$user]);$u=$q->fetch();if(!$u)return false;
+    $q=$db->prepare('SELECT 1 FROM tenants WHERE id=? AND active=1');$q->execute([$tenant]);if(!$q->fetchColumn())return false;
+    if((int)$u['tenant_id']!==$tenant&&!$u['platform_admin'])return false;
+    $ctx=['tenant'=>$tenant,'user'=>$u,'acting'=>(int)$u['tenant_id']!==$tenant];
+    return catalan_voice_can_use($db,$ctx);
+}
+
+/** Shared reference synthesis, with explicit authorization and revocation check per chunk. */
+function catalan_voice_synthesize(PDO $db,int $tenant,int $user,string $text):array {
+    require_once __DIR__.'/SpeechService.php';
+    require_once __DIR__.'/Assets.php';
+    require_once __DIR__.'/MediaTools.php';
+    $text=trim($text);
+    if(!preg_match('//u',$text)||mb_strlen($text)<3||mb_strlen($text)>5000||preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$text))throw new InvalidArgumentException('Text de veu no vàlid');
+    if(!catalan_voice_job_allowed($db,$tenant,$user)||!($svc=catalan_voice_service())||!($reference=catalan_voice_shared_reference($db)))throw new InvalidArgumentException('La veu personal en català no està autoritzada o configurada');
+    if(!$db->query("SELECT GET_LOCK('studio_zipvoice',0)")->fetchColumn())throw new RuntimeException('Motor de veu personal ocupat');
+    $dir=null;
+    try{
+        $dir=sys_get_temp_dir().'/studio-ca-'.bin2hex(random_bytes(8));if(!mkdir($dir,0700))throw new RuntimeException('Temporal no disponible');
+        $parts=[];$rest=$text;
+        while(mb_strlen($rest)>500){
+            $prefix=mb_substr($rest,0,500);$cut=mb_strrpos($prefix,' ');
+            if($cut===false||$cut<200)$cut=500;
+            $parts[]=trim(mb_substr($rest,0,$cut));$rest=trim(mb_substr($rest,$cut));
+        }
+        if($rest!=='')$parts[]=$rest;
+        $inputs=[];$labels=[];
+        foreach($parts as $i=>$part){
+            $current=catalan_voice_shared_reference($db);
+            if(!catalan_voice_job_allowed($db,$tenant,$user)||!$current||(int)$current['id']!==(int)$reference['id']||$current['filename']!==$reference['filename'])throw new InvalidArgumentException('Autorització de veu revocada');
+            $r=speech_call($svc,'/clone',['text'=>$part,'prompt_text'=>$current['transcript'],'file'=>new CURLFile(voice_root().'/'.$current['filename'],'application/octet-stream','reference')],false,300,null);
+            $wav=base64_decode((string)($r['audio_b64']??''),true);
+            if(($r['model']??'')!=='ebellob/ZipVoice-CA'||!is_string($wav)||strlen($wav)<100||strlen($wav)>20*1024*1024||substr($wav,0,4)!=='RIFF'||substr($wav,8,4)!=='WAVE')throw new RuntimeException('Àudio neuronal invàlid');
+            $path="$dir/part-$i.wav";if(file_put_contents($path,$wav)!==strlen($wav))throw new RuntimeException('No es pot desar l’àudio');
+            $inputs[]='-i';$inputs[]=$path;$labels[]="[$i:a]";
+        }
+        $out="$dir/output.wav";
+        $filter=implode('',$labels).'concat=n='.count($parts).':v=0:a=1[a]';
+        media_ffmpeg('/usr/bin/ffmpeg',array_merge($inputs,['-filter_complex',$filter,'-map','[a]','-ac','1','-ar','24000','-c:a','pcm_s16le',$out]),120);
+        $current=catalan_voice_shared_reference($db);
+        if(!catalan_voice_job_allowed($db,$tenant,$user)||!$current||(int)$current['id']!==(int)$reference['id']||$current['filename']!==$reference['filename'])throw new InvalidArgumentException('Autorització de veu revocada');
+        $wav=file_get_contents($out);if(!is_string($wav)||strlen($wav)<100||strlen($wav)>20*1024*1024)throw new RuntimeException('Locució invàlida');
+        return ['wav'=>$wav,'duration'=>(float)media_streams('/usr/bin/ffprobe',$out)['duration'],'voice'=>'ca-personal','model'=>'ebellob/ZipVoice-CA'];
+    }finally{
+        if($dir&&is_dir($dir)){foreach(glob($dir.'/*')?:[] as $f)@unlink($f);@rmdir($dir);}
+        $db->query("SELECT RELEASE_LOCK('studio_zipvoice')");
+    }
+}
