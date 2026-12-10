@@ -143,7 +143,7 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
     $pubFormat = $brief['format'] === 'story' ? 'story' : 'feed';
     $db->beginTransaction();
     try {
-        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,'instagram',?,'draft')")->execute([$tenant, $p['brand_id'], design_caption($brief), $pubFormat]);
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
         if ($format === null || $format === json_decode($p['brief'], true)['format']) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
