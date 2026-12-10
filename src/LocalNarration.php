@@ -6,8 +6,8 @@ require_once __DIR__.'/SpeechService.php';
 /** Sentinel returned when the self-hosted neural speech service (Piper) replaces espeak. */
 const LOCAL_NARRATION_SERVICE = 'service:piper';
 /** Resolve only known system paths; an explicit operator path must be executable. */
-function local_narration_binary(?string $configured=null): string {
-    if (speech_service() !== null) return LOCAL_NARRATION_SERVICE;
+function local_narration_binary(?string $configured=null,bool $preferService=true): string {
+    if ($preferService && speech_service() !== null) return LOCAL_NARRATION_SERVICE;
     if ($configured !== null && $configured !== '' && $configured !== '/usr/bin/espeak') {
         if (str_starts_with($configured,'/') && is_file($configured) && is_executable($configured)) return $configured;
         throw new RuntimeException('Ruta de locución configurada no ejecutable');
@@ -18,10 +18,11 @@ function local_narration_binary(?string $configured=null): string {
     throw new RuntimeException('Instala espeak o espeak-ng para activar la locución local');
 }
 /** Speech on own infrastructure: Piper (neural, self-hosted service) when configured, otherwise offline espeak. No paid API. */
-function local_narration(string $binary,string $language,string $text,string $output):void {
+function local_narration(string $binary,string $language,string $text,string $output,float $speed=1.0):void {
+    if(!is_finite($speed)||$speed<0.7||$speed>1.3)throw new InvalidArgumentException('Velocidad no válida');
     if ($binary === LOCAL_NARRATION_SERVICE) {
         $svc = speech_service() ?? throw new RuntimeException('Servicio de voz no configurado');
-        $r = speech_tts($svc, $text, $language);
+        $r = speech_tts($svc, $text, $language, $speed);
         if (file_put_contents($output, $r['wav']) !== strlen($r['wav'])) throw new RuntimeException('No se pudo guardar la locución');
         return;
     }
@@ -30,7 +31,7 @@ function local_narration(string $binary,string $language,string $text,string $ou
     if($input===false)throw new RuntimeException('Temporal no disponible');
     try {
         if(file_put_contents($input,$text)===false)throw new RuntimeException('No se pudo guardar texto');
-        $p=proc_open([$binary,'-v',$language,'-s','155','-w',$output,'-f',$input],[0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pipes);
+        $p=proc_open([$binary,'-v',$language,'-s',(string)round(155*$speed),'-w',$output,'-f',$input],[0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pipes);
         if(!is_resource($p))throw new RuntimeException('Motor de voz no disponible');
         $deadline=microtime(true)+30;
         do{$s=proc_get_status($p);if(!$s['running'])break;if(microtime(true)>$deadline){proc_terminate($p,9);proc_close($p);throw new RuntimeException('Tiempo máximo de locución');}usleep(50000);}while(true);
@@ -59,7 +60,7 @@ function local_narration_track(string $ffmpeg,string $ffprobe,string $binary,str
 }
 
 /** Save an offline narration to the existing brand library, never to a public path. */
-function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,string $text):int {
+function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,string $text,?string $engine=null,float $speed=1.0):int {
     require_once __DIR__.'/Assets.php';
     $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');
     $q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
@@ -69,7 +70,13 @@ function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,st
         $root=asset_root();asset_require_space(20*1024*1024);
         if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
         $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
-        local_narration(local_narration_binary(studio_setting('local_narration_binary')), $lang,$text,$path);
+        $binary=match($engine){
+            null=>local_narration_binary(studio_setting('local_narration_binary')),
+            'piper'=>speech_service()!==null?LOCAL_NARRATION_SERVICE:throw new InvalidArgumentException('Piper no configurado'),
+            'espeak'=>local_narration_binary(studio_setting('local_narration_binary'),false),
+            default=>throw new InvalidArgumentException('Motor local no válido'),
+        };
+        local_narration($binary,$lang,$text,$path,$speed);
         if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el audio');
         $mime=library_asset_type($path);$bytes=filesize($path);
         if(!in_array($mime,['audio/wav','audio/x-wav'],true)||!$bytes||$bytes>20*1024*1024)throw new RuntimeException('Audio generado inválido');

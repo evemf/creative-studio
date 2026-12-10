@@ -1,5 +1,7 @@
 (()=>{
 const root=document.querySelector('.voice-studio');if(!root)return;
+const legacy={ '#guided':'guided','#jobs':'jobs' };if(legacy[location.hash]&&root.dataset.section!==legacy[location.hash]){const u=new URL(location.href);u.searchParams.set('section',legacy[location.hash]);u.hash='';location.replace(u.href);return;}
+const local=document.getElementById('voice-local');if(local){const engine=local.elements.local_engine,text=local.elements.text,lang=local.elements.language;const sync=()=>{const piper=engine.value==='piper';text.maxLength=piper?5000:600;for(const opt of lang.options)opt.textContent=piper?opt.dataset.piper:{ca:'Català · básica',es:'Castellano · básica',en:'English · básica'}[opt.value];local.querySelector('[data-local-count]').textContent=text.value.length+' / '+text.maxLength;document.getElementById('voice-local-hint').textContent=piper?'Voz predefinida neuronal, no clonada.':'Voz sintética básica, no clonada.';};engine.addEventListener('change',sync);text.addEventListener('input',sync);sync();}
 document.querySelectorAll('select[data-autosubmit]').forEach(s=>s.addEventListener('change',()=>s.form.submit()));
 const form=document.querySelector('#voice-generate');
 if(form){
