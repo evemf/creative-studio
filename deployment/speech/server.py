@@ -38,14 +38,14 @@ def auth(header):
         raise HTTPException(401, "unauthorized")
 
 
-def voice(lang):
-    if lang not in _voices:
+def voice(voice_id):
+    if voice_id not in _voices:
         from piper import PiperVoice
-        onnx, cfg, _ = models.voice_files(lang)
+        onnx, cfg, _ = models.voice_files(voice_id)
         if not os.path.isfile(onnx):
-            raise HTTPException(503, f"voice {lang} not installed")
-        _voices[lang] = PiperVoice.load(onnx, config_path=cfg)
-    return _voices[lang]
+            raise HTTPException(503, f"voice {voice_id} not installed")
+        _voices[voice_id] = PiperVoice.load(onnx, config_path=cfg)
+    return _voices[voice_id]
 
 
 def whisper():
@@ -76,23 +76,27 @@ class TtsRequest(BaseModel):
     text: str
     language: str
     speed: float = 1.0
+    voice: str | None = None
 
 
 @app.get("/health")
 def health():
-    missing = [lang for lang in models.VOICES if not os.path.isfile(models.voice_files(lang)[0])]
+    missing = [v for v in models.VOICES if not os.path.isfile(models.voice_files(v)[0])]
     wdir = os.path.join(models.ROOT, "whisper-" + os.environ.get("WHISPER_MODEL", "small"))
     if missing or not os.path.isdir(wdir):
         raise HTTPException(503, {"missing_voices": missing, "whisper": os.path.isdir(wdir)})
-    return {"ok": True, "voices": {k: v[2] for k, v in models.VOICES.items()}, "whisper": os.environ.get("WHISPER_MODEL", "small")}
+    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5]} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small")}
 
 
 @app.post("/tts")
 def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
     auth(authorization)
     text = req.text.strip()
-    if req.language not in models.VOICES:
+    if req.language not in models.DEFAULT_VOICE:
         raise HTTPException(422, "language not supported")
+    voice_id = req.voice or models.DEFAULT_VOICE[req.language]
+    if voice_id not in models.VOICES or models.VOICES[voice_id][0] != req.language:
+        raise HTTPException(422, "voice not available for this language")
     if not text or len(text) > MAX_TEXT or CONTROL.search(text):
         raise HTTPException(422, "text length out of range")
     if not 0.7 <= req.speed <= 1.4:
@@ -101,8 +105,8 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
         raise HTTPException(503, "busy")
     try:
         from piper import SynthesisConfig
-        v = voice(req.language)
-        cfg = SynthesisConfig(length_scale=1.0 / req.speed)
+        v = voice(voice_id)
+        cfg = SynthesisConfig(length_scale=1.0 / req.speed, speaker_id=models.VOICES[voice_id][4])
         rate = v.config.sample_rate
         pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
@@ -119,7 +123,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
             w.setframerate(rate)
             w.writeframes(bytes(pcm))
         return {"audio_b64": base64.b64encode(buf.getvalue()).decode(), "sample_rate": rate, "duration": round(len(pcm) / 2 / rate, 3),
-                "segments": segments, "voice": os.path.basename(models.VOICES[req.language][0]), "licence": models.VOICES[req.language][2]}
+                "segments": segments, "voice": voice_id, "model": os.path.basename(models.VOICES[voice_id][1]), "licence": models.VOICES[voice_id][3]}
     finally:
         SLOTS.release()
 

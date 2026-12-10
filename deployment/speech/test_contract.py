@@ -10,6 +10,7 @@ c = TestClient(server.app)
 H = {"Authorization": "Bearer " + server.TOKEN}
 assert c.post("/tts", json={"text": "hola", "language": "es"}).status_code == 401
 assert c.post("/tts", json={"text": "hola", "language": "fr"}, headers=H).status_code == 422
+assert c.post("/tts", json={"text": "hola", "language": "es", "voice": "en-joe"}, headers=H).status_code == 422
 samples = {"ca": "Bon dia. Avui aprendrem a fer un bon pa amb massa mare.", "es": "Buenos días. Hoy vamos a aprender a hacer pan con masa madre.", "en": "Good morning. Today we will learn to bake sourdough bread."}
 for lang, text in samples.items():
     r = c.post("/tts", json={"text": text, "language": lang}, headers=H)
@@ -18,6 +19,10 @@ for lang, text in samples.items():
     w = wave.open(io.BytesIO(base64.b64decode(d["audio_b64"])))
     assert w.getnframes() / w.getframerate() > 1.5 and len(d["segments"]) == 2 and d["segments"][1]["start"] > d["segments"][0]["end"]
     print(lang, "tts", round(d["duration"], 2), "s", d["voice"])
+    alt = [k for k, v in server.models.VOICES.items() if v[0] == lang and k != d["voice"]][0]
+    r2 = c.post("/tts", json={"text": text, "language": lang, "voice": alt}, headers=H)
+    assert r2.status_code == 200 and r2.json()["voice"] == alt, r2.text
+    print(lang, "second voice", alt, round(r2.json()["duration"], 2), "s")
     if lang == "es":
         wav = base64.b64decode(d["audio_b64"])
 r = c.post("/transcribe", files={"file": ("a.wav", wav, "audio/wav")}, data={"language": "es"}, headers=H)
