@@ -33,3 +33,12 @@ function catalan_voice_service():?array {
     $token=(string)getenv('STUDIO_ZIPVOICE_TOKEN');
     return $url==='http://eveliax-zipvoice:8000'&&preg_match('/^[a-zA-Z0-9._~-]{32,256}$/D',$token)?['url'=>$url,'token'=>$token]:null;
 }
+
+/** Explicit tenant allow-list, default deny. Text-only use does not grant training access. */
+function catalan_voice_can_use(PDO $db,?array $ctx):bool {
+    if(!$ctx)return false;
+    if(catalan_voice_can_manage($db,$ctx))return true;
+    if((ROLES[$ctx['user']['role']]??0)<ROLES['editor']&&empty($ctx['user']['platform_admin']))return false;
+    $allowed=array_filter(array_map('trim',explode(',',(string)getenv('STUDIO_CATALAN_SHARED_TENANT_IDS'))),static fn($v)=>ctype_digit($v)&&(int)$v>0);
+    return in_array((string)(int)$ctx['tenant'],$allowed,true);
+}
