@@ -17,6 +17,7 @@ $o = new Orchestrator($db, array_fill_keys($caps, $ok), 10);
 $status = fn(int $run) => $db->query("SELECT task_key,status FROM orch_tasks WHERE run_id=$run")->fetchAll(PDO::FETCH_KEY_PAIR);
 $drain = function (Orchestrator $o, ?int $tenant = null) { $n = 0; while ($o->tick($tenant) !== null) if (++$n > 200) break; return $n; };
 $spec = orch_campaign_spec();
+$dump = fn(int $run) => json_encode($db->query("SELECT task_key,status,attempts,available_at,lease_expires_at,error,UTC_TIMESTAMP() now FROM orch_tasks WHERE run_id=$run")->fetchAll(), JSON_UNESCAPED_UNICODE);
 
 // 1. Graph validation
 expect(OrchestratorError::class, fn() => Orchestrator::validateGraph([['key' => 'a', 'capability' => 'copy', 'deps' => ['b']], ['key' => 'b', 'capability' => 'copy', 'deps' => ['a']]]), 'ciclo rechazado');
@@ -82,13 +83,13 @@ $row = $o->task($sid);
 check($row['status'] === 'ready' && (int)$row['attempts'] === 1, 'error transitorio: se programa reintento');
 check((int)$db->query("SELECT TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),available_at) FROM orch_tasks WHERE id=$sid")->fetchColumn() >= 25, 'reintento con espera (backoff)');
 check($flaky->tick() === null, 'no se reintenta antes de tiempo');
-for ($i = 0; $i < 2; $i++) { $db->exec("UPDATE orch_tasks SET available_at=UTC_TIMESTAMP() WHERE id=$sid"); $flaky->tick(); }
+for ($i = 0; $i < 2; $i++) { $db->exec("UPDATE orch_tasks SET available_at='".Orchestrator::AVAILABLE_NOW."' WHERE id=$sid"); $flaky->tick(); }
 check($o->task($sid)['status'] === 'failed' && $fails === 3, 'tras 3 intentos queda como incidencia');
 check($o->run($t1, $r2)['status'] === 'failed', 'campaña marcada con incidencia');
 check(!str_contains((string)$o->task($sid)['error'], 'Provider'), 'el error mostrado no expone detalles técnicos');
 $o->resume($t1, $r2);
 $drain($o);
-check($status($r2)['quality'] === 'waiting_approval', 'reanudar continúa sin repetir trabajo previo');
+check($status($r2)['quality'] === 'waiting_approval', 'reanudar continúa sin repetir trabajo previo '.$dump($r2));
 
 // 5. Permanent errors fail at once; authorization blocks and resumes
 $cfgErr = new Orchestrator($db, ['strategy' => fn() => throw new RuntimeException('API disabled')] + array_fill_keys($caps, $ok), 10);
@@ -118,15 +119,24 @@ foreach ([$r3, $r4] as $r) $o->cancel($t1, $r);
 // 7. Crash recovery with a real process killed mid-task (Caso H)
 $r6 = $o->createRun($t1, $b1, $spec);
 $p = proc_open([PHP_BINARY, __DIR__.'/helpers/orch_worker.php', 'hang'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, getenv());
-$hung = (int)trim((string)fgets($pipes[1]));
-check($hung > 0 && $o->task($hung)['status'] === 'running', 'worker hijo reclama una tarea');
-proc_terminate($p, 9); proc_close($p);
+$line = (string)fgets($pipes[1]);
+$hung = (int)trim($line);
+if ($hung <= 0) { proc_terminate($p, 9); $diag = 'stdout='.json_encode($line).' stderr='.json_encode(stream_get_contents($pipes[2])); } else $diag = '';
+check($hung > 0 && $o->task($hung)['status'] === 'running', 'worker hijo reclama una tarea '.$diag.' '.json_encode($db->query("SELECT id,status,available_at,UTC_TIMESTAMP() now FROM orch_tasks WHERE run_id=$r6 AND task_key='strategy'")->fetch()));
 check($o->recoverExpired() === 0, 'una tarea con lease vigente no se roba');
+// Clock jump simulation: the lease looks expired but the worker is alive (holds its liveness lock).
+$db->exec("UPDATE orch_tasks SET lease_expires_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR WHERE id=$hung");
+check($o->recoverExpired() === 0 && $o->task($hung)['status'] === 'running', 'un worker vivo no pierde su tarea aunque el reloj salte');
+proc_terminate($p, 9); proc_close($p);
+// The server releases the lock when it notices the closed connection: wait for that observable fact.
+$freed = false;
+for ($i = 0; $i < 200 && !$freed; $i++) { $freed = $db->query("SELECT IS_USED_LOCK(CONCAT(DATABASE(),':orch:',$hung)) IS NULL")->fetchColumn() == 1; if (!$freed) usleep(25000); }
+check($freed, 'la caída del proceso libera su bloqueo de vida');
 $db->exec("UPDATE orch_tasks SET lease_expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE id=$hung"); // simulates the timeout elapsing
 check($o->recoverExpired() === 1 && $o->task($hung)['status'] === 'ready', 'tarea interrumpida recuperada');
-$db->exec("UPDATE orch_tasks SET available_at=UTC_TIMESTAMP() WHERE id=$hung");
+$db->exec("UPDATE orch_tasks SET available_at='".Orchestrator::AVAILABLE_NOW."' WHERE id=$hung");
 $drain($o, $t1);
-check($status($r6)['quality'] === 'waiting_approval' && (int)$o->task($hung)['attempts'] === 2, 'la campaña termina tras la caída (2 intentos)');
+check($status($r6)['quality'] === 'waiting_approval' && (int)$o->task($hung)['attempts'] === 2, 'la campaña termina tras la caída (2 intentos) '.$dump($r6));
 check((int)$db->query("SELECT COUNT(*) FROM orch_task_versions WHERE task_id=$hung")->fetchColumn() === 1, 'sin entregables duplicados tras la recuperación');
 
 // 8. Concurrency: 6 OS processes, 8 campaigns, every task executed exactly once
@@ -140,7 +150,7 @@ $total = 0; $errors = '';
 foreach ($procs as $i => $proc) { $total += (int)stream_get_contents($outs[$i][1]); $errors .= stream_get_contents($outs[$i][2]); proc_close($proc); }
 check($errors === '', 'ningún worker concurrente falla: '.$errors);
 $ids = implode(',', $runs);
-check((int)$db->query("SELECT COUNT(*) FROM orch_runs WHERE id IN ($ids) AND status='done'")->fetchColumn() === 8, '8 campañas completadas por 6 procesos');
+check((int)$db->query("SELECT COUNT(*) FROM orch_runs WHERE id IN ($ids) AND status='done'")->fetchColumn() === 8, '8 campañas completadas por 6 procesos '.json_encode($db->query("SELECT t.run_id,t.task_key,t.status,t.attempts,t.available_at,t.lease_expires_at,t.error,UTC_TIMESTAMP() now FROM orch_tasks t WHERE t.run_id IN ($ids) AND t.status<>'done'")->fetchAll(), JSON_UNESCAPED_UNICODE).' total='.$total);
 check($total === 56 && (int)$db->query('SELECT COUNT(*) FROM orch_test_exec')->fetchColumn() === 56, 'cada una de las 56 tareas se ejecutó exactamente una vez');
 check((int)$db->query('SELECT COUNT(DISTINCT owner) FROM orch_test_exec')->fetchColumn() > 1, 'el trabajo se repartió entre procesos');
 

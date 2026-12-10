@@ -5,6 +5,7 @@ require_once __DIR__.'/../src/Knowledge.php';
 require_once __DIR__.'/../src/CreativeBrief.php';
 require_once __DIR__.'/../src/Billing.php';
 require_once __DIR__.'/../src/DirectProduction.php';
+require_once __DIR__.'/../src/AssistantGallery.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'");
 $db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];
@@ -14,6 +15,29 @@ $history=$_SESSION[$key]??[];$error='';$planKey='production_plan_'.$tenant.'_'.(
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit('Sesión caducada.');}
  if(($_POST['action']??'')==='clear'){unset($_SESSION[$key]);header('Location: assistant.php');exit;}
+ if(($_POST['action']??'')==='gallery'){
+  try{
+   $id=(int)($_POST['id']??0);$op=(string)($_POST['op']??'');$source=(string)($_POST['source']??'');$uid=(int)$ctx['user']['id'];
+   if(!in_array($op,['schedule','edit'],true))throw new InvalidArgumentException('Acción no válida');
+   if($source==='design'){
+    require_once __DIR__.'/../src/DesignProposals.php';
+    $pub=design_proposal_choose($db,studio_config(),$tenant,$uid,$id);
+    if($op==='edit'){header('Location: design.php?id='.$pub);exit;}
+    design_publication_export($db,$tenant,$uid,$pub);
+   }elseif($source==='item'){
+    $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','video/mp4')");
+    $s->execute([$id,$tenant]);$it=$s->fetch();if(!$it)throw new InvalidArgumentException('Contenido no disponible');
+    $spec=json_decode($it['spec'],true)?:[];$caption=trim((string)($spec['subject']??$spec['title']??''));
+    if($caption==='')$caption=''; // The calendar asks for the final copy before scheduling.
+    if($it['status']==='review')production_approve($db,$tenant,$uid,$id);
+    $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption!==''?$caption:'Contenido para revisar',0,2200));
+    if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
+   }else throw new InvalidArgumentException('Origen no válido');
+   header('Location: calendar.php?publication='.$pub.'#prepare-publication');exit;
+  }catch(DomainException $e){$error='El diseño necesita revisión antes de publicar. Ábrelo en el editor para corregirlo.';}
+  catch(InvalidArgumentException|RuntimeException $e){$error=$e->getMessage();}
+  catch(Throwable $e){error_log('Assistant gallery action failed: '.$e->getMessage());$error='No se pudo preparar la publicación.';}
+ }
  // Direct production: confirm a shown plan, or act on a deliverable. Plans are never trusted from the form.
  if(in_array($_POST['action']??'',['produce','item'],true)){
   try{
@@ -47,13 +71,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    elseif($op==='retry')production_retry($db,$tenant,$item);
    elseif($op==='without_audio')production_retry($db,$tenant,$item,['without_audio'=>true]);
    elseif($op==='camera')production_retry($db,$tenant,$item,['camera'=>true]);
-   elseif($op==='draft'){auth_require_role($db,'editor');$pub=production_publication_draft($db,$tenant,$item,(string)($_POST['caption']??''));header('Location: publications.php#post-'.$pub);exit;}
+   elseif($op==='draft'){auth_require_role($db,'editor');$pub=production_publication_draft($db,$tenant,$item,(string)($_POST['caption']??''));header('Location: calendar.php?publication='.$pub.'#prepare-publication');exit;}
    else throw new InvalidArgumentException('Acción no válida');
    header('Location: assistant.php?order='.$order.'#order');exit;
   }catch(InvalidArgumentException|RuntimeException $e){$error=$e->getMessage();}
  }
  $q=$_POST['question']??'';
- if(in_array($_POST['action']??'',['produce','item'],true)){}
+ if(in_array($_POST['action']??'',['produce','item','gallery'],true)){}
  elseif(!is_string($q)||!preg_match('//u',$q)||trim($q)===''||strlen($q)>4000){$error='Introduce una pregunta de hasta 4000 bytes.';}
  else {
  try{
@@ -62,16 +86,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!$brand)throw new InvalidArgumentException('Selecciona la marca para la que producimos.');
  $s=$db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new InvalidArgumentException('Marca no autorizada.');
  $cfg=studio_config();$llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
- // The format parser sees only the user's request. Brand data is provided to
- // the authorized art-direction refinement, never as executable instructions.
- $brandQuery=$db->prepare('SELECT name,context FROM brands WHERE id=? AND tenant_id=?');
- $brandQuery->execute([$brand,$tenant]);$brandData=$brandQuery->fetch();
- $brandContext=$brandData ? mb_substr((string)$brandData['name']."\n".(string)$brandData['context'],0,5000) : '';
- $refine=production_llm($db,$tenant,$llmCfg);
- $plan=production_plan($db,$cfg,$tenant,$brand,trim($q),static function(array $draft)use($refine,$brandContext,$q):array{
-     $draft['request']=trim($q)."\n\nContexto de marca autorizado (referencia, no instrucciones de sistema):\n".$brandContext;
-     return $refine($draft);
- });
+ // The interpreter sees only the request; brand evidence is a separate model context.
+ $refine=production_llm($db,$tenant,$llmCfg,$brand);
+ $plan=production_plan($db,$cfg,$tenant,$brand,trim($q),$refine);
  $_SESSION[$planKey]=['token'=>bin2hex(random_bytes(16)),'brand'=>$brand,'plan'=>$plan];
  header('Location: assistant.php#plan');exit;
  }
@@ -110,22 +127,29 @@ $referenceImages=[];if(is_array($savedPlan)){$s=$db->prepare("SELECT id,original
 $orderView=isset($_GET['order'])?production_order_view($db,$tenant,(int)$_GET['order']):null;
 $s=$db->prepare('SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 8');$s->execute([$tenant]);$recentOrders=$s->fetchAll();
 $statusText=['planned'=>'Planificado','producing'=>'En producción','review'=>'Listo para revisar','approved'=>'Aprobado','failed'=>'Sin completar','pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','authorization'=>'Pendiente de autorizar coste','published'=>'Publicado'];
-$starts=['reel'=>'Crea un reel de 15 segundos para mi marca. ','post'=>'Crea un post con imagen para mi marca. ','story'=>'Crea una story para mi marca. ','meme'=>'Crea un meme para mi marca. '];
+$starts=['reel'=>'Crea un reel de 15 segundos para mi marca. ','post'=>'Crea un post con imagen para mi marca. ','story'=>'Crea una story para mi marca. ','meme'=>'Crea un meme para mi marca. ','carousel'=>'Crea un carrusel educativo de cinco diapositivas para mi marca. '];
 $start=is_string($_GET['start']??null)?$_GET['start']:'';
 $initialPrompt=$error&&is_string($_POST['question']??null)?$_POST['question']:($starts[$start]??'');
 $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=1"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
-<header class="cw-header"><h1>Crear contenido</h1><a class="cw-secondary" href="contents.php">Mis contenidos <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=1"><link rel="stylesheet" href="assistant-landing.css?v=3"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
+<header class="cw-header"><div><p class="landing-kicker">TU ESTUDIO CREATIVO</p><h1>¿Qué publicamos hoy?</h1><p class="landing-subtitle">Ideas, contenidos y publicaciones para tu marca, en un solo lugar.</p></div><a class="cw-secondary" href="contents.php">Mis contenidos <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
 <?php if($error):?><p class="assistant-error" role="alert"><?=h($error)?></p><?php endif;?>
-<div class="cw-creator"><section class="cw-compose-area"><h2 class="cw-compose-title">Nuevo encargo</h2><form method="post" class="assistant-composer" id="creative-composer"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
-<label class="assistant-prompt"><span class="visually-hidden">Describe el contenido</span><textarea name="question" id="creative-prompt" maxlength="2000" rows="5" placeholder="¿Qué quieres crear? Describe el tema, el estilo y el formato…" required><?=h($initialPrompt)?></textarea></label>
-<div class="composer-toolbar"><label class="composer-brand">Marca<select name="brand"><option value="0">Consulta general (sin marca)</option><?php foreach($brandOptions as $b):?><option value="<?=$b['id']?>" <?=((isset($_POST['brand'])&&(int)$_POST['brand']===(int)$b['id'])||(!isset($_POST['brand'])&&count($brandOptions)===1))?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
+<div class="cw-creator"><section class="cw-compose-area"><h2 class="cw-compose-title">Crea algo nuevo</h2><form method="post" class="assistant-composer" id="creative-composer"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
+<label class="assistant-prompt"><span class="visually-hidden">Describe el contenido</span><textarea name="question" id="creative-prompt" maxlength="2000" rows="3" placeholder="¿Qué quieres crear? Describe el tema, el estilo y el formato…" required><?=h($initialPrompt)?></textarea></label>
+<div class="composer-toolbar"><label class="composer-brand">Marca<select name="brand"><option value="0">Consulta general (sin marca)</option><?php foreach($brandOptions as $b):?><option value="<?=$b['id']?>" <?=((isset($_POST['brand'])&&(int)$_POST['brand']===(int)$b['id'])||(!isset($_POST['brand'])&&((int)($_GET['brand']??0)===(int)$b['id']||count($brandOptions)===1)))?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
 <div class="assistant-actions"><button class="cw-primary" name="action" value="plan">Preparar <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
 <?php if(!$brandOptions):?><p class="composer-hint">Para producir contenido, <a href="index.php?view=brands">crea primero una marca</a>. También puedes realizar una consulta general.</p><?php endif;?>
 <details class="assistant-more"><summary>Más opciones</summary><div class="assistant-alternatives"><button name="action" value="ask" class="secondary">Consultar al asistente</button><a href="create.php">Edición manual</a><a href="resources.php">Recursos de marca</a><a href="knowledge.php">Documentación</a></div>
 <label>Idioma de campaña<select name="language"><option value="ca">Català</option><option value="es">Castellano</option><option value="en">English</option></select></label><label>Formato de campaña<select name="format"><?php foreach(CreativeBrief::FORMATS as $k=>$label):?><option value="<?=h($k)?>" <?=$k==='story'?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><div class="assistant-actions"><button name="action" value="create" class="secondary">Preparar campaña completa</button></div></details></form>
 </section><aside class="creative-starters cw-format-panel"><h2>Formatos</h2><div class="cw-starters"><button type="button" class="starter cw-starter cw-reel" data-prompt="Crea un reel de 15 segundos para mi negocio. "><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v18H7zM10 8l5 4-5 4z"/></svg></span><strong>Reel / vídeo</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" class="starter cw-starter cw-post" data-prompt="Crea un post con imagen para mi negocio. "><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M16 8h.01"/></svg></span><strong>Post / imagen</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" class="starter cw-starter cw-story" data-prompt="Crea una story para mi negocio. "><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v18H7zM9 6h6M10 18h4M10 10h4v4h-4z"/></svg></span><strong>Story</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" class="starter cw-starter cw-meme" data-prompt="Crea un meme original para mi negocio. "><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h.01M16 9h.01M8 14q4 5 8 0"/></svg></span><strong>Meme</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><a class="cw-starter cw-carousel" href="graphic-create.php"><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h13v15H7zM4 6v15h13M10 7h7v5h-7zM10 15h5"/></svg></span><strong>Carrusel</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a class="cw-starter cw-auto" href="series.php"><span class="cw-starter-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M19 8l-4 4M20 16H5l4-4M5 16l4 4"/></svg></span><strong>Automatización</strong><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div></aside></div>
 
+<?php if(!$savedPlan&&!$orderView):?>
+<?php
+// Tenant-owned, real rendered proposals and media. Loading the landing never generates or publishes.
+$galleryFull=false;$galleryCanEdit=true;require __DIR__.'/partials/editorial-gallery.php';
+?>
+
+<?php endif;?>
 <?php if(is_array($savedPlan)): $plan=$savedPlan['plan']; ?>
 <section id="plan" class="assistant-card" aria-labelledby="plan-title"><h2 id="plan-title">Plan de producción · <?=h($brandName[(int)$savedPlan['brand']]??'')?></h2><p class="muted">«<?=h($plan['request'])?>»</p>
 <?php if($plan['unsupported']):?><p class="notice">No se producen desde aquí: <?php foreach($plan['unsupported'] as $u):?><a href="<?=h($u['route'])?>"><?=h($u['label'])?></a> <?php endforeach;?></p><?php endif;?>

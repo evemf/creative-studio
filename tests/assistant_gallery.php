@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/AssistantGallery.php';
+$base=['source'=>'design','brand_id'=>1,'kind'=>'story','title'=>'¿Qué es la IA para tu negocio?','brief_id'=>1,'pending'=>0,'quality_errors'=>0,'quality_score'=>80,'publication'=>0,'updated'=>'2026-12-10 10:00:00'];
+$rows=[
+ ['id'=>1]+$base,
+ ['id'=>2,'quality_score'=>98,'pending'=>1]+$base,
+ ['id'=>3,'quality_score'=>90]+$base,
+ ['id'=>4,'title'=>'Cómo automatizar tus reservas']+$base,
+ ['id'=>5,'brand_id'=>2]+$base,
+ ['id'=>6,'kind'=>'post']+$base,
+ ['id'=>7,'title'=>'Qué es la IA para tu negocio','brief_id'=>2,'quality_score'=>85]+$base,
+ ['id'=>8,'source'=>'publication']+$base,
+ ['id'=>9,'source'=>'publication']+$base,
+];
+$all=assistant_gallery_ideas($rows);
+if(count($all)!==6)throw new RuntimeException('Unexpected editorial group count: '.count($all));
+if(in_array(2,array_column($all,'id'),true)||in_array(1,array_column($all,'id'),true)||in_array(7,array_column($all,'id'),true))throw new RuntimeException('Duplicate or incomplete visual selected');
+$best=array_values(array_filter($all,fn($x)=>$x['id']===3))[0]??null;
+if(!$best||$best['variant_count']!==3)throw new RuntimeException('Missing preferred design or variants');
+if(count(assistant_gallery_ideas($rows,'story'))!==5)throw new RuntimeException('Wrong format filter');
+if(count(assistant_gallery_ideas($rows,'all',2))!==2)throw new RuntimeException('Limit applied before grouping');
+$different=assistant_gallery_ideas([['id'=>10,'editorial_body'=>'A']+$base,['id'=>11,'editorial_body'=>'B']+$base]);
+if(count($different)!==2)throw new RuntimeException('Different editorial body collapsed');
+$mixed=assistant_gallery_mixed([['kind'=>'story','id'=>1],['kind'=>'story','id'=>2],['kind'=>'story','id'=>3],['kind'=>'reel','id'=>4],['kind'=>'post','id'=>5],['kind'=>'carousel','id'=>6]],4);
+if(count(array_unique(array_column($mixed,'kind')))!==4)throw new RuntimeException('Mixed selection omits a format');
+echo "Assistant gallery editorial grouping OK\n";

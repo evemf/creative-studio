@@ -12,12 +12,14 @@ Modelo: **Wan 2.2 TI2V 5B** (Apache-2.0) — texto a vídeo e imagen a vídeo en
 | draft | 544×960 | 73 @ 24 fps | 3 s | 420 s |
 | standard | 704×1280 | 121 @ 24 fps | 5 s | 900 s |
 
-## Opciones de despliegue (requieren tu autorización: ninguna se ha contratado)
+## Despliegue
+
+La construcción por GitHub usa `BAKE_MODELS=1` por defecto: incluye pesos verificados en la imagen, sin requerir un volumen contratado. Usar `--build-arg BAKE_MODELS=0` únicamente si se provisiona un volumen explícitamente. Reservar 50 GB de disco de contenedor como margen inicial; comprobar tamaño y arranque reales.
 
 1. **Pesos en la imagen** (sin coste de almacenamiento en RunPod; imagen ~25 GB, arranque en frío más lento):
    `docker build -f gpu-workers/comfyui/Dockerfile --build-arg BAKE_MODELS=1 -t ghcr.io/<usuario>/studio-comfyui:1-wan22 .`
 2. **Volumen de red** (~20 GB ≈ 1,4 USD/mes según la tarifa publicada de RunPod; arranque más rápido):
-   imagen sin pesos y `bash fetch_models.sh /runpod-volume/models` una vez desde un pod temporal conectado al volumen.
+   construir con `--build-arg BAKE_MODELS=0` y `bash fetch_models.sh /runpod-volume/models` una vez desde un pod temporal conectado al volumen.
 
 Endpoint: GPU de 24 GB o más, **Active workers = 0**, Max workers = 1, Idle timeout 5 s, FlashBoot.
 Regístralo en Superadministración → GPU con capacidad **Vídeo** y su precio por hora. Antes de cualquier envío:

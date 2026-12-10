@@ -16,4 +16,10 @@ $out = match (true) {
 };
 header('Content-Type: application/json');
 if ($out === null) { http_response_code(400); echo '{"error":"unknown stage"}'; return; }
+// Native Ollama chat (/api/chat) or OpenAI-compatible shape, depending on the route called.
+if (str_starts_with((string)($_SERVER['REQUEST_URI'] ?? ''), '/api/chat')) {
+    if (($req['stream'] ?? true) !== false || ($req['format'] ?? '') !== 'json' || !array_key_exists('think', $req)) { http_response_code(400); echo '{"error":"native contract"}'; return; }
+    echo json_encode(['model' => $req['model'] ?? '', 'message' => ['role' => 'assistant', 'content' => json_encode($out, JSON_UNESCAPED_UNICODE)], 'done' => true, 'prompt_eval_count' => 10, 'eval_count' => 10], JSON_UNESCAPED_UNICODE);
+    return;
+}
 echo json_encode(['choices' => [['message' => ['content' => json_encode($out, JSON_UNESCAPED_UNICODE)]]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 10]], JSON_UNESCAPED_UNICODE);

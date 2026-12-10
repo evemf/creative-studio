@@ -26,7 +26,7 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   ok(await page.locator('#brand-colors .swatch[title="#7a1f3d"]').count() === 1, 'brand colour available in Design Studio');
   ok(await page.locator('#brand-logo img').count() === 1, 'brand logo available in Design Studio');
   // Guided Catalan recording
-  await page.goto(B + '/voice.php');
+  await page.goto(B + '/voice.php?section=guided');
   await page.check('#guided-consent');
   for (const i of [0, 1]) {
     await page.click(`[data-guided="${i}"]`); await page.waitForTimeout(1200); await page.click(`[data-guided="${i}"]`);

@@ -1,0 +1,55 @@
+"""Private CPU ZipVoice-CA inference service; never uses a paid API."""
+import base64, hmac, os, pathlib, subprocess, sys, tempfile, threading, wave
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+
+app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+TOKEN=os.environ.get("ZIPVOICE_TOKEN","")
+ROOT=pathlib.Path("/models")
+CODE=pathlib.Path("/opt/zipvoice")
+LOCK=threading.BoundedSemaphore(1)
+
+def authorized(value):
+    if len(TOKEN)<32: raise HTTPException(503,"service token missing")
+    if not value or not hmac.compare_digest(value,"Bearer "+TOKEN): raise HTTPException(401,"unauthorized")
+
+def ready():
+    return all((ROOT/f).is_file() for f in ("zipvoice_ca.pt","model.json","tokens.txt","vocos/config.yaml","vocos/pytorch_model.bin"))
+
+@app.get("/health")
+def health(authorization:str|None=Header(default=None)):
+    authorized(authorization)
+    if not ready(): raise HTTPException(503,"model files missing")
+    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","inference_verified":False}
+
+@app.post("/clone")
+def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),authorization:str|None=Header(default=None)):
+    authorized(authorization)
+    text,prompt_text=text.strip(),prompt_text.strip()
+    if not 3<=len(text)<=500 or not 1<=len(prompt_text)<=500 or any(ord(c)<32 and c not in "\n\t" for c in text+prompt_text):
+        raise HTTPException(422,"invalid text")
+    if not ready(): raise HTTPException(503,"model missing")
+    if not LOCK.acquire(blocking=False): raise HTTPException(503,"busy")
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d); raw=p/"input"; ref=p/"ref.wav"; out=p/"output.wav"
+            total=0
+            with raw.open("wb") as f:
+                while chunk:=file.file.read(65536):
+                    total+=len(chunk)
+                    if total>5*1024*1024: raise HTTPException(413,"reference too large")
+                    f.write(chunk)
+            try:
+                subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(raw),"-vn","-ac","1","-ar","24000","-t","26","-c:a","pcm_s16le",str(ref)],check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                with wave.open(str(ref)) as w:
+                    duration=w.getnframes()/w.getframerate()
+                if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
+                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(ROOT),"--checkpoint-name","zipvoice_ca.pt","--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","25"]
+                subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                with wave.open(str(out)) as w:
+                    duration=w.getnframes()/w.getframerate()
+                if not 0.1<=duration<=300 or out.stat().st_size>20*1024*1024: raise HTTPException(422,"invalid output duration")
+                return {"audio_b64":base64.b64encode(out.read_bytes()).decode(),"duration":duration,"model":"ebellob/ZipVoice-CA","license":"Apache-2.0"}
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError,wave.Error):
+                raise HTTPException(502,"inference or audio decoding failed")
+    finally:
+        LOCK.release()

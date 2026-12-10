@@ -15,6 +15,6 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git /comfyui && git -C /
     && pip install --no-cache-dir -r /comfyui/requirements.txt && pip install --no-cache-dir runpod==1.7.13
 WORKDIR /app
 COPY gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml gpu-workers/comfyui/models.txt gpu-workers/comfyui/fetch_models.sh ./
-ARG BAKE_MODELS=0
+ARG BAKE_MODELS=1
 RUN if [ "$BAKE_MODELS" = "1" ]; then bash fetch_models.sh /comfyui/models; fi
 CMD ["python", "-u", "handler.py"]

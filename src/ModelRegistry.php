@@ -49,8 +49,12 @@ const MODEL_REGISTRY = [
     'stable-audio-open' => ['task' => 'sound', 'label' => 'Stable Audio Open', 'repo' => 'stabilityai/stable-audio-open-1.0', 'revision' => 'f21265c1e271', 'weights' => 'Stability AI Community', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia comunitaria con umbral de ingresos.'],
     'musicgen' => ['task' => 'music', 'label' => 'MusicGen', 'repo' => 'facebook/musicgen-small', 'revision' => '4c8334b02c6e', 'weights' => 'CC BY-NC 4.0', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
     // ---- Language and vision
-    'qwen25-7b' => ['task' => 'language', 'label' => 'Qwen2.5 7B Instruct', 'repo' => 'Qwen/Qwen2.5-7B-Instruct', 'revision' => 'a09a35458c70', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Interpretación, guiones y copy. deployment/contabo/install.sh'],
+    'qwen25-7b' => ['task' => 'language', 'label' => 'Qwen2.5 7B Instruct', 'repo' => 'Qwen/Qwen2.5-7B-Instruct', 'revision' => 'a09a35458c70', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Sustituido por Qwen3.5 en el servidor actual.'],
     'qwen3-8b' => ['task' => 'language', 'label' => 'Qwen3 8B', 'repo' => 'Qwen/Qwen3-8B', 'revision' => 'b968826d9c46', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Desactivar el modo de razonamiento para respuestas JSON.'],
+    'qwen3-embedding-0.6b' => ['task' => 'embedding', 'label' => 'Qwen3-Embedding 0.6B', 'repo' => 'Qwen/Qwen3-Embedding-0.6B', 'revision' => '97b0c614be4d', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Embeddings por defecto del conocimiento (1024 dimensiones). src/Embeddings.php'],
+    'qwen3-embedding-4b' => ['task' => 'embedding', 'label' => 'Qwen3-Embedding 4B', 'repo' => 'Qwen/Qwen3-Embedding-4B', 'revision' => '5cf2132abc99', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Más calidad y más lento; cambiarlo exige reindexar (embedding_model).'],
+    'qwen35-9b' => ['task' => 'language', 'label' => 'Qwen3.5 9B', 'repo' => 'Qwen/Qwen3.5-9B', 'revision' => 'c20223623576', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Modelo de lenguaje principal y base de modelos personalizados.'],
+    'qwen35-4b' => ['task' => 'language', 'label' => 'Qwen3.5 4B', 'repo' => 'Qwen/Qwen3.5-4B', 'revision' => '851bf6e806ef', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Alternativa ligera.'],
     'qwen25-vl-7b' => ['task' => 'vision', 'label' => 'Qwen2.5-VL 7B', 'repo' => 'Qwen/Qwen2.5-VL-7B-Instruct', 'revision' => 'cc594898137f', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama / GPU', 'status' => 'candidate', 'notes' => 'Lectura de imágenes y PDF escaneados para expertos.'],
 ];
 
@@ -68,6 +72,12 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
     if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_SPEECH_URL)'];
+    require_once __DIR__.'/CatalanVoiceAccess.php';
+    $zip = catalan_voice_service();
+    if ($zip) {
+        [$st, $body] = $get($zip['url'].'/health', ['Authorization: Bearer '.$zip['token']]);
+        $out['zipvoice'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
+    } else $out['zipvoice'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_ZIPVOICE_URL / STUDIO_ZIPVOICE_TOKEN)'];
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
         [$st, $body] = $get($ollama.'/api/tags');

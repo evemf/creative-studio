@@ -12,7 +12,7 @@ if [[ ! -f .env ]]; then
 fi
 docker compose build --pull
 # Models into the named volume (checksums verified by models.py); writable only for this step.
-docker compose run --rm --no-deps -u 10010 --entrypoint python -e MODELS_DIR=/models speech -c "import models; [models.fetch_voice(l) for l in models.VOICES]; models.fetch_whisper('${WHISPER_MODEL:-small}'); print('models ready')" \
+docker compose run --rm --no-deps -u 10010 --entrypoint python -e MODELS_DIR=/models speech -c "import models; [models.fetch_voice(v) for v in models.VOICES]; models.fetch_whisper('${WHISPER_MODEL:-small}'); print('models ready')" \
   || { echo "Si el volumen es de root: docker run --rm -v speech_speech-models:/m alpine chown -R 10010 /m"; exit 1; }
 docker compose up -d
 for i in {1..40}; do

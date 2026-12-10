@@ -39,19 +39,32 @@ final class IntelligenceEngine {
         return '';
     }
 
-    /** Enabled, permitted, healthy models for the stage, best first. */
-    public function candidates(int $tenant, string $stage, string $language = ''): array {
+    /**
+     * Enabled, permitted, healthy models for the stage, best first.
+     * Tenant-owned models (owner_tenant_id) are never offered to another tenant, and custom
+     * (Modelfile) models are only used when explicitly requested through $only.
+     * @param list<int>|null $only explicit model ids in preference order (agent assignment)
+     */
+    public function candidates(int $tenant, string $stage, string $language = '', ?array $only = null): array {
         $s = $this->db->prepare('SELECT m.*, h.open_until FROM ai_models m
             LEFT JOIN provider_health h ON h.model_id=m.id
             LEFT JOIN ai_model_access a ON a.model_id=m.id AND a.tenant_id=?
-            WHERE m.enabled=1 AND m.kind=\'llm\' AND (a.allowed IS NULL OR a.allowed=1)');
-        $s->execute([$tenant]);
+            WHERE m.enabled=1 AND m.kind=\'llm\' AND (a.allowed IS NULL OR a.allowed=1) AND (m.owner_tenant_id IS NULL OR m.owner_tenant_id=?)');
+        $s->execute([$tenant, $tenant]);
         $now = gmdate('Y-m-d H:i:s');
         $out = [];
-        foreach ($s->fetchAll() as $m) {
+        $rows = $s->fetchAll();
+        if ($only !== null) {
+            $order = array_flip(array_map('intval', $only));
+            $rows = array_values(array_filter($rows, fn($m) => isset($order[(int)$m['id']])));
+            usort($rows, fn($a, $b) => $order[(int)$a['id']] <=> $order[(int)$b['id']]);
+        } else {
+            $rows = array_values(array_filter($rows, fn($m) => empty($m['custom_version_id'])));
+        }
+        foreach ($rows as $m) {
             if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
             $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
-            if ($stages && !in_array($stage, $stages, true)) continue;
+            if ($only === null && $stages && !in_array($stage, $stages, true)) continue;
             if ($m['open_until'] !== null && $m['open_until'] > $now) continue;
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota' && !str_ends_with($m['model'], ':free') && $m['model'] !== 'openrouter/free') continue;
             // A "free" route can still bill if the account has a card: the operator must attest the protection.
@@ -64,7 +77,7 @@ final class IntelligenceEngine {
             $out[] = $m;
         }
         $rank = fn($m) => [self::CLASS_RANK[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
-        usort($out, fn($a, $b) => $rank($a) <=> $rank($b));
+        if ($only === null) usort($out, fn($a, $b) => $rank($a) <=> $rank($b));
         return array_slice($out, 0, self::MAX_CANDIDATES);
     }
 
@@ -72,16 +85,16 @@ final class IntelligenceEngine {
      * @param string $taskRef stable identifier of the work item (idempotency + authorizations)
      * @throws AuthorizationRequired when the only viable routes need a cost decision
      */
-    public function run(int $tenant, string $stage, array $context, string $taskRef, string $system, callable $validate, int $maxTokens = 2000): array {
+    public function run(int $tenant, string $stage, array $context, string $taskRef, string $system, callable $validate, int $maxTokens = 2000, ?array $only = null): array {
         $language = (string)($context['language'] ?? '');
         $userContent = json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-        $cacheKey = hash('sha256', $tenant.'|'.($this->config['ai_execution_policy'] ?? 'auto').'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent);
+        $cacheKey = hash('sha256', $tenant.'|'.($this->config['ai_execution_policy'] ?? 'auto').'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent.($only !== null ? '|only:'.implode(',', $only) : ''));
         if (empty($context['no_cache']) && ($hit = $this->cacheGet($cacheKey)) !== null) {
             $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
             return $validate($hit);
         }
         $pendingAuth = null; $reasons = [];
-        foreach ($this->candidates($tenant, $stage, $language) as $m) {
+        foreach ($this->candidates($tenant, $stage, $language, $only) as $m) {
             $estimate = CostEngine::estimate($m, strlen($system) + strlen($userContent), $maxTokens);
             $attemptKey = $taskRef.'|'.$m['id'].'|'.substr($cacheKey, 0, 16);
             // Billable routes need the operator's grant first (so a client approval is never
@@ -124,7 +137,12 @@ final class IntelligenceEngine {
                 $started = hrtime(true);
                 try {
                     $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
-                    $resp = ($this->transport)($endpoint, $payload);
+                    if ($m['provider'] === 'ollama') {
+                        // Native API: explicit thinking control and JSON mode, which the OpenAI-compatible route does not expose.
+                        $endpoint['url'] = (string)preg_replace('~/v1/chat/completions$~', '/api/chat', $endpoint['url']);
+                        $resp = ($this->transport)($endpoint, ollama_chat_payload($m, $payload));
+                        $resp['body'] = ollama_chat_normalize($resp['body'] ?? []);
+                    } else $resp = ($this->transport)($endpoint, $payload);
                     $latency = (int)((hrtime(true) - $started) / 1e6);
                     $status = (int)($resp['status'] ?? 0);
                     if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
@@ -213,6 +231,33 @@ final class IntelligenceEngine {
 
 final class ProviderError extends RuntimeException {
     public function __construct(public readonly string $kind, public readonly int $status) { parent::__construct('Provider error: '.$kind); }
+}
+
+/**
+ * Native Ollama /api/chat request. Request-time inference options live in ai_models.inference
+ * (think: false|true|low|medium|high; keep_alive); sampling parameters of custom models are
+ * already baked into their Modelfile and are not overridden here.
+ */
+function ollama_chat_payload(array $m, array $payload): array {
+    $inf = is_string($m['inference'] ?? null) ? (json_decode($m['inference'], true) ?: []) : [];
+    $think = $inf['think'] ?? false;
+    if (!in_array($think, [false, true, 'low', 'medium', 'high'], true)) $think = false;
+    $messages = $payload['messages'];
+    // A system message in the request replaces the Modelfile SYSTEM in Ollama: keep the custom
+    // model's own instructions first and append the task instructions after them.
+    if (is_string($inf['system'] ?? null) && $inf['system'] !== '' && ($messages[0]['role'] ?? '') === 'system') {
+        $messages[0]['content'] = $inf['system']."\n\n---\nInstrucciones de esta tarea:\n".$messages[0]['content'];
+    }
+    return ['model' => $payload['model'], 'messages' => $messages, 'stream' => false, 'format' => 'json', 'think' => $think,
+        'options' => ['num_predict' => (int)$payload['max_tokens']], 'keep_alive' => is_string($inf['keep_alive'] ?? null) && preg_match('/^\d{1,4}[smh]$/D', $inf['keep_alive']) ? $inf['keep_alive'] : '10m'];
+}
+
+/** Maps a native Ollama chat response to the OpenAI-like shape the engine parses. */
+function ollama_chat_normalize(array $b): array {
+    if (isset($b['choices'])) return $b;
+    return ['choices' => [['message' => ['content' => (string)($b['message']['content'] ?? '')]]],
+        'usage' => isset($b['prompt_eval_count'], $b['eval_count']) ? ['prompt_tokens' => (int)$b['prompt_eval_count'], 'completion_tokens' => (int)$b['eval_count']] : [],
+        'thinking' => isset($b['message']['thinking']) ? mb_substr((string)$b['message']['thinking'], 0, 4000) : null];
 }
 
 /** Builds the engine for a tenant from config, wiring the legacy monthly call quota. */

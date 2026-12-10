@@ -20,6 +20,19 @@ final class OrchestratorError extends InvalidArgumentException {}
 final class PermanentTaskError extends RuntimeException {}
 
 final class Orchestrator {
+    /**
+     * "Available now" is a fixed past instant, never the current clock: a task made ready must stay
+     * claimable even if the database clock steps backwards (observed under WSL2 time sync, up to
+     * several minutes). Only deliberate delays (retry backoff) are expressed relative to the clock.
+     */
+    public const AVAILABLE_NOW = '2000-01-01 00:00:00';
+    /**
+     * Liveness of the worker holding a task: a MariaDB named lock owned by its connection.
+     * The server releases it when the process dies (connection closed), independently of the
+     * wall clock. A lease is only recovered when it has expired AND nobody holds this lock, so a
+     * clock jump can never hand a task that is still running to a second worker.
+     */
+    private const LIVE_LOCK = "CONCAT(DATABASE(),':orch:',%s)";
     public const TERMINAL = ['done', 'failed', 'cancelled'];
     private const MAX_TASKS = 60;
     private const MAX_AUTO_REVISIONS = 2;
@@ -131,13 +144,16 @@ final class Orchestrator {
             $this->db->beginTransaction();
             try {
                 $this->db->prepare('SELECT id FROM tenants WHERE id=? FOR UPDATE')->execute([$c['tenant_id']]);
-                $n = $this->db->prepare("SELECT COUNT(*) FROM orch_tasks WHERE tenant_id=? AND status='running' AND lease_expires_at>UTC_TIMESTAMP()");
+                $n = $this->db->prepare("SELECT COUNT(*) FROM orch_tasks WHERE tenant_id=? AND status='running' AND (lease_expires_at>UTC_TIMESTAMP() OR IS_USED_LOCK(".sprintf(self::LIVE_LOCK, 'id').") IS NOT NULL)");
                 $n->execute([$c['tenant_id']]);
                 if ((int)$n->fetchColumn() >= $this->tenantConcurrency) { $this->db->commit(); continue; }
                 $u = $this->db->prepare("UPDATE orch_tasks SET status='running',lease_owner=?,lease_expires_at=UTC_TIMESTAMP()+INTERVAL timeout_seconds SECOND,
                     attempts=attempts+1,started_at=UTC_TIMESTAMP(),error=NULL,block_reason=NULL WHERE id=? AND status='ready' AND available_at<=UTC_TIMESTAMP()");
                 $u->execute([$this->owner, $c['id']]);
                 if ($u->rowCount() !== 1) { $this->db->commit(); continue; }
+                $lock = $this->db->prepare('SELECT GET_LOCK('.sprintf(self::LIVE_LOCK, '?').',0)');
+                $lock->execute([$c['id']]);
+                if ((int)$lock->fetchColumn() !== 1) { $this->db->rollBack(); continue; }
                 $task = $this->task((int)$c['id']);
                 $this->assign($task);
                 $task = $this->task((int)$c['id']);
@@ -161,7 +177,13 @@ final class Orchestrator {
 
     /** Stores the output of a claimed task. Returns false (and discards it) if the lease is no longer ours. */
     public function complete(int $taskId, array $output): bool {
-        return $this->retryDeadlock(fn() => $this->completeOnce($taskId, $output));
+        try { return $this->retryDeadlock(fn() => $this->completeOnce($taskId, $output)); }
+        finally { $this->releaseLive($taskId); }
+    }
+
+    private function releaseLive(int $taskId): void {
+        if ($this->db->inTransaction()) return;
+        $this->db->prepare('SELECT RELEASE_LOCK('.sprintf(self::LIVE_LOCK, '?').')')->execute([$taskId]);
     }
 
     private function completeOnce(int $taskId, array $output): bool {
@@ -191,7 +213,8 @@ final class Orchestrator {
 
     /** Records a failure of a claimed task: retry with backoff, block, or fail. */
     public function fail(int $taskId, Throwable $error): string {
-        return $this->retryDeadlock(fn() => $this->failOnce($taskId, $error));
+        try { return $this->retryDeadlock(fn() => $this->failOnce($taskId, $error)); }
+        finally { $this->releaseLive($taskId); }
     }
 
     private function failOnce(int $taskId, Throwable $error): string {
@@ -249,13 +272,14 @@ final class Orchestrator {
 
     /** Recovers tasks whose worker died (lease expired). */
     public function recoverExpired(): int {
-        $s = $this->db->query("SELECT id,tenant_id,run_id,attempts,max_attempts FROM orch_tasks WHERE status='running' AND lease_expires_at<UTC_TIMESTAMP() LIMIT 50");
+        $live = 'IS_USED_LOCK('.sprintf(self::LIVE_LOCK, 'id').') IS NULL';
+        $s = $this->db->query("SELECT id,tenant_id,run_id,attempts,max_attempts FROM orch_tasks WHERE status='running' AND lease_expires_at<UTC_TIMESTAMP() AND $live LIMIT 50");
         $n = 0;
         foreach ($s->fetchAll() as $t) {
             $retry = (int)$t['attempts'] < (int)$t['max_attempts'];
             $u = $this->db->prepare($retry
-                ? "UPDATE orch_tasks SET status='ready',lease_owner=NULL,lease_expires_at=NULL,available_at=UTC_TIMESTAMP()+INTERVAL ? SECOND,error='Trabajo interrumpido; se reintenta' WHERE id=? AND status='running' AND lease_expires_at<UTC_TIMESTAMP()"
-                : "UPDATE orch_tasks SET status='failed',lease_owner=NULL,lease_expires_at=NULL,finished_at=UTC_TIMESTAMP(),error='Trabajo interrumpido demasiadas veces' WHERE id=? AND status='running' AND lease_expires_at<UTC_TIMESTAMP()");
+                ? "UPDATE orch_tasks SET status='ready',lease_owner=NULL,lease_expires_at=NULL,available_at=UTC_TIMESTAMP()+INTERVAL ? SECOND,error='Trabajo interrumpido; se reintenta' WHERE id=? AND status='running' AND lease_expires_at<UTC_TIMESTAMP() AND $live"
+                : "UPDATE orch_tasks SET status='failed',lease_owner=NULL,lease_expires_at=NULL,finished_at=UTC_TIMESTAMP(),error='Trabajo interrumpido demasiadas veces' WHERE id=? AND status='running' AND lease_expires_at<UTC_TIMESTAMP() AND $live");
             $u->execute($retry ? [self::backoff((int)$t['attempts']), $t['id']] : [$t['id']]);
             if ($u->rowCount() === 1) {
                 $n++;
@@ -295,7 +319,7 @@ final class Orchestrator {
                     $input['feedback'] = mb_substr(trim($feedback), 0, 4000);
                     if (($cur['output'] ?? null) !== null) $input['previous_output'] = json_decode((string)$cur['output'], true);
                 }
-                $this->db->prepare("UPDATE orch_tasks SET version=version+IF(output IS NULL,0,1),status='pending',output=NULL,error=NULL,block_reason=NULL,attempts=0,available_at=UTC_TIMESTAMP(),
+                $this->db->prepare("UPDATE orch_tasks SET version=version+IF(output IS NULL,0,1),status='pending',output=NULL,error=NULL,block_reason=NULL,attempts=0,available_at='".self::AVAILABLE_NOW."',
                     lease_owner=NULL,lease_expires_at=NULL,approved_by=NULL,finished_at=NULL,revisions=revisions+?,input=? WHERE id=?")
                     ->execute([$own && $auto ? 1 : 0, json_encode($input, JSON_THROW_ON_ERROR), $id]);
             }
@@ -331,7 +355,7 @@ final class Orchestrator {
         return $this->tx(function () use ($tenant, $runId) {
             $run = $this->lockRun($runId);
             if ((int)$run['tenant_id'] !== $tenant) throw new OrchestratorError('Campaña no disponible');
-            $s = $this->db->prepare("UPDATE orch_tasks SET status='pending',attempts=0,error=NULL,block_reason=NULL,available_at=UTC_TIMESTAMP() WHERE run_id=? AND (status IN ('failed','cancelled') OR (status='blocked' AND block_reason='budget'))");
+            $s = $this->db->prepare("UPDATE orch_tasks SET status='pending',attempts=0,error=NULL,block_reason=NULL,available_at='".self::AVAILABLE_NOW."' WHERE run_id=? AND (status IN ('failed','cancelled') OR (status='blocked' AND block_reason='budget'))");
             $s->execute([$runId]);
             $this->db->prepare("UPDATE orch_runs SET status='running' WHERE id=?")->execute([$runId]);
             $this->event($tenant, $runId, null, 'run.resumed', ['tasks' => $s->rowCount()]);
@@ -357,7 +381,7 @@ final class Orchestrator {
         $this->tx(function () use ($tenant, $taskId, $approved, $reason) {
             $t = $this->lockTask($tenant, $taskId);
             if ($t['status'] !== 'blocked') return;
-            if ($approved) $this->db->prepare("UPDATE orch_tasks SET status='ready',block_reason=NULL,error=NULL,available_at=UTC_TIMESTAMP() WHERE id=?")->execute([$taskId]);
+            if ($approved) $this->db->prepare("UPDATE orch_tasks SET status='ready',block_reason=NULL,error=NULL,available_at='".self::AVAILABLE_NOW."' WHERE id=?")->execute([$taskId]);
             else $this->db->prepare("UPDATE orch_tasks SET status='failed',error=?,finished_at=UTC_TIMESTAMP() WHERE id=?")->execute([mb_substr($reason ?: 'Coste rechazado', 0, 300), $taskId]);
             $this->event($tenant, (int)$t['run_id'], $taskId, $approved ? 'task.unblocked' : 'task.failed', ['reason' => $reason]);
             $this->refreshRun((int)$t['run_id']);
@@ -421,7 +445,7 @@ final class Orchestrator {
     private function promote(int $runId): void {
         $this->db->prepare("UPDATE orch_tasks t
             LEFT JOIN (orch_deps d INNER JOIN orch_tasks p ON p.id=d.depends_on AND p.status<>'done') ON d.task_id=t.id
-            SET t.status='ready',t.available_at=GREATEST(t.available_at,UTC_TIMESTAMP())
+            SET t.status='ready'
             WHERE t.run_id=? AND t.status='pending' AND d.task_id IS NULL")->execute([$runId]);
     }
 

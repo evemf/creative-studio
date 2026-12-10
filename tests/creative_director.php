@@ -59,5 +59,16 @@ foreach (array_keys(CD_PIECES) as $piece) {
 $a = array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 0]), 'concept');
 $b2 = array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 3]), 'concept');
 $ok($a === array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 0]), 'concept'), 'deterministic for the same brief');
+// A three-point lesson is a five-page, editable chalkboard carousel.
+$lesson=cd_brief(['piece'=>'educational','format'=>'carousel','headline'=>'Automatiza sin perder el control','points'=>["Empieza por una tarea repetitiva","Valida el resultado","Mide tiempo y coste"],'cta'=>'Guárdalo']);
+$proposals=cd_proposals($lesson,['kit'=>$kits[0],'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
+$board=array_values(array_filter($proposals,fn($p)=>$p['concept']==='chalkboard'))[0]??null;
+$ok($board!==null&&count($board['document']['pages'])===5,'chalkboard has five pages');
+foreach($board['document']['pages'] as $pg){$ok(in_array('headline',array_column($pg['layers'],'name'),true),'editable lesson text');}
+$collage=cd_proposals(cd_brief(['piece'=>'post','headline'=>'Un día en nuestro taller','photos'=>[1,2],'image_mode'=>'brand']),['kit'=>$kits[0],'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
+$photoConcept=array_values(array_filter($collage,fn($p)=>$p['concept']==='photo_collage'))[0]??null;
+$ok($photoConcept!==null,'collage selected for two photos');
+$used=array_column(array_filter($photoConcept['document']['pages'][0]['layers'],fn($l)=>$l['type']==='image'),'resource');
+$ok(in_array(1,$used,true)&&in_array(2,$used,true),'collage uses both authorized photos');
 @unlink($photo);
 echo "Creative director OK ($n checks; peor puntuación tras revisión: $worst/100)\n";

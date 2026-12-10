@@ -188,7 +188,7 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=1"><script src="admin-console.js?v=1" defer></script></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
 <header class="ac-heading"><div><h1>Superadministración</h1><p>Gestiona la plataforma</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
@@ -248,25 +248,33 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 </section>
 
 <?php endif;?>
-<?php if($tab==='clients'):?><section class="panel" id="tenant_create"><h2>Clientes</h2>
-<details><summary>Nuevo cliente +</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="tenant_create"><label>Nombre<input name="name" required maxlength="150"></label><label>Email de la persona propietaria<input name="email" type="email" required></label><button>Crear</button></form></details>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cliente</th><th>Estado</th><th>Gasto / presupuesto</th><th>Límites y política</th><th></th></tr></thead><tbody>
-<?php foreach ($tenants as $t): ?><tr>
-<td><strong><?= h($t['name']) ?></strong><br><small>#<?= (int)$t['id'] ?> · <?= (int)$t['users'] ?> usuarios · <?= (int)$t['pending'] ?> campañas en espera</small></td>
-<td><?= $t['active'] ? 'Activo' : 'Suspendido'.($t['suspended_reason'] ? ': '.h($t['suspended_reason']) : '') ?>
-<form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="tenant_state"><input type="hidden" name="tenant" value="<?= (int)$t['id'] ?>"><?php if ($t['active']): ?><input name="reason" placeholder="Motivo" maxlength="255"><button class="secondary" name="state" value="suspend">Suspender</button><?php else: ?><button name="state" value="activate">Activar</button><?php endif; ?></form></td>
-<td><?= h(money((int)$t['spent'])) ?> / <?= h(money((int)$t['budget_limit'])) ?></td>
-<td><form method="post" class="admin-grid"><?= $token ?><input type="hidden" name="action" value="tenant_limits"><input type="hidden" name="tenant" value="<?= (int)$t['id'] ?>">
-<label>Presupuesto mes<input name="budget" inputmode="decimal" value="<?= h($micros((int)$t['budget_limit'])) ?>"></label>
-<label>Pagos<select name="policy"><?php foreach ($policyLabel as $k => $l): ?><option value="<?= $k ?>" <?= $t['paid_policy'] === $k ? 'selected' : '' ?>><?= h($l) ?></option><?php endforeach; ?></select></label>
-<label>Auto-aprobar por debajo de<input name="auto_below" inputmode="decimal" value="<?= h($micros((int)$t['auto_below'])) ?>"></label>
-<label>Almacenamiento MB<input name="storage" type="number" min="0" value="<?= (int)$t['storage_limit_mb'] ?>"></label>
-<label>Tareas/mes<input name="tasks" type="number" min="0" value="<?= (int)$t['monthly_task_limit'] ?>"></label><button>Guardar</button></form></td>
-<td><?php if ($t['active']): ?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="enter"><input type="hidden" name="tenant" value="<?= (int)$t['id'] ?>"><button class="secondary" title="Acceso visible y auditado">Entrar como soporte</button></form><?php endif; ?></td>
-</tr><?php endforeach; ?></tbody></table></div>
-<p><small>Los límites de almacenamiento y tareas se guardan aquí; su aplicación en subidas y colas está pendiente (ver informe de auditoría).</small></p>
-</section>
-
+<?php if($tab==='clients'):?>
+<section class="panel ac-clients" id="tenant_create">
+<div class="ac-section-head"><div><h2>Clientes</h2><p>Gestiona sus presupuestos, acceso y límites desde un único lugar.</p></div><span class="ac-client-count"><?=count($tenants)?> clientes</span></div>
+<details class="ac-client-new"><summary>+ Nuevo cliente</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="tenant_create"><label>Nombre<input name="name" required maxlength="150"></label><label>Email de la persona propietaria<input name="email" type="email" required></label><button>Crear</button></form></details>
+<div class="ac-client-list">
+<?php foreach($tenants as $t): $budgetLimit=(int)$t['budget_limit']; $spent=(int)$t['spent']; $pct=$budgetLimit>0?min(100,max(0,(int)round(100*$spent/$budgetLimit))):0; ?>
+<article class="ac-client">
+<header class="ac-client-head"><div class="ac-client-name"><strong><?=h($t['name'])?></strong><span class="ac-state <?=$t['active']?'is-on':''?>"><?=$t['active']?'Activo':'Suspendido'?></span><small>#<?=(int)$t['id']?> · <?=(int)$t['users']?> usuarios · <?=(int)$t['pending']?> campañas en espera</small></div>
+<div class="ac-client-head-actions"><?php if($t['active']):?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="enter"><input type="hidden" name="tenant" value="<?=(int)$t['id']?>"><button class="secondary" title="Acceso visible y auditado">Entrar como soporte</button></form><?php endif;?></div></header>
+<div class="ac-client-finance"><div><small>Gasto del mes</small><strong><?=h(money($spent))?></strong></div><div><small>Presupuesto mensual</small><strong><?=h(money($budgetLimit))?></strong></div><div class="ac-client-progress"><small>Presupuesto consumido</small><meter min="0" max="100" value="<?=$pct?>" aria-label="Presupuesto consumido"><?=$pct?>%</meter><small><?=$budgetLimit>0?$pct.'%':'Sin presupuesto asignado'?></small></div></div>
+<form method="post" class="ac-client-form"><?= $token ?><input type="hidden" name="action" value="tenant_limits"><input type="hidden" name="tenant" value="<?=(int)$t['id']?>">
+<div class="ac-client-fields">
+<fieldset><legend>Presupuesto y pagos</legend><div class="ac-client-grid">
+<label>Presupuesto mes<input name="budget" inputmode="decimal" value="<?=h($micros($budgetLimit))?>"></label>
+<label>Política de pagos<select name="policy"><?php foreach($policyLabel as $k=>$l):?><option value="<?=h($k)?>" <?=$t['paid_policy']===$k?'selected':''?>><?=h($l)?></option><?php endforeach;?></select></label>
+<label>Autoaprobar por debajo de<input name="auto_below" inputmode="decimal" value="<?=h($micros((int)$t['auto_below']))?>"></label>
+</div></fieldset>
+<fieldset><legend>Límites de uso</legend><div class="ac-client-grid">
+<label>Almacenamiento (MB)<input name="storage" type="number" min="0" value="<?=(int)$t['storage_limit_mb']?>"></label>
+<label>Tareas al mes<input name="tasks" type="number" min="0" value="<?=(int)$t['monthly_task_limit']?>"></label>
+</div><small class="ac-client-hint">Valores guardados; aplicación en subidas y colas aún pendiente.</small></fieldset>
+</div><div class="ac-client-save"><small>Las autorizaciones de gasto del proveedor siguen siendo necesarias.</small><button>Guardar cambios</button></div></form>
+<details class="ac-client-access"><summary>Gestionar acceso</summary><?php if(!$t['active']&&!empty($t['suspended_reason'])):?><p><?=h($t['suspended_reason'])?></p><?php endif;?>
+<form method="post" class="plain-form ac-client-state-form"><?= $token ?><input type="hidden" name="action" value="tenant_state"><input type="hidden" name="tenant" value="<?=(int)$t['id']?>"><?php if($t['active']):?><label>Motivo de suspensión<input name="reason" placeholder="Indica el motivo" maxlength="255"></label><button class="secondary" name="state" value="suspend">Suspender cliente</button><?php else:?><button name="state" value="activate">Reactivar cliente</button><?php endif;?></form></details>
+</article><?php endforeach;?>
+<?php if(!$tenants):?><p class="ac-client-hint">Todavía no hay clientes registrados.</p><?php endif;?>
+</div></section>
 <?php endif;?>
 <?php if($tab==='users'):?><section class="panel" id="user_update"><h2>Usuarios</h2>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Usuario</th><th>Cliente</th><th>Rol y estado</th></tr></thead><tbody>

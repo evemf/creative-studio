@@ -22,6 +22,12 @@ if (isset($_GET['campaign'], $_GET['piece'])) {
     if (!$seed) { http_response_code(404); exit('Propuesta no disponible'); }
     $seedBrand = (int)$job['brand_id'];
 }
+$seedPoints=[];
+foreach($seed['slides']??[] as $slide){if(is_array($slide)&&is_string($slide['text']??null)&&trim($slide['text'])!=='')$seedPoints[]=mb_substr(trim($slide['text']),0,140);}
+$seedPoints=array_slice($seedPoints,0,8);
+$seedType=strtolower((string)($seed['type']??''));
+$seedPiece=in_array($seedType,['carousel','carrusel'],true)&&count($seedPoints)>=2?'educational':'post';
+$seedFormat=in_array($seedType,['carousel','carrusel'],true)?'carousel':(in_array($seedType,['story','reel'],true)?'story':'portrait');
 $error = '';
 $notice = '';
 
@@ -89,7 +95,7 @@ $v = (string)filemtime(__FILE__);
 <script src="studio.js?v=24" defer></script><script src="graphic-create.js?v=<?= $v ?>" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="gx">
 <?= auth_banner($db) ?>
-<header class="gx-head"><h1>Estudio gráfico</h1>
+<header class="gx-head"><h1><?= $brief?'Variantes de diseño':'Estudio gráfico' ?></h1>
 <nav class="gx-links"><a href="design.php">Mis diseños</a><a href="image-studio.php">Laboratorio de imagen</a><?php if ($ctx['user']['platform_admin']): ?><a href="image-engines.php">Motores de imagen</a><?php endif; ?></nav>
 <p class="gx-engine <?= $engine ? 'on' : 'off' ?>" role="status"><?= $engine ? 'Motor de imágenes activo.' : 'Motor de imágenes no configurado. Diseño sin generación neuronal.' ?><?php if (!$engine && $ctx['user']['platform_admin']): ?> <a href="image-engines.php">Configurar</a><?php endif; ?></p></header>
 <?php if ($error): ?><p class="gx-alert" role="alert"><?= h($error) ?></p><?php endif; ?>
@@ -100,10 +106,10 @@ $v = (string)filemtime(__FILE__);
 <?php endif; ?>
 
 <?php if ($brief): $b = json_decode($brief['brief'], true); ?>
-<section class="gx-brief-summary"><div><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><h2><?= h($b['headline']) ?></h2></div>
-<form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost">Otras tres propuestas</button></form>
-<a class="gx-btn ghost" href="graphic-create.php">Nuevo encargo</a></section>
-<section class="gx-gallery" aria-label="Propuestas" data-brief="<?= $briefId ?>">
+<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> DISEÑOS</p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><h2><?= h($b['headline']) ?></h2></div>
+<form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost">Generar otros tres diseños</button></form>
+<a class="gx-btn ghost" href="assistant.php?brand=<?=(int)$brief['brand_id']?>">Crear otra idea</a></section>
+<p class="gx-variant-explanation">Estas composiciones comparten el mismo mensaje y formato. Elige la que más te guste, edítala o prepara su publicación.</p><section class="gx-gallery" aria-label="Variantes visuales de la misma idea" data-brief="<?= $briefId ?>">
 <?php foreach ($proposals as $p): $m = json_decode($p['meta'], true); $doc = json_decode($p['document'], true); $q = $m['quality']; ?>
 <article class="gx-card" data-proposal="<?= (int)$p['id'] ?>" data-revision="<?= (int)$p['revision'] ?>">
  <div class="gx-preview"><img src="graphic-preview.php?proposal=<?= (int)$p['id'] ?>&amp;page=0&amp;r=<?= (int)$p['revision'] ?>" alt="Propuesta: <?= h($m['name']) ?>" loading="lazy" width="540" height="<?= (int)(540 * DESIGN_FORMATS[$doc['format']][1] / 1080) ?>">
@@ -115,7 +121,7 @@ $v = (string)filemtime(__FILE__);
  <details><summary>Revisión de diseño</summary><ul><?php foreach ($m['rationale'] as $r): ?><li><?= h($r) ?></li><?php endforeach; ?><?php foreach ($m['autofix'] as $r): ?><li class="fix">Corrección automática: <?= h($r) ?></li><?php endforeach; ?><?php foreach ($q['issues'] as $i): if ($i['level'] === 'info') continue; ?><li class="<?= h($i['level']) ?>"><?= h($i['message']) ?></li><?php endforeach; ?></ul>
  <p class="gx-swatches"><?php foreach (['bg', 'ink', 'accent', 'soft'] as $k): ?><span data-c="<?= h($m['palette'][$k]) ?>" title="<?= h($m['palette'][$k]) ?>"></span><?php endforeach; ?></p></details>
  <form method="post" class="gx-actions"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="proposal" value="<?= (int)$p['id'] ?>">
-  <button class="gx-btn" name="action" value="publish">Crear publicación para Instagram</button>
+  <button class="gx-btn" name="action" value="publish">Elegir diseño y preparar publicación</button>
   <button class="gx-btn ghost" name="action" value="edit">Editar</button>
   <label class="gx-adapt">Adaptar a <select name="format"><?php foreach (CD_FORMATS as $k => $label): if ($k === $b['format']) continue; ?><option value="<?= $k ?>"><?= h($label) ?></option><?php endforeach; ?></select></label>
   <button class="gx-btn ghost" name="action" value="adapt">Adaptar</button>
@@ -128,8 +134,8 @@ $v = (string)filemtime(__FILE__);
 <form method="post" class="gx-form" id="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="create">
 <fieldset><legend>1. Formato y marca</legend>
  <label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
- <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === (strtolower($seed['type']??'')==='carousel'?'carousel':'post') ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
- <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === (in_array(strtolower($seed['type']??''),['story','reel'],true)?'story':'portrait') ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === $seedPiece ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
 </fieldset>
 <fieldset><legend>2. Contenido</legend>
  <label>Titular <small>lo que debe quedar claro en un segundo</small><input name="headline" value="<?= h(mb_substr($seed['title']??'',0,120)) ?>" maxlength="120" required placeholder="Ej. El café que madruga contigo"></label>
@@ -137,14 +143,14 @@ $v = (string)filemtime(__FILE__);
  <div class="gx-row"><label>Antetítulo <small>opcional</small><input name="kicker" maxlength="40" placeholder="Ej. Novedad"></label>
  <label>Llamada a la acción <small>opcional</small><input name="cta" maxlength="40" placeholder="Ej. Reserva mesa"></label>
  <label data-piece="promo product">Oferta o precio<input name="offer" maxlength="16" placeholder="Ej. -30%"></label></div>
- <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"></textarea></label>
+ <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"><?= h(implode("\n",$seedPoints)) ?></textarea></label>
 </fieldset>
 <fieldset><legend>3. Imágenes</legend>
- <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo mis fotos', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === ($seed?'none':'auto') ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo mis fotos', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === 'auto' ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
  <label>¿Qué debe aparecer en la imagen? <small>opcional; si lo dejas vacío se usa el mensaje</small><input name="visual" value="<?= h(mb_substr($seed['visuals']??'',0,500)) ?>" maxlength="500" placeholder="Ej. taza de cerámica con espresso sobre mesa de mármol, luz de mañana"></label>
  <div class="gx-photos" id="gx-photos" aria-label="Fotos de la marca (referencia o uso directo, hasta 4)"><?php foreach ($photos as $ph): ?><label data-brand="<?= (int)$ph['brand_id'] ?>"><input type="checkbox" name="photos[]" value="<?= (int)$ph['id'] ?>" <?= (int)($seed['image_id']??0)===(int)$ph['id']?'checked':'' ?>><img src="resources.php?file=<?= (int)$ph['id'] ?>" alt="<?= h($ph['original_name']) ?>" loading="lazy"></label><?php endforeach; ?><?php if (!$photos): ?><p>Sin fotos todavía: <a href="resources.php">súbelas a la biblioteca de la marca</a>.</p><?php endif; ?></div>
 </fieldset>
-<button class="gx-btn big" type="submit">Crear tres propuestas</button>
+<button class="gx-btn big" type="submit">Crear tres diseños para esta idea</button>
 </form>
 <?php if ($recent): ?><section class="gx-recent"><h2>Encargos recientes</h2><?php foreach ($recent as $r): $rb = json_decode($r['brief'], true); ?><a href="graphic-create.php?brief=<?= (int)$r['id'] ?>"><strong><?= h($rb['headline']) ?></strong><small><?= h($r['name']) ?> · <?= h(CD_PIECES[$rb['piece']]) ?> · <?= h(CD_FORMATS[$rb['format']]) ?></small></a><?php endforeach; ?></section><?php endif; ?>
 <?php endif; ?>

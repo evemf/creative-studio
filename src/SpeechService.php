@@ -44,12 +44,20 @@ function speech_call(array $svc, string $path, mixed $body, bool $json, int $tim
 }
 
 /** Neural narration. Returns WAV bytes and sentence timings (exact subtitle cues). */
-function speech_tts(array $svc, string $text, string $language, float $speed = 1.0, ?callable $http = null): array {
+/** Voices installed in deployment/speech (two per language, commercially usable data). */
+const SPEECH_VOICES = [
+    'ca-ona' => ['ca', 'Ona', 'F'], 'ca-pau' => ['ca', 'Pau', 'M'],
+    'es-dave' => ['es', 'Dave', 'M'], 'es-sharvard-f' => ['es', 'Sara', 'F'],
+    'en-lj' => ['en', 'Linda', 'F'], 'en-joe' => ['en', 'Joe', 'M'],
+];
+
+function speech_tts(array $svc, string $text, string $language, float $speed = 1.0, ?callable $http = null, ?string $voice = null): array {
+    if ($voice !== null && (SPEECH_VOICES[$voice][0] ?? null) !== $language) throw new InvalidArgumentException('Voz no disponible para este idioma');
     $text = trim($text);
     if (!in_array($language, ['ca', 'es', 'en'], true)) throw new InvalidArgumentException('Idioma de locución no disponible');
     if (!preg_match('//u', $text) || $text === '' || mb_strlen($text) > 5000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $text)) throw new InvalidArgumentException('Texto de locución no válido');
     if ($speed < 0.7 || $speed > 1.4) throw new InvalidArgumentException('Velocidad no válida');
-    $d = speech_call($svc, '/tts', ['text' => $text, 'language' => $language, 'speed' => $speed], true, 120, $http);
+    $d = speech_call($svc, '/tts', ['text' => $text, 'language' => $language, 'speed' => $speed] + ($voice !== null ? ['voice' => $voice] : []), true, 120, $http);
     $wav = is_string($d['audio_b64'] ?? null) ? base64_decode($d['audio_b64'], true) : false;
     if (!is_string($wav) || !str_starts_with($wav, 'RIFF') || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('El servicio de voz no devolvió un WAV');
     $segments = [];

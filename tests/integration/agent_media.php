@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+// Real disposable DB: brand evidence and asynchronous deliverable routing. No inference or paid calls.
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/AgentRuntime.php';
+require_once TEST_ROOT.'/src/DirectProduction.php';
+$db=test_db_fresh();
+$A=test_tenant($db,'Agencia A');$B=test_tenant($db,'Agencia B');
+$db->prepare('INSERT INTO users(tenant_id,email,password) VALUES(?,?,?)')->execute([$A,'media-a@test','x']);$user=(int)$db->lastInsertId();
+$brand=function(int $tenant,string $name)use($db):int{
+    $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,$name,'Manual visual de marca']);return (int)$db->lastInsertId();
+};
+$a=$brand($A,'Marca A');$a2=$brand($A,'Otra marca A');$b=$brand($B,'Marca B');
+knowledge_add($db,$A,$a,null,'manual','Ramen aprobado','Ramen artesanal: cocción de doce horas. Paleta azul.');
+knowledge_add($db,$A,$a2,null,'manual','Ramen privado','Ramen: codigo INTRAMARCA secreto.');
+knowledge_add($db,$B,$b,null,'manual','Ramen privado','Ramen: codigo INTERCLIENTE secreto.');
+$ctx=production_brand_context($db,$A,$a,'ramen');
+check($ctx['brand']['name']==='Marca A' && str_contains($ctx['documents'],'doce horas'),'direct planning receives brand evidence');
+check(!str_contains($ctx['documents'],'INTRAMARCA')&&!str_contains($ctx['documents'],'INTERCLIENTE'),'planning excludes other brands and tenants');
+expect(InvalidArgumentException::class,fn()=>production_brand_context($db,$A,$b,'ramen'),'cross-tenant brand rejected');
+$db->exec("UPDATE ai_models SET enabled=1 WHERE provider='ollama' AND model='qwen3.5:4b'");
+$model=(int)$db->query("SELECT id FROM ai_models WHERE provider='ollama' AND model='qwen3.5:4b'")->fetchColumn();
+$agent=agent_from_template($db,$A,$user,'multimedia_producer',$model);
+$v=agent_get($db,$A,$agent)['version'];
+foreach(['create_video','create_audio','create_podcast','podcast_status','create_presentation','presentation_status'] as $tool)check(in_array($tool,$v['tools'],true),'multimedia tool '.$tool);
+foreach(['create_video','create_audio','create_podcast','create_presentation'] as $tool)check(in_array($tool,$v['permissions']['approval_tools'],true),'approval '.$tool);
+$runId=agent_run_create($db,$A,$agent,$user,'Preparar materiales',$a);
+$run=agent_run_row($db,$runId);
+$c=['db'=>$db,'config'=>['generation_free_only'=>true],'tenant'=>$A,'brand'=>$a,'user'=>$user,'run'=>$runId];
+$pi=['topic'=>'Ramen artesanal','language'=>'ca','minutes'=>2];
+$p=agent_tool_create_podcast($c,$pi)['result']['podcast_id'];
+check(agent_tool_create_podcast($c,$pi)['result']['podcast_id']===$p,'identical podcast request is idempotent');
+check(agent_tool_create_podcast($c,array_replace($pi,['language'=>'es']))['result']['podcast_id']!==$p,'different language creates distinct podcast');
+$d=agent_tool_create_presentation($c,['topic'=>'Ramen artesanal','language'=>'ca','slides'=>5])['result']['presentation_id'];
+expect(InvalidArgumentException::class,fn()=>agent_tool_podcast_status($c,['podcast_id'=>$p]),'not recorded in run yet');
+agent_step($db,$run,'tool_result','create_podcast',$pi,['result'=>['podcast_id'=>$p]]);
+agent_step($db,$run,'tool_result','create_presentation',[],['result'=>['presentation_id'=>$d]]);
+check(agent_tool_podcast_status($c,['podcast_id'=>$p])['result']['status']==='queued','podcast queue status');
+check(agent_tool_presentation_status($c,['presentation_id'=>$d])['result']['pdf']===null,'no phantom PDF while queued');
+expect(InvalidArgumentException::class,fn()=>agent_tool_podcast_status(array_replace($c,['brand'=>$a2]),['podcast_id'=>$p]),'same tenant different brand rejected');
+expect(InvalidArgumentException::class,fn()=>agent_tool_presentation_status(array_replace($c,['tenant'=>$B,'brand'=>$b]),['presentation_id'=>$d]),'other tenant rejected');
+$other=agent_run_create($db,$A,$agent,$user,'Otro encargo',$a);
+expect(InvalidArgumentException::class,fn()=>agent_tool_podcast_status(array_replace($c,['run'=>$other]),['podcast_id'=>$p]),'other run cannot read podcast');
+expect(RuntimeException::class,fn()=>agent_tool_create_video($c,['prompt'=>'A bowl of ramen on a wooden table','preset'=>'draft']),'paid video blocked before submit');
+expect(RuntimeException::class,fn()=>agent_tool_create_audio($c,['engine'=>'music','prompt'=>'Quiet jazz','seconds'=>10]),'paid audio blocked before submit');
+echo 'Agent media integration OK ('.test_checks()." checks; no paid or remote inference)\n";

@@ -1,5 +1,11 @@
-runpod>=1.7
-kokoro>=0.9.4
-chatterbox-tts>=0.1.4
-soundfile
-numpy
+# Stable versions, compatible with Python 3.10 and CUDA 12.4 / torch 2.6.
+# PyTorch CUDA wheels are installed separately by the Dockerfile.
+runpod==1.7.13
+kokoro==0.9.4
+misaki[en]==0.9.4
+chatterbox-tts==0.1.6
+numpy==1.25.2
+torch==2.6.0
+torchaudio==2.6.0
+setuptools==80.9.0
+soundfile==0.13.1
