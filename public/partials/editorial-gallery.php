@@ -14,7 +14,7 @@ $galleryLink=static fn(array $extra=[])=>$galleryRoute.'?'.http_build_query(arra
 $gallery=[];$galleryError=false;
 $galleryTemplates=($_GET['templates']??'')==='1';
 try{
- $s=$db->prepare("SELECT p.id,p.brief_id,p.revision,JSON_LENGTH(p.document,'$.pages') page_count,JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') pending_slot,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.name')) design_name,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.score')) quality_score,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.errors')) quality_errors,p.updated_at,p.publication_id,JSON_SEARCH(p.document,'one','resource:%',NULL,'$.pages[*].layers[*].name') media_layer,pub.platform pub_platform,d.brand_id,d.brief,b.name brand_name,pub.status pub_status FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id JOIN brands b ON b.id=d.brand_id AND b.tenant_id=d.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND (?=0 OR d.brand_id=?) AND (p.publication_id IS NULL OR pub.status='draft') ORDER BY p.updated_at DESC,p.id DESC");
+ $s=$db->prepare("SELECT p.id,p.brief_id,p.revision,JSON_LENGTH(p.document,'$.pages') page_count,JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') pending_slot,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.name')) design_name,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.score')) quality_score,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.errors')) quality_errors,p.updated_at,p.publication_id,JSON_SEARCH(p.document,'one','image:%',NULL,'$.pages[*].layers[*].name') media_layer,pub.platform pub_platform,d.brand_id,d.brief,b.name brand_name,pub.status pub_status FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id JOIN brands b ON b.id=d.brand_id AND b.tenant_id=d.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND (?=0 OR d.brand_id=?) AND (p.publication_id IS NULL OR pub.status='draft') ORDER BY p.updated_at DESC,p.id DESC");
  $s->execute([$tenant,$galleryBrand,$galleryBrand]);
  foreach($s->fetchAll() as $r){
   $brief=json_decode($r['brief'],true)?:[];
@@ -25,15 +25,15 @@ try{
  $s=$db->prepare("SELECT i.id,i.order_id,i.kind,i.spec,i.status,i.updated_at,i.publication_id,i.brand_id,r.id resource_id,r.mime,b.name brand_name,p.status pub_status,p.platform pub_platform FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id LEFT JOIN publications p ON p.id=i.publication_id AND p.tenant_id=i.tenant_id AND p.brand_id=i.brand_id WHERE i.tenant_id=? AND (?=0 OR i.brand_id=?) AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','image/png','video/mp4') AND (i.publication_id IS NULL OR p.status='draft') ORDER BY i.updated_at DESC,i.id DESC");
  $s->execute([$tenant,$galleryBrand,$galleryBrand]);
  foreach($s->fetchAll() as $r){$spec=json_decode($r['spec'],true)?:[];$kind=in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post');$gallery[]=['source'=>'item','platform'=>$r['pub_platform']??$spec['platform']??'instagram','id'=>(int)$r['id'],'kind'=>$kind,'title'=>(string)($spec['title']??$spec['subject']??'Contenido generado'),'caption'=>(string)($spec['subject']??''),'brand'=>$r['brand_name'],'brand_id'=>(int)$r['brand_id'],'updated'=>$r['updated_at'],'preview'=>'resources.php?file='.(int)$r['resource_id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>(int)$r['publication_id'],'edit'=>'assistant.php?order='.(int)$r['order_id'].'#order','status'=>$r['status']==='review'?'Para revisar':'Aprobado'];}
- $gallery=assistant_gallery_ideas($gallery,'all',PHP_INT_MAX);
+ // Group designs after filtering so a template cannot hide an image-backed variant.
 }catch(PDOException $e){error_log('Assistant gallery unavailable');$galleryError=true;}
 
 // Initial ideas are available even if no brand exists; never schedule them as finished content.
 try{$shared=shared_proposal_entries($db);}catch(PDOException $e){$shared=[];}
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']==='item'||!empty($e['has_media'])));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&empty($e['has_media'])));
-$actual=array_merge($shared,$actual);
-$gallery=$galleryTemplates?array_merge($actual,$templates,starter_entries()):$actual;
+$actual=array_merge($shared,assistant_gallery_ideas($actual,'all',PHP_INT_MAX));
+$gallery=$galleryTemplates?array_merge($actual,assistant_gallery_ideas($templates,'all',PHP_INT_MAX),starter_entries()):$actual;
 if($galleryBrand)$gallery=array_values(array_filter($gallery,static fn($e)=>$e['brand_id']===0||$e['brand_id']===$galleryBrand));
 if($galleryPlatform!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['platform']??'instagram')===$galleryPlatform));
 $galleryLabels=['all'=>'Todas','post'=>'Posts','reel'=>'Reels','story'=>'Stories','carousel'=>'Carruseles'];
