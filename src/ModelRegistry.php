@@ -72,6 +72,12 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
     if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_SPEECH_URL)'];
+    require_once __DIR__.'/CatalanVoiceAccess.php';
+    $zip = catalan_voice_service();
+    if ($zip) {
+        [$st, $body] = $get($zip['url'].'/health', ['Authorization: Bearer '.$zip['token']]);
+        $out['zipvoice'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
+    } else $out['zipvoice'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_ZIPVOICE_URL / STUDIO_ZIPVOICE_TOKEN)'];
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
         [$st, $body] = $get($ollama.'/api/tags');
