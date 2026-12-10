@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/ModelRegistry.php';
+require_once __DIR__.'/../src/ImageEngine.php';
+session_boot();
+$db = db();
+auth_require_platform_admin($db);
+$ctx = auth_context($db);
+header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
+$_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+$csrf = $_SESSION['csrf'];
+$config = studio_config();
+$flash = ''; $error = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
+    @set_time_limit(600);
+    try {
+        if (($_POST['action'] ?? '') === 'check_updates') {
+            $r = model_check_updates($db);
+            $flash = count(array_filter($r, fn($x) => !empty($x['update']))).' modelo(s) con revisión nueva; '.count(array_filter($r, fn($x) => isset($x['error']))).' sin respuesta.';
+            audit($db, (int)$ctx['user']['id'], null, 'models.check_updates', 'registry', []);
+        } elseif (($_POST['action'] ?? '') === 'evaluate_speech') {
+            $r = model_evaluate_speech($db, $config, (int)$ctx['user']['id']);
+            $flash = 'Evaluación real de voz registrada: '.implode(' · ', array_map(fn($l, $x) => "$l ".round($x['recall'] * 100).' %', array_keys($r), $r)).'.';
+            audit($db, (int)$ctx['user']['id'], null, 'models.evaluate', 'speech', $r);
+        } else throw new InvalidArgumentException('Acción no válida');
+    } catch (InvalidArgumentException | RuntimeException $e) { $error = $e->getMessage(); }
+}
+$health = model_runtime_health($db, $config);
+$checks = [];
+foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
+$evals = model_latest_evaluations($db);
+$tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'vision' => 'Visión'];
+$status = ['integrated' => 'Integrado', 'candidate' => 'Candidato', 'review' => 'Revisión legal', 'rejected' => 'Descartado'];
+$groups = [];
+foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de modelos · Eveliax Studio</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script></head>
+<body><main class="campaign-workspace models-center"><?=auth_banner($db)?>
+<header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Nada de esta página genera gasto.</p></div>
+<div class="models-actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="check_updates" class="secondary">Comprobar actualizaciones</button></form>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form></div></header>
+<?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
+<?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
+<section class="card"><h2>Servicios que ejecutan los modelos</h2><ul class="models-health">
+<?php foreach ($health as $k => $hh): ?><li class="<?=$hh['ok'] ? 'ok' : 'down'?>"><strong><?=h($k)?></strong><span><?=h($hh['detail'])?></span></li><?php endforeach ?></ul></section>
+<?php foreach ($tasks as $task => $label): if (empty($groups[$task])) continue; ?>
+<section class="card"><h2><?=h($label)?></h2><div class="table-scroll"><table class="models-table"><thead><tr><th>Modelo</th><th>Estado</th><th>Licencia de pesos</th><th>Dónde se ejecuta</th><th>Versión</th><th>Evaluación</th></tr></thead><tbody>
+<?php foreach ($groups[$task] as $k => $m): $c = $checks[$k] ?? null; ?>
+<tr class="st-<?=h($m['status'])?>"><td><strong><?=h($m['label'])?></strong><?php if ($m['repo']): ?><br><a href="https://huggingface.co/<?=h($m['repo'])?>" rel="noopener noreferrer" target="_blank"><?=h($m['repo'])?></a><?php endif ?><br><small><?=h($m['notes'])?></small></td>
+<td><span class="pill"><?=h($status[$m['status']])?></span></td><td><?=h($m['weights'])?></td><td><?=h($m['runtime'])?></td>
+<td><code><?=h((string)$m['revision'])?></code><?php if ($c): ?><br><small><?= $c['error'] ? 'sin respuesta' : ($c['update_available'] ? 'nueva: <code>'.h(substr((string)$c['latest_revision'], 0, 12)).'</code>' : 'al día') ?> · <?=h(substr($c['checked_at'], 0, 10))?></small><?php endif ?></td>
+<td><?php foreach ($evals[$k] ?? [] as $e): ?><div class="<?=$e['passed'] ? 'ok' : 'down'?>"><?=h($e['task'])?> · <?=h($e['metric'])?>: <?=h(rtrim(rtrim($e['value'], '0'), '.'))?> <?=h($e['unit'])?> <small><?=h(substr($e['created_at'], 0, 10))?></small></div><?php endforeach; if (empty($evals[$k])): ?><small>Sin evaluación real</small><?php endif ?></td></tr>
+<?php endforeach ?></tbody></table></div></section>
+<?php endforeach ?>
+</main></body></html>

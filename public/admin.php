@@ -181,7 +181,7 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
-<header class="workspace-heading"><div><h1>Superadministración</h1></div><div><a class="button secondary" href="control.php">Centro de control</a> <a class="button secondary" href="billing.php">Planes y facturación</a> <a class="button secondary" href="infrastructure.php">Infraestructura y rentabilidad</a> <a class="button secondary" href="spend.php">Autorizaciones de gasto</a> <a class="button secondary" href="consumo.php">Mi consumo</a></div></header>
+<header class="workspace-heading"><div><h1>Superadministración</h1></div><div><a class="button secondary" href="control.php">Centro de control</a> <a class="button secondary" href="billing.php">Planes y facturación</a> <a class="button secondary" href="infrastructure.php">Infraestructura y rentabilidad</a> <a class="button secondary" href="spend.php">Autorizaciones de gasto</a> <a class="button secondary" href="models.php">Centro de modelos</a> <a class="button secondary" href="consumo.php">Mi consumo</a></div></header>
 <?php if ($secretOnce): ?><p class="notice" role="alert"><?= h($secretOnce) ?></p><?php endif; ?>
 <?php if ($flash): ?><p class="notice" role="status"><?= h($flash) ?></p><?php endif; ?>
 

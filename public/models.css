@@ -1,0 +1,11 @@
+.models-center .models-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.models-health{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:8px}
+.models-health li{border:1px solid #e6e2d8;border-radius:12px;padding:10px 12px;display:grid;gap:4px;border-left-width:5px}
+.models-health li.ok{border-left-color:#2f6b3a}.models-health li.down{border-left-color:#a3341c}
+.models-health span{color:#5c564b;font-size:.9rem;overflow-wrap:anywhere}
+.models-table td{vertical-align:top}.models-table small{color:#6b6458}
+.models-table .pill{white-space:nowrap}
+.models-table tr.st-integrated .pill{background:#e7f1e3;color:#24502c}.models-table tr.st-candidate .pill{background:#eef0f7;color:#2c3a66}
+.models-table tr.st-review .pill{background:#fff2d6;color:#6b4a07}.models-table tr.st-rejected .pill{background:#fbe9e7;color:#7a1f12}
+.models-table tr.st-rejected td{color:#6b6458}
+.models-table .ok{color:#24502c}.models-table .down{color:#8a2d18}
