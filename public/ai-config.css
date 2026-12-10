@@ -34,3 +34,6 @@
 .ai-tool{display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #f0ede6;padding:4px 0}
 .ai-config fieldset{border:1px solid #e6e2d8;border-radius:12px;padding:10px;display:flex;gap:10px;flex-wrap:wrap}
 .ai-config .pill.status-done{background:#e7f1e3;color:#24502c}.ai-config .pill.status-waiting_approval{background:#fff2d6;color:#6b4a07}.ai-config .pill.status-failed,.ai-config .pill.status-blocked{background:#fbe9e7;color:#7a1f12}
+.podcast-script{display:grid;gap:8px;margin-top:12px}.podcast-turn{display:grid;grid-template-columns:110px 1fr 48px;gap:8px;align-items:start}.podcast-turn small{color:#6b6458;padding-top:8px}
+.ai-config audio{width:100%;max-width:640px;margin:8px 0}
+@media(max-width:640px){.podcast-turn{grid-template-columns:1fr}}

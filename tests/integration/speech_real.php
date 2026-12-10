@@ -10,6 +10,7 @@ require __DIR__.'/bootstrap.php';
 require_once TEST_ROOT.'/src/LocalNarration.php';
 require_once TEST_ROOT.'/src/MediaTools.php';
 require_once TEST_ROOT.'/src/WhiteboardVideo.php';
+require_once TEST_ROOT.'/src/Podcast.php';
 $url = rtrim((string)getenv('STUDIO_TEST_SPEECH_URL'), '/');
 $token = (string)getenv('STUDIO_TEST_SPEECH_TOKEN');
 if ($url === '' || strlen($token) < 32) { echo "BLOCKED: servicio de voz no disponible: configura STUDIO_TEST_SPEECH_URL y STUDIO_TEST_SPEECH_TOKEN\n"; exit(77); }
@@ -48,5 +49,17 @@ check($r['engine'] === 'piper' && $p['video']['width'] === 1080 && $p['audio']['
 $heard = mb_strtolower(implode(' ', array_column(speech_transcribe($svc, "$tmp/wb.mp4", 'ca')['segments'], 'text')));
 check(str_contains($heard, 'farina') || str_contains($heard, 'massa'), 'narration of the rendered video is intelligible: '.$heard);
 echo "Pizarra: {$r['duration']} s, {$r['cues']} subtítulos, transcripción: $heard\n";
+// Two-host podcast with the real voices of each language.
+foreach (['ca' => ['Benvinguts a Sakura. Avui parlem del caldo.', 'Quantes hores bull el caldo?', 'Bull dotze hores amb ossos de porc.', 'Gràcies per escoltar-nos.'],
+    'es' => ['Bienvenidos a Sakura. Hoy hablamos del caldo.', '¿Cuántas horas hierve?', 'Doce horas con huesos de cerdo.', 'Gracias por escucharnos.'],
+    'en' => ['Welcome to Sakura. Today we talk about our broth.', 'How long does it simmer?', 'Twelve hours with pork bones.', 'Thanks for listening.']] as $lang => $lines) {
+    $script = ['title' => 'Caldo', 'turns' => array_map(fn($i, $t) => ['speaker' => $i % 2 ? 'B' : 'A', 'text' => $t], array_keys($lines), $lines)];
+    [$mp3, $tr, $secs] = podcast_render_audio(['speech_url' => $url, 'speech_token' => $token], $script, $lang, PODCAST_DEFAULT_VOICES[$lang]);
+    $heard = mb_strtolower(implode(' ', array_column(speech_transcribe($svc, $mp3, $lang)['segments'], 'text')));
+    @unlink($mp3);
+    check($secs > 4 && count($tr) === 4 && $tr[1]['voice'] !== $tr[0]['voice'], "$lang podcast with two real voices ($secs s)");
+    check((bool)preg_match('/sakura|caldo|broth|dotze|doce|twelve/u', $heard), "$lang podcast intelligible: $heard");
+    echo "Pódcast $lang: ".round($secs, 1)." s · $heard\n";
+}
 exec('rm -rf '.escapeshellarg($tmp));
 echo 'Speech real engines OK ('.test_checks()." checks; Piper y faster-whisper reales en CPU)\n";

@@ -45,6 +45,9 @@ function agent_tools(): array {
         'delegate' => ['label' => 'Delegar en otro agente', 'risk' => 'read',
             'description' => 'Encarga una subtarea a otro agente especializado de la empresa (por su identificador) y recibe su entrega. Pásale en context los datos que necesita.',
             'input' => ['agent_key' => ['string', true, 60], 'task' => ['string', true, 3000], 'context' => ['string', false, 6000]], 'handler' => 'agent_tool_delegate_unreachable'],
+        'create_podcast' => ['label' => 'Crear un pódcast', 'risk' => 'write',
+            'description' => 'Encarga un pódcast a dos voces basado en el conocimiento de la marca (citado). Devuelve su identificador; se graba en segundo plano.',
+            'input' => ['topic' => ['string', true, 600], 'language' => ['enum', true, ['ca', 'es', 'en']], 'minutes' => ['int', false, 15]], 'handler' => 'agent_tool_create_podcast'],
         'draft_publication' => ['label' => 'Crear un borrador de publicación', 'risk' => 'write',
             'description' => 'Crea un borrador (nunca publica) con texto y opcionalmente un recurso de imagen o vídeo de la marca para revisión humana.',
             'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']], 'resource' => ['int',false,null]],
@@ -190,3 +193,9 @@ function agent_tool_draft_publication(array $ctx, array $in): array {
 
 /** delegate is executed by the runtime (it needs the engine and the run lifecycle), never directly. */
 function agent_tool_delegate_unreachable(array $ctx, array $in): array { throw new RuntimeException('La delegación la gestiona el motor de agentes'); }
+
+function agent_tool_create_podcast(array $ctx, array $in): array {
+    require_once __DIR__.'/Podcast.php';
+    $id = podcast_create($ctx['db'], $ctx['tenant'], $ctx['brand'], (int)$ctx['user'], $in['topic'], $in['language'], (int)($in['minutes'] ?? 3), null, true, 'agent_run:'.$ctx['run'].':'.sha1($in['topic']));
+    return ['result' => ['podcast_id' => $id, 'status' => 'queued', 'note' => 'El guion y la grabación se completan en segundo plano.']];
+}
