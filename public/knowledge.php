@@ -54,8 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = 'Fuente eliminada con todos sus fragmentos.';
                 break;
             case 'index':
-                $n = knowledge_index_tick($db, $config, 5, $embedder, $tenant);
-                $flash = $embedder ? "$n fuente(s) indexadas con embeddings." : 'Servicio de embeddings no disponible: las fuentes siguen disponibles por palabras clave.';
+                $n = knowledge_index_tick($db, $config, 5, $embedder, $tenant, 15.0);
+                $flash = $embedder ? "$n fuente(s) indexadas con embeddings (máximo 15 s por petición; el resto continúa en segundo plano)." : 'Servicio de embeddings no disponible: las fuentes siguen disponibles por palabras clave.';
                 break;
             case 'reindex':
                 if (!$isAdmin) throw new InvalidArgumentException('Solo administración');
