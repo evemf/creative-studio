@@ -13,4 +13,5 @@ foreach([['next_date'=>'2026-02-30'],['platforms'=>['unknown']],['brief'=>"\xff"
  try{ContentSeries::fields(array_replace($valid,$bad));}catch(InvalidArgumentException $e){continue;}
  throw new RuntimeException('Invalid series accepted');
 }
+if(array_map([ContentSeries::class,'retryDelay'],[1,2,3,4,5,6,7,32])!==[60,120,240,480,960,1920,3600,3600])throw new RuntimeException('Retry delay not bounded');
 echo "Content series regression OK\n";

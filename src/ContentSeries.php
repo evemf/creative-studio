@@ -32,9 +32,13 @@ final class ContentSeries {
   $angles=['concepto fundamental','ejemplo práctico','error frecuente','pregunta y respuesta','demostración','comparación','ejercicio guiado','caso hipotético identificado','lista de comprobación','resumen aplicado'];
   return $s['brief']."\nSerie: ".$s['title'].". Idioma: ".$s['language'].". Estilo: ".$s['style'].". Redes: ".$s['platforms'].". Produce UNA sola pieza independiente para revisión, número ".$slot['position']." de ".self::FREQUENCIES[$s['frequency']]."; fecha editorial ".$slot['date'].". Enfoque: ".$angles[($slot['position']-1)%count($angles)].". Variante temática ".(1+intdiv($slot['position']-1,count($angles)))."; evita repetir ejemplos, titulares y llamadas a la acción de otras piezas. Guion, diseño y recursos propios de esta pieza. Si el estilo es motion, cada escena debe contener una explicación autónoma en on_screen_text (máximo 160 caracteres, palabras de máximo 18 caracteres), comprensible sin audio. No inventes fuentes ni resultados. No publiques automáticamente.";
  }
+ /** Bounded retry delay, persisted in the database, independent of worker restarts. */
+ public static function retryDelay(int $failures): int {
+  return min(3600,60*(2**max(0,min(6,$failures-1))));
+ }
  public static function update(PDO $db,int $tenant,int $id,array $in): void {
   $fields=self::fields($in);
-  $q=$db->prepare('UPDATE content_series SET title=?,brief=?,language=?,style=?,platforms=?,frequency=?,next_date=?,last_error=NULL WHERE id=? AND tenant_id=?');
+  $q=$db->prepare('UPDATE content_series SET title=?,brief=?,language=?,style=?,platforms=?,frequency=?,next_date=?,last_error=NULL,retry_after=NULL,retry_count=0,schedule_revision=schedule_revision+1 WHERE id=? AND tenant_id=?');
   $q->execute([...$fields,$id,$tenant]);
  }
  public static function create(PDO $db,int $tenant,int $brand,array $in): int {
@@ -43,16 +47,32 @@ final class ContentSeries {
   $q->execute([...$fields,$brand,$tenant]); if($q->rowCount()!==1)throw new InvalidArgumentException('Marca no disponible.'); return (int)$db->lastInsertId();
  }
  public static function enqueue(PDO $db,array $config,int $id,string $today): ?int {
+  $snapshot=null;
   $db->beginTransaction();
   try {
-   $q=$db->prepare('SELECT s.* FROM content_series s JOIN tenants t ON t.id=s.tenant_id AND t.active=1 JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.id=? AND s.active=1 AND s.next_date<=? FOR UPDATE');$q->execute([$id,$today]);$s=$q->fetch();
+   $q=$db->prepare('SELECT s.* FROM content_series s JOIN tenants t ON t.id=s.tenant_id AND t.active=1 JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.id=? AND s.active=1 AND s.next_date<=? AND (s.retry_after IS NULL OR s.retry_after<=UTC_TIMESTAMP()) FOR UPDATE');$q->execute([$id,$today]);$s=$q->fetch();
    if(!$s){$db->commit();return null;}
+   $snapshot=$s;
+   // Do not admit another weekly batch while this series has unfinished production.
+   // Review-ready drafts do not block the next week. No existing jobs are deleted.
+   $pending=$db->prepare("SELECT 1 FROM content_series_pieces p JOIN jobs j ON j.id=p.job_id AND j.tenant_id=? WHERE p.series_id=? AND j.status IN ('queued','authorization') LIMIT 1");
+   $pending->execute([$s['tenant_id'],$id]);$busy=(bool)$pending->fetchColumn();
+   if(!$busy){
+    // Compatibility with old batches that stored a single job.
+    $pending=$db->prepare("SELECT 1 FROM content_series_batches b JOIN jobs j ON j.id=b.job_id AND j.tenant_id=? WHERE b.series_id=? AND j.status IN ('queued','authorization') LIMIT 1");
+    $pending->execute([$s['tenant_id'],$id]);$busy=(bool)$pending->fetchColumn();
+   }
+   if($busy){
+    $db->prepare("UPDATE content_series SET retry_after=DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE),last_error=?,schedule_revision=schedule_revision+1 WHERE id=?")
+       ->execute(['La tanda anterior sigue en producción o pendiente de autorización. Se conserva la próxima tanda sin duplicarla.',$id]);
+    $db->commit();return null;
+   }
    // Skip missed weeks rather than flooding the queue after downtime.
    $s['next_date']=max($s['next_date'],$today);
    $existing=$db->prepare('SELECT job_id FROM content_series_batches WHERE series_id=? AND batch_date=?');$existing->execute([$id,$s['next_date']]);
    if($existing->fetchColumn()){
     $next=(new DateTimeImmutable($s['next_date'],new DateTimeZone('Europe/Madrid')))->modify('+7 days')->format('Y-m-d');
-    $db->prepare('UPDATE content_series SET next_date=?,last_error=NULL WHERE id=?')->execute([$next,$id]);
+    $db->prepare('UPDATE content_series SET next_date=?,last_error=NULL,retry_count=0,retry_after=NULL,schedule_revision=schedule_revision+1 WHERE id=?')->execute([$next,$id]);
     $db->commit();return null;
    }
    $q=$db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) VALUES(?,?,?,'{}')");
@@ -65,12 +85,25 @@ final class ContentSeries {
    }
    $db->prepare('INSERT INTO content_series_batches(series_id,batch_date,job_id) VALUES(?,?,?)')->execute([$id,$s['next_date'],$job]);
    $next=(new DateTimeImmutable($s['next_date']))->modify('+7 days')->format('Y-m-d');
-   $db->prepare('UPDATE content_series SET next_date=?,last_error=NULL WHERE id=?')->execute([$next,$id]);$db->commit();return $job;
-  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+   $db->prepare('UPDATE content_series SET next_date=?,last_error=NULL,retry_count=0,retry_after=NULL,schedule_revision=schedule_revision+1 WHERE id=?')->execute([$next,$id]);$db->commit();return $job;
+  }catch(Throwable $e){
+   if($db->inTransaction())$db->rollBack();
+   if($snapshot){
+    // A concurrent success, edit, pause or deferred batch invalidates this snapshot.
+    $attempt=min(32,(int)$snapshot['retry_count']+1);
+    $delay=$e instanceof EntitlementExceeded?3600:self::retryDelay($attempt);
+    $reason=$e instanceof EntitlementExceeded?'Límite del plan alcanzado. Se reintentará sin crear piezas duplicadas.':'No se pudo preparar la tanda. Se reintentará automáticamente.';
+    try{
+     $db->prepare("UPDATE content_series SET retry_count=?,retry_after=DATE_ADD(UTC_TIMESTAMP(), INTERVAL ".$delay." SECOND),last_error=?,schedule_revision=schedule_revision+1 WHERE id=? AND tenant_id=? AND active=1 AND schedule_revision=?")
+      ->execute([$attempt,$reason,$id,$snapshot['tenant_id'],$snapshot['schedule_revision']]);
+    }catch(Throwable $saveError){error_log('content series retry: '.$saveError->getMessage());}
+   }
+   throw $e;
+  }
  }
  public static function tick(PDO $db,array $config): void {
   $today=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('Y-m-d');
-  $q=$db->prepare('SELECT s.id FROM content_series s JOIN tenants t ON t.id=s.tenant_id AND t.active=1 WHERE s.active=1 AND s.next_date<=? ORDER BY s.next_date,s.id LIMIT 20');$q->execute([$today]);
-  foreach($q->fetchAll(PDO::FETCH_COLUMN) as $id){try{self::enqueue($db,$config,(int)$id,$today);}catch(Throwable $e){$db->prepare('UPDATE content_series SET last_error=? WHERE id=?')->execute([$e instanceof EntitlementExceeded?'Límite del plan alcanzado':'No se pudo preparar la campaña; se reintentará',(int)$id]);error_log('content series: '.$e->getMessage());}}
+  $q=$db->prepare('SELECT s.id FROM content_series s JOIN tenants t ON t.id=s.tenant_id AND t.active=1 WHERE s.active=1 AND s.next_date<=? AND (s.retry_after IS NULL OR s.retry_after<=UTC_TIMESTAMP()) ORDER BY s.next_date,s.id LIMIT 20');$q->execute([$today]);
+  foreach($q->fetchAll(PDO::FETCH_COLUMN) as $id){try{self::enqueue($db,$config,(int)$id,$today);}catch(Throwable $e){error_log('content series: '.$e->getMessage());}}
  }
 }
