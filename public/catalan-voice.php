@@ -1,13 +1,14 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/CatalanVoiceAccess.php';
 require_once __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/SpeechService.php';
 session_boot();
 $db=db();$ctx=auth_context($db);
 if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];$role=$ctx['user']['platform_admin']?4:(ROLES[$ctx['user']['role']]??0);
-if($role<ROLES['admin']){http_response_code(403);exit;}
+if(!catalan_voice_can_manage($db,$ctx)){http_response_code(403);exit('Estudi privat de la titular de la veu.');}
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 $q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 $brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));
@@ -60,7 +61,7 @@ if(isset($_GET['resource'])){$q=$db->prepare("SELECT id,original_name FROM brand
 $t=fn()=>'<input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="brand" value="'.$brand.'">';
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css"><script src="studio.js" defer></script><script src="catalan-voice.js" defer></script></head><body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, corpus i clonació neuronal de referència.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
-<form method="get" class="plain-form"><label>Marca (una sola persona per marca)<select name="brand"><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label><button>Obre</button></form>
+<form method="get" class="plain-form"><label>Marca pròpia (una sola persona per marca)<select name="brand"><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label><button>Obre</button></form>
 <?php if($flash):?><p role="alert"><?=h($flash)?></p><?php endif;if(isset($_GET['saved'])):?><p role="status">Mostra desada.</p><?php endif;?>
 <?php if($brand):?><div class="ca-studio-grid"><section class="panel"><h2>1. Estudi d’enregistrament</h2><p><?=count($done)?> / <?=count(CATALAN_PROMPTS)?> frases enregistrades</p><progress value="<?=count($done)?>" max="<?=count(CATALAN_PROMPTS)?>"></progress>
 <form method="post" enctype="multipart/form-data" id="ca-record"><?=$t()?><input type="hidden" name="action" value="save">
@@ -75,7 +76,7 @@ $t=fn()=>'<input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hid
 <label class="check"><input type="checkbox" name="consent" required> És la meva veu o disposo d’autorització expressa. Accepto l’ús privat per a síntesi.</label>
 <input type="file" name="sample" id="ca-upload" hidden><button id="ca-save" disabled>Desa la presa revisada</button></form></section>
 <section class="panel"><h2>2. Prova la meva veu</h2><p>ZipVoice-CA · Apache 2.0 · clonació per referència, no reentrenament dels pesos.</p><p><?= $configured?'Servei configurat; la síntesi encara s’ha de validar.':'Servei privat pendent de desplegar.'?></p>
-<form method="post"><?=$t()?><input type="hidden" name="action" value="generate"><label>Mostra de veu<select name="sample_id" required><?php foreach($samples as $s):?><option value="<?=(int)$s['id']?>"><?=h($s['transcript'])?></option><?php endforeach;?></select></label><label>Text nou<textarea name="text" maxlength="500" required rows="5" placeholder="Avui us explicaré una història..."></textarea></label><label><input type="checkbox" name="consent" required> Autoritzo aquesta síntesi amb la mostra seleccionada.</label><button <?=$configured&&$samples?'':'disabled'?>>Genera i desa a la biblioteca</button></form>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="generate"><label>Mostra de veu<select name="sample_id" required><?php foreach($samples as $s):?><option value="<?=(int)$s['id']?>">#<?=(int)$s['id']?> · <?=h($s['transcript'])?></option><?php endforeach;?></select></label><label>Text nou<textarea name="text" maxlength="500" required rows="5" placeholder="Avui us explicaré una història..."></textarea></label><label><input type="checkbox" name="consent" required> Autoritzo aquesta síntesi amb la mostra seleccionada.</label><button <?=$configured&&$samples?'':'disabled'?>>Genera i desa a la biblioteca</button></form>
 <?php if($resource):?><audio controls src="resources.php?file=<?=(int)$resource['id']?>"></audio><a href="resources.php?file=<?=(int)$resource['id']?>&amp;download=1">Descarrega WAV</a><?php endif;?>
 <h2>3. Corpus privat</h2><p>Les preses revisades es poden exportar per a un futur ajust fi. Gravar més frases no modifica automàticament els pesos neuronals.</p><form method="post" action="voice-corpus.php"><?=$t()?><label><input type="checkbox" name="consent" required> Autoritzo l’exportació privada.</label><button <?=$samples?'':'disabled'?>>Exporta corpus</button></form>
 <details><summary>Escolta les mostres (<?=count($samples)?>)</summary><?php foreach($samples as $s):?><p><?=h($s['transcript'])?><audio controls preload="none" src="voice.php?audio=<?=(int)$s['id']?>"></audio></p><?php endforeach;?></details></section></div><?php endif;?></main></body></html>
