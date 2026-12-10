@@ -1,0 +1,24 @@
+# CPU image worker (IS-Net background removal, Real-ESRGAN x4) on the Contabo host,
+# reachable only on the internal eveliax-ai network as http://eveliax-image:7860.
+services:
+  image:
+    build: ../../gpu-workers/image
+    image: eveliax/studio-image-worker:1
+    container_name: eveliax-image
+    restart: unless-stopped
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:?run deployment/contabo/install.sh}
+      THREADS: "2"
+      WORKER_CONCURRENCY: "1"
+    networks: [eveliax-ai]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+networks:
+  eveliax-ai:
+    external: true
+    name: eveliax-ai
