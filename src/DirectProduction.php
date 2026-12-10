@@ -604,11 +604,14 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
     production_order_refresh($db, (int)$row['order_id']);
 }
 
-function production_approve(PDO $db, int $tenant, int $user, int $item): void {
+function production_approve(PDO $db, int $tenant, int $user, int $item, bool $rightsConfirmed=false): void {
+    $q=$db->prepare("SELECT spec FROM production_items WHERE id=? AND tenant_id=? AND status='review'");$q->execute([$item,$tenant]);$raw=$q->fetchColumn();
+    $spec=$raw?json_decode($raw,true):[];
+    if(!empty($spec['selected_source']['review_required'])&&!$rightsConfirmed)throw new InvalidArgumentException('Confirma los derechos y la adecuación del recurso antes de aprobar la pieza.');
     $u = $db->prepare("UPDATE production_items SET status='approved' WHERE id=? AND tenant_id=? AND status='review'");
     $u->execute([$item, $tenant]);
     if ($u->rowCount() !== 1) throw new InvalidArgumentException('Solo se aprueban piezas revisables');
-    audit($db, $user, $tenant, 'production.approve', 'item:'.$item, []);
+    audit($db, $user, $tenant, 'production.approve', 'item:'.$item, ['rights_confirmed'=>$rightsConfirmed]);
     $s = $db->prepare('SELECT order_id FROM production_items WHERE id=?'); $s->execute([$item]);
     production_order_refresh($db, (int)$s->fetchColumn());
 }
