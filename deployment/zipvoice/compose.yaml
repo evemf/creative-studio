@@ -1,0 +1,24 @@
+services:
+  zipvoice:
+    build: .
+    container_name: eveliax-zipvoice
+    env_file: .env
+    environment:
+      HF_HOME: /tmp/hf
+    volumes:
+      - zipvoice-models:/models:ro
+    networks:
+      - eveliax-ai
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=1024m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    mem_limit: 5g
+networks:
+  eveliax-ai:
+    external: true
+volumes:
+  zipvoice-models:
