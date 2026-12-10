@@ -5,7 +5,7 @@ RUN git clone https://github.com/ErikUPV/ZipVoice-CA.git /opt/zipvoice && git -C
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0
 RUN pip install --no-cache-dir -r /opt/zipvoice/requirements_zipvoice.txt 'fastapi==0.115.12' 'uvicorn==0.34.2' 'python-multipart==0.0.20'
 RUN useradd -u 10011 -m studio && mkdir /models /app && chown studio:studio /models /app
-COPY server.py fetch_models.py /app/
+COPY server.py fetch_models.py acceptance.py /app/
 USER studio
 WORKDIR /app
 CMD ["uvicorn","server:app","--host","0.0.0.0","--port","8000","--workers","1"]
