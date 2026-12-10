@@ -79,3 +79,25 @@ function agent_tool_presentation_status(array $ctx,array $in):array {
     $s->execute([$id,$ctx['tenant'],$ctx['brand']]);$r=$s->fetch()?:throw new InvalidArgumentException('Presentación no disponible');
     return ['result'=>['presentation_id'=>$id,'status'=>$r['status'],'pdf'=>$r['status']==='done'?(int)$r['pdf_resource_id']:null,'pptx'=>$r['status']==='done'?(int)$r['pptx_resource_id']:null,'error'=>$r['error']]];
 }
+
+function agent_tool_brand_artwork(array $ctx,array $in):array {
+    require_once __DIR__.'/BrandArtwork.php';
+    return ['result'=>brand_artwork_create($ctx['db'],$ctx['tenant'],agent_media_brand($ctx),(int)$ctx['user'],$in['format'],$in['background']??'transparent')];
+}
+function agent_tool_create_brand_mockup(array $ctx,array $in):array {
+    require_once __DIR__.'/ImageEngine.php';
+    $brand=agent_media_brand($ctx);
+    $format=$in['format']??'square';
+    [$w,$h]=['square'=>[1024,1024],'portrait'=>[1024,1280],'story'=>[768,1360],'wide'=>[1344,768]][$format];
+    $ref=(int)$in['reference'];
+    image_resource_path($ctx['db'],$ctx['tenant'],$brand,$ref);
+    $id=image_job_enqueue($ctx['db'],$ctx['config'],$ctx['tenant'],$brand,(int)$ctx['user'],['operation'=>'reference','prompt'=>$in['prompt'],'references'=>[$ref],'width'=>$w,'height'=>$h,'idem'=>'agent_mockup:'.$ctx['run']]);
+    $view=image_job_view($ctx['db'],$ctx['tenant'],$id);
+    return ['result'=>['job_id'=>$id,'status'=>$view['status']??'queued','resource'=>$view['resource']??null,'note'=>'Mockup conceptual. Verifica fidelidad y derechos antes de utilizarlo comercialmente.']];
+}
+function agent_tool_brand_mockup_status(array $ctx,array $in):array {
+    require_once __DIR__.'/ImageEngine.php';
+    agent_media_owned_job($ctx,'create_brand_mockup',(int)$in['job_id'],'image_jobs');
+    $view=image_job_view($ctx['db'],$ctx['tenant'],(int)$in['job_id'])??throw new InvalidArgumentException('Mockup no disponible');
+    return ['result'=>['job_id'=>$view['id'],'status'=>$view['status'],'resource'=>$view['resource'],'error'=>$view['error']]];
+}
