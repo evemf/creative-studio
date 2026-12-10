@@ -5,6 +5,7 @@ declare(strict_types=1);
 //   php bin/starter-library.php --only=id1,id2       selected concepts
 //   php bin/starter-library.php --variant=2          renewal: a new variant for diversity
 //   php bin/starter-library.php --status             inventory, quality and cost
+//   php bin/starter-library.php --add-music=ID --name=acoustic   share an operator-owned original track
 // Zero-charge routes only: Cloudflare Workers Free (hard daily limit) and local FFmpeg.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require __DIR__.'/../src/core.php';
@@ -16,7 +17,24 @@ foreach (array_slice($argv, 1) as $a) {
     elseif (str_starts_with($a, '--variant=')) $opt['variant'] = (int)substr($a, 10);
     elseif ($a === '--force') $opt['force'] = true;
     elseif ($a === '--status') $opt['status'] = true;
+    elseif (str_starts_with($a, '--add-music=')) $opt['music'] = (int)substr($a, 12);
+    elseif (str_starts_with($a, '--name=')) $opt['name'] = preg_replace('/[^a-z0-9-]/', '', substr($a, 7));
     else { fwrite(STDERR, "Opción desconocida: $a\n"); exit(2); }
+}
+if (isset($opt['music'])) {
+    // Promote an operator-owned original track (brand resource of the operator's own tenant) to the shared library.
+    $r = $db->prepare("SELECT * FROM brand_resources WHERE id=? AND mime IN ('audio/mpeg','audio/wav')"); $r->execute([$opt['music']]);
+    $row = $r->fetch() ?: exit("Recurso de audio no encontrado\n");
+    $prov = json_decode((string)$row['provenance'], true) ?: [];
+    if (empty($prov['generated']) || !str_starts_with((string)($prov['license'] ?? ''), 'Apache')) exit("Solo pistas generadas con licencia abierta verificada\n");
+    $bytes = (string)file_get_contents(asset_root().'/'.$row['filename']);
+    $q = media_streams('/usr/bin/ffprobe', asset_root().'/'.$row['filename']);
+    foreach (['music:'.($opt['name'] ?? 'default')] as $concept) {
+        $id = starter_library_store($db, $concept, 'music', 1, $bytes, ['engine' => 'RunPod · '.($prov['model'] ?? 'ACE-Step'), 'model' => (string)($prov['model'] ?? ''), 'license' => 'Apache-2.0 (modelo); pista original generada',
+            'prompt' => $prov['prompt'] ?? null, 'seed' => $prov['seed'] ?? null, 'duration_ms' => (int)round($q['duration'] * 1000), 'provenance' => ['origin' => $prov['origin'] ?? null, 'source_resource' => (int)$row['id']]]);
+        echo "Música #$id para $concept\n";
+    }
+    exit(0);
 }
 if (!empty($opt['status'])) {
     foreach ($db->query("SELECT role,status,COUNT(*) n,SUM(units) units,ROUND(AVG(elapsed_ms)) ms,SUM(bytes) bytes,ROUND(AVG(JSON_EXTRACT(quality,'$.score')),2) score FROM starter_assets GROUP BY role,status ORDER BY role,status") as $r)

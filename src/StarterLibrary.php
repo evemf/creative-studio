@@ -43,13 +43,13 @@ function starter_library_catalog(): array {
         'ig-skincare-product' => ['platform' => 'instagram', 'kind' => 'post', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'product', 'format' => 'square', 'colors' => ['#f1e4dc', '#3c2a2a', '#c98b7a'],
             'title' => 'Cuidado esencial', 'headline' => 'Cuidado esencial, resultado visible', 'body' => 'Fórmulas sencillas para todos los días.', 'cta' => 'Descúbrelo', 'tags' => ['belleza', 'cosmética', 'salud', 'retail', 'producto'],
             'prompt' => 'Unlabelled amber glass dropper bottle and a white cream jar on a travertine stone pedestal, soft shadows from palm leaves, warm beige backdrop, minimal luxury product photography.'.$photo],
-        'ig-team-behind' => ['platform' => 'instagram', 'kind' => 'reel', 'goal' => 'branding', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#192635', '#8bd2af', '#e8f4ed'],
+        'ig-team-behind' => ['music' => 'acoustic', 'platform' => 'instagram', 'kind' => 'reel', 'goal' => 'branding', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#192635', '#8bd2af', '#e8f4ed'],
             'title' => 'Así trabajamos', 'headline' => 'Así trabajamos', 'tags' => ['servicios', 'branding', 'equipo', 'proceso'],
             'lines' => ['Así empieza una buena idea', 'Cada detalle se revisa', 'El resultado habla solo'],
             'shots' => ['Vertical shot of a creative studio table with sketches, colour swatches and a laptop, morning light, hands of a person pointing at a sketch, no faces.'.$photo,
                 'Vertical close-up of hands arranging printed photographs and fabric samples on a large table, focused craftsmanship, warm light, no faces.'.$photo,
                 'Vertical shot of a finished product presentation on a clean desk: neatly arranged printed brochures and a coffee cup, soft daylight, satisfying result.'.$photo]],
-        'ig-launch-reel' => ['platform' => 'instagram', 'kind' => 'reel', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'announcement', 'format' => 'story', 'colors' => ['#24233b', '#f68099', '#fff5e2'],
+        'ig-launch-reel' => ['music' => 'upbeat', 'platform' => 'instagram', 'kind' => 'reel', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'announcement', 'format' => 'story', 'colors' => ['#24233b', '#f68099', '#fff5e2'],
             'title' => 'Lanzamiento en 3 planos', 'headline' => 'Algo nuevo está en camino', 'tags' => ['lanzamiento', 'retail', 'producto', 'moda'],
             'lines' => ['Algo nuevo está en camino', 'Pensado al detalle', 'Muy pronto, aquí'],
             'shots' => ['Vertical shot of a closed elegant gift box with a satin ribbon on a pastel pink table, soft dramatic light, anticipation mood.'.$photo,
@@ -71,7 +71,7 @@ function starter_library_catalog(): array {
         'fb-guide-illustration' => ['platform' => 'facebook', 'kind' => 'post', 'goal' => 'educativo', 'style' => 'illustration', 'piece' => 'educational', 'format' => 'portrait', 'colors' => ['#f4efe5', '#233c35', '#e99a32'],
             'title' => 'Ahorra energía en casa', 'headline' => 'Ahorra energía en casa', 'points' => ['Aprovecha la luz natural', 'Apaga en vez de dejar en espera', 'Lava con agua fría'], 'tags' => ['sostenibilidad', 'energía', 'hogar', 'educación'],
             'prompt' => 'Cosy home interior with a large sunny window, a plant, a lamp switched off and a washing machine, symbolising energy saving.'.$illu],
-        'fb-before-after-reel' => ['platform' => 'facebook', 'kind' => 'reel', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#213843', '#e1a966', '#f3e7d2'],
+        'fb-before-after-reel' => ['music' => 'acoustic', 'platform' => 'facebook', 'kind' => 'reel', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#213843', '#e1a966', '#f3e7d2'],
             'title' => 'De principio a fin', 'headline' => 'De principio a fin', 'tags' => ['reformas', 'interiorismo', 'servicios', 'hogar'],
             'lines' => ['Antes', 'Durante', 'Después'],
             'shots' => ['Vertical photo of an empty dated living room with bare walls and old wooden floor, flat light.'.$photo,
@@ -81,7 +81,7 @@ function starter_library_catalog(): array {
             'title' => 'Merchandising: taza', 'headline' => 'Un regalo que se usa cada día', 'tags' => ['merchandising', 'empresa', 'eventos', 'regalo'],
             'prompt' => 'Plain white ceramic mug on a light wooden desk next to a notebook, handle to the right.'.$mock],
         // ---- TikTok
-        'tt-hook-process' => ['platform' => 'tiktok', 'kind' => 'reel', 'goal' => 'entretenimiento', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#121212', '#ff4f7b', '#f5f5f5'],
+        'tt-hook-process' => ['music' => 'acoustic', 'platform' => 'tiktok', 'kind' => 'reel', 'goal' => 'entretenimiento', 'style' => 'photo', 'piece' => 'post', 'format' => 'story', 'colors' => ['#121212', '#ff4f7b', '#f5f5f5'],
             'title' => 'Lo que nadie te cuenta del proceso', 'headline' => 'Lo que nadie te cuenta', 'tags' => ['proceso', 'artesanía', 'alimentación', 'entretenimiento'],
             'lines' => ['Lo que nadie te cuenta…', 'Empieza con harina y paciencia', 'Y termina así'],
             'shots' => ['Vertical dramatic close-up of flour dust in the air above a wooden bakery table, backlit, moody.'.$photo,
@@ -103,7 +103,7 @@ function starter_library_catalog(): array {
         'li-data-illustration' => ['platform' => 'linkedin', 'kind' => 'post', 'goal' => 'informativo', 'style' => 'illustration', 'piece' => 'announcement', 'format' => 'square', 'colors' => ['#eef2f6', '#1c2b3a', '#3d8bfd'],
             'title' => 'Datos que importan', 'headline' => 'Decidir con datos', 'body' => 'Tres indicadores que revisamos cada mes.', 'tags' => ['tecnología', 'datos', 'consultoría', 'finanzas'],
             'prompt' => 'Isometric scene of a small team analysing large floating bar charts and dashboards, abstract figures without faces.'.$illu],
-        'li-explainer-reel' => ['platform' => 'linkedin', 'kind' => 'reel', 'goal' => 'educativo', 'style' => 'photo', 'piece' => 'educational', 'format' => 'story', 'colors' => ['#e8e4d7', '#273d43', '#a5b997'],
+        'li-explainer-reel' => ['music' => 'upbeat', 'platform' => 'linkedin', 'kind' => 'reel', 'goal' => 'educativo', 'style' => 'photo', 'piece' => 'educational', 'format' => 'story', 'colors' => ['#e8e4d7', '#273d43', '#a5b997'],
             'title' => 'Una explicación visual de un proceso', 'headline' => 'Una idea. Un proceso.', 'tags' => ['consultoría', 'formación', 'empresa', 'proceso'],
             'lines' => ['1. Escuchar', '2. Diseñar', '3. Medir'],
             'shots' => ['Vertical photo of a notebook with handwritten notes and a pen next to a laptop during a meeting, close-up, no faces.'.$photo,
@@ -367,7 +367,7 @@ function starter_library_build(PDO $db, array $config, array $opt = [], ?callabl
                     $stills[] = starter_library_path($row);
                 }
                 $music = null;
-                $m = starter_library_assets($db, $id, 'music') ?: starter_library_assets($db, '_shared', 'music');
+                $m = starter_library_assets($db, 'music:'.($c['music'] ?? 'default'), 'music');
                 if ($m) $music = starter_library_path($m[0]);
                 $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND variant=? AND role='video' AND status='accepted'")->execute([$id, $variant]);
                 $out = tempnam(sys_get_temp_dir(), 'stv').'.mp4';
