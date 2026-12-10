@@ -23,7 +23,7 @@ jobs:
           STUDIO_PUBLIC_URL: http://localhost:8095
         run: docker compose -f compose.coolify.yml config --quiet
       - name: PHP syntax
-        run: find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Creative brief regression
         run: php tests/creative_brief.php
 
@@ -34,6 +34,7 @@ jobs:
         run: |
           bash -n bin/start-local.sh
           bash -n bin/dev-worker.sh
+          bash -n bin/dev.sh
 
       - name: Assistant gallery editorial regression
         run: php tests/assistant_gallery.php
@@ -51,3 +52,29 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg php-gd
       - name: Real video export regression
         run: php tests/production_stills.php
+
+  agent-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STUDIO_TEST_DSN: "mysql:host=127.0.0.1;port=3307;dbname=studio_test;charset=utf8mb4"
+      STUDIO_TEST_USER: studio
+      STUDIO_TEST_PASS: studio_pw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, curl, sodium, gd, zip, fileinfo
+          coverage: none
+      - name: Start disposable database
+        run: docker compose -p creative-studio-ci -f docker-compose.test.yml up -d --wait --wait-timeout 180
+      - name: Agent multimedia and brand isolation
+        run: php tests/integration/agent_media.php
+      - name: Agent execution and delegation
+        run: php tests/integration/agents.php
+      - name: Campaign orchestration
+        run: php tests/integration/orchestrator.php
+      - name: Clean test database
+        if: always()
+        run: docker compose -p creative-studio-ci -f docker-compose.test.yml down -v
