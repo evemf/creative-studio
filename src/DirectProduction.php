@@ -231,6 +231,27 @@ function production_step(PDO $db, array $config, array $row): bool {
     $kind = (string)$row['kind'];
     if ($row['status'] === 'pending') {
         $set = [];
+        if(!empty($spec['auto_proposal'])&&!empty($spec['stock_topic'])&&!$row['source_resource_id']&&!$row['image_job_id']){
+            require_once __DIR__.'/AutoStock.php';
+            try{
+                $picked=auto_stock_select($db,$config,$tenant,$brand,$user,(string)$spec['stock_topic'],in_array($kind,PRODUCTION_VIDEO,true)?'video':'image',(int)$spec['width'],(int)$spec['height']);
+                if($picked){
+                    $rid=(int)$picked['resource'];
+                    [, $mime]=production_resource_file($db,$tenant,$brand,$rid,in_array($kind,PRODUCTION_VIDEO,true)?['video/mp4']:['image/jpeg','image/png']);
+                    $row['source_resource_id']=$rid;
+                    $spec['selected_source']=$picked;
+                    if($mime==='video/mp4')$spec['motion']='library_clip';
+                    $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
+                }
+            }catch(RuntimeException|InvalidArgumentException $e){error_log('Auto proposal stock: '.get_class($e));}
+        }
+        // Never use a paid route or pretend camera movement is neural in automatic batches.
+        if(!empty($spec['auto_proposal'])&&in_array($kind,PRODUCTION_VIDEO,true)&&($spec['motion']??'')!=='library_clip'){
+            $route=production_video_route($config);
+            if(!$route)return production_item_block($db,$id,'Sin vídeo CC0 adecuado ni motor neuronal propio autorizado. No se ha generado ni facturado ningún vídeo.');
+            $spec['motion']='neural';$spec['video_route']=$route;
+            $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
+        }
         if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id']) {
             [$w, $h] = production_generation_size($kind);
             try {
@@ -281,7 +302,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         require_once __DIR__.'/MediaGeneration.php';
         if (!$row['video_job_id']) {
             if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
-            try { $vid = media_generation_enqueue($db, $tenant, $brand, 'video', (string)$spec['image_prompt'], $config, (string)$spec['video_route'], $image); }
+            try { $vid = media_generation_enqueue($db, $tenant, $brand, 'video', (string)($spec['video_prompt']??$spec['image_prompt']), $config, (string)$spec['video_route'], $image); }
             catch (RuntimeException | InvalidArgumentException $e) { return production_item_block($db, $id, 'Vídeo neuronal: '.$e->getMessage()); }
             $db->prepare('UPDATE production_items SET video_job_id=? WHERE id=?')->execute([$vid, $id]);
             return true;
@@ -605,7 +626,10 @@ function production_publication_draft(PDO $db, int $tenant, int $item, string $c
         $story = in_array($row['kind'], ['story_video', 'story_image'], true);
         $caption = trim($caption);
         if (!$story && ($caption === '' || mb_strlen($caption) > 2200)) throw new InvalidArgumentException('Escribe el texto de la publicación (máx. 2200 caracteres)');
-        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,'instagram',?,'draft')")->execute([$tenant, $row['brand_id'], mb_substr($caption, 0, 2200), $story ? 'story' : 'feed']);
+        $spec=json_decode($row['spec'],true)?:[];
+        $platform=$spec['platform']??'instagram';
+        if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))throw new InvalidArgumentException('Red de destino no válida');
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $row['brand_id'], mb_substr($caption, 0, 2200), $platform, $story ? 'story' : 'feed']);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,1)')->execute([$pub, $tenant, $row['filename'], $row['mime'], $row['bytes']]);
         $db->prepare("UPDATE production_items SET publication_id=? WHERE id=?")->execute([$pub, $item]);
