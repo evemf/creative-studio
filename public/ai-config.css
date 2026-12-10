@@ -1,0 +1,24 @@
+/* AI configuration screens: custom models, knowledge, agents. Compact, responsive. */
+.ai-config .ai-actions,.ai-config .ai-row-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ai-config .ai-row-actions form{display:inline}
+.ai-config button.link{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;min-height:0}
+.ai-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin-block:12px}
+.ai-method{border:1px solid #e6e2d8;border-radius:12px;padding:10px 12px;display:grid;gap:4px;background:#fff}
+.ai-method span{color:#5c564b;font-size:.88rem}.ai-method.is-off{opacity:.65;border-style:dashed}
+.ai-list{display:grid;gap:12px}
+.ai-item{border:1px solid #e6e2d8;border-radius:14px;padding:12px 14px;display:grid;gap:8px;min-width:0}
+.ai-item header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ai-item small{color:#6b6458}.ai-item.status-retired{opacity:.6}
+.ai-item .pill{white-space:nowrap;font-size:.8rem;padding:3px 10px;border-radius:999px;background:#f1ede4}
+.ai-item.status-active .pill{background:#e7f1e3;color:#24502c}
+.ai-versions{width:100%;border-collapse:collapse;font-size:.9rem}
+.ai-versions th,.ai-versions td{text-align:left;padding:6px 8px;border-top:1px solid #eee;vertical-align:top}
+.ai-versions code,.ai-item code{overflow-wrap:anywhere}
+.ai-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ai-form .wide{grid-column:1/-1}
+.ai-form textarea{font-family:inherit;line-height:1.5}
+.ai-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;border:1px solid #e6e2d8;border-radius:12px;padding:10px}
+.ai-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px}
+.ai-eval{display:grid;gap:10px;padding-left:18px}.ai-eval .ok strong{color:#24502c}.ai-eval .down strong{color:#8a2d18}
+.ai-eval blockquote{margin:6px 0 0;padding:8px 10px;background:#f7f5f0;border-radius:8px}
+@media(max-width:640px){.ai-form{grid-template-columns:1fr}.ai-versions{display:block;overflow-x:auto}}
