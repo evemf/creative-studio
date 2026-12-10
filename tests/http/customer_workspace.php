@@ -1,0 +1,40 @@
+<?php
+declare(strict_types=1);
+// No external calls. Uses the disposable *_test database through HttpEnv.
+require __DIR__.'/lib.php';
+$db=test_db_fresh();$env=new HttpEnv($db);
+$mark='private-'.bin2hex(random_bytes(6));
+$a=test_tenant($db,'A');$b=test_tenant($db,'B');
+$pwA=http_user($db,$a,'workspace-a@example.test');$pwB=http_user($db,$b,'workspace-b@example.test');
+$pwV=http_user($db,$a,'workspace-viewer@example.test','viewer');
+$insert=static function(string $sql,array $args)use($db):int{$db->prepare($sql)->execute($args);return (int)$db->lastInsertId();};
+$brandA=$insert('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$a,'Brand '.$mark,'Original context']);
+$brandB=$insert('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$b,'Brand B','Other context']);
+$uid=(int)$db->query("SELECT id FROM users WHERE tenant_id=".(int)$a." AND role='owner'")->fetchColumn();
+$order=$insert("INSERT INTO production_orders(tenant_id,brand_id,user_id,request,language,plan,status) VALUES(?,?,?,?,'es','{}','producing')",[$a,$brandA,$uid,'Order '.$mark]);
+$insert("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status) VALUES(?,?,?,0,'image','{}','pending')",[$order,$a,$brandA]);
+$insert("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status,scheduled_at) VALUES(?,?,?,'feed','instagram','scheduled','2031-01-01 10:00:00')",[$a,$brandA,'Post '.$mark]);
+$brief=$insert('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief) VALUES(?,?,?,?)',[$a,$brandA,$uid,json_encode(['headline'=>'Design '.$mark])]);
+$insert('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)',[$brief,$a,0,'test',json_encode(['pages'=>[['layers'=>[['type'=>'rect','name'=>'slot:photo']]]]]),json_encode(['name'=>'Proposal '.$mark])]);
+$clientA=new HttpClient($env);$clientA->login('workspace-a@example.test',$pwA);
+foreach(['home.php','contents.php','proposals.php'] as $path){
+ $r=$clientA->get($path);check($r['status']===200,"owner reads $path");check(str_contains($r['body'],$mark),"owner sees own records in $path");
+}
+$r=$clientA->get('contents.php?type=pending&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Sin archivo generado'),'gallery labels missing media');
+$r=$clientA->get('proposals.php');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');
+$clientA->get('brand.php?brand='.$brandA);
+$r=$clientA->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Updated '.$mark,'business_context'=>'Business tone']);
+check($r['status']===200&&str_contains($r['body'],'Información del negocio guardada'),'owner updates own brand');
+$context=static function()use($db,$brandA):string{$q=$db->prepare('SELECT context FROM brands WHERE id=?');$q->execute([$brandA]);return (string)$q->fetchColumn();};
+check($context()==='Business tone','business context persists');
+$clientB=new HttpClient($env);$clientB->login('workspace-b@example.test',$pwB);
+foreach(['home.php','contents.php','proposals.php','contents.php?q='.rawurlencode($mark),'contents.php?brand='.$brandA,'proposals.php?brand='.$brandA] as $path){
+ $r=$clientB->get($path);check($r['status']<500,"no server error $path");check(!str_contains($r['body'],$mark),"tenant isolation $path");
+}
+$clientB->get('brand.php?brand='.$brandB);
+$clientB->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Foreign edit','business_context'=>'Forbidden']);
+check($context()==='Business tone','foreign brand update blocked');
+$viewer=new HttpClient($env);$viewer->login('workspace-viewer@example.test',$pwV);$viewer->get('brand.php?brand='.$brandA);
+$viewer->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Viewer edit','business_context'=>'Forbidden']);
+check($context()==='Business tone','viewer cannot modify business context');
+$env->stop();echo 'PASS customer workspace ('.test_checks()." checks)\n";
