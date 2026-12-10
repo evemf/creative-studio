@@ -50,11 +50,37 @@ try {
             $ops = $g->stop((string)($argv[2] ?? '*'), $cli, (string)($argv[3] ?? 'Parada desde CLI'));
             echo 'Parada activa. Trabajos enviados: '.count($ops).". Ejecuta 'php bin/spend.php cancel' para cancelarlos en el proveedor.\n";
             break;
+        case 'runpod-status':
+            $config = studio_config();
+            echo 'Modo de pago: '.(studio_free_only($config) ? 'BLOQUEADO (modo gratuito)' : 'HABILITADO, sujeto a autorizaciones')."\n";
+            $u = $g->accountUsage('runpod', 'USD');
+            echo 'Techo acumulado: '.($u['cap'] === null ? 'NO CONFIGURADO' : money((int)$u['cap'], 'USD'))."\n";
+            echo 'Comprometido: '.money((int)$u['committed'], 'USD')."\n";
+            echo 'Verificación de saldo vigente: '.($u['verified'] ? 'sí' : 'NO')."\n";
+            $key=service_key($db,$config,'runpod');
+            echo 'Credencial RunPod: '.($key !== '' ? 'configurada' : 'NO CONFIGURADA')."\n";
+            if($key !== '') {
+                try {
+                    $snap=(new RunPod($key))->accountSnapshot();
+                    echo 'Saldo real: '.money($snap['balance_micros'],'USD')."\n";
+                    echo 'Gasto activo informado: '.money($snap['spend_per_hour_micros'],'USD')."/h\n";
+                } catch(Throwable $e) { echo "Saldo real no disponible: consulta el panel RunPod.\n"; }
+            }
+            $rows=$db->query("SELECT capability,model,endpoint_ref,enabled,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,model")->fetchAll();
+            if(!$rows)echo "No hay endpoints registrados.\n";
+            foreach($rows as $r){
+                printf("%s | %s | endpoint=%s | %s | tarifa=%s/h\n",$r['capability'],$r['model'],$r['endpoint_ref']??'—',$r['enabled']?'habilitado':'deshabilitado',$r['price_micros_per_second']===null?'sin tarifa':money((int)$r['price_micros_per_second']*3600,'USD'));
+            }
+            echo "Consulta de solo lectura: no crea workers ni trabajos.\n";
+            break;
         case 'cancel':
-            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
+            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN audio_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
             if ($rows) {
                 $rp = new RunPod(service_key($db, studio_config(), 'runpod'));
-                foreach ($rows as $r) { $rp->cancel((string)$r['endpoint_ref'], (string)$r['remote_id']); echo "RunPod cancelado: {$r['remote_id']} (op {$r['id']})\n"; }
+                foreach ($rows as $r) {
+                    try { $rp->cancelConfirmed((string)$r['endpoint_ref'], (string)$r['remote_id']); echo "Solicitud de cancelación aceptada: {$r['remote_id']} (op {$r['id']})\n"; }
+                    catch(Throwable $e) { fwrite(STDERR,"Cancelación no confirmada (op {$r['id']}): comprueba RunPod.\n"); }
+                }
             }
             $other = (int)$db->query("SELECT COUNT(*) FROM spend_operations WHERE status='submitted' AND provider<>'runpod'")->fetchColumn();
             if ($other) echo "$other trabajo(s) de otros proveedores siguen enviados: cancélalos desde su panel (no hay cancelación automática verificada).\n";
@@ -82,7 +108,7 @@ try {
             echo 'Caducadas: '.$g->expireGrants()."\n";
             break;
         default:
-            fwrite(STDERR, "Uso: php bin/spend.php status|stop|cancel|resume|reconcile|expire\n");
+            fwrite(STDERR, "Uso: php bin/spend.php status|account|runpod-status|runpod-verify|stop|cancel|resume|reconcile|expire\n");
             exit(64);
     }
 } catch (Throwable $e) {

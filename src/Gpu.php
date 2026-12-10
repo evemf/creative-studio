@@ -101,4 +101,9 @@ final class RunPod {
     public function cancel(string $endpoint, string $job): void {
         if (preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
     }
+    public function cancelConfirmed(string $endpoint, string $job): void {
+        if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
+        $r = ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
+        if ($r['status'] < 200 || $r['status'] >= 300) throw new RemoteOutcomeUncertain('RunPod no confirmó la cancelación (HTTP '.$r['status'].')');
+    }
 }
