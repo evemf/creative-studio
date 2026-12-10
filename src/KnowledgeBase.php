@@ -574,5 +574,28 @@ function knowledge_sync_signals(PDO $db, int $max = 200): int {
         try { $r = knowledge_add_approved_example($db, (int)$t['tenant_id'], (int)$t['brand_id'], 'Texto de campaña aprobado', $text, 'orch_task:'.$t['id']); $n += $r['duplicate'] ? 0 : 1; }
         catch (InvalidArgumentException) {}
     }
+    // Only explicitly approved, stored creative outputs enter brand memory; a queued or failed
+    // generation is never evidence. Store the creative brief, not an invented analysis of pixels.
+    if(db_column_exists($db,'production_items','result_sha256')){
+        $s=$db->query("SELECT i.id,i.tenant_id,i.brand_id,i.kind,i.spec,i.result_sha256,r.id AS resource_id,r.mime
+            FROM production_items i JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id
+            JOIN tenants t ON t.id=i.tenant_id AND t.active=1
+            JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id
+            WHERE i.status='approved' AND i.result_sha256 IS NOT NULL
+            AND NOT EXISTS(SELECT 1 FROM knowledge_sources k WHERE k.tenant_id=i.tenant_id AND k.origin=CONCAT('production_item:',i.id))
+            ORDER BY i.id LIMIT ".max(1,min(200,(int)$max)));
+        foreach($s->fetchAll() as $item){
+            $spec=json_decode((string)$item['spec'],true);
+            if(!is_array($spec))continue;
+            $fields=[];
+            foreach(['subject','image_prompt','title','format','motion','narration_language'] as $field){
+                if(is_string($spec[$field]??null)&&trim($spec[$field])!=='')$fields[]=$field.': '.mb_substr($spec[$field],0,1500);
+            }
+            if(!$fields)continue;
+            $body="Ejemplo de producción aprobado para esta marca. Recurso #".(int)$item['resource_id']." (".$item['mime']."). Tipo: ".$item['kind'].". El texto describe el encargo, no una evaluación visual ni un permiso general de publicación.\n".implode("\n",$fields);
+            try{$res=knowledge_add_approved_example($db,(int)$item['tenant_id'],(int)$item['brand_id'],'Pieza creativa aprobada · '.$item['kind'],$body,'production_item:'.$item['id']);$n+=$res['duplicate']?0:1;}
+            catch(InvalidArgumentException){}
+        }
+    }
     return $n;
 }
