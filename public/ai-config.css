@@ -22,3 +22,7 @@
 .ai-eval{display:grid;gap:10px;padding-left:18px}.ai-eval .ok strong{color:#24502c}.ai-eval .down strong{color:#8a2d18}
 .ai-eval blockquote{margin:6px 0 0;padding:8px 10px;background:#f7f5f0;border-radius:8px}
 @media(max-width:640px){.ai-form{grid-template-columns:1fr}.ai-versions{display:block;overflow-x:auto}}
+.ai-meter{display:flex;gap:16px;flex-wrap:wrap;font-size:.92rem;color:#5c564b;margin:8px 0}
+.kb-hits{display:grid;gap:10px;padding-left:18px}.kb-hits header{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+.kb-hits blockquote{margin:6px 0 0;padding:8px 10px;background:#f7f5f0;border-radius:8px;font-size:.92rem;overflow-wrap:anywhere}
+.ai-config .pill.warn{background:#fff2d6;color:#6b4a07;font-size:.78rem;padding:2px 8px;border-radius:999px}

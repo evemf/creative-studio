@@ -30,6 +30,8 @@ return array_replace(require '/app/config.example.php', [
     // even then SpendGuard grants, the RunPod account ceiling and client budgets apply.
     'generation_free_only'=>getenv('STUDIO_GENERATION_FREE_ONLY') !== '0', 'allow_publish'=>false,
     // Self-hosted CPU speech service (deployment/speech): Piper voices + Whisper.
+    // Knowledge embeddings on the same private Ollama (qwen3-embedding:0.6b or :4b; changing it requires reindexing).
+    'embedding_model'=>in_array(getenv('STUDIO_EMBEDDING_MODEL'),['qwen3-embedding:0.6b','qwen3-embedding:4b'],true)?getenv('STUDIO_EMBEDDING_MODEL'):'qwen3-embedding:0.6b',
     'speech_url'=>(string)getenv('STUDIO_SPEECH_URL'), 'speech_token'=>(string)getenv('STUDIO_SPEECH_TOKEN'),
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',

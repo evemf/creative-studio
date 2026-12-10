@@ -31,7 +31,7 @@ $health = model_runtime_health($db, $config);
 $checks = [];
 foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
 $evals = model_latest_evaluations($db);
-$tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'vision' => 'Visión'];
+$tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'embedding' => 'Embeddings (conocimiento)', 'vision' => 'Visión'];
 $status = ['integrated' => 'Integrado', 'candidate' => 'Candidato', 'review' => 'Revisión legal', 'rejected' => 'Descartado'];
 $groups = [];
 foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
