@@ -20,9 +20,9 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
  $request='Colección creativa · '.ucfirst($platform).' · '.$topic;
  $items=[];
- $types=$platform==='tiktok'?['reel_video','story_image']:['post','reel_video'];
+ $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
  foreach($types as $kind){
-  $video=$kind==='reel_video';$vertical=$video||$kind==='story_image';
+  $video=$kind==='reel_video';$vertical=$video||$platform==='tiktok';
   $subject=match($platform){
    'instagram'=>'Una mirada creativa a '.$topic,
    'facebook'=>'Un momento para compartir · '.$topic,
@@ -54,7 +54,17 @@ function auto_proposals_tick(PDO $db,array $cfg):int {
   try{
    $q=$db->prepare("SELECT id FROM production_orders WHERE tenant_id=? AND brand_id=? AND JSON_UNQUOTE(JSON_EXTRACT(plan,'$.auto_batch_id'))=? ORDER BY id LIMIT 1");$q->execute([$t,$b,(string)$id]);$order=(int)$q->fetchColumn();
    if(!$order){
+    $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$u]);$actor=$auth->fetch();
+    if(!$actor||($row['shared']&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$t||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitante ya no autorizado');
     $plan=auto_proposal_plan($row,$cfg);
+    if(!$row['shared']){
+     // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
+     try{
+      $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
+      $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
+      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=$prompt;}unset($p);
+     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
+    }
     $order=production_create($db,$t,$b,$u,$plan);
    }
    $db->prepare("UPDATE auto_proposal_batches SET status='dispatched',order_id=?,error=NULL WHERE id=?")->execute([$order,$id]);
