@@ -43,4 +43,28 @@ $other=agent_run_create($db,$A,$agent,$user,'Otro encargo',$a);
 expect(InvalidArgumentException::class,fn()=>agent_tool_podcast_status(array_replace($c,['run'=>$other]),['podcast_id'=>$p]),'other run cannot read podcast');
 expect(RuntimeException::class,fn()=>agent_tool_create_video($c,['prompt'=>'A bowl of ramen on a wooden table','preset'=>'draft']),'paid video blocked before submit');
 expect(RuntimeException::class,fn()=>agent_tool_create_audio($c,['engine'=>'music','prompt'=>'Quiet jazz','seconds'=>10]),'paid audio blocked before submit');
+
+// Branding and merchandising: actual PNG output, transparency, exact source and tenant isolation.
+$designer=agent_from_template($db,$A,$user,'brand_designer',$model);
+$dv=agent_get($db,$A,$designer)['version'];
+foreach(['brand_artwork','create_brand_mockup','brand_mockup_status','remember'] as $tool)check(in_array($tool,$dv['tools'],true),'brand tool '.$tool);
+foreach(['brand_artwork','create_brand_mockup','remember'] as $tool)check(in_array($tool,$dv['permissions']['approval_tools'],true),'brand approval '.$tool);
+expect(InvalidArgumentException::class,fn()=>agent_tool_brand_artwork($c,['format'=>'merch_square']),'no made-up logo when kit is missing');
+if(!is_dir(asset_root()))mkdir(asset_root(),0700,true);
+$filename=bin2hex(random_bytes(24));$logoPath=asset_root().'/'.$filename;
+$logo=imagecreatetruecolor(400,200);imagealphablending($logo,false);imagesavealpha($logo,true);
+imagefill($logo,0,0,imagecolorallocatealpha($logo,0,0,0,127));
+imagefilledrectangle($logo,80,40,319,159,imagecolorallocate($logo,18,120,210));imagepng($logo,$logoPath);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,'logo.png','image/png',?)")->execute([$A,$a,$filename,filesize($logoPath)]);
+$logoId=(int)$db->lastInsertId();
+brand_kit_save($db,$A,$a,['colors'=>['#1278d2'],'logo'=>$logoId,'heading_font'=>'impact','body_font'=>'modern'],$user);
+$art=agent_tool_brand_artwork($c,['format'=>'merch_square'])['result'];
+check($art['status']==='done'&&$art['qa']['width']===2400&&$art['qa']['logo_width']===400,'real merchandising artwork without artificial upscaling');
+$path=image_resource_path($db,$A,$a,$art['resource']);$png=imagecreatefrompng($path);
+check(imagesx($png)===2400&&imagesy($png)===2400,'actual export dimensions');
+check(((imagecolorat($png,0,0)>>24)&127)===127,'real transparent background');
+check((imagecolorat($png,1200,1200)&0xffffff)===0x1278d2,'original logo color preserved');
+expect(InvalidArgumentException::class,fn()=>agent_tool_brand_artwork($c,['format'=>'story','background'=>'#ffffff']),'off-brand background rejected');
+expect(InvalidArgumentException::class,fn()=>agent_tool_create_brand_mockup(array_replace($c,['brand'=>$a2]),['prompt'=>'Product mockup','reference'=>$logoId]),'same tenant different brand logo refused');
+expect(InvalidArgumentException::class,fn()=>agent_tool_create_brand_mockup(array_replace($c,['tenant'=>$B,'brand'=>$b]),['prompt'=>'Product mockup','reference'=>$logoId]),'cross-tenant logo refused');
 echo 'Agent media integration OK ('.test_checks()." checks; no paid or remote inference)\n";
