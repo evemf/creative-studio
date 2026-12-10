@@ -83,8 +83,12 @@ check(auto_proposals_tick($db,['generation_free_only'=>true])===1,'shared batch 
 $q=$db->prepare('SELECT order_id,mode FROM auto_proposal_batches WHERE id=?');$q->execute([$shared]);$batchRow=$q->fetch();
 check($batchRow['mode']==='neural'&&(int)$batchRow['order_id']>0,'shared batch uses only original generation');
 $view=production_order_view($db,$A,(int)$batchRow['order_id']);
-check(count($view['items'])===2&&$view['items'][0]['platform']==='tiktok','structured channel-specific production items queued');
+check(count($view['items'])===3&&$view['items'][0]['platform']==='tiktok','structured channel-specific production items queued');
 check(auto_proposals_tick($db,[])===0,'no duplicate dispatch');
 expect(InvalidArgumentException::class,fn()=>auto_proposal_share($db,$view['items'][0]['id'],$user),'queued output cannot be shared');
 check(shared_proposal_entries($db)===[],'unreviewed neural outputs not visible to clients');
+$ids=auto_catalogue_bootstrap($db,$user);
+check(count($ids)===4&&$ids===auto_catalogue_bootstrap($db,$user),'catalogue bootstrap is idempotent and covers all channels');
+$internal=$db->prepare('SELECT COUNT(*) FROM brands WHERE tenant_id=? AND context=?');$internal->execute([$A,AUTO_CATALOGUE_CONTEXT]);check((int)$internal->fetchColumn()===1,'shared catalogue has a dedicated workspace');
+check(media_owned_image_route(['sdxl_owned_confirmed'=>true],1080,1920)==='sdxl-story','owned image workflow matches vertical framing');
 echo 'Agent media integration OK ('.test_checks()." checks; no paid or remote inference)\n";
