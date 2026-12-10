@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/KnowledgeBase.php';
 require_once __DIR__.'/OpenResearch.php';
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/AgentMediaTools.php';
 
 /**
  * Real tools an agent may be authorised to use. Every handler runs inside the tenant and brand of
@@ -35,9 +36,15 @@ function agent_tools(): array {
         'image_status' => ['label' => 'Consultar una imagen', 'risk' => 'read',
             'description' => 'Estado de un trabajo de imagen creado en este encargo.',
             'input' => ['job_id' => ['int', true, null]], 'handler' => 'agent_tool_image_status'],
+        'create_video' => ['label'=>'Generar vídeo neuronal','risk'=>'cost','description'=>'Encola un clip real Wan 2.2 vertical con aprobación y límites de GPU. Opcionalmente utiliza una imagen autorizada de la marca. No devuelve vídeo terminado.','input'=>['prompt'=>['string',true,1500],'preset'=>['enum',false,['draft','standard']],'reference'=>['int',false,null]],'handler'=>'agent_tool_create_video'],
+        'video_status' => ['label'=>'Consultar vídeo neuronal','risk'=>'read','description'=>'Consulta el estado, recurso y coste registrado de un vídeo de este encargo.','input'=>['job_id'=>['int',true,null]],'handler'=>'agent_tool_video_status'],
+        'create_audio' => ['label'=>'Generar música o efectos','risk'=>'cost','description'=>'Encola audio original con ACE-Step o MOSS. Música de 5 a 240 s; efectos de 1 a 30 s. Requiere autorización.','input'=>['engine'=>['enum',true,['music','sfx']],'prompt'=>['string',true,600],'seconds'=>['int',true,240],'lyrics'=>['string',false,4000]],'handler'=>'agent_tool_create_audio'],
+        'audio_status' => ['label'=>'Consultar audio neuronal','risk'=>'read','description'=>'Consulta un trabajo de sonido o música de este encargo.','input'=>['job_id'=>['int',true,null]],'handler'=>'agent_tool_audio_status'],
+        'create_narration' => ['label'=>'Generar locución neuronal','risk'=>'write','description'=>'Genera y guarda un WAV con una voz predefinida Piper en infraestructura propia, sin recurrir a una voz personal.','input'=>['text'=>['string',true,5000],'language'=>['enum',true,['ca','es','en']]],'handler'=>'agent_tool_create_narration'],
+        'media_library' => ['label'=>'Consultar biblioteca multimedia','risk'=>'read','description'=>'Lista recursos de la marca del encargo, con sus identificadores y tipos.','input'=>['limit'=>['int',false,20]],'handler'=>'agent_tool_media_library'],
         'draft_publication' => ['label' => 'Crear un borrador de publicación', 'risk' => 'write',
-            'description' => 'Crea un borrador (nunca publica) con el texto indicado para revisión humana.',
-            'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']]],
+            'description' => 'Crea un borrador (nunca publica) con texto y opcionalmente un recurso de imagen o vídeo de la marca para revisión humana.',
+            'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']], 'resource' => ['int',false,null]],
             'handler' => 'agent_tool_draft_publication'],
     ];
 }
@@ -150,15 +157,30 @@ function agent_tool_create_image(array $ctx, array $in): array {
 
 function agent_tool_image_status(array $ctx, array $in): array {
     require_once __DIR__.'/ImageEngine.php';
+    agent_media_owned_job($ctx,'create_image',(int)$in['job_id'],'image_jobs');
     $v = image_job_view($ctx['db'], $ctx['tenant'], (int)$in['job_id']) ?? throw new InvalidArgumentException('Trabajo de imagen no encontrado');
     return ['result' => ['job_id' => $v['id'], 'status' => $v['status'], 'resource' => $v['resource'], 'error' => $v['error']]];
 }
 
 function agent_tool_draft_publication(array $ctx, array $in): array {
-    if (!$ctx['brand']) throw new InvalidArgumentException('El encargo no tiene marca');
-    $ctx['db']->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) SELECT tenant_id,id,?,?,?,'draft' FROM brands WHERE id=? AND tenant_id=?")
-        ->execute([$in['caption'], $in['platform'], $in['format'] ?? 'feed', $ctx['brand'], $ctx['tenant']]);
-    $id = (int)$ctx['db']->lastInsertId();
-    if (!$id) throw new InvalidArgumentException('Marca no disponible');
-    return ['result' => ['publication_id' => $id, 'status' => 'draft', 'note' => 'Borrador creado; requiere revisión humana antes de publicar.']];
+    require_once __DIR__.'/Assets.php';
+    $db=$ctx['db'];$brand=agent_media_brand($ctx);$tenant=(int)$ctx['tenant'];
+    $format=$in['format']??'feed';
+    if($format==='story'&&$in['platform']!=='instagram')throw new InvalidArgumentException('Story solo admitida para Instagram');
+    $db->beginTransaction();
+    try{
+        $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');
+        $resource=null;
+        if(!empty($in['resource'])){
+            $q=$db->prepare("SELECT filename,mime,bytes FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') FOR UPDATE");
+            $q->execute([$in['resource'],$tenant,$brand]);$resource=$q->fetch();
+            if(!$resource||!preg_match('/^[a-f0-9]{48}$/D',$resource['filename'])||!is_file($path=asset_root().'/'.$resource['filename'])||filesize($path)!==(int)$resource['bytes']||asset_type($path)!==$resource['mime'])throw new InvalidArgumentException('Recurso de publicación no disponible');
+        }
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) SELECT tenant_id,id,?,?,?,'draft' FROM brands WHERE id=? AND tenant_id=?")->execute([$in['caption'],$in['platform'],$format,$brand,$tenant]);
+        $id=(int)$db->lastInsertId();if(!$id)throw new InvalidArgumentException('Marca no disponible');
+        if($resource)$db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,1)')->execute([$id,$tenant,$resource['filename'],$resource['mime'],$resource['bytes']]);
+        audit($db,(int)$ctx['user'],$tenant,'agent.publication.draft','publication:'.$id,['run'=>$ctx['run'],'resource'=>$in['resource']??null]);
+        $db->commit();
+        return ['result'=>['publication_id'=>$id,'status'=>'draft','resource'=>$in['resource']??null,'note'=>'Borrador creado; requiere revisión humana antes de publicar.']];
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
