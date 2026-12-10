@@ -1,0 +1,88 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/Campaigns.php';
+require_once __DIR__.'/MediaGeneration.php';
+
+function campaign_art_routes(array $config): array {
+    return array_filter(media_generation_routes($config),static fn(array $r):bool=>$r['kind']==='image'&&empty($r['reference']));
+}
+
+/** Persist the editorial edit and its owned generation request atomically. */
+function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece,array $input): void {
+    $action=$input['action']??'';
+    if(!in_array($action,['save','generate'],true))throw new InvalidArgumentException('Acción no válida.');
+    $selection=filter_var($input['image_id']??0,FILTER_VALIDATE_INT);
+    if($selection===false||$selection< -1)throw new InvalidArgumentException('Selecciona una imagen válida.');
+    $doc=campaign_edit_validate($input);
+    $db->beginTransaction();
+    try {
+        $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);
+        if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible.');
+        $q=$db->prepare('SELECT brand_id,results,status FROM jobs WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$job,$tenant]);$j=$q->fetch();
+        $base=$j?campaign_items(json_decode($j['results'],true)?:[]) : [];
+        if(!isset($base[$piece])||$j['status']==='cancelled')throw new InvalidArgumentException('Propuesta no disponible.');
+        $brand=(int)$j['brand_id'];
+        $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
+        $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
+        $previous=(int)($old['media_job_id']??0);
+        if($action==='generate'){
+            $expected=filter_var($input['generation_revision']??0,FILTER_VALIDATE_INT);
+            if($expected===false||$expected!==$previous){
+                if($previous){$db->commit();return;}
+                throw new InvalidArgumentException('La propuesta ha cambiado. Recarga antes de generar.');
+            }
+            if($previous){
+                $q=$db->prepare("SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind='image'");
+                $q->execute([$previous,$tenant,$brand]);
+                if(in_array($q->fetchColumn(),['queued','submitting','running','uncertain'],true)){$db->commit();return;}
+            }
+            $route=$input['route']??'';
+            if(!is_string($route)||!isset(campaign_art_routes($config)[$route]))throw new InvalidArgumentException('No hay un motor propio de imagen autorizado para esta operación.');
+            $style=match($doc['art_style']){
+                'collage'=>'Contemporary editorial collage, layered composition',
+                'minimal'=>'Minimalist editorial illustration, clean forms and balanced negative space',
+                'poster'=>'Bold graphic poster illustration, striking focal point',
+                default=>'Professional commercial editorial photography, natural light and realistic detail',
+            };
+            $format=match(strtolower($base[$piece]['type'])){
+                'reel','reels','story','stories','tiktok'=>'Vertical composition for mobile 9:16.',
+                'carousel','carrusel'=>'Square editorial composition.',
+                default=>'Portrait editorial composition for social media.',
+            };
+            $prompt=mb_strcut($style.'. '.$format.' No lettering, watermarks or logos. Leave space for separate typography. '.$doc['title'].'. '.$doc['visuals'],0,4000,'UTF-8');
+            $doc['image_id']=0;
+            $doc['media_job_id']=media_generation_enqueue($db,$tenant,$brand,'image',$prompt,$config,substr($route,6),null,true);
+        }elseif($selection===-1){
+            if(!$previous)throw new InvalidArgumentException('No hay una generación asociada.');
+            $doc['image_id']=0;$doc['media_job_id']=$previous;
+        }else{
+            if($selection>0)image_resource_path_for_campaign($db,$tenant,$brand,$selection);
+            $doc['image_id']=$selection;
+        }
+        $db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')
+            ->execute([$tenant,$job,$piece,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+        $db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
+function image_resource_path_for_campaign(PDO $db,int $tenant,int $brand,int $resource): void {
+    $q=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+    $q->execute([$resource,$tenant,$brand]);$name=$q->fetchColumn();
+    if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file(asset_root().'/'.$name))throw new InvalidArgumentException('Imagen no disponible para esta marca.');
+}
+
+function campaign_art_image_state(array $piece): array {
+    $status=(string)($piece['image_status']??'');
+    $id=(int)($piece['image_id']??0);
+    $pending=in_array($status,['queued','submitting','running'],true);
+    $blocked=$pending||$status==='uncertain';
+    $label=match($status){
+        'queued'=>'En cola',
+        'submitting','running'=>'Generando imagen',
+        'failed'=>'No se pudo generar la imagen. Puedes reintentar.',
+        'uncertain'=>'Resultado sin confirmar. Revisa el motor antes de volver a generar.',
+        'completed'=>$id?'Imagen generada':'Imagen no disponible',
+        default=>$id?'Imagen seleccionada':'Sin imagen',
+    };
+    return ['status'=>$status,'resource'=>$id,'pending'=>$pending,'blocked'=>$blocked,'label'=>$label];
+}
