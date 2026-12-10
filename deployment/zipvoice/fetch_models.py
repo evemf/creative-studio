@@ -3,7 +3,7 @@ import pathlib, shutil
 from huggingface_hub import hf_hub_download
 root=pathlib.Path("/models")
 entries=[
- ("ebellob/ZipVoice-CA","e895347631e9fea67e6ca40c5f8ce61484d5b0d1","zipvoice_ca.pt","zipvoice_ca.pt"),
+ ("ebellob/ZipVoice-CA","373b5f1","zipvoice_ca.pt","zipvoice_ca.pt"),
  ("k2-fsa/ZipVoice","6e1814d","zipvoice/model.json","model.json"),
  ("k2-fsa/ZipVoice","6e1814d","zipvoice/tokens.txt","tokens.txt"),
  ("charactr/vocos-mel-24khz","0feb3fd","config.yaml","vocos/config.yaml"),
