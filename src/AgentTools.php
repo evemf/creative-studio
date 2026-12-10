@@ -1,0 +1,164 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/KnowledgeBase.php';
+require_once __DIR__.'/OpenResearch.php';
+require_once __DIR__.'/BrandKit.php';
+
+/**
+ * Real tools an agent may be authorised to use. Every handler runs inside the tenant and brand of
+ * the run; inputs are validated against the declared schema before the handler is called.
+ * risk: read (no side effects) · write (creates data inside the tenant) · cost (may consume a paid
+ * or quota-limited service). Write/cost tools can be configured to need human approval, and always
+ * need it once the run has read untrusted content (tainted run).
+ * Results that contain external or client-supplied text are marked 'untrusted' (they taint the run).
+ */
+function agent_tools(): array {
+    return [
+        'knowledge_search' => ['label' => 'Buscar en el conocimiento', 'risk' => 'read',
+            'description' => 'Busca en los documentos, manuales, ejemplos aprobados, preferencias y memoria de este agente y su marca. Devuelve fragmentos con cita [S#].',
+            'input' => ['query' => ['string', true, 400], 'limit' => ['int', false, 8]], 'handler' => 'agent_tool_knowledge_search'],
+        'remember' => ['label' => 'Guardar en la memoria', 'risk' => 'write',
+            'description' => 'Guarda una nota breve y duradera en la memoria de este agente (preferencias aprendidas, decisiones).',
+            'input' => ['note' => ['string', true, 600]], 'handler' => 'agent_tool_remember'],
+        'web_search' => ['label' => 'Buscar en Internet (SearXNG propio)', 'risk' => 'read',
+            'description' => 'Busca en Internet mediante el buscador propio. Los resultados son pistas sin verificar, no hechos.',
+            'input' => ['query' => ['string', true, 180]], 'handler' => 'agent_tool_web_search'],
+        'brand_profile' => ['label' => 'Leer el perfil de marca', 'risk' => 'read',
+            'description' => 'Devuelve el nombre, contexto, colores, tipografías y perfil de la marca de este encargo.',
+            'input' => [], 'handler' => 'agent_tool_brand_profile'],
+        'recent_publications' => ['label' => 'Leer publicaciones aprobadas', 'risk' => 'read',
+            'description' => 'Devuelve los textos de las últimas publicaciones publicadas o programadas de la marca.',
+            'input' => ['limit' => ['int', false, 10]], 'handler' => 'agent_tool_recent_publications'],
+        'create_image' => ['label' => 'Generar una imagen', 'risk' => 'cost',
+            'description' => 'Encola la generación de una imagen con el motor autorizado de la plataforma. Devuelve el identificador del trabajo.',
+            'input' => ['prompt' => ['string', true, 1500], 'format' => ['enum', false, ['square', 'portrait', 'story', 'wide']]], 'handler' => 'agent_tool_create_image'],
+        'image_status' => ['label' => 'Consultar una imagen', 'risk' => 'read',
+            'description' => 'Estado de un trabajo de imagen creado en este encargo.',
+            'input' => ['job_id' => ['int', true, null]], 'handler' => 'agent_tool_image_status'],
+        'draft_publication' => ['label' => 'Crear un borrador de publicación', 'risk' => 'write',
+            'description' => 'Crea un borrador (nunca publica) con el texto indicado para revisión humana.',
+            'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']]],
+            'handler' => 'agent_tool_draft_publication'],
+    ];
+}
+
+/** Validate a tool input against its schema; returns the normalised input. */
+function agent_tool_validate(string $tool, mixed $input): array {
+    $def = agent_tools()[$tool] ?? throw new InvalidArgumentException('Herramienta desconocida: '.$tool);
+    if (!is_array($input)) $input = [];
+    $out = [];
+    foreach ($def['input'] as $field => [$type, $required, $limit]) {
+        $v = $input[$field] ?? null;
+        if ($v === null || $v === '') { if ($required) throw new InvalidArgumentException("Falta el campo $field"); continue; }
+        switch ($type) {
+            case 'string':
+                if (!is_string($v) || !preg_match('//u', $v) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $v)) throw new InvalidArgumentException("$field debe ser texto");
+                $v = trim($v);
+                if ($v === '' || mb_strlen($v) > $limit) throw new InvalidArgumentException("$field: de 1 a $limit caracteres");
+                break;
+            case 'int':
+                if (!is_int($v) && !(is_string($v) && ctype_digit($v))) throw new InvalidArgumentException("$field debe ser un número entero");
+                $v = (int)$v;
+                if ($v < 1 || ($limit !== null && $v > $limit)) throw new InvalidArgumentException("$field fuera de rango");
+                break;
+            case 'enum':
+                if (!in_array($v, $limit, true)) throw new InvalidArgumentException("$field debe ser uno de: ".implode(', ', $limit));
+                break;
+        }
+        $out[$field] = $v;
+    }
+    $extra = array_diff(array_keys($input), array_keys($def['input']));
+    if ($extra) throw new InvalidArgumentException('Campos no admitidos: '.implode(', ', $extra));
+    return $out;
+}
+
+/** Compact description of the authorised tools for the agent's prompt. */
+function agent_tools_prompt(array $allowed): string {
+    $lines = [];
+    foreach ($allowed as $name) {
+        $d = agent_tools()[$name] ?? null;
+        if (!$d) continue;
+        $fields = [];
+        foreach ($d['input'] as $f => [$type, $req, $limit]) $fields[] = $f.($req ? '' : '?').':'.($type === 'enum' ? implode('|', $limit) : $type);
+        $lines[] = '- '.$name.'('.implode(', ', $fields).'): '.$d['description'];
+    }
+    return implode("\n", $lines);
+}
+
+// ------------------------------------------------------------------ handlers (ctx: db, config, tenant, brand, agent, version, run, user)
+
+function agent_tool_knowledge_search(array $ctx, array $in): array {
+    $k = $ctx['version']['knowledge'];
+    if (empty($k['enabled'])) throw new InvalidArgumentException('Este agente no tiene conocimiento asignado');
+    $embedder = $ctx['embedder'] ?? null;
+    if ($embedder === null && !array_key_exists('embedder', $ctx)) { try { $embedder = Embedder::fromConfig($ctx['config']); } catch (Throwable) { $embedder = null; } }
+    $r = knowledge_search($ctx['db'], $ctx['tenant'], $in['query'], ['brand' => $ctx['brand'], 'agent' => !empty($k['use_memory']) ? $ctx['agent']['agent_key'] : null,
+        'kinds' => $k['kinds'] ?? [], 'limit' => min((int)($in['limit'] ?? $k['top_k'] ?? 5), 8), 'exclude_suspicious' => !empty($k['exclude_suspicious'])], $embedder);
+    $hits = array_map(fn($h) => ['citation' => $h['citation'], 'title' => $h['title'], 'heading' => $h['heading'], 'excerpt' => mb_substr($h['excerpt'], 0, 700),
+        'suspicious' => $h['suspicious'], 'stale' => $h['stale'] ?? false], $r['hits']);
+    return ['result' => ['mode' => $r['mode'], 'hits' => $hits], 'untrusted' => (bool)$hits, 'suspicious' => (bool)array_filter($hits, fn($h) => $h['suspicious']), 'citations' => array_column($hits, 'citation')];
+}
+
+function agent_tool_remember(array $ctx, array $in): array {
+    if (empty($ctx['version']['permissions']['can_write_memory'])) throw new InvalidArgumentException('Este agente no puede escribir en su memoria');
+    $r = knowledge_remember($ctx['db'], $ctx['tenant'], $ctx['brand'], $ctx['agent']['agent_key'], $in['note'], (int)$ctx['user'], 'agent_run:'.$ctx['run']);
+    return ['result' => ['saved' => !$r['duplicate'], 'source_id' => $r['id']]];
+}
+
+function agent_tool_web_search(array $ctx, array $in): array {
+    $url = open_research_url($ctx['config'], $in['query']);
+    if ($url === null) throw new RuntimeException('Búsqueda web no configurada (SearXNG)');
+    $fetch = $ctx['fetch'] ?? static function (string $u): ?string {
+        $ch = curl_init($u);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_TIMEOUT => 12, CURLOPT_FOLLOWLOCATION => false, CURLOPT_HTTPHEADER => ['Accept: application/json']]);
+        $raw = curl_exec($ch); $st = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return is_string($raw) && $st === 200 ? substr($raw, 0, 2_000_000) : null;
+    };
+    $raw = $fetch($url);
+    if (!is_string($raw)) throw new RuntimeException('El buscador no respondió');
+    $results = array_map(fn($r) => ['url' => $r['url'], 'title' => $r['title'], 'note' => mb_substr($r['note'], 0, 500), 'suspicious' => knowledge_is_suspicious($r['title'].' '.$r['note'])], open_research_results($raw));
+    return ['result' => ['results' => $results, 'note' => 'Resultados de búsqueda sin verificar.'], 'untrusted' => true, 'suspicious' => (bool)array_filter($results, fn($r) => $r['suspicious'])];
+}
+
+function agent_tool_brand_profile(array $ctx, array $in): array {
+    if (!$ctx['brand']) throw new InvalidArgumentException('El encargo no tiene marca');
+    $s = $ctx['db']->prepare('SELECT name, context FROM brands WHERE id=? AND tenant_id=?'); $s->execute([$ctx['brand'], $ctx['tenant']]);
+    $b = $s->fetch() ?: throw new InvalidArgumentException('Marca no disponible');
+    $kit = brand_kit($ctx['db'], $ctx['tenant'], $ctx['brand']);
+    $profile = function_exists('brand_profile') ? brand_profile($ctx['db'], $ctx['tenant'], $ctx['brand']) : [];
+    return ['result' => ['name' => $b['name'], 'context' => mb_substr((string)$b['context'], 0, 2000), 'colors' => $kit['colors'], 'heading_font' => $kit['heading_font'], 'body_font' => $kit['body_font'],
+        'handle' => $kit['handle'], 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
+        'suspicious' => knowledge_is_suspicious((string)$b['context'].' '.json_encode($profile, JSON_UNESCAPED_UNICODE))];
+}
+
+function agent_tool_recent_publications(array $ctx, array $in): array {
+    if (!$ctx['brand']) throw new InvalidArgumentException('El encargo no tiene marca');
+    $s = $ctx['db']->prepare("SELECT platform, format, caption, status FROM publications WHERE tenant_id=? AND brand_id=? AND status IN ('published','scheduled') ORDER BY id DESC LIMIT ".(int)($in['limit'] ?? 5));
+    $s->execute([$ctx['tenant'], $ctx['brand']]);
+    $rows = array_map(fn($r) => ['platform' => $r['platform'], 'format' => $r['format'], 'status' => $r['status'], 'caption' => mb_substr($r['caption'], 0, 600)], $s->fetchAll());
+    return ['result' => ['publications' => $rows], 'untrusted' => (bool)$rows, 'suspicious' => (bool)array_filter($rows, fn($r) => knowledge_is_suspicious($r['caption']))];
+}
+
+function agent_tool_create_image(array $ctx, array $in): array {
+    if (!$ctx['brand']) throw new InvalidArgumentException('El encargo no tiene marca');
+    require_once __DIR__.'/ImageEngine.php';
+    [$w, $h] = ['square' => [1024, 1024], 'portrait' => [1024, 1280], 'story' => [768, 1360], 'wide' => [1344, 768]][$in['format'] ?? 'square'];
+    $id = image_job_enqueue($ctx['db'], $ctx['config'], $ctx['tenant'], $ctx['brand'], (int)$ctx['user'], ['operation' => 'generate', 'prompt' => $in['prompt'], 'width' => $w, 'height' => $h, 'idem' => 'agent_run:'.$ctx['run'].':'.sha1($in['prompt'])]);
+    $v = image_job_view($ctx['db'], $ctx['tenant'], $id);
+    return ['result' => ['job_id' => $id, 'status' => $v['status'] ?? 'queued', 'engine' => $v['engine'] ?? null]];
+}
+
+function agent_tool_image_status(array $ctx, array $in): array {
+    require_once __DIR__.'/ImageEngine.php';
+    $v = image_job_view($ctx['db'], $ctx['tenant'], (int)$in['job_id']) ?? throw new InvalidArgumentException('Trabajo de imagen no encontrado');
+    return ['result' => ['job_id' => $v['id'], 'status' => $v['status'], 'resource' => $v['resource'], 'error' => $v['error']]];
+}
+
+function agent_tool_draft_publication(array $ctx, array $in): array {
+    if (!$ctx['brand']) throw new InvalidArgumentException('El encargo no tiene marca');
+    $ctx['db']->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) SELECT tenant_id,id,?,?,?,'draft' FROM brands WHERE id=? AND tenant_id=?")
+        ->execute([$in['caption'], $in['platform'], $in['format'] ?? 'feed', $ctx['brand'], $ctx['tenant']]);
+    $id = (int)$ctx['db']->lastInsertId();
+    if (!$id) throw new InvalidArgumentException('Marca no disponible');
+    return ['result' => ['publication_id' => $id, 'status' => 'draft', 'note' => 'Borrador creado; requiere revisión humana antes de publicar.']];
+}
