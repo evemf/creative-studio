@@ -2,6 +2,7 @@
 // Shared editorial gallery. The creation landing and the full collection use the same source and cards.
 require_once __DIR__.'/../../src/AssistantGallery.php';
 require_once __DIR__.'/../../src/StarterProposals.php';
+require_once __DIR__.'/../../src/AutoProposals.php';
 $galleryBrand=(int)($_GET['brand']??0);
 if($galleryBrand&&!in_array($galleryBrand,array_map('intval',array_column($brandOptions,'id')),true))$galleryBrand=0;
 $galleryKind=is_string($_GET['format']??null)?$_GET['format']:'all';
@@ -27,7 +28,8 @@ try{
 }catch(PDOException $e){error_log('Assistant gallery unavailable');$galleryError=true;}
 
 // Initial ideas are available even if no brand exists; never schedule them as finished content.
-$gallery=array_merge($gallery,assistant_gallery_ideas(starter_entries(),'all',PHP_INT_MAX));
+try{$shared=shared_proposal_entries($db);}catch(PDOException $e){$shared=[];}
+$gallery=array_merge($gallery,assistant_gallery_ideas(array_merge($shared,starter_entries()),'all',PHP_INT_MAX));
 if($galleryPlatform!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['platform']??'instagram')===$galleryPlatform));
 $galleryLabels=['all'=>'Todas','post'=>'Posts','reel'=>'Reels','story'=>'Stories','carousel'=>'Carruseles'];
 $gallerySingular=['post'=>'Post','reel'=>'Reel','story'=>'Story','carousel'=>'Carrusel'];
@@ -49,9 +51,9 @@ $visible=$galleryFull?array_slice($filtered,($galleryPage-1)*$perPage,$perPage):
 <div class="landing-preview"><?php if($g['mime']==='video/mp4'):?><video controls playsinline preload="none" <?php if($g['source']==='starter'):?>poster="starter-preview.php?id=<?=h((string)$g['id'])?>"<?php endif;?> src="<?=h($g['preview'])?>"></video><?php else:?><img loading="lazy" decoding="async" src="<?=h($g['preview'])?>" alt="<?=h($g['title'])?>"><?php endif;?>
 <span class="landing-format"><?=h($gallerySingular[$g['kind']])?><?=$g['pages']>1?' · '.$g['pages'].' páginas':''?></span></div>
 <div class="landing-body"><small class="landing-meta"><?=h(ucfirst($g['platform']??'instagram'))?> · <?=h($g['brand'])?> · <?=h($g['status'])?></small><h3><?=h(mb_strimwidth($g['title'],0,110,'…'))?></h3>
-<?php if(in_array($g['source'],['design','starter'],true)&&trim($g['caption'])!==''):?><p class="landing-description"><?=h(mb_strimwidth($g['caption'],0,120,'…'))?></p><?php endif;?>
+<?php if(in_array($g['source'],['design','starter','shared_neural'],true)&&trim($g['caption'])!==''):?><p class="landing-description"><?=h(mb_strimwidth($g['caption'],0,120,'…'))?></p><?php endif;?>
 <?php if($g['pending']):?><p class="landing-pending">Completa las imágenes antes de publicar.</p><?php elseif(!empty($g['quality_errors'])):?><p class="landing-pending">El diseño necesita revisión antes de publicar.</p><?php endif;?>
-<?php if($g['source']==='starter'):?><div class="landing-actions"><a class="cw-primary" href="<?=h($g['edit'])?>">Explorar idea</a></div><?php elseif($galleryCanEdit):?><div class="landing-actions"><form method="post" action="assistant.php" class="landing-card-form"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="gallery"><input type="hidden" name="source" value="<?=h($g['source'])?>"><input type="hidden" name="id" value="<?=$g['id']?>"><button class="cw-primary" name="op" value="schedule" <?=($g['pending']||!empty($g['quality_errors']))?'disabled':''?>>Programar</button><button class="cw-secondary" name="op" value="edit">Editar</button></form></div><?php endif;?>
+<?php if(in_array($g['source'],['starter','shared_neural'],true)):?><div class="landing-actions"><a class="cw-primary" href="<?=h($g['edit'])?>">Explorar idea</a></div><?php elseif($galleryCanEdit):?><div class="landing-actions"><form method="post" action="assistant.php" class="landing-card-form"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="gallery"><input type="hidden" name="source" value="<?=h($g['source'])?>"><input type="hidden" name="id" value="<?=$g['id']?>"><button class="cw-primary" name="op" value="schedule" <?=($g['pending']||!empty($g['quality_errors']))?'disabled':''?>>Programar</button><button class="cw-secondary" name="op" value="edit">Editar</button></form></div><?php endif;?>
 <?php if($g['source']==='design'&&$galleryCanEdit):?><a class="landing-design-link" href="graphic-create.php?brief=<?=$g['brief_id']?>"><span><strong><?=$g['variant_count']?> <?=$g['variant_count']===1?'diseño':'diseños'?> para esta idea</strong><small>La misma publicación, otros estilos visuales</small></span><span aria-hidden="true">→</span></a><?php endif;?>
 </div></article><?php endforeach;?></div><?php endif;?>
 <?php if($galleryFull&&$pageCount>1):?><nav class="landing-pagination" aria-label="Paginación"><?php if($galleryPage>1):?><a href="<?=h($galleryLink(['page'=>$galleryPage-1]))?>">← Anterior</a><?php endif;?><span>Página <?=$galleryPage?> de <?=$pageCount?></span><?php if($galleryPage<$pageCount):?><a href="<?=h($galleryLink(['page'=>$galleryPage+1]))?>">Siguiente →</a><?php endif;?></nav><?php endif;?>
