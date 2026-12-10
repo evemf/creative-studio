@@ -14,16 +14,9 @@ dependencies may take several GB. The dependency build and real CPU speed are no
 Review model and dependency licences before commercial use.
 
 ```bash
-cd deployment/zipvoice
-umask 077
-test -f .env || printf 'ZIPVOICE_TOKEN=%s\n' "$(openssl rand -hex 32)" > .env
-docker network inspect eveliax-ai
-docker compose build
-docker compose run --rm --no-deps -e HF_HUB_OFFLINE=0 -v zipvoice-models:/models:rw zipvoice python fetch_models.py
-docker compose up -d
+bash deployment/zipvoice/install.sh
 ```
-The volume mounted for downloading must be writable by UID 10011; if not, fix permissions
-on the named volume as operator. Keep .env private and out of Git. Configure the application
+The setup profile provisions the same model volume used by the read-only runtime. Keep .env private and out of Git. Configure the application
 container on the same Docker network with STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000
 and STUDIO_ZIPVOICE_TOKEN equal to the secret in .env. Do not expose port 8000 publicly.
 
@@ -38,3 +31,5 @@ Never upload voice samples to public model repositories.
 Sources: https://huggingface.co/ebellob/ZipVoice-CA (Apache-2.0);
 https://github.com/ErikUPV/ZipVoice-CA (pinned source);
 https://huggingface.co/charactr/vocos-mel-24khz (MIT).
+
+Real acceptance: from the running worker, copy an authorized reference to its private /tmp, then run `python /app/acceptance.py /tmp/reference.wav 'Exact transcription' --output /tmp/acceptance.wav` using `docker compose exec`. Copy the output for listening and delete both private temporary files. This is not a training test.
