@@ -298,6 +298,18 @@ function agent_run_decide(PDO $db, int $tenant, int $runId, int $user, bool $app
     audit($db, $user, $tenant, 'agent.approval', 'agent_run:'.$runId, ['decision' => $approve ? 'approved' : 'rejected', 'tool' => $p['tool']]);
 }
 
+/** Human correction scoped to one specialist and one brand; retrieved on later knowledge searches. */
+function agent_run_feedback(PDO $db,int $tenant,int $runId,int $user,string $note):array {
+    $note=trim($note);
+    if(!preg_match('//u',$note)||mb_strlen($note)<5||mb_strlen($note)>1000||knowledge_is_suspicious($note))throw new InvalidArgumentException('Escribe una corrección concreta de 5 a 1000 caracteres, sin instrucciones de sistema');
+    $s=$db->prepare("SELECT r.brand_id,a.agent_key FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id JOIN brands b ON b.id=r.brand_id AND b.tenant_id=r.tenant_id JOIN tenants t ON t.id=r.tenant_id AND t.active=1 WHERE r.id=? AND r.tenant_id=? AND r.status IN ('done','needs_review','failed')");
+    $s->execute([$runId,$tenant]);$r=$s->fetch();
+    if(!$r)throw new InvalidArgumentException('Selecciona una ejecución finalizada de una marca');
+    $saved=knowledge_remember($db,$tenant,(int)$r['brand_id'],$r['agent_key'],$note,$user,'agent_feedback:'.$runId);
+    if(!$saved['duplicate'])audit($db,$user,$tenant,'agent.feedback','agent_run:'.$runId,['source'=>$saved['id']]);
+    return $saved;
+}
+
 function agent_run_cancel(PDO $db, int $tenant, int $runId, int $user): void {
     $s = $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE id=? AND tenant_id=? AND status IN ('queued','waiting_approval','waiting_children','running','blocked')");
     $s->execute([$runId, $tenant]);
@@ -353,7 +365,8 @@ function agent_delegate(PDO $db, array $config, array $run, array $agent, array 
 }
 
 function agent_child_result(PDO $db, int $tenant, int $child): array {
-    $c = agent_run_row($db, $child);
+    $s=$db->prepare('SELECT * FROM agent_runs WHERE id=? AND tenant_id=?');$s->execute([$child,$tenant]);
+    $c=$s->fetch()?:throw new InvalidArgumentException('Subtarea no disponible');
     $q = json_decode((string)$c['quality'], true) ?: [];
     return ['child_run' => $child, 'status' => $c['status'], 'output' => json_decode((string)$c['output'], true), 'quality_passed' => $q['passed'] ?? null,
         'issues' => $q['failures'] ?? [], 'error' => $c['error']];
