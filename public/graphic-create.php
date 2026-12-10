@@ -24,6 +24,13 @@ if (isset($_GET['campaign'], $_GET['piece'])) {
     if (!$seed) { http_response_code(404); exit('Propuesta no disponible'); }
     $seedBrand = (int)$job['brand_id'];
 }
+$starter=null;
+if(is_string($_GET['starter']??null)){
+ require_once __DIR__.'/../src/StarterProposals.php';
+ try{$starter=starter_proposal($_GET['starter']);}catch(InvalidArgumentException $e){http_response_code(404);exit('Idea no disponible');}
+ if($starter['kind']==='reel'){header('Location: assistant.php?'.http_build_query(['starter'=>$_GET['starter'],'brand'=>$seedBrand]).'#creative-composer');exit;}
+ $seed=array_replace($seed,['title'=>$starter['title'],'caption'=>$starter['caption'],'type'=>$starter['kind'],'slides'=>array_map(fn($p)=>['text'=>$p],$starter['points']??[])]);
+}
 $seedPoints=[];
 foreach($seed['slides']??[] as $slide){if(is_array($slide)&&is_string($slide['text']??null)&&trim($slide['text'])!=='')$seedPoints[]=mb_substr(trim($slide['text']),0,140);}
 $seedPoints=array_slice($seedPoints,0,8);
@@ -135,7 +142,7 @@ $v = (string)filemtime(__FILE__);
 <?php else: ?>
 <form method="post" class="gx-form" id="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="create">
 <fieldset><legend>1. Formato y marca</legend>
- <label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
+ <label>Red de destino<select name="platform"><?php foreach(['instagram'=>'Instagram','facebook'=>'Facebook','tiktok'=>'TikTok','linkedin'=>'LinkedIn'] as $pk=>$pl):?><option value="<?=h($pk)?>" <?=($starter['platform']??'instagram')===$pk?'selected':''?>><?=h($pl)?></option><?php endforeach;?></select></label><label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
  <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === $seedPiece ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
  <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
 </fieldset>
