@@ -26,7 +26,11 @@ return array_replace(require '/app/config.example.php', [
     'cloudflare_account_id'=>(string)getenv('STUDIO_CLOUDFLARE_ACCOUNT_ID'),
     // Operator-managed private search; no paid search API.
     'searxng_url'=>'http://eveliax-searxng:8080',
-    'generation_free_only'=>true, 'allow_publish'=>false,
+    // Paid GPU stays blocked unless the owner sets STUDIO_GENERATION_FREE_ONLY=0 explicitly;
+    // even then SpendGuard grants, the RunPod account ceiling and client budgets apply.
+    'generation_free_only'=>getenv('STUDIO_GENERATION_FREE_ONLY') !== '0', 'allow_publish'=>false,
+    // Self-hosted CPU speech service (deployment/speech): Piper voices + Whisper.
+    'speech_url'=>(string)getenv('STUDIO_SPEECH_URL'), 'speech_token'=>(string)getenv('STUDIO_SPEECH_TOKEN'),
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',
     'allow_educational_render'=>true, 'allow_autonomous_render'=>true,

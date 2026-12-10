@@ -1,0 +1,10 @@
+# Pinned, verified 2026-12-10. Licences: piper-tts GPL-3.0-or-later (runs as an isolated
+# network service, not linked into Creative Studio), faster-whisper MIT, CTranslate2 MIT,
+# FastAPI MIT, Uvicorn BSD-3, python-multipart Apache-2.0, huggingface_hub Apache-2.0, httpx BSD-3 (contract test).
+piper-tts==1.9.0
+faster-whisper==1.2.1
+fastapi==0.115.6
+uvicorn==0.34.0
+python-multipart==0.0.20
+huggingface_hub==0.36.0
+httpx==0.28.1

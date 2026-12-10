@@ -1,0 +1,43 @@
+<?php
+declare(strict_types=1);
+// Speech service adapter with a declared local transport: request shape, validation,
+// URL policy, SRT cues; and narration routing (Piper service replaces espeak when configured).
+require __DIR__.'/../src/LocalNarration.php';
+$n = 0;
+$ok = function (bool $c, string $m) use (&$n) { if (!$c) { echo "FAIL: $m\n"; exit(1); } $n++; };
+$throws = function (string $cls, callable $f, string $m) use (&$n) { try { $f(); } catch (Throwable $e) { if ($e instanceof $cls) { $n++; return; } echo "FAIL: $m (".get_class($e).": {$e->getMessage()})\n"; exit(1); } echo "FAIL: $m (no exception)\n"; exit(1); };
+$token = str_repeat('s', 40);
+$ok(speech_service([]) === null, 'not configured -> null');
+$ok(speech_service(['speech_url' => 'http://eveliax-speech:8000', 'speech_token' => $token])['url'] === 'http://eveliax-speech:8000', 'internal docker hostname allowed over http');
+$throws(RuntimeException::class, fn() => speech_service(['speech_url' => 'http://speech.example.com', 'speech_token' => $token]), 'public host must use https');
+$throws(RuntimeException::class, fn() => speech_service(['speech_url' => 'https://speech.example.com', 'speech_token' => 'short']), 'short token refused');
+$svc = ['url' => 'http://eveliax-speech:8000', 'token' => $token];
+$sent = [];
+$wav = 'RIFF'.pack('V', 36).'WAVEfmt '.str_repeat("\0", 24);
+$http = function (string $m, string $url, array $h, mixed $body, int $t) use (&$sent, $wav): array {
+    $sent[] = [$url, $h, $body];
+    if (str_ends_with($url, '/tts')) return [200, json_encode(['audio_b64' => base64_encode($wav), 'duration' => 3.2, 'voice' => 'ca_ES-upc_ona-medium', 'licence' => 'CC BY-SA 3.0 ES',
+        'segments' => [['text' => 'Bon dia.', 'start' => 0, 'end' => 1.1], ['text' => 'Avui fem pa.', 'start' => 1.28, 'end' => 3.2]]])];
+    return [200, json_encode(['language' => 'es', 'duration' => 4.0, 'segments' => [['start' => 0.2, 'end' => 3.9, 'text' => ' Hola a todos y bienvenidos a esta clase sobre pan de masa madre hecho en casa con calma']]])];
+};
+$r = speech_tts($svc, 'Bon dia. Avui fem pa.', 'ca', 1.0, $http);
+$ok($r['wav'] === $wav && count($r['segments']) === 2 && $r['segments'][1]['start'] === 1.28, 'wav and sentence timings returned');
+$ok(in_array('Authorization: Bearer '.$token, $sent[0][1], true) && json_decode($sent[0][2], true)['language'] === 'ca', 'bearer token and language sent');
+$throws(InvalidArgumentException::class, fn() => speech_tts($svc, 'hola', 'fr', 1.0, $http), 'unsupported language refused locally');
+$throws(InvalidArgumentException::class, fn() => speech_tts($svc, "x\x01", 'es', 1.0, $http), 'control chars refused');
+$throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [200, json_encode(['audio_b64' => base64_encode('ID3...')])]), 'non-WAV refused');
+$throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [503, '']), 'busy reported');
+$tmp = tempnam(sys_get_temp_dir(), 'sp'); file_put_contents($tmp, 'audio');
+$t = speech_transcribe($svc, $tmp, 'es', $http);
+$ok($t['segments'][0]['text'] === 'Hola a todos y bienvenidos a esta clase sobre pan de masa madre hecho en casa con calma' && end($sent)[2]['file'] instanceof CURLFile, 'transcription uploads the file');
+$srt = speech_segments_srt($t['segments']);
+$ok(str_starts_with($srt, "1\n00:00:00,200 --> ") && substr_count($srt, '-->') === 2, 'long segment split into two cues: '.$srt);
+foreach (explode("\n", $srt) as $line) if (!str_contains($line, '-->')) $ok(mb_strlen($line) <= 42, 'line ≤ 42 chars');
+// Narration routing: with the service configured, espeak is no longer required.
+$cfgFile = sys_get_temp_dir().'/speech-cfg-'.getmypid().'.php';
+file_put_contents($cfgFile, '<?php return '.var_export(['speech_url' => 'http://eveliax-speech:8000', 'speech_token' => $token], true).';');
+putenv('STUDIO_CONFIG='.$cfgFile);
+if (!function_exists('studio_config')) { function studio_config(): array { return require getenv('STUDIO_CONFIG'); } }
+$ok(local_narration_binary() === LOCAL_NARRATION_SERVICE, 'Piper service selected over espeak');
+@unlink($tmp); @unlink($cfgFile);
+echo "Speech service adapter OK ($n checks; transporte local declarado)\n";
