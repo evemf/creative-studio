@@ -29,7 +29,9 @@ $context=static function()use($db,$brandA):string{$q=$db->prepare('SELECT contex
 check($context()==='Business tone','business context persists');
 $clientB=new HttpClient($env);$clientB->login('workspace-b@example.test',$pwB);
 foreach(['home.php','contents.php','proposals.php','contents.php?q='.rawurlencode($mark),'contents.php?brand='.$brandA,'proposals.php?brand='.$brandA] as $path){
- $r=$clientB->get($path);check($r['status']<500,"no server error $path");check(!str_contains($r['body'],$mark),"tenant isolation $path");
+ $r=$clientB->get($path);check($r['status']<500,"no server error $path");
+ // B's own search term is echoed back in the search field; only A's records would be a leak.
+ $body=str_replace('value="'.$mark.'"','',$r['body']);check(!str_contains($body,$mark),"tenant isolation $path");
 }
 $clientB->get('brand.php?brand='.$brandB);
 $clientB->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Foreign edit','business_context'=>'Forbidden']);
