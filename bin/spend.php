@@ -74,7 +74,7 @@ try {
             echo "Consulta de solo lectura: no crea workers ni trabajos.\n";
             break;
         case 'cancel':
-            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN audio_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
+            $rows = $db->query("SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN voice_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN audio_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod' UNION SELECT o.id, j.remote_id, m.endpoint_ref FROM spend_operations o JOIN neural_jobs j ON j.spend_operation_id=o.id JOIN ai_models m ON m.id=j.model_id WHERE o.status='submitted' AND o.provider='runpod'")->fetchAll();
             if ($rows) {
                 $rp = new RunPod(service_key($db, studio_config(), 'runpod'));
                 foreach ($rows as $r) {

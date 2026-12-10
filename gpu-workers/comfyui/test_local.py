@@ -1,0 +1,44 @@
+"""Contract test without GPU: validation, upload, polling and output collection against a fake ComfyUI."""
+import base64, json, os, sys, threading, types
+from http.server import BaseHTTPRequestHandler, HTTPServer
+sys.modules.setdefault("runpod", types.SimpleNamespace(serverless=types.SimpleNamespace(start=lambda *_: None)))
+import handler
+
+state = {"uploads": [], "prompts": []}
+MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 100
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, code, body, ctype="application/json"):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        if self.path == "/system_stats": return self.reply(200, b"{}")
+        if self.path.startswith("/history/"):
+            pid = self.path.rsplit("/", 1)[1]
+            return self.reply(200, json.dumps({pid: {"status": {"completed": True, "status_str": "success"}, "outputs": {"11": {"videos": [{"filename": "wan_00001_.mp4", "subfolder": "studio", "type": "output"}, {"filename": "../x.mp4", "subfolder": "", "type": "output"}]}}}}).encode())
+        if self.path.startswith("/view?"): return self.reply(200, MP4, "video/mp4")
+        self.reply(404, b"{}")
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
+        if self.path == "/upload/image": state["uploads"].append(len(body)); return self.reply(200, b"{}")
+        if self.path == "/prompt": state["prompts"].append(json.loads(body)); return self.reply(200, b'{"prompt_id":"abc123"}')
+        self.reply(404, b"{}")
+
+srv = HTTPServer(("127.0.0.1", 0), Fake); threading.Thread(target=srv.serve_forever, daemon=True).start()
+handler.COMFY = f"http://127.0.0.1:{srv.server_port}"
+handler._server = types.SimpleNamespace(poll=lambda: None)  # ComfyUI "already running"
+wf = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"}},
+      "2": {"class_type": "LoadImage", "inputs": {"image": "studio-" + "a" * 32 + ".png"}},
+      "3": {"class_type": "SaveVideo", "inputs": {"filename_prefix": "studio/wan", "format": "mp4", "codec": "h264"}}}
+img = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 50).decode()
+assert handler.handler({"input": {"workflow": {"1": {"class_type": "ShellExec", "inputs": {}}}}})["error"].startswith("node not allowed")
+assert handler.handler({"input": {"workflow": {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "../../etc/passwd"}}}}})["error"] == "invalid model name"
+assert handler.handler({"input": {"workflow": {"2": {"class_type": "LoadImage", "inputs": {"image": "../a.png"}}}}})["error"] == "invalid input image name"
+assert handler.handler({"input": {"workflow": wf, "images": [{"name": "evil.png", "b64": img}]}})["error"] == "invalid image name"
+r = handler.handler({"input": {"workflow": wf, "images": [{"name": "studio-" + "a" * 32 + ".png", "b64": img}]}})
+assert "files" in r, r
+assert len(r["files"]) == 1 and r["files"][0]["mime"] == "video/mp4" and base64.b64decode(r["files"][0]["b64"]) == MP4, r
+assert state["uploads"] and state["prompts"][0]["prompt"]["1"]["class_type"] == "UNETLoader"
+handler.MAX_OUTPUT_BYTES = 10
+assert handler.handler({"input": {"workflow": wf}})["error"] == "output too large"
+print("comfyui worker contract OK")

@@ -1,0 +1,142 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/Gpu.php';
+require_once __DIR__.'/SpendGuard.php';
+require_once __DIR__.'/CostEngine.php';
+
+/**
+ * Shared lifecycle of a paid RunPod Serverless job stored in a queue table
+ * (audio_jobs, neural_jobs): SpendGuard ticket against the payer's grant and the
+ * account ceiling → client budget (CostEngine) → submit with the quoted hard timeout →
+ * poll → settle both ledgers with the real GPU seconds. Uncertain submissions are never resent.
+ * Tables need: id, tenant_id, status, attempts, payer, model_id, remote_id, reservation_id,
+ * spend_operation_id, estimated_micros, cost_micros, error, updated_at.
+ */
+const GPU_JOB_TABLES = ['audio_jobs' => 'audio', 'neural_jobs' => 'neural'];
+
+function gpu_job_table(string $table): string {
+    return isset(GPU_JOB_TABLES[$table]) ? $table : throw new InvalidArgumentException('Cola GPU desconocida');
+}
+
+function gpu_job_fail(PDO $db, string $table, int $id, string $msg, ?int $cost = null): void {
+    $db->prepare('UPDATE '.gpu_job_table($table)." SET status='failed',error=?,cost_micros=COALESCE(?,cost_micros) WHERE id=? AND status IN ('queued','running')")->execute([mb_substr($msg, 0, 300), $cost, $id]);
+}
+
+/** Reserve, authorize and submit one queued job. $input is sent as RunPod job input. */
+function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, array $endpoint, string $operation, int $units, array $input): void {
+    $table = gpu_job_table($table);
+    $fresh = $db->prepare("SELECT status FROM $table WHERE id=?"); $fresh->execute([$job['id']]);
+    if ($fresh->fetchColumn() !== 'queued') return;
+    $guard = new SpendGuard($db);
+    try { $quote = $guard->quote('runpod', (string)$endpoint['model'], $operation, $units); }
+    catch (SpendQuoteUnavailable $e) { gpu_job_fail($db, $table, (int)$job['id'], 'Sin tarifa verificada: '.$e->getMessage()); return; }
+    $estimate = (int)$quote['max_total'];
+    $claim = $db->prepare("UPDATE $table SET attempts=attempts+1,model_id=? WHERE id=? AND status='queued'");
+    $claim->execute([$endpoint['id'], $job['id']]);
+    if ($claim->rowCount() !== 1) return;
+    $taskRef = GPU_JOB_TABLES[$table].':'.$job['id'];
+    $attempt = (int)$job['attempts'] + 1;
+    try {
+        $ticket = $guard->begin((int)$job['tenant_id'], (string)$job['payer'], 'runpod', (string)$endpoint['model'], $operation, $units, $taskRef.':a'.$attempt);
+    } catch (SpendBlocked | SpendQuoteUnavailable | SpendDoNotResubmit $e) {
+        gpu_job_fail($db, $table, (int)$job['id'], 'Gasto de GPU no autorizado: '.$e->getMessage());
+        return;
+    }
+    $cost = new CostEngine($db);
+    try {
+        $res = $cost->reserve((int)$job['tenant_id'], $endpoint, $estimate, $taskRef, $taskRef.':'.$attempt);
+    } catch (AuthorizationRequired $e) {
+        $guard->markRejected($ticket, 'Pendiente de aprobación del cliente');
+        $msg = $e->authorizationId ? 'Pendiente de autorizar el coste máximo ('.money($e->estimatedMicros).')' : 'Los recursos de pago están bloqueados para este cliente.';
+        $db->prepare("UPDATE $table SET status=?,error=?,estimated_micros=? WHERE id=? AND status='queued'")->execute([$e->authorizationId ? 'authorization' : 'failed', $msg, $e->estimatedMicros, $job['id']]);
+        return;
+    } catch (CostUnknown | BudgetExceeded $e) {
+        $guard->markRejected($ticket, 'Presupuesto del cliente');
+        gpu_job_fail($db, $table, (int)$job['id'], $e instanceof CostUnknown ? 'El endpoint no tiene precio configurado: no se ejecuta.' : $e->getMessage());
+        return;
+    }
+    try {
+        $remote = $client->submit((string)$endpoint['endpoint_ref'], $input, $db, $ticket);
+    } catch (RemoteOutcomeUncertain $e) {
+        $guard->markUncertain($ticket->id, $e->getMessage());
+        $cost->settle($res['id'], null);
+        $db->prepare("UPDATE $table SET status='uncertain',error=?,reservation_id=?,spend_operation_id=?,estimated_micros=? WHERE id=?")
+            ->execute(['Resultado incierto en la GPU: no se reenvía. Pendiente de conciliación.', $res['id'], $ticket->id, $estimate, $job['id']]);
+        return;
+    } catch (Throwable $e) {
+        $guard->markRejected($ticket, mb_substr($e->getMessage(), 0, 200));
+        $cost->release($res['id']);
+        gpu_job_fail($db, $table, (int)$job['id'], mb_substr($e->getMessage(), 0, 300));
+        return;
+    }
+    $guard->markSubmitted($ticket, $remote);
+    $db->prepare("UPDATE $table SET status='running',remote_id=?,reservation_id=?,spend_operation_id=?,estimated_micros=?,error=NULL WHERE id=? AND status='queued'")
+        ->execute([$remote, $res['id'], $ticket->id, $estimate, $job['id']]);
+}
+
+function gpu_job_settle(PDO $db, array $job, ?int $actual): void {
+    if ($job['reservation_id']) (new CostEngine($db))->settle((int)$job['reservation_id'], $actual);
+    if (!empty($job['spend_operation_id'])) (new SpendGuard($db))->settle((int)$job['spend_operation_id'], $actual);
+}
+
+/**
+ * Poll a running job. $store(array $output): int stores the result and returns the resource id.
+ * $job needs 'age' (seconds since last update).
+ */
+function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callable $store, int $maxAgeSeconds = 1200): void {
+    $table = gpu_job_table($table);
+    $s = $db->prepare("SELECT * FROM ai_models WHERE id=? AND kind='gpu'"); $s->execute([$job['model_id']]);
+    $ep = $s->fetch();
+    if (!$ep || !$job['remote_id']) { gpu_job_settle($db, $job, null); gpu_job_fail($db, $table, (int)$job['id'], 'Trabajo remoto perdido'); return; }
+    $r = $client->status((string)$ep['endpoint_ref'], (string)$job['remote_id']);
+    $body = $r['body'];
+    $state = (string)($body['status'] ?? '');
+    $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
+    $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
+    if ($state === 'COMPLETED') {
+        gpu_job_settle($db, $job, $actual);
+        $out = is_array($body['output'] ?? null) ? $body['output'] : [];
+        try {
+            if (!empty($out['error'])) throw new RuntimeException((string)$out['error']);
+            $resource = $store($out);
+        } catch (Throwable $e) {
+            gpu_job_fail($db, $table, (int)$job['id'], 'Resultado de la GPU no válido: '.mb_substr($e->getMessage(), 0, 200), $actual);
+            return;
+        }
+        $db->prepare("UPDATE $table SET status='done',result_resource_id=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")->execute([$resource, $actual ?? (int)$job['estimated_micros'], $job['id']]);
+    } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true) || ($r['status'] === 404 && (int)$job['age'] > 120)) {
+        gpu_job_settle($db, $job, $actual);
+        $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
+        gpu_job_fail($db, $table, (int)$job['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
+    } elseif ((int)$job['age'] > $maxAgeSeconds) {
+        $client->cancel((string)$ep['endpoint_ref'], (string)$job['remote_id']);
+        gpu_job_settle($db, $job, null);
+        gpu_job_fail($db, $table, (int)$job['id'], 'Tiempo de espera agotado. Cancelado en la GPU.');
+    } else {
+        $db->prepare("UPDATE $table SET updated_at=updated_at WHERE id=?")->execute([$job['id']]);
+    }
+}
+
+/** Advance queued/running jobs of a table. $submit(array $job, RunPod $client) and $poll(array $job, RunPod $client). */
+function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, callable $poll, ?callable $http = null, int $max = 4): int {
+    $table = gpu_job_table($table);
+    $rows = $db->query("SELECT j.*, TIMESTAMPDIFF(SECOND, j.updated_at, NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','running') ORDER BY j.status='running' DESC, j.id LIMIT ".(int)$max)->fetchAll();
+    $done = 0;
+    foreach ($rows as $j) {
+        $lock = 'studio_'.GPU_JOB_TABLES[$table].'_'.$j['id'];
+        $l = $db->prepare('SELECT GET_LOCK(?,0)'); $l->execute([$lock]);
+        if (!$l->fetchColumn()) continue;
+        try {
+            $client = new RunPod(service_key($db, $config, 'runpod'), $http);
+            $j['status'] === 'queued' ? $submit($j, $client) : $poll($j, $client);
+            $done++;
+        } catch (InvalidArgumentException $e) {
+            if ($j['status'] === 'queued') gpu_job_fail($db, $table, (int)$j['id'], $e->getMessage());
+        } catch (Throwable $e) {
+            error_log("$table {$j['id']}: ".$e->getMessage());
+        } finally {
+            $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
+    }
+    return $done;
+}

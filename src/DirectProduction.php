@@ -6,6 +6,7 @@ require_once __DIR__.'/AudioGeneration.php';
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/WhiteboardVideo.php';
+require_once __DIR__.'/NeuralJobs.php';
 
 /**
  * Direct production: a request typed in the assistant becomes finished files.
@@ -70,11 +71,17 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
             $item['requirements'][] = ['what' => 'Imagen generada', 'engine' => $imageEngine, 'blocker' => $imageBlocker];
         }
         if (in_array($item['kind'], PRODUCTION_VIDEO, true)) {
-            $item['motion'] = $videoRoute ? 'neural' : 'camera';
+            $runpodWhy = $videoRoute ? null : neural_video_blocker($db, $config, 'draft');
+            $item['motion'] = $videoRoute ? 'neural' : ($runpodWhy === null ? 'neural_runpod' : 'camera');
             $item['video_route'] = $videoRoute;
-            $item['requirements'][] = $videoRoute
-                ? ['what' => 'Vídeo neuronal a partir de la imagen', 'engine' => 'Ruta propia '.$videoRoute, 'blocker' => null]
-                : ['what' => 'Movimiento de cámara sobre la imagen (no es vídeo neuronal)', 'engine' => 'FFmpeg', 'blocker' => null];
+            if ($videoRoute) $item['requirements'][] = ['what' => 'Vídeo neuronal a partir de la imagen', 'engine' => 'Ruta propia '.$videoRoute, 'blocker' => null];
+            elseif ($runpodWhy === null) {
+                $q = neural_video_quote($db, 'draft');
+                $item['requirements'][] = ['what' => 'Vídeo neuronal a partir de la imagen (Wan 2.2, GPU bajo demanda)', 'engine' => 'RunPod · coste máximo '.($q ? money((int)$q['max_total'], $q['currency']) : 'sin tarifa'), 'blocker' => null];
+            } else {
+                $item['requirements'][] = ['what' => 'Movimiento de cámara sobre la imagen (no es vídeo neuronal)', 'engine' => 'FFmpeg', 'blocker' => null];
+                $p['notes'][] = 'Vídeo neuronal no disponible: '.$runpodWhy;
+            }
         }
         $audio = $item['audio'] ?? (in_array($item['kind'], PRODUCTION_AUDIO, true) ? ['kind' => $item['kind'] === 'music' ? 'music' : 'ambient', 'prompt' => $item['subject']] : null);
         if ($audio) {
@@ -263,6 +270,21 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($m['status'] !== 'completed' || !$m['resource_id']) return production_touch($db, $id);
         $clip = (int)$m['resource_id'];
     }
+    if (in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural_runpod') {
+        if (!$row['neural_job_id']) {
+            if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
+            try { $nj = neural_job_enqueue($db, $tenant, $brand, $user, (string)($spec['video_prompt'] ?? $spec['image_prompt']), 'draft', $image, 'production:'.$id.':'.(int)$row['attempts']); }
+            catch (InvalidArgumentException $e) { return production_item_fail($db, $id, 'Vídeo neuronal: '.$e->getMessage()); }
+            $db->prepare('UPDATE production_items SET neural_job_id=? WHERE id=?')->execute([$nj, $id]);
+            return true;
+        }
+        $nv = neural_job_view($db, $tenant, (int)$row['neural_job_id']);
+        if (!$nv) return production_item_fail($db, $id, 'Trabajo de vídeo neuronal perdido');
+        if ($nv['status'] === 'authorization') return production_item_block($db, $id, 'Vídeo neuronal: '.($nv['error'] ?? 'pendiente de autorizar el coste'), 'authorization');
+        if (in_array($nv['status'], ['failed', 'uncertain'], true)) return production_item_fail($db, $id, 'El vídeo neuronal no se pudo generar: '.($nv['error'] ?? $nv['status']));
+        if ($nv['status'] !== 'done' || !$nv['resource']) return production_touch($db, $id);
+        $clip = (int)$nv['resource'];
+    }
     return production_compose($db, $config, $row, $spec, $image, $audio, $clip);
 }
 
@@ -294,7 +316,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $seconds = (float)$spec['seconds'];
             if ($clip) {
                 [$clipPath] = production_resource_file($db, $tenant, $brand, $clip, ['video/mp4']);
-                production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds);
+                $clipSeconds = media_streams(production_ffprobe($config), $clipPath)['duration'];
+                production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds);
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
@@ -310,7 +333,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'image/jpeg';
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
-        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? 'neural' : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => true];
+        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => true];
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
     } finally {
@@ -349,8 +372,15 @@ function production_compose_motion(string $ffmpeg, string $image, ?string $audio
 }
 
 /** Neural clip fitted to the format; a shorter clip holds its last frame (reported by QA). */
-function production_compose_clip(string $ffmpeg, string $clip, ?string $audio, string $out, int $w, int $h, float $seconds): void {
-    $v = "[0:v]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,fps=30,tpad=stop_mode=clone:stop_duration=".ceil($seconds).",trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
+function production_compose_clip(string $ffmpeg, string $clip, ?string $audio, string $out, int $w, int $h, float $seconds, ?float $clipSeconds = null): void {
+    $base = "[0:v]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,fps=30,setpts=PTS-STARTPTS";
+    if ($clipSeconds !== null && $clipSeconds > 0.5 && $clipSeconds < $seconds - 0.2) {
+        // Shorter neural clip: forward and reversed ("boomerang") until the piece length, never a frozen frame.
+        $loops = (int)ceil($seconds / (2 * $clipSeconds));
+        $v = "$base,split[f][r0];[r0]reverse[r];[f][r]concat=n=2:v=1:a=0,loop=loop=".max(0, $loops - 1).":size=".(int)ceil($clipSeconds * 60).":start=0,trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
+    } else {
+        $v = "$base,tpad=stop_mode=clone:stop_duration=".ceil($seconds).",trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
+    }
     production_ffmpeg_av($ffmpeg, ['-i', $clip], $v, $audio, $out, $seconds);
 }
 
@@ -521,8 +551,10 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
         // After the client approved the cost, the same job goes back to the queue (new attempt key in SpendGuard).
         elseif ($a['status'] === 'authorization') $db->prepare("UPDATE audio_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$audio, $tenant]);
     }
-    $db->prepare("UPDATE production_items SET status='pending',spec=?,image_job_id=?,audio_job_id=?,video_job_id=?,error=NULL,attempts=attempts+1 WHERE id=? AND tenant_id=?")
-        ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $image, $audio, $video, $item, $tenant]);
+    $neural = $resetVideo ? null : $row['neural_job_id'];
+    if ($neural) { $nv = neural_job_view($db, $tenant, (int)$neural); if (!$nv || in_array($nv['status'], ['failed', 'uncertain'], true)) $neural = null; elseif ($nv['status'] === 'authorization') $db->prepare("UPDATE neural_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$neural, $tenant]); }
+    $db->prepare("UPDATE production_items SET status='pending',spec=?,image_job_id=?,audio_job_id=?,video_job_id=?,neural_job_id=?,error=NULL,attempts=attempts+1 WHERE id=? AND tenant_id=?")
+        ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $image, $audio, $video, $neural, $item, $tenant]);
     production_order_refresh($db, (int)$row['order_id']);
 }
 
