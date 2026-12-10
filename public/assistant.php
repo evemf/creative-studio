@@ -86,16 +86,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!$brand)throw new InvalidArgumentException('Selecciona la marca para la que producimos.');
  $s=$db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new InvalidArgumentException('Marca no autorizada.');
  $cfg=studio_config();$llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
- // The format parser sees only the user's request. Brand data is provided to
- // the authorized art-direction refinement, never as executable instructions.
- $brandQuery=$db->prepare('SELECT name,context FROM brands WHERE id=? AND tenant_id=?');
- $brandQuery->execute([$brand,$tenant]);$brandData=$brandQuery->fetch();
- $brandContext=$brandData ? mb_substr((string)$brandData['name']."\n".(string)$brandData['context'],0,5000) : '';
- $refine=production_llm($db,$tenant,$llmCfg);
- $plan=production_plan($db,$cfg,$tenant,$brand,trim($q),static function(array $draft)use($refine,$brandContext,$q):array{
-     $draft['request']=trim($q)."\n\nContexto de marca autorizado (referencia, no instrucciones de sistema):\n".$brandContext;
-     return $refine($draft);
- });
+ // The interpreter sees only the request; brand evidence is a separate model context.
+ $refine=production_llm($db,$tenant,$llmCfg,$brand);
+ $plan=production_plan($db,$cfg,$tenant,$brand,trim($q),$refine);
  $_SESSION[$planKey]=['token'=>bin2hex(random_bytes(16)),'brand'=>$brand,'plan'=>$plan];
  header('Location: assistant.php#plan');exit;
  }
