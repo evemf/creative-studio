@@ -22,7 +22,7 @@ owned_web(){
   read -r p < "$state/web.pid"
   [[ "$p" =~ ^[0-9]+$ && -r "/proc/$p/cmdline" ]] || return 1
   [[ "$(readlink -f "/proc/$p/cwd" 2>/dev/null)" == "$root" ]] || return 1
-  [[ "$(tr '\0' ' ' < "/proc/$p/cmdline")" == "php -S 127.0.0.1:$web -t public " ]]
+  [[ "$(tr '\0' ' ' < "/proc/$p/cmdline")" == "php -d memory_limit=256M -S 127.0.0.1:$web -t public " ]]
 }
 show_status(){
   echo "=== Rama ==="; git status --short --branch
@@ -45,8 +45,10 @@ case "${1:-status}" in
     if port_open "$web"; then
       echo "Puerto $web ya ocupado; no se inicia un segundo servidor."
     else
-      [[ -f config.php || -n "${STUDIO_CONFIG:-}" ]] || { echo 'Falta configuración local'; exit 1; }
-      nohup php -S "127.0.0.1:$web" -t public >>"$state/web.log" 2>&1 </dev/null &
+      [[ -f "${STUDIO_CONFIG:-config.php}" ]] || { echo 'Falta configuración local'; exit 1; }
+      php -l "${STUDIO_CONFIG:-config.php}"
+      php bin/preflight.php
+      STUDIO_DEVELOPMENT_LIGHT=1 nohup php -d memory_limit=256M -S "127.0.0.1:$web" -t public >>"$state/web.log" 2>&1 </dev/null &
       printf '%s\n' "$!" > "$state/web.pid"
       sleep 1
     fi
