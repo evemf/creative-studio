@@ -17,6 +17,18 @@ services:
     security_opt: [no-new-privileges:true]
     cpus: 2
     mem_limit: 5g
+  provision:
+    profiles: [setup]
+    build: .
+    user: "0:0"
+    environment:
+      HF_HOME: /tmp/hf
+      HF_HUB_OFFLINE: "0"
+    volumes:
+      - zipvoice-models:/models:rw
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["python /app/fetch_models.py && chown -R 10011:10011 /models"]
+    restart: "no"
 networks:
   eveliax-ai:
     external: true
