@@ -15,7 +15,7 @@ Modelo: **Wan 2.2 TI2V 5B** (Apache-2.0) — texto a vídeo e imagen a vídeo en
 ## Opciones de despliegue (requieren tu autorización: ninguna se ha contratado)
 
 1. **Pesos en la imagen** (sin coste de almacenamiento en RunPod; imagen ~25 GB, arranque en frío más lento):
-   `docker build --build-arg BAKE_MODELS=1 -t ghcr.io/<usuario>/studio-comfyui:1-wan22 gpu-workers/comfyui`
+   `docker build -f gpu-workers/comfyui/Dockerfile --build-arg BAKE_MODELS=1 -t ghcr.io/<usuario>/studio-comfyui:1-wan22 .`
 2. **Volumen de red** (~20 GB ≈ 1,4 USD/mes según la tarifa publicada de RunPod; arranque más rápido):
    imagen sin pesos y `bash fetch_models.sh /runpod-volume/models` una vez desde un pod temporal conectado al volumen.
 
