@@ -13,9 +13,9 @@ Stable Audio Open (licencia comunitaria con umbral de ingresos), AudioLDM2 y Mus
 ## Construir y publicar (en una máquina con Docker, no en el portátil si no tiene espacio)
 
 ```sh
-cd gpu-workers/audio
-docker build -f Dockerfile.sfx   -t ghcr.io/<usuario>/studio-audio-sfx:1 .
-docker build -f Dockerfile.music -t ghcr.io/<usuario>/studio-audio-music:1 .
+# Desde la raíz del repositorio
+docker build -f gpu-workers/audio/Dockerfile.sfx   -t ghcr.io/<usuario>/studio-audio-sfx:1 .
+docker build -f gpu-workers/audio/Dockerfile.music -t ghcr.io/<usuario>/studio-audio-music:1 .
 docker push ghcr.io/<usuario>/studio-audio-sfx:1 && docker push ghcr.io/<usuario>/studio-audio-music:1
 ```
 
