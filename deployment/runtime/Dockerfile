@@ -4,5 +4,7 @@ COPY deployment/runtime/studio.conf /etc/apache2/sites-available/000-default.con
 COPY deployment/runtime/php.ini /usr/local/etc/php/conf.d/zz-studio.ini
 WORKDIR /app
 COPY . /app
+# Build shared editorial sample videos on CPU; no network or billable generation.
+RUN php bin/starter-media.php
 RUN mkdir -p /state/assets /state/voices /state/locks && chown -R www-data:www-data /state
 ENV STUDIO_CONFIG=/config/config.php
