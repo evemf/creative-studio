@@ -11,6 +11,12 @@ $csrf = $_SESSION['csrf'];
 $cost = new CostEngine($db);
 $flash = '';
 $secretOnce = '';
+$gpuFeedback = null;
+$gpuFeedbackId = 0;
+$gpuFeedbackOk = false;
+$adminTabs = ['overview'=>'Resumen','services'=>'Servicios','gpu'=>'GPU','clients'=>'Clientes','users'=>'Usuarios','models'=>'Modelos','budget'=>'Presupuesto','activity'=>'Actividad'];
+$actionTabs = ['service_key'=>'services','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
+$tab = is_string($_GET['tab']??null)&&isset($adminTabs[$_GET['tab']])?$_GET['tab']:'overview';
 
 if (isset($_GET['leave'])) { auth_switch_tenant($db, 0); header('Location: admin.php'); exit; }
 
@@ -24,6 +30,7 @@ function csv_json(string $v, string $pattern): ?string {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     $a = (string)($_POST['action'] ?? '');
+    $tab = $actionTabs[$a] ?? $tab;
     try {
         switch ($a) {
             case 'enter':
@@ -125,13 +132,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit($db, $uid, null, 'gpu.save', 'model:'.$id, ['endpoint' => $ref, 'price_hour' => $hour, 'enabled' => !empty($_POST['enabled'])]);
                 break;
             case 'gpu_test':
-                $ep = voice_model($db, (int)$_POST['id']);
+                $gpuFeedbackId = (int)$_POST['id'];
+                $q = $db->prepare("SELECT * FROM ai_models WHERE id=? AND kind='gpu' AND provider='runpod'");
+                $q->execute([$gpuFeedbackId]); $ep = $q->fetch();
                 if (!$ep) throw new InvalidArgumentException('Servicio no encontrado');
                 try {
                     $r = (new RunPod(service_key($db, studio_config(), 'runpod')))->health((string)$ep['endpoint_ref']);
                     $w = $r['body']['workers'] ?? [];
-                    $flash = $r['status'] === 200 ? 'Conexión correcta con RunPod. Workers: '.json_encode($w).'. (Un endpoint sin workers activos arranca al recibir el primer trabajo.)' : ($r['status'] === 401 ? 'RunPod rechazó la clave.' : 'RunPod respondió HTTP '.$r['status'].'. Revisa el ID del endpoint.');
-                } catch (RuntimeException $e) { $flash = $e->getMessage(); }
+                    $gpuFeedbackOk = $r['status'] === 200;
+                    $gpuFeedback = $gpuFeedbackOk ? 'Conexión correcta. Workers listos: '.(int)($w['ready']??0).' · activos: '.(int)($w['running']??0).' · iniciando: '.(int)($w['initializing']??0).' · con incidencias: '.(int)($w['unhealthy']??0).'. No se ha iniciado ninguna generación.' : ($r['status'] === 401 || $r['status'] === 403 ? 'RunPod rechazó la clave o sus permisos.' : 'RunPod respondió HTTP '.$r['status'].'. Revisa el ID del endpoint.');
+                } catch (RuntimeException | InvalidArgumentException $e) { $gpuFeedback = $e->getMessage(); }
                 break;
             case 'breaker_reset':
                 $db->prepare('UPDATE provider_health SET consecutive_failures=0,open_until=NULL WHERE model_id=?')->execute([(int)$_POST['model']]);
@@ -142,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             default: throw new InvalidArgumentException('Acción no válida');
         }
-        if (!$flash && !$secretOnce) { header('Location: admin.php?ok=1#'.preg_replace('/[^a-z_]/', '', $a)); exit; }
+        if (!$flash && !$secretOnce && $gpuFeedback === null) { header('Location: admin.php?tab='.$tab.'&ok=1'.($a==='gpu_save'?'#gpu-'.(int)$id:'')); exit; }
     } catch (InvalidArgumentException $e) {
         if ($db->inTransaction()) $db->rollBack();
         $flash = $e->getMessage();
@@ -178,31 +188,42 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=1"><script src="admin-console.js?v=1" defer></script></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
-<header class="workspace-heading"><div><h1>Superadministración</h1></div><div><a class="button secondary" href="control.php">Centro de control</a> <a class="button secondary" href="billing.php">Planes y facturación</a> <a class="button secondary" href="infrastructure.php">Infraestructura y rentabilidad</a> <a class="button secondary" href="spend.php">Autorizaciones de gasto</a> <a class="button secondary" href="models.php">Centro de modelos</a> <a class="button secondary" href="consumo.php">Mi consumo</a></div></header>
-<?php if ($secretOnce): ?><p class="notice" role="alert"><?= h($secretOnce) ?></p><?php endif; ?>
-<?php if ($flash): ?><p class="notice" role="status"><?= h($flash) ?></p><?php endif; ?>
-
-<div class="metrics">
- <div><small>Clientes</small><strong><?= count($tenants) ?></strong></div>
- <div><small>Gasto plataforma (<?= h($period) ?>)</small><strong><?= h(money((int)$global['spent_micros'])) ?></strong></div>
- <div><small>Presupuesto global</small><strong><?= h(money((int)$global['limit_micros'])) ?></strong></div>
- <div><small>Autorizaciones pendientes</small><strong><?= count($pending) ?></strong></div>
+<header class="ac-heading"><div><h1>Superadministración</h1><p>Gestiona la plataforma</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
+<nav class="ac-tabs" aria-label="Administración"><?php foreach($adminTabs as $key=>$label):?><a href="admin.php?tab=<?=h($key)?>" <?=$tab===$key?'aria-current="page"':''?>><?=h($label)?><?php if($key==='budget'&&$pending):?><span><?=count($pending)?></span><?php endif;?></a><?php endforeach;?></nav>
+<?php if ($secretOnce): ?><p class="ac-notice" role="alert"><?= h($secretOnce) ?></p><?php endif; ?>
+<?php if ($flash): ?><p class="ac-notice" role="status"><?= h($flash) ?></p><?php elseif(isset($_GET['ok'])):?><p class="ac-notice" role="status">Cambios guardados.</p><?php endif; ?>
+<?php if($tab==='overview'):?>
+<div class="ac-metrics">
+ <article><small>Clientes</small><strong><?= count($tenants) ?></strong><a href="?tab=clients">Gestionar clientes</a></article>
+ <article><small>Gasto del mes</small><strong><?= h(money((int)$global['spent_micros'])) ?></strong><a href="consumo.php">Ver consumo</a></article>
+ <article><small>Presupuesto mensual</small><strong><?= h(money((int)$global['limit_micros'])) ?></strong><a href="?tab=budget">Editar presupuesto</a></article>
+ <article><small>Autorizaciones pendientes</small><strong><?= count($pending) ?></strong><a href="?tab=budget#decide">Revisar</a></article>
 </div>
-<p><small>Estado de colas: <?php foreach ($tasks as $t) echo h($t['status']).' '.(int)$t['n'].' · '; ?></small></p>
+<section class="panel ac-overview"><h2>Infraestructura</h2><div class="ac-shortcuts">
+<a href="?tab=services"><strong>Servicios y claves</strong><small><?=count(array_filter($services,fn($v)=>$v['editable']&&$v['configured']))?> credenciales configuradas</small></a>
+<a href="?tab=gpu"><strong>Motores GPU</strong><small><?=count($gpus)?> endpoints registrados</small></a>
+<a href="?tab=models"><strong>Modelos de lenguaje</strong><small><?=count(array_filter($models,fn($v)=>$v['enabled']))?> habilitados</small></a>
+<a href="infrastructure.php"><strong>Infraestructura y rentabilidad</strong><small>Recursos y costes</small></a>
+<a href="spend.php"><strong>Control de gasto</strong><small>Autorizaciones y límites del proveedor</small></a>
+<a href="billing.php"><strong>Planes y facturación</strong><small>Suscripciones y facturas</small></a>
+</div></section><section class="panel"><h2>Colas de trabajo</h2><div class="ac-queue"><?php foreach($tasks as $t):?><span><?=h($t['status'])?> <strong><?=(int)$t['n']?></strong></span><?php endforeach;?><?php if(!$tasks):?><p>Sin tareas registradas.</p><?php endif;?></div></section>
+<?php endif;?>
+<?php if($tab==='services'):?>
+<section class="panel" id="service_key"><div class="ac-section-head"><div><h2>Servicios y credenciales</h2><p>Configura solo los proveedores que utilices.</p></div><a href="models.php">Centro de modelos →</a></div>
+<div class="ac-services"><?php foreach($services as $sv): if(!$sv['editable'])continue;?>
+<details class="ac-service"><summary><div><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small></div><span class="ac-state <?=$sv['configured']?'is-on':''?>"><?=h($sv['configured']?'Configurado':'Sin configurar')?></span></summary>
+<div class="ac-service-body"><p><?=h($sv['description'])?></p><p><small><?=h($sv['status'])?></small><?php if($sv['url']):?> · <a href="<?=h($sv['url'])?>" target="_blank" rel="noopener noreferrer">Obtener clave ↗</a><?php endif;?></p>
+<form method="post" class="admin-row ac-key-form"><?=$token?><input type="hidden" name="action" value="service_key"><input type="hidden" name="service" value="<?=h($sv['id'])?>"><label>API key<input name="key" type="password" autocomplete="off" placeholder="Pegar clave"></label><button>Guardar</button><?php if(str_starts_with($sv['status'],'Configurado (')):?><button type="submit" class="secondary" name="op" value="delete">Quitar</button><?php endif;?></form></div></details>
+<?php endforeach;?></div>
+<details class="ac-extra"><summary>Otros servicios y herramientas</summary><div class="ac-services"><?php foreach($services as $sv):if($sv['editable'])continue;?><article class="ac-fixed"><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small><p><?=h($sv['description'])?></p></article><?php endforeach;?></div></details></section>
+<?php endif;?>
+<?php if($tab==='gpu'):?>
+<section class="panel" id="gpu_save"><div class="ac-section-head"><div><h2>GPU bajo demanda</h2><p>Endpoints RunPod · conexión sin iniciar generaciones.</p></div><a href="spend.php">Autorizaciones de gasto →</a></div>
 
-<section class="panel" id="service_key"><h2>Servicios</h2>
-<p><small>Qué servicio es gratuito y cuál se paga, en un solo lugar. Las claves que pegues aquí se guardan cifradas y no se vuelven a mostrar.</small></p>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Servicio</th><th>Coste</th><th>Estado</th><th>Clave</th></tr></thead><tbody>
-<?php foreach ($services as $sv): ?><tr><td><strong><?= h($sv['name']) ?></strong><br><small><?= h($sv['description']) ?></small><?php if ($sv['url']): ?><br><small><a href="<?= h($sv['url']) ?>" rel="noopener noreferrer" target="_blank">Obtener clave</a></small><?php endif; ?></td>
-<td><span class="badge <?= h($sv['billing']) ?>"><?= h(BILLING_LABELS[$sv['billing']]) ?></span></td><td><?= h($sv['status']) ?></td>
-<td><?php if ($sv['editable']): ?><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="service_key"><input type="hidden" name="service" value="<?= h($sv['id']) ?>"><input name="key" type="password" autocomplete="off" placeholder="Pegar clave"><button>Guardar</button><?php if (str_starts_with($sv['status'], 'Configurado (')): ?><button class="secondary" name="op" value="delete">Quitar</button><?php endif; ?></form><?php endif; ?></td></tr><?php endforeach; ?>
-</tbody></table></div>
-<h3 id="gpu_save">GPU bajo demanda (RunPod Serverless)</h3>
-<p><small>1) Despliega el worker de <code>gpu-workers/voice</code> como endpoint Serverless en RunPod (ver su README). 2) Pega aquí el ID del endpoint y el precio por hora que RunPod muestra para esa GPU. 3) Prueba la conexión y habilítalo. Elige región europea para voces de clientes.</small></p>
-<?php foreach ([...$gpus, ['id' => 0]] as $g): $newG = !$g['id']; ?><details class="model-card"><summary><?= $newG ? 'Añadir endpoint de GPU +' : '<strong>'.h($g['label'] ?: $g['endpoint_ref']).'</strong> · '.h($g['capability']).' · '.($g['price_micros_per_second'] !== null ? h(money((int)$g['price_micros_per_second'] * 3600)).'/hora' : 'sin precio').' · '.($g['enabled'] ? 'habilitado' : 'deshabilitado') ?></summary>
+<?php foreach ([...$gpus, ['id' => 0]] as $g): $newG = !$g['id']; ?><details class="model-card ac-gpu" id="gpu-<?= (int)$g['id'] ?>" <?= (!$newG && ((int)$g['id']===$gpuFeedbackId)) ? 'open' : '' ?>><summary><?= $newG ? 'Añadir endpoint de GPU +' : '<strong>'.h($g['label'] ?: $g['endpoint_ref']).'</strong> · '.h($g['capability']).' · '.($g['price_micros_per_second'] !== null ? h(money((int)$g['price_micros_per_second'] * 3600)).'/hora' : 'sin precio').' · '.($g['enabled'] ? 'habilitado' : 'deshabilitado') ?></summary>
 <form method="post" class="admin-grid"><?= $token ?><input type="hidden" name="action" value="gpu_save"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>">
 <label>Nombre<input name="label" maxlength="190" value="<?= h($g['label'] ?? 'Voz · RTX 4090 UE') ?>"></label>
 <label>ID del endpoint<input name="endpoint_ref" required pattern="[a-z0-9]{6,40}" value="<?= h($g['endpoint_ref'] ?? '') ?>"></label>
@@ -212,10 +233,9 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <label>Prioridad<input name="priority" type="number" value="<?= (int)($g['priority'] ?? 0) ?>"></label>
 <label class="check"><input type="checkbox" name="enabled" value="1" <?= !empty($g['enabled']) ? 'checked' : '' ?>> Habilitado</label>
 <button><?= $newG ? 'Añadir' : 'Guardar' ?></button></form>
-<?php if (!$newG): ?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="gpu_test"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>"><button class="secondary">Probar conexión</button></form><?php endif; ?></details><?php endforeach; ?>
-</section>
-
-<section class="panel" id="global_budget"><h2>Presupuesto global</h2>
+<?php if (!$newG): ?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="gpu_test"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>"><button class="secondary">Probar conexión</button></form><?php if($gpuFeedbackId===(int)$g['id']&&$gpuFeedback!==null):?><p class="ac-gpu-result <?=$gpuFeedbackOk?'is-on':'is-error'?>" role="status" id="gpu-result"><?=h($gpuFeedback)?></p><?php endif;?><?php endif; ?></details><?php endforeach; ?>
+</section><?php endif;?>
+<?php if($tab==='budget'):?><section class="panel" id="global_budget"><h2>Presupuesto global</h2>
 <form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="global_budget">
 <label>Límite mensual (<?= h((string)(studio_config()['billing_currency'] ?? 'USD')) ?>)<input name="budget" inputmode="decimal" value="<?= h($micros((int)$global['limit_micros'])) ?>"></label>
 <label>Aviso al alcanzar (ratio)<input name="alert" inputmode="decimal" value="0.8"></label><button>Guardar</button></form>
@@ -227,7 +247,8 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <form method="post" class="plain-form inline"><?= $token ?><input type="hidden" name="action" value="decide"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>"><button name="decision" value="approve">Autorizar</button><button class="secondary" name="decision" value="reject">Rechazar</button></form></div><?php endforeach; ?>
 </section>
 
-<section class="panel" id="tenant_create"><h2>Clientes</h2>
+<?php endif;?>
+<?php if($tab==='clients'):?><section class="panel" id="tenant_create"><h2>Clientes</h2>
 <details><summary>Nuevo cliente +</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="tenant_create"><label>Nombre<input name="name" required maxlength="150"></label><label>Email de la persona propietaria<input name="email" type="email" required></label><button>Crear</button></form></details>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cliente</th><th>Estado</th><th>Gasto / presupuesto</th><th>Límites y política</th><th></th></tr></thead><tbody>
 <?php foreach ($tenants as $t): ?><tr>
@@ -246,14 +267,16 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <p><small>Los límites de almacenamiento y tareas se guardan aquí; su aplicación en subidas y colas está pendiente (ver informe de auditoría).</small></p>
 </section>
 
-<section class="panel" id="user_update"><h2>Usuarios</h2>
+<?php endif;?>
+<?php if($tab==='users'):?><section class="panel" id="user_update"><h2>Usuarios</h2>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Usuario</th><th>Cliente</th><th>Rol y estado</th></tr></thead><tbody>
 <?php foreach ($users as $u): ?><tr><td><?= h($u['email']) ?><?= $u['platform_admin'] ? ' <small>(superadmin)</small>' : '' ?></td><td><?= h($u['tenant']) ?></td>
 <td><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="user_update"><input type="hidden" name="user" value="<?= (int)$u['id'] ?>"><select name="role"><?php foreach (array_keys(ROLES) as $r): ?><option <?= $u['role'] === $r ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select><label class="check"><input type="checkbox" name="active" value="1" <?= $u['active'] ? 'checked' : '' ?>> Activo</label><button class="secondary">Guardar</button></form></td></tr><?php endforeach; ?>
 </tbody></table></div></section>
 
-<section class="panel" id="model_save"><h2>Catálogo de modelos de IA</h2>
-<p><small>Las claves se configuran solo en <code>config.php</code> (<code>provider_keys</code>). «Gratuito con cuota» es una declaración de la operadora: verifica condiciones, licencia comercial y política de datos del proveedor y anota la fecha de verificación. Los precios se indican por millón de tokens. Un modelo de pago sin precios se trata como coste desconocido y nunca se ejecuta.</small></p>
+<?php endif;?>
+<?php if($tab==='models'):?><section class="panel" id="model_save"><h2>Catálogo de modelos de IA</h2>
+<p><small>Configura las credenciales en <a href="?tab=services">Servicios</a> o mediante la configuración privada. «Gratuito con cuota» es una declaración de la operadora: verifica condiciones, licencia comercial y política de datos del proveedor y anota la fecha de verificación. Los precios se indican por millón de tokens. Un modelo de pago sin precios se trata como coste desconocido y nunca se ejecuta.</small></p>
 <?php foreach ([...$models, ['id' => 0]] as $m): $new = !$m['id']; ?>
 <details <?= $new ? '' : '' ?> class="model-card<?= !$new && !$m['enabled'] ? ' disabled' : '' ?>"><summary><?php if ($new): ?>Añadir modelo +<?php else: ?><strong><?= h($m['label'] ?: $m['model']) ?></strong> · <?= h($m['provider']) ?> · <?= h($classLabel[$m['cost_class']] ?? '') ?> · <?= $m['enabled'] ? 'habilitado' : 'deshabilitado' ?> · 30 días: <?= (int)$m['ok30'] ?> ok / <?= (int)$m['fail30'] ?> errores / <?= h(money((int)$m['cost30'])) ?><?= $m['open_until'] && $m['open_until'] > gmdate('Y-m-d H:i:s') ? ' · <strong>circuito abierto</strong>' : '' ?><?php endif; ?></summary>
 <form method="post" class="admin-grid"><?= $token ?><input type="hidden" name="action" value="model_save"><input type="hidden" name="id" value="<?= (int)$m['id'] ?>">
@@ -280,7 +303,8 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 </details><?php endforeach; ?>
 </section>
 
-<section class="panel" id="notes_read"><div class="ops-head"><h2>Avisos de plataforma</h2><form method="post" class="plain-form"><?= $token ?><button class="secondary" name="action" value="notes_read">Marcar leídos</button></form></div>
+<?php endif;?>
+<?php if($tab==='activity'):?><section class="panel" id="notes_read"><div class="ops-head"><h2>Avisos de plataforma</h2><form method="post" class="plain-form"><?= $token ?><button class="secondary" name="action" value="notes_read">Marcar leídos</button></form></div>
 <?php if (!$notes): ?><p>Sin avisos.</p><?php endif; ?>
 <?php foreach ($notes as $n): ?><p class="note-<?= h($n['level']) ?><?= $n['read_at'] ? ' read' : '' ?>"><small><?= h($n['created_at']) ?> UTC · <?= h($n['tenant'] ?? 'Plataforma') ?></small> <?= h($n['message']) ?></p><?php endforeach; ?>
 </section>
@@ -289,4 +313,4 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fecha (UTC)</th><th>Quién</th><th>Acción</th><th>Objeto</th><th>Cliente</th><th>IP</th></tr></thead><tbody>
 <?php foreach ($audit as $l): ?><tr><td><?= h($l['created_at']) ?></td><td><?= h($l['email'] ?? '—') ?></td><td><?= h($l['action']) ?></td><td><?= h((string)$l['target']) ?></td><td><?= $l['tenant_id'] ? (int)$l['tenant_id'] : '—' ?></td><td><?= h((string)$l['ip']) ?></td></tr><?php endforeach; ?>
 </tbody></table></div></section>
-</main></body></html>
+<?php endif;?></main></body></html>
