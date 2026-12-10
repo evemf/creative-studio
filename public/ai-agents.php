@@ -28,7 +28,7 @@ $formConfig = static function (array $p): array {
         'tools' => array_map('strval', (array)($p['tools'] ?? [])),
         'knowledge' => ['enabled' => !empty($p['k_enabled']), 'kinds' => (array)($p['k_kinds'] ?? []), 'use_memory' => !empty($p['k_memory']), 'top_k' => (int)($p['k_top'] ?? 5), 'exclude_suspicious' => !empty($p['k_exclude'])],
         'permissions' => ['max_iterations' => (int)($p['max_iterations'] ?? 6), 'max_tool_calls' => (int)($p['max_tool_calls'] ?? 6), 'max_seconds' => (int)($p['max_seconds'] ?? 600),
-            'approval_tools' => array_map('strval', (array)($p['approval'] ?? [])), 'can_write_memory' => !empty($p['can_write_memory'])],
+            'approval_tools' => array_map('strval', (array)($p['approval'] ?? [])), 'can_write_memory' => !empty($p['can_write_memory']), 'delegate_to' => $list($p['delegate_to'] ?? '')],
         'quality' => ['output_fields' => $fields, 'language' => (string)($p['language'] ?? ''), 'max_words' => (int)($p['max_words'] ?? 0), 'must_include' => $list($p['must_include'] ?? ''),
             'must_avoid' => $list($p['must_avoid'] ?? ''), 'require_citations' => !empty($p['require_citations'])]];
 };
@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {
         $action = (string)($_POST['action'] ?? '');
-        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
+        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
         switch ($action) {
             case 'template':
                 $id = agent_from_template($db, $tenant, $uid, (string)$_POST['template'], (int)$_POST['model_id'], ['agent_key' => trim((string)($_POST['agent_key'] ?? '')) ?: null, 'language' => (string)($_POST['language'] ?? '')]);
@@ -52,6 +52,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'activate':
                 agent_activate_version($db, $tenant, $uid, (int)$_POST['id'], (int)$_POST['version']);
                 $flash = 'Versión activada.';
+                break;
+            case 'bind':
+                agent_bind_stage($db, $tenant, $uid, (int)$_POST['id'], ($_POST['stage'] ?? '') === '' ? null : (string)$_POST['stage']);
+                $flash = ($_POST['stage'] ?? '') === '' ? 'El agente ya no está vinculado a ninguna etapa.' : 'Agente vinculado: las campañas usarán este agente en la etapa «'.(AGENT_STAGES[$_POST['stage']] ?? '').'».';
                 break;
             case 'archive':
                 agent_archive($db, $tenant, $uid, (int)$_POST['id']);
@@ -125,6 +129,8 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <div><dt>Conocimiento</dt><dd><?= $v['knowledge']['enabled'] ? h(($v['knowledge']['kinds'] ? implode(', ', array_map(fn($k) => KNOWLEDGE_KINDS[$k], $v['knowledge']['kinds'])) : 'todo').($v['knowledge']['use_memory'] ? ' + memoria propia' : '')) : 'sin conocimiento' ?></dd></div>
 <div><dt>Límites</dt><dd><?= (int)$v['permissions']['max_iterations'] ?> iteraciones · <?= (int)$v['permissions']['max_tool_calls'] ?> herramientas · <?= (int)$v['permissions']['max_seconds'] ?> s</dd></div>
 <div><dt>Entrega</dt><dd><?=h(implode(', ', array_column($v['quality']['output_fields'], 'name')))?><?= $v['quality']['language'] ? ' · '.h($v['quality']['language']) : '' ?><?= $v['quality']['require_citations'] ? ' · con citas' : '' ?></dd></div></dl>
+<?php if ($isAdmin): ?><form method="post" class="ai-inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="bind"><input type="hidden" name="id" value="<?= (int)$agent['id'] ?>">
+<label>Trabaja en las campañas como<select name="stage"><option value="">No participa en campañas</option><?php foreach (AGENT_STAGES as $sk => $sl): ?><option value="<?=$sk?>" <?= ($agent['stage'] ?? '') === $sk ? 'selected' : '' ?>><?=h($sl)?></option><?php endforeach ?></select></label><button class="secondary">Guardar</button></form><?php elseif ($agent['stage']): ?><p>Trabaja en las campañas: <?=h(AGENT_STAGES[$agent['stage']] ?? $agent['stage'])?></p><?php endif ?>
 <details><summary>Instrucciones</summary><pre class="ai-output"><?=h($v['instructions'])?></pre></details>
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="run"><input type="hidden" name="id" value="<?= (int)$agent['id'] ?>">
 <label class="wide">Encargo de prueba<textarea name="task" rows="3" required maxlength="6000" placeholder="Escribe un post para anunciar el menú de otoño"></textarea></label>
@@ -168,6 +174,7 @@ foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id
 <?php foreach (KNOWLEDGE_KINDS as $kk => $kl): ?><label class="check"><input type="checkbox" name="k_kinds[]" value="<?=$kk?>" <?= in_array($kk, $c['knowledge']['kinds'], true) ? 'checked' : '' ?>> <?=h($kl)?></label><?php endforeach ?>
 <label class="check"><input type="checkbox" name="k_memory" value="1" <?= $c['knowledge']['use_memory'] ? 'checked' : '' ?>> Memoria propia del agente</label><label class="check"><input type="checkbox" name="can_write_memory" value="1" <?= $c['permissions']['can_write_memory'] ? 'checked' : '' ?>> Puede guardar en su memoria</label>
 <label class="check"><input type="checkbox" name="k_exclude" value="1" <?= $c['knowledge']['exclude_suspicious'] ? 'checked' : '' ?>> Excluir fragmentos sospechosos</label><label>Fragmentos por búsqueda<input name="k_top" type="number" min="1" max="8" value="<?= (int)$c['knowledge']['top_k'] ?>"></label></fieldset>
+<label class="wide">Puede delegar en (identificadores separados por comas; vacío = cualquier agente activo)<input name="delegate_to" value="<?=h(implode(', ', $c['permissions']['delegate_to'] ?? []))?>"></label>
 <fieldset class="wide ai-params"><legend>Límites de autonomía</legend><label>Iteraciones<input name="max_iterations" type="number" min="1" max="12" value="<?= (int)$c['permissions']['max_iterations'] ?>"></label><label>Herramientas<input name="max_tool_calls" type="number" min="0" max="20" value="<?= (int)$c['permissions']['max_tool_calls'] ?>"></label><label>Segundos<input name="max_seconds" type="number" min="30" max="1800" value="<?= (int)$c['permissions']['max_seconds'] ?>"></label></fieldset>
 <label class="wide">Formato de entrega (un campo por línea: nombre:tipo string|list|number:obligatorio|opcional)<textarea name="fields" rows="4" required><?=h(implode("\n", array_map(fn($f) => $f['name'].':'.$f['type'].':'.($f['required'] ? 'obligatorio' : 'opcional'), $c['quality']['output_fields'])))?></textarea></label>
 <label>Idioma<select name="language"><option value="">El del encargo</option><?php foreach (['ca' => 'Català', 'es' => 'Castellano', 'en' => 'English'] as $lk => $ll): ?><option value="<?=$lk?>" <?= $c['quality']['language'] === $lk ? 'selected' : '' ?>><?=$ll?></option><?php endforeach ?></select></label>

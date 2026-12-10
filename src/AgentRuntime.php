@@ -50,6 +50,9 @@ function agent_runs_tick(PDO $db, array $config, ?int $tenant = null, int $max =
     $live = "IS_USED_LOCK(CONCAT(DATABASE(),':agent:',id)) IS NULL";
     $db->exec("UPDATE agent_runs SET status=IF(attempts>=".AGENT_RUN_MAX_ATTEMPTS.",'failed','queued'),error=IF(attempts>=".AGENT_RUN_MAX_ATTEMPTS.",'Ejecución interrumpida demasiadas veces','Ejecución interrumpida; se reanuda')
         WHERE status='running' AND $live AND lease_expires_at<UTC_TIMESTAMP()");
+    // Parents waiting for a delegated run resume when the child reaches a final state.
+    $db->exec("UPDATE agent_runs p JOIN agent_runs c ON c.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(p.pending_action,'$.child_run')) AS UNSIGNED) AND c.tenant_id=p.tenant_id
+        SET p.status='queued' WHERE p.status='waiting_children' AND c.status IN ('done','needs_review','failed','blocked','cancelled')");
     $sql = "SELECT id FROM agent_runs WHERE status='queued'".($tenant ? ' AND tenant_id='.(int)$tenant : '').' ORDER BY id LIMIT '.(int)$max;
     $n = 0;
     foreach ($db->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
@@ -173,12 +176,20 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
     };
     $citations = function () use ($db, $tenant, $runId): array {
         $out = [];
-        foreach (agent_run_steps($db, $tenant, $runId) as $st) if ($st['kind'] === 'tool_result' && $st['tool'] === 'knowledge_search' && $st['ok']) foreach ((array)($st['output']['result']['hits'] ?? []) as $h) $out[] = $h['citation'];
+        foreach (agent_run_steps($db, $tenant, $runId) as $st) {
+            if ($st['kind'] !== 'tool_result' || !$st['ok']) continue;
+            if ($st['tool'] === 'knowledge_search') foreach ((array)($st['output']['result']['hits'] ?? []) as $h) $out[] = $h['citation'];
+            // Citations already verified in a delegated run travel with its delivery.
+            if ($st['tool'] === 'delegate') foreach ((array)(json_decode((string)agent_run_row($db, (int)($st['output']['child_run'] ?? 0))['quality'], true)['checks']['citations']['valid'] ?? []) as $c) $out[] = $c;
+        }
         return array_values(array_unique($out));
     };
     // Resume: an approved/rejected pending action, or a tool call interrupted by a crash.
     $pending = $run['pending_action'] ? json_decode($run['pending_action'], true) : null;
-    if ($pending && isset($pending['decision'])) {
+    if ($pending && ($pending['tool'] ?? '') === 'delegate' && isset($pending['child_run'])) {
+        $db->prepare('UPDATE agent_runs SET pending_action=NULL WHERE id=?')->execute([$runId]);
+        agent_step($db, $run, 'tool_result', 'delegate', $pending['input'], agent_child_result($db, $tenant, (int)$pending['child_run']), true);
+    } elseif ($pending && isset($pending['decision'])) {
         $db->prepare('UPDATE agent_runs SET pending_action=NULL WHERE id=?')->execute([$runId]);
         if ($pending['decision'] === 'approved') agent_run_tool($db, $run, $ctx, $pending['tool'], $pending['input']);
         else agent_step($db, $run, 'tool_result', $pending['tool'], $pending['input'], ['error' => 'Una persona rechazó esta acción'.($pending['note'] ? ': '.$pending['note'] : '')], false);
@@ -208,7 +219,9 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
             $act = $engine->run($tenant, 'agent', $context, 'agent_run:'.$runId.':'.((int)$run['iterations'] + 1), $system, 'agent_action_validate', 1800, $only);
         } catch (AuthorizationRequired $e) {
             agent_step($db, $run, 'error', null, null, ['error' => 'El modelo asignado necesita una autorización de coste'], false);
-            return $finish('blocked', null, null, 'Pendiente de autorizar el coste del modelo');
+            $finish('blocked', null, null, 'Pendiente de autorizar el coste del modelo');
+            if (!empty($overrides['rethrow_authorization'])) throw $e;
+            return 'blocked';
         } catch (RuntimeException $e) {
             agent_step($db, $run, 'error', null, null, ['error' => mb_substr($e->getMessage(), 0, 300)], false, (int)((hrtime(true) - $t0) / 1e6));
             if (str_contains($e->getMessage(), 'Ningún proveedor')) return $finish('failed', null, null, 'Ningún modelo autorizado respondió');
@@ -217,6 +230,10 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
         $ms = (int)((hrtime(true) - $t0) / 1e6);
         if ($act['action'] === 'final') {
             $q = agent_quality_check($act['output'], $v['quality'], $citations());
+            if (isset($overrides['extra_check'])) {
+                try { ($overrides['extra_check'])($act['output']); }
+                catch (Throwable $e) { $q['passed'] = false; $q['failures'][] = 'Formato de la etapa: '.mb_substr($e->getMessage(), 0, 200); }
+            }
             agent_step($db, $run, 'final', null, null, $act['output'], true, $ms);
             agent_step($db, $run, 'quality', null, null, $q, $q['passed']);
             if ($q['passed']) return $finish('done', $act['output'], $q);
@@ -230,6 +247,16 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
         try { $input = agent_tool_validate($tool, $act['input']); }
         catch (InvalidArgumentException $e) { agent_step($db, $run, 'tool_result', $tool, $act['input'], ['error' => $e->getMessage()], false, $ms); continue; }
         $risk = agent_tools()[$tool]['risk'];
+        if (isset($overrides['allowed_risks']) && !in_array($risk, $overrides['allowed_risks'], true)) {
+            agent_step($db, $run, 'tool_result', $tool, $input, ['error' => 'En este encargo automático solo puedes consultar: entrega el resultado y una persona decidirá las acciones'], false, $ms);
+            continue;
+        }
+        if ($tool === 'delegate') {
+            $child = agent_delegate($db, $config, $run, $agent, $input, $engine, $overrides);
+            if ($child === null) continue;   // refused or answered inline; recorded as tool_result
+            $db->prepare("UPDATE agent_runs SET status='waiting_children',pending_action=?,lease_expires_at=NULL WHERE id=?")->execute([json_encode(['tool' => 'delegate', 'child_run' => $child, 'input' => $input], JSON_UNESCAPED_UNICODE), $runId]);
+            return 'waiting_children';
+        }
         if ($risk !== 'read' && (in_array($tool, $perm['approval_tools'], true) || (int)$run['tainted'])) {
             agent_step($db, $run, 'approval_request', $tool, $input, ['reason' => $act['reason'], 'tainted' => (bool)$run['tainted']], true, $ms);
             $db->prepare("UPDATE agent_runs SET status='waiting_approval',pending_action=?,lease_expires_at=NULL WHERE id=?")
@@ -272,7 +299,7 @@ function agent_run_decide(PDO $db, int $tenant, int $runId, int $user, bool $app
 }
 
 function agent_run_cancel(PDO $db, int $tenant, int $runId, int $user): void {
-    $s = $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE id=? AND tenant_id=? AND status IN ('queued','waiting_approval','running','blocked')");
+    $s = $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE id=? AND tenant_id=? AND status IN ('queued','waiting_approval','waiting_children','running','blocked')");
     $s->execute([$runId, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('La ejecución ya ha terminado');
     audit($db, $user, $tenant, 'agent.cancel', 'agent_run:'.$runId, []);
@@ -285,4 +312,49 @@ function agent_run_retry(PDO $db, int $tenant, int $runId, int $user): void {
     if (!$s->rowCount()) throw new InvalidArgumentException('Esta ejecución no se puede reanudar');
     $db->prepare('UPDATE agent_runs SET iterations=0,tool_calls=0 WHERE id=?')->execute([$runId]);
     audit($db, $user, $tenant, 'agent.retry', 'agent_run:'.$runId, []);
+}
+
+const AGENT_DELEGATION_DEPTH = 2;
+const AGENT_DELEGATIONS_PER_RUN = 4;
+
+/**
+ * Delegate a subtask to another active agent of the same tenant. The child runs inline (same
+ * worker slice) with the child's own model, tools, knowledge, approvals and quality criteria.
+ * Returns null when the child already finished (its result is recorded for the parent) or the
+ * delegation was refused; returns the child run id when the parent must wait for it.
+ */
+function agent_delegate(PDO $db, array $config, array $run, array $agent, array $input, IntelligenceEngine $engine, array $overrides): ?int {
+    $tenant = (int)$run['tenant_id'];
+    $refuse = function (string $why) use ($db, $run, $input): ?int { agent_step($db, $run, 'tool_result', 'delegate', $input, ['error' => $why], false); return null; };
+    $target = agent_by_key($db, $tenant, (string)$input['agent_key']);
+    if (!$target) return $refuse('No existe un agente activo con ese identificador en esta empresa');
+    $allowed = $agent['version']['permissions']['delegate_to'] ?? [];
+    if ($allowed && !in_array($target['agent_key'], $allowed, true)) return $refuse('Este agente no puede delegar en '.$target['agent_key']);
+    // Depth and cycles: walk the ancestors.
+    $chain = [(int)$run['agent_id']]; $p = $run['parent_run_id']; $depth = 0;
+    while ($p) { $s = $db->prepare('SELECT agent_id,parent_run_id FROM agent_runs WHERE id=? AND tenant_id=?'); $s->execute([$p, $tenant]); $r = $s->fetch(); if (!$r) break; $chain[] = (int)$r['agent_id']; $p = $r['parent_run_id']; $depth++; }
+    if ($depth + 1 > AGENT_DELEGATION_DEPTH) return $refuse('Profundidad máxima de delegación alcanzada');
+    if (in_array((int)$target['id'], $chain, true)) return $refuse('Delegación circular: ese agente ya participa en esta cadena');
+    $s = $db->prepare('SELECT COUNT(*) FROM agent_runs WHERE parent_run_id=? AND tenant_id=?'); $s->execute([$run['id'], $tenant]);
+    if ((int)$s->fetchColumn() >= AGENT_DELEGATIONS_PER_RUN) return $refuse('Máximo de '.AGENT_DELEGATIONS_PER_RUN.' delegaciones por encargo');
+    $n = (int)$db->query('SELECT COUNT(*) FROM agent_run_steps WHERE run_id='.(int)$run['id'])->fetchColumn();
+    agent_step($db, $run, 'tool_call', 'delegate', $input, null);
+    $db->prepare('UPDATE agent_runs SET tool_calls=tool_calls+1 WHERE id=?')->execute([$run['id']]);
+    $child = agent_run_create($db, $tenant, (int)$target['id'], (int)$run['requested_by'], (string)$input['task'], $run['brand_id'] ? (int)$run['brand_id'] : null,
+        ['delegated_by' => $agent['agent_key'], 'context' => $input['context'] ?? null], 'deleg:'.$run['id'].':'.$n, (int)$run['id']);
+    $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$child]);
+    try {
+        $db->prepare("UPDATE agent_runs SET status='running',attempts=attempts+1,started_at=UTC_TIMESTAMP(),lease_expires_at=UTC_TIMESTAMP()+INTERVAL 30 MINUTE WHERE id=? AND status='queued'")->execute([$child]);
+        $status = agent_run_execute($db, $config, $child, $engine, array_diff_key($overrides, ['extra_check' => 1]));
+    } finally { $db->prepare("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':agent:',?))")->execute([$child]); }
+    if (in_array($status, ['waiting_approval', 'waiting_children'], true)) return $child;
+    agent_step($db, $run, 'tool_result', 'delegate', $input, agent_child_result($db, $tenant, $child), $status === 'done');
+    return null;
+}
+
+function agent_child_result(PDO $db, int $tenant, int $child): array {
+    $c = agent_run_row($db, $child);
+    $q = json_decode((string)$c['quality'], true) ?: [];
+    return ['child_run' => $child, 'status' => $c['status'], 'output' => json_decode((string)$c['output'], true), 'quality_passed' => $q['passed'] ?? null,
+        'issues' => $q['failures'] ?? [], 'error' => $c['error']];
 }

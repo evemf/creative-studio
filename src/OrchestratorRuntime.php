@@ -4,6 +4,7 @@ require_once __DIR__.'/Orchestrator.php';
 require_once __DIR__.'/ProductionRender.php';
 require_once __DIR__.'/SpecialistCatalog.php';
 require_once __DIR__.'/Knowledge.php';
+require_once __DIR__.'/AgentRuntime.php';
 
 /**
  * Wiring between the generic Orchestrator and Creative Studio's agents:
@@ -65,8 +66,10 @@ function orch_quality(array $previous): array {
 function orch_executors(PDO $db, array $config): array {
     $llm = function (string $stage) use ($db, $config): callable {
         return function (array $task, array $ctx) use ($db, $config, $stage): array {
-            $c = $config;
             $tenant = (int)$task['tenant_id'];
+            // A tenant agent bound to this stage does the work with its own model, tools, knowledge and memory.
+            if ($bound = agent_for_stage($db, $tenant, $stage)) return orch_agent_stage($db, $config, $stage, $bound, $task, $ctx, fn(array $o) => stage_result($stage, $o));
+            $c = $config;
             $c['tenant'] = $tenant;
             $c['task_ref'] = $ctx['task_ref'];
             $c['reserve_attempt'] = fn() => reserve_call($db, $tenant, $config);
@@ -161,7 +164,23 @@ function orch_executors(PDO $db, array $config): array {
             }
             return $result;
         },
-        'quality' => fn(array $t, array $ctx) => orch_quality($ctx['previous']),
+        'quality' => function (array $t, array $ctx) use ($db, $config): array {
+            $q = orch_quality($ctx['previous']);
+            $reviewer = agent_for_stage($db, (int)$t['tenant_id'], 'review');
+            if (!$reviewer) return $q;
+            // The bound reviewer agent checks the deliverables against the brand and can send work back.
+            $review = orch_agent_stage($db, $config, 'review', $reviewer, $t, $ctx, null);
+            $q['review'] = $review;
+            if (mb_strtolower(trim((string)($review['decision'] ?? ''))) !== 'aprobar') {
+                $issues = implode(' · ', array_map('strval', (array)($review['issues'] ?? [])));
+                foreach ((array)($review['return_to'] ?? []) as $stage) {
+                    if (in_array($stage, ['script', 'copy', 'creative'], true) && $issues !== '' && empty($q['returns'][$stage])) $q['returns'][$stage] = mb_substr('Revisor '.$reviewer['name'].': '.$issues, 0, 1000);
+                }
+                $q['errors'][] = 'Revisión del agente '.$reviewer['name'].': '.($issues ?: 'requiere cambios');
+                $q['summary'] = 'Revisión humana necesaria: '.implode(' · ', $q['errors']);
+            }
+            return $q;
+        },
     ];
 }
 
@@ -211,4 +230,35 @@ function orch_task_label(string $capability): string {
 function orch_status_label(string $s): string {
     return ['pending' => 'En espera', 'ready' => 'Preparada', 'running' => 'Trabajando', 'waiting_approval' => 'Pendiente de tu aprobación', 'done' => 'Terminada',
         'failed' => 'Incidencia', 'blocked' => 'Bloqueada', 'cancelled' => 'Cancelada', 'stalled' => 'Detenida', 'queued' => 'En cola'][$s] ?? $s;
+}
+
+/**
+ * Run the tenant agent bound to a campaign stage inline in the orchestrator task. Only read tools
+ * are allowed (no approvals can wait inside an automatic campaign); the stage's own format check
+ * is added to the agent's quality criteria, so failures go back to the agent before delivery.
+ */
+function orch_agent_stage(PDO $db, array $config, string $stage, array $agent, array $task, array $ctx, ?callable $stageCheck): array {
+    $tenant = (int)$task['tenant_id'];
+    $previous = $ctx['previous'];
+    $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 3500);
+    if ($stage !== 'review' && function_exists('stage_prompt')) $text .= "\n\nFormato requerido por la etapa: ".stage_prompt($stage);
+    if ($ctx['feedback'] !== '') $text .= "\n\nCorrección solicitada por la persona o el revisor: ".mb_substr($ctx['feedback'], 0, 1000);
+    $input = ['previous_stages' => json_decode(mb_substr(json_encode($previous, JSON_UNESCAPED_UNICODE), 0, 20000), true) ?? [], 'brand_context' => $ctx['context'], 'previous_version' => $ctx['previous_output'] ?? null];
+    $run = agent_run_create($db, $tenant, (int)$agent['id'], 0, mb_substr($text, 0, 6000), (int)$ctx['brand_id'], $input, mb_substr('orch:'.$ctx['task_ref'].':a'.(int)$task['attempts'], 0, 120));
+    $row = agent_run_row($db, $run);
+    if ($row['status'] === 'queued') {
+        $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$run]);
+        try {
+            $db->prepare("UPDATE agent_runs SET status='running',attempts=attempts+1,started_at=UTC_TIMESTAMP(),lease_expires_at=UTC_TIMESTAMP()+INTERVAL 30 MINUTE WHERE id=? AND status='queued'")->execute([$run]);
+            $engine = $config['_agent_engine'] ?? intelligence_engine($db, $tenant, $config);
+            agent_run_execute($db, $config, $run, $engine, ['allowed_risks' => ['read'], 'rethrow_authorization' => true] + ($stageCheck ? ['extra_check' => $stageCheck] : []) + ($config['_agent_overrides'] ?? []));
+        } finally { $db->prepare("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':agent:',?))")->execute([$run]); }
+        $row = agent_run_row($db, $run);
+    }
+    $out = json_decode((string)$row['output'], true);
+    if ($row['status'] === 'done' && is_array($out)) return $out + ['_agent' => ['agent' => $agent['agent_key'], 'run' => $run, 'version' => (int)$row['version_id']]];
+    $q = json_decode((string)$row['quality'], true) ?: [];
+    $why = $row['error'] ?: implode('; ', $q['failures'] ?? []) ?: $row['status'];
+    if ($row['status'] === 'blocked') throw new BudgetExceeded('El modelo del agente '.$agent['name'].' necesita una autorización de coste');
+    throw new RuntimeException('El agente '.$agent['name'].' no completó la etapa (ejecución #'.$run.'): '.mb_substr($why, 0, 200));
 }

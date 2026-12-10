@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/Embeddings.php';
+require_once __DIR__.'/Migrations.php';
 
 /**
  * Company knowledge and memory with real retrieval.
@@ -546,10 +547,13 @@ function knowledge_add_approved_example(PDO $db, int $tenant, int $brand, string
  */
 function knowledge_sync_signals(PDO $db, int $max = 200): int {
     $n = 0;
-    $s = $db->query("SELECT m.id, m.tenant_id, m.brand_id, m.agent, m.note FROM agent_memory m JOIN brands b ON b.id=m.brand_id AND b.tenant_id=m.tenant_id
+    // A correction for a campaign stage becomes memory of the agent bound to that stage (if any).
+    $bound = db_column_exists($db, 'agents', 'stage') ? "LEFT JOIN agents a ON a.tenant_id=m.tenant_id AND a.stage=m.agent AND a.status='active'" : '';
+    $s = $db->query("SELECT m.id, m.tenant_id, m.brand_id, m.agent, m.note".($bound ? ', a.agent_key bound_key' : '')." FROM agent_memory m JOIN brands b ON b.id=m.brand_id AND b.tenant_id=m.tenant_id $bound
         WHERE NOT EXISTS (SELECT 1 FROM knowledge_sources k WHERE k.tenant_id=m.tenant_id AND k.origin=CONCAT('agent_memory:', m.id)) ORDER BY m.id LIMIT ".(int)$max);
     foreach ($s->fetchAll() as $m) {
-        $agent = preg_match('/^[a-z0-9_-]{2,60}$/D', (string)$m['agent']) ? $m['agent'] : null;
+        $key = (string)($m['bound_key'] ?? '') ?: (string)$m['agent'];
+        $agent = preg_match('/^[a-z0-9_-]{2,60}$/D', $key) ? $key : null;
         try { $r = knowledge_remember($db, (int)$m['tenant_id'], (int)$m['brand_id'], $agent, (string)$m['note'], 0, 'agent_memory:'.$m['id']); $n += $r['duplicate'] ? 0 : 1; }
         catch (InvalidArgumentException) {}
     }
@@ -558,6 +562,16 @@ function knowledge_sync_signals(PDO $db, int $max = 200): int {
         AND NOT EXISTS (SELECT 1 FROM knowledge_sources k WHERE k.tenant_id=p.tenant_id AND k.origin=CONCAT('publication:', p.id)) ORDER BY p.id LIMIT ".(int)$max);
     foreach ($s->fetchAll() as $p) {
         try { $r = knowledge_add_approved_example($db, (int)$p['tenant_id'], (int)$p['brand_id'], 'Publicación aprobada '.$p['platform'].' · '.$p['format'], (string)$p['caption'], 'publication:'.$p['id']); $n += $r['duplicate'] ? 0 : 1; }
+        catch (InvalidArgumentException) {}
+    }
+    // Copy of campaigns approved by a person (quality task done) becomes an approved example of the brand.
+    $s = $db->query("SELECT t.id, t.tenant_id, r.brand_id, t.output FROM orch_tasks t JOIN orch_runs r ON r.id=t.run_id AND r.tenant_id=t.tenant_id AND r.status='done'
+        WHERE t.capability='copy' AND t.status='done' AND NOT EXISTS (SELECT 1 FROM knowledge_sources k WHERE k.tenant_id=t.tenant_id AND k.origin=CONCAT('orch_task:', t.id)) ORDER BY t.id LIMIT ".(int)$max);
+    foreach ($s->fetchAll() as $t) {
+        $o = json_decode((string)$t['output'], true) ?: [];
+        $text = trim(implode("\n", array_filter([(string)($o['headline'] ?? ''), (string)($o['caption'] ?? ''), (string)($o['cta'] ?? ''), implode(' ', array_map('strval', (array)($o['hashtags'] ?? [])))])));
+        if (mb_strlen($text) < 20) continue;
+        try { $r = knowledge_add_approved_example($db, (int)$t['tenant_id'], (int)$t['brand_id'], 'Texto de campaña aprobado', $text, 'orch_task:'.$t['id']); $n += $r['duplicate'] ? 0 : 1; }
         catch (InvalidArgumentException) {}
     }
     return $n;

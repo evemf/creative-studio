@@ -42,6 +42,9 @@ function agent_tools(): array {
         'audio_status' => ['label'=>'Consultar audio neuronal','risk'=>'read','description'=>'Consulta un trabajo de sonido o música de este encargo.','input'=>['job_id'=>['int',true,null]],'handler'=>'agent_tool_audio_status'],
         'create_narration' => ['label'=>'Generar locución neuronal','risk'=>'write','description'=>'Genera y guarda un WAV con una voz predefinida Piper en infraestructura propia, sin recurrir a una voz personal.','input'=>['text'=>['string',true,5000],'language'=>['enum',true,['ca','es','en']]],'handler'=>'agent_tool_create_narration'],
         'media_library' => ['label'=>'Consultar biblioteca multimedia','risk'=>'read','description'=>'Lista recursos de la marca del encargo, con sus identificadores y tipos.','input'=>['limit'=>['int',false,20]],'handler'=>'agent_tool_media_library'],
+        'delegate' => ['label' => 'Delegar en otro agente', 'risk' => 'read',
+            'description' => 'Encarga una subtarea a otro agente especializado de la empresa (por su identificador) y recibe su entrega. Pásale en context los datos que necesita.',
+            'input' => ['agent_key' => ['string', true, 60], 'task' => ['string', true, 3000], 'context' => ['string', false, 6000]], 'handler' => 'agent_tool_delegate_unreachable'],
         'draft_publication' => ['label' => 'Crear un borrador de publicación', 'risk' => 'write',
             'description' => 'Crea un borrador (nunca publica) con texto y opcionalmente un recurso de imagen o vídeo de la marca para revisión humana.',
             'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']], 'resource' => ['int',false,null]],
@@ -184,3 +187,6 @@ function agent_tool_draft_publication(array $ctx, array $in): array {
         return ['result'=>['publication_id'=>$id,'status'=>'draft','resource'=>$in['resource']??null,'note'=>'Borrador creado; requiere revisión humana antes de publicar.']];
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** delegate is executed by the runtime (it needs the engine and the run lifecycle), never directly. */
+function agent_tool_delegate_unreachable(array $ctx, array $in): array { throw new RuntimeException('La delegación la gestiona el motor de agentes'); }
