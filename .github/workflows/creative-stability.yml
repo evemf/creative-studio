@@ -35,6 +35,9 @@ jobs:
           bash -n bin/start-local.sh
           bash -n bin/dev-worker.sh
 
+      - name: Assistant gallery editorial regression
+        run: php tests/assistant_gallery.php
+
       - name: Content series regression
         run: php tests/content_series_regression.php
 

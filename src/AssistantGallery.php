@@ -1,0 +1,45 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * A content idea and its design alternatives are not separate editorial ideas.
+ * Group only graphic proposals; independent production items and drafts are
+ * preserved. Input must already be scoped to the requesting tenant.
+ */
+function assistant_gallery_ideas(array $entries,string $format='all',int $limit=12): array {
+    $groups=[];
+    foreach($entries as $entry){
+        if($format!=='all' && $entry['kind']!==$format)continue;
+        if($entry['source']==='design'){
+            $headline=mb_strtolower(trim((string)$entry['title']),'UTF-8');
+            $headline=preg_replace('/[^\p{L}\p{N}]+/u',' ',$headline)??$headline;
+            $headline=trim($headline);
+            $key='design:'.$entry['brand_id'].':'.$entry['kind'].':'.($headline!==''?$headline:'brief-'.$entry['brief_id']);
+        }else $key=$entry['source'].':'.$entry['id'];
+        $groups[$key][]=$entry;
+    }
+    $out=[];
+    foreach($groups as $group){
+        usort($group,static function(array $a,array $b):int{
+            // Prefer a complete, reviewed design over empty slots; then an
+            // already selected draft, then measured visual quality.
+            $ready=static fn(array $e):int => (empty($e['pending'])&&empty($e['quality_errors']))?1:0;
+            return ($ready($b)<=>$ready($a))
+                ?:((int)!empty($b['publication'])<=>(int)!empty($a['publication']))
+                ?:((int)($b['quality_score']??0)<=>(int)($a['quality_score']??0))
+                ?:strcmp($b['updated'],$a['updated'])
+                ?:($b['id']<=>$a['id']);
+        });
+        $entry=$group[0];
+        $entry['variant_count']=0;
+        if($entry['source']==='design'){
+            $entry['variant_count']=count(array_filter($group,static fn($e)=>$e['brief_id']===$entry['brief_id']));
+        }
+        // The most recent variant determines where the editorial idea appears,
+        // not which visual alternative is shown.
+        $entry['idea_updated']=max(array_column($group,'updated'));
+        $out[]=$entry;
+    }
+    usort($out,static fn($a,$b)=>strcmp($b['idea_updated'],$a['idea_updated'])?:($b['id']<=>$a['id']));
+    return array_slice($out,0,max(0,$limit));
+}
