@@ -71,6 +71,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($action === 'approve' && (agent_tools()[$tool]['risk'] ?? '') === 'cost' && !$isAdmin) throw new InvalidArgumentException('Las acciones con coste las aprueba administración');
                 agent_run_decide($db, $tenant, $rid, $uid, $action === 'approve', (string)($_POST['note'] ?? ''));
                 header('Location: ai-agents.php?run='.$rid); exit;
+            case 'feedback':
+                $rid=(int)$_POST['run'];
+                $saved=agent_run_feedback($db,$tenant,$rid,$uid,(string)($_POST['feedback']??''));
+                $flash=$saved['duplicate']?'Esta corrección ya forma parte del conocimiento.':'Corrección guardada para este agente y esta marca.';
+                break;
             case 'cancel':
                 agent_run_cancel($db, $tenant, (int)$_POST['run'], $uid);
                 header('Location: ai-agents.php?run='.(int)$_POST['run']); exit;
@@ -119,7 +124,10 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <?php if ($st['input']): ?><pre><?=h(mb_strimwidth(json_encode($st['input'], JSON_UNESCAPED_UNICODE), 0, 600, '…'))?></pre><?php endif ?><?php if ($st['output']): ?><pre><?=h(mb_strimwidth(json_encode($st['output'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 0, 1500, '…'))?></pre><?php endif ?></li><?php endforeach ?></ol></details>
 <div class="ai-row-actions"><?php if (in_array($run['status'], ['queued', 'waiting_approval', 'running', 'blocked'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="cancel" class="secondary">Cancelar</button></form><?php endif ?>
 <?php if (in_array($run['status'], ['blocked', 'needs_review', 'failed'], true) && !$run['parent_run_id']): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="retry" class="secondary">Reanudar</button></form><?php endif ?>
-<a class="button secondary" href="ai-agents.php?agent=<?= (int)$run['agent_id'] ?>">Ver agente</a></div></section>
+<a class="button secondary" href="ai-agents.php?agent=<?= (int)$run['agent_id'] ?>">Ver agente</a></div>
+<?php if($run['brand_id']&&in_array($run['status'],['done','needs_review','failed'],true)):?>
+<details><summary>Enseñar al agente con una corrección</summary><p>Esta preferencia se guardará únicamente para este especialista y esta marca. No modifica los pesos del modelo.</p><form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?=(int)$run['id']?>"><label class="wide">Qué debe mantener o cambiar en próximos encargos<textarea name="feedback" rows="3" minlength="5" maxlength="1000" required placeholder="Usa siempre la versión catalana del eslogan…"></textarea></label><button name="action" value="feedback">Guardar aprendizaje</button></form></details>
+<?php endif?></section>
 
 <?php elseif ($agent && $v && !$editing): ?>
 <section class="card"><h2><?=h($agent['name'])?> <small><code><?=h($agent['agent_key'])?></code> · v<?= (int)$v['version'] ?></small></h2><p><?=h($agent['specialty'])?><?= $agent['description'] ? ' · '.h($agent['description']) : '' ?></p>
