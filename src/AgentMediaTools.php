@@ -101,3 +101,20 @@ function agent_tool_brand_mockup_status(array $ctx,array $in):array {
     $view=image_job_view($ctx['db'],$ctx['tenant'],(int)$in['job_id'])??throw new InvalidArgumentException('Mockup no disponible');
     return ['result'=>['job_id'=>$view['id'],'status'=>$view['status'],'resource'=>$view['resource'],'error'=>$view['error']]];
 }
+
+function agent_tool_select_stock_media(array $ctx,array $in):array {
+    require_once __DIR__.'/StockSelection.php';
+    $brand=agent_media_brand($ctx);
+    $r=stock_auto_select($ctx['db'],$ctx['config'],$ctx['tenant'],$brand,(int)$ctx['user'],$in['need'],['kind'=>$in['kind']??'image','orientation'=>$in['orientation']??'square','min_edge'=>1080]);
+    $c=$r['chosen'];
+    return ['result'=>['resource'=>$r['resource'],'title'=>$c['title']??null,'author'=>$c['author']??null,'license'=>$c['license']['label']??null,'obligations'=>$c['license']['obligations']??[],'attribution'=>$c?stock_attribution($c):null,
+        'score'=>$c['score']??null,'reason'=>$c['reason']??null,'considered'=>$r['report']['considered'],'keywords'=>$r['report']['keywords'],
+        'note'=>$r['resource']?'Recurso real incorporado a la biblioteca de la marca.':'Ningún recurso con licencia apta alcanzó la calidad mínima; considera generar una imagen.'],'untrusted'=>true];
+}
+function agent_tool_review_image(array $ctx,array $in):array {
+    require_once __DIR__.'/VisionReview.php';
+    $brand=agent_media_brand($ctx);
+    $path=image_resource_path($ctx['db'],$ctx['tenant'],$brand,(int)$in['resource']);
+    $r=vision_review($ctx['db'],$ctx['config'],$path,$in['intent'],['min_edge'=>1080,'review_anyway'=>true]);
+    return ['result'=>['accept'=>$r['accept'],'score'=>$r['score'],'issues'=>$r['issues'],'summary'=>$r['summary']??'','metrics'=>$r['metrics'],'reviewer'=>$r['model']['model']??null]];
+}

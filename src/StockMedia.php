@@ -16,6 +16,13 @@ function stock_url(string $provider,string $url,string $purpose):bool {
  'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
  'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
  default=>false};
+ if($provider==='commons')return match($purpose){
+ 'api'=>$host==='commons.wikimedia.org'&&$path==='/w/api.php',
+ 'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
+ 'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
+ 'thumb'=>in_array($host,['upload.wikimedia.org','thumb.wikimedia.org'],true)&&str_starts_with($path,'/wikipedia/commons/thumb/'),
+ default=>false};
+ if($purpose==='thumb')return stock_url($provider,$url,'media');
  if($purpose==='api')return $provider==='pexels'?$host==='api.pexels.com':($provider==='pixabay'&&$host==='pixabay.com'&&str_starts_with($path,'/api/'));
  if($purpose==='source')return $provider==='pexels'?in_array($host,['www.pexels.com','pexels.com'],true):($provider==='pixabay'&&in_array($host,['pixabay.com','www.pixabay.com'],true));
  if($purpose!=='media')return false;
