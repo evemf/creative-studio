@@ -22,6 +22,12 @@ if (isset($_GET['campaign'], $_GET['piece'])) {
     if (!$seed) { http_response_code(404); exit('Propuesta no disponible'); }
     $seedBrand = (int)$job['brand_id'];
 }
+$seedPoints=[];
+foreach($seed['slides']??[] as $slide){if(is_array($slide)&&is_string($slide['text']??null)&&trim($slide['text'])!=='')$seedPoints[]=mb_substr(trim($slide['text']),0,140);}
+$seedPoints=array_slice($seedPoints,0,8);
+$seedType=strtolower((string)($seed['type']??''));
+$seedPiece=in_array($seedType,['carousel','carrusel'],true)&&count($seedPoints)>=2?'educational':'post';
+$seedFormat=in_array($seedType,['carousel','carrusel'],true)?'carousel':(in_array($seedType,['story','reel'],true)?'story':'portrait');
 $error = '';
 $notice = '';
 
@@ -128,8 +134,8 @@ $v = (string)filemtime(__FILE__);
 <form method="post" class="gx-form" id="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="create">
 <fieldset><legend>1. Formato y marca</legend>
  <label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
- <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === (strtolower($seed['type']??'')==='carousel'?'carousel':'post') ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
- <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === (in_array(strtolower($seed['type']??''),['story','reel'],true)?'story':'portrait') ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === $seedPiece ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
 </fieldset>
 <fieldset><legend>2. Contenido</legend>
  <label>Titular <small>lo que debe quedar claro en un segundo</small><input name="headline" value="<?= h(mb_substr($seed['title']??'',0,120)) ?>" maxlength="120" required placeholder="Ej. El café que madruga contigo"></label>
@@ -137,10 +143,10 @@ $v = (string)filemtime(__FILE__);
  <div class="gx-row"><label>Antetítulo <small>opcional</small><input name="kicker" maxlength="40" placeholder="Ej. Novedad"></label>
  <label>Llamada a la acción <small>opcional</small><input name="cta" maxlength="40" placeholder="Ej. Reserva mesa"></label>
  <label data-piece="promo product">Oferta o precio<input name="offer" maxlength="16" placeholder="Ej. -30%"></label></div>
- <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"></textarea></label>
+ <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"><?= h(implode("\n",$seedPoints)) ?></textarea></label>
 </fieldset>
 <fieldset><legend>3. Imágenes</legend>
- <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo mis fotos', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === ($seed?'none':'auto') ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo mis fotos', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === 'auto' ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
  <label>¿Qué debe aparecer en la imagen? <small>opcional; si lo dejas vacío se usa el mensaje</small><input name="visual" value="<?= h(mb_substr($seed['visuals']??'',0,500)) ?>" maxlength="500" placeholder="Ej. taza de cerámica con espresso sobre mesa de mármol, luz de mañana"></label>
  <div class="gx-photos" id="gx-photos" aria-label="Fotos de la marca (referencia o uso directo, hasta 4)"><?php foreach ($photos as $ph): ?><label data-brand="<?= (int)$ph['brand_id'] ?>"><input type="checkbox" name="photos[]" value="<?= (int)$ph['id'] ?>" <?= (int)($seed['image_id']??0)===(int)$ph['id']?'checked':'' ?>><img src="resources.php?file=<?= (int)$ph['id'] ?>" alt="<?= h($ph['original_name']) ?>" loading="lazy"></label><?php endforeach; ?><?php if (!$photos): ?><p>Sin fotos todavía: <a href="resources.php">súbelas a la biblioteca de la marca</a>.</p><?php endif; ?></div>
 </fieldset>

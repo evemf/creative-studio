@@ -4,6 +4,7 @@ require_once __DIR__.'/CreativeDirector.php';
 require_once __DIR__.'/DesignQuality.php';
 require_once __DIR__.'/ImageEngine.php';
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/Campaigns.php';
 
 /**
  * Graphic department workflow, end to end:
@@ -30,6 +31,18 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     $brief = cd_brief($input);
     $allowed = array_map('intval', array_column(brand_images($db, $tenant, $brand), 'id'));
     if (array_diff($brief['photos'], $allowed)) throw new InvalidArgumentException('Una de las fotografías no pertenece a esta marca');
+    // Auto mode reuses only photos matching the brief, not arbitrary recent resources.
+    if (!$brief['photos'] && $brief['image_mode'] === 'auto') {
+        $inventory = brand_images($db, $tenant, $brand);
+        $piece = ['title'=>$brief['headline'], 'visuals'=>$brief['visual'].' '.$brief['body']];
+        $used=[];
+        for ($i=0;$i<2;$i++) {
+            $candidates=array_values(array_filter($inventory,static fn($r)=>!isset($used[(int)$r['id']])));
+            $id=campaign_resource_match($piece,$candidates);
+            if($id===null)break;
+            $used[$id]=true;$brief['photos'][]=$id;
+        }
+    }
     $kit = brand_kit($db, $tenant, $brand);
     $engine = design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
