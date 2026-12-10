@@ -24,11 +24,14 @@ if (!preg_match('~^http://(127\.0\.0\.1|localhost|[a-z0-9][a-z0-9_-]{0,62})(:\d{
 $required = ['qwen3.5:9b' => 'chat', 'qwen3.5:4b' => 'chat', 'qwen3-embedding:0.6b' => 'embed', 'qwen3-embedding:4b' => 'embed'];
 $variants = ['qwen3-embedding:0.6b' => [1024], 'qwen3-embedding:4b' => [2560, 1024]];
 $call = static function (string $method, string $path, ?array $body = null, int $timeout = 600) use ($url): array {
+    $label = $path.(isset($body['model']) ? ' · '.$body['model'] : '').(isset($body['dimensions']) ? ' · '.$body['dimensions'].' dimensiones' : '');
+    fwrite(STDERR, '['.date('H:i:s').'] Ejecutando '.$label."\n");
     $ch = curl_init($url.$path);
     curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout, CURLOPT_HTTPHEADER => ['Content-Type: application/json']]);
     if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE));
     $t = hrtime(true); $raw = curl_exec($ch); $ms = (int)((hrtime(true) - $t) / 1e6);
     $st = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    fwrite(STDERR, '['.date('H:i:s').'] HTTP '.$st.' · '.number_format($ms/1000,2,'.','').' s'."\n");
     return [$st, is_string($raw) ? (json_decode($raw, true) ?: []) : [], $ms];
 };
 $out = []; $failed = 0;
@@ -58,7 +61,7 @@ foreach ($variants as $model => $sizes) {
         if ($dims !== EMBEDDING_MODELS[$model]['native']) $payload['dimensions'] = $dims;
         [$s3, $e, $ms] = $call('POST', '/api/embed', $payload);
         $vecs = $e['embeddings'] ?? [];
-        $ok = $s3 === 200 && count($vecs) === 3 && count($vecs[0]) === $dims;
+        $ok = $s3 === 200 && count($vecs) === 3 && count(array_filter($vecs, static fn($v) => is_array($v) && count($v) === $dims)) === 3;
         $sim = $ok ? embedding_dot(embedding_normalize($vecs[0]), embedding_normalize($vecs[2])) : 0;
         $add("embed $model@$dims", $ok, $ok ? sprintf('%d dimensiones · %d ms para 3 textos · similitud ca↔en %.3f', count($vecs[0]), $ms, $sim) : 'HTTP '.$s3.' · '.count($vecs[0] ?? []).' dimensiones', ['ms' => $ms, 'cross_lingual' => round($sim, 4)]);
     }
