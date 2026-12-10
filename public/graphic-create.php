@@ -13,7 +13,9 @@ $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
 $q->execute([$tenant]);
 $brands = $q->fetchAll();
-$seed = []; $seedBrand = 0;
+$seed = []; $seedBrand = (int)($_GET['brand']??0);
+if(!in_array($seedBrand,array_map('intval',array_column($brands,'id')),true))$seedBrand=0;
+if($seedBrand&&!empty($_GET['photo'])){$s=$db->prepare("SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime IN ('image/jpeg','image/png')");$s->execute([$tenant,$seedBrand,(int)$_GET['photo']]);if($photo=$s->fetchColumn())$seed['image_id']=(int)$photo;}
 if (isset($_GET['campaign'], $_GET['piece'])) {
     require_once __DIR__.'/../src/Campaigns.php';
     $q = $db->prepare('SELECT brand_id,results FROM jobs WHERE id=? AND tenant_id=?');
@@ -145,8 +147,8 @@ $v = (string)filemtime(__FILE__);
  <label data-piece="promo product">Oferta o precio<input name="offer" maxlength="16" placeholder="Ej. -30%"></label></div>
  <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"><?= h(implode("\n",$seedPoints)) ?></textarea></label>
 </fieldset>
-<fieldset><legend>3. Imágenes</legend>
- <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo mis fotos', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === 'auto' ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
+<fieldset><legend>3. Imágenes</legend><p><a href="stock.php?return=graphic&amp;kind=image&amp;brand=<?= (int)($seedBrand?:($brands[0]['id']??0)) ?>">Buscar fotografías gratuitas de Pexels o Pixabay →</a> · <a href="resources.php?brand=<?=(int)$seedBrand?>">Subir recursos propios</a></p>
+ <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo recursos de mi biblioteca', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === 'auto' ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
  <label>¿Qué debe aparecer en la imagen? <small>opcional; si lo dejas vacío se usa el mensaje</small><input name="visual" value="<?= h(mb_substr($seed['visuals']??'',0,500)) ?>" maxlength="500" placeholder="Ej. taza de cerámica con espresso sobre mesa de mármol, luz de mañana"></label>
  <div class="gx-photos" id="gx-photos" aria-label="Fotos de la marca (referencia o uso directo, hasta 4)"><?php foreach ($photos as $ph): ?><label data-brand="<?= (int)$ph['brand_id'] ?>"><input type="checkbox" name="photos[]" value="<?= (int)$ph['id'] ?>" <?= (int)($seed['image_id']??0)===(int)$ph['id']?'checked':'' ?>><img src="resources.php?file=<?= (int)$ph['id'] ?>" alt="<?= h($ph['original_name']) ?>" loading="lazy"></label><?php endforeach; ?><?php if (!$photos): ?><p>Sin fotos todavía: <a href="resources.php">súbelas a la biblioteca de la marca</a>.</p><?php endif; ?></div>
 </fieldset>
