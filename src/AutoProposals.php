@@ -15,22 +15,53 @@ function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $
  $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared) VALUES(?,?,?,UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
  $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared]);return (int)$db->lastInsertId();
 }
+/** Internal generic catalogue workspace; never use a client's brand for shared media. */
+const AUTO_CATALOGUE_NAME='Studio · catálogo editorial interno';
+const AUTO_CATALOGUE_CONTEXT='studio_shared_editorial_v1: generic synthetic samples only; no client facts or assets';
+function auto_catalogue_bootstrap(PDO $db,int $operator):array {
+ $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
+ if(!$tenant)throw new InvalidArgumentException('Solo la administración puede iniciar el catálogo');
+ $db->beginTransaction();
+ try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio interno no disponible');
+  $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND name=? AND context=? LIMIT 1');$q->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$q->fetchColumn();
+  if(!$brand){$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$db->lastInsertId();}
+  $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+ $ids=[];$topics=['instagram'=>'coffee','facebook'=>'nature','tiktok'=>'craft','linkedin'=>'work'];
+ foreach($topics as $platform=>$topic)$ids[]=auto_proposal_enqueue($db,$tenant,$brand,$operator,$platform,$topic,'neural',true);
+ return $ids;
+}
+function auto_catalogue_operator_rows(PDO $db,int $operator):array {
+ $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,s.item_id shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
+ $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
+}
 function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
  $request='Colección creativa · '.ucfirst($platform).' · '.$topic;
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
+ if(!empty($batch['shared']))$types=['post','story_image','reel_video'];
  foreach($types as $kind){
-  $video=$kind==='reel_video';$vertical=$video||$platform==='tiktok';
+  $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=match($platform){
    'instagram'=>'Una mirada creativa a '.$topic,
    'facebook'=>'Un momento para compartir · '.$topic,
    'tiktok'=>'Descubre el detalle · '.$topic,
    'linkedin'=>'Una perspectiva profesional · '.$topic,
   };
+  $direction=match($batch['topic']){
+   'coffee'=>'macro still life of coffee beans and ceramic espresso cup, warm side light, tactile surface, authentic café editorial',
+   'nature'=>'layered forest landscape, morning mist, atmospheric depth, sun filtering through trees',
+   'craft'=>'close-up of handmade ceramic objects on a workshop bench, natural material textures, editorial product photography',
+   'work'=>'minimal modern workspace with notebook and laptop, elegant architectural lighting, professional lifestyle photography',
+   default=>'editorial photograph of '.$topic.', intentional lighting, realistic textures and a clear visual focal point',
+  };
+  if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
+  if($video)$direction.=', cinematic establishing shot, subject suitable for continuous natural motion';
   $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
-   'image_prompt'=>"Editorial campaign photograph of $topic, natural directional light, striking yet uncluttered composition, tangible texture, professional photography, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
+   'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
    'shared_editorial'=>(bool)$batch['shared']];
   if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
