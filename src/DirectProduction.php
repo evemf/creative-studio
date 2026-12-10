@@ -254,6 +254,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         }
         if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id']) {
             [$w, $h] = production_generation_size($kind);
+            if(!empty($spec['auto_proposal'])&&(int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];
             try {
                 $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => $w, 'height' => $h, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]);
             } catch (RuntimeException $e) {
@@ -377,7 +378,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'image/jpeg';
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
-        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => ($spec['motion']??'')!=='library_clip'];
+        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => !empty($row['image_job_id'])||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
+        if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
     } finally {
@@ -654,7 +656,7 @@ function production_order_view(PDO $db, int $tenant, int $order): ?array {
         $spec = json_decode((string)$i['spec'], true) ?: [];
         $audioJob = $i['audio_job_id'] ? audio_job_view($db, $tenant, (int)$i['audio_job_id']) : null;
         $items[] = ['id' => (int)$i['id'], 'kind' => $i['kind'], 'label' => BriefInterpreter::KINDS[$i['kind']]['label'] ?? $i['kind'], 'status' => $i['status'], 'error' => $i['error'],
-            'subject' => $spec['subject'] ?? '', 'seconds' => $spec['seconds'] ?? null, 'audio' => ($spec['audio']['kind'] ?? $spec['audio_spec']['kind'] ?? null), 'audio_declined' => !empty($spec['audio_declined']),
+            'subject' => $spec['subject'] ?? '', 'platform'=>$spec['platform']??'instagram', 'selected_source'=>$spec['selected_source']??null, 'seconds' => $spec['seconds'] ?? null, 'audio' => ($spec['audio']['kind'] ?? $spec['audio_spec']['kind'] ?? null), 'audio_declined' => !empty($spec['audio_declined']),
             'motion' => $spec['motion'] ?? null, 'caption' => $spec['caption'] ?? null, 'title' => $spec['title'] ?? null, 'steps' => $spec['steps'] ?? null, 'qa' => $i['qa'] ? json_decode((string)$i['qa'], true) : null,
             'resource' => $i['result_resource_id'] ? (int)$i['result_resource_id'] : null, 'mime' => $i['mime'], 'publication' => $i['publication_id'] ? (int)$i['publication_id'] : null,
             'image_job' => $i['image_job_id'] ? image_job_view($db, $tenant, (int)$i['image_job_id']) : null, 'audio_job' => $audioJob];
