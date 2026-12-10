@@ -7,3 +7,9 @@ if(count($r)!==1||$r[0]['author']!=='Ana'||$r[0]['id']!=='1')throw new RuntimeEx
 $r=stock_results('pixabay','video',['hits'=>[['id'=>3,'pageURL'=>'https://pixabay.com/videos/test-3/','user'=>'B','tags'=>'Coffee beans','videos'=>['medium'=>['url'=>'https://cdn.pixabay.com/video/a.mp4','thumbnail'=>'https://cdn.pixabay.com/video/a.jpg']]]]],'coffee');
 if(count($r)!==1||$r[0]['kind']!=='video')throw new RuntimeException('Pixabay video normalization failed');
 echo "Stock source URL and normalization regression OK\n";
+
+$cc=['id'=>'12345678-1234-1234-1234-123456789abc','license'=>'cc0','source'=>'wikimedia','foreign_landing_url'=>'https://commons.wikimedia.org/wiki/File:Example.jpg','url'=>'https://upload.wikimedia.org/wikipedia/commons/a/aa/Example.jpg','title'=>'Example'];
+$r=stock_results('openverse','image',['results'=>[$cc,array_replace($cc,['license'=>'by-nc']),array_replace($cc,['url'=>'https://127.0.0.1/Example.jpg']),array_replace($cc,['source'=>'flickr'])]],'example');
+if(count($r)!==1||$r[0]['license']!=='cc0')throw new RuntimeException('CC0 media filter failed');
+if(stock_url('openverse','https://upload.wikimedia.org.evil.test/wikipedia/commons/a.jpg','media')||stock_url('openverse','https://commons.wikimedia.org/wiki/Other','source'))throw new RuntimeException('Unsafe Openverse URL');
+echo "Openverse CC0 filtering OK\n";
