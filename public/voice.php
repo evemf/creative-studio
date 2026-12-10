@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/CatalanVoiceAccess.php';
 require_once __DIR__.'/../src/LocalNarration.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
@@ -12,6 +13,7 @@ $uid = (int)$ctx['user']['id'];
 $role = $ctx['user']['platform_admin'] ? 4 : (ROLES[$ctx['user']['role']] ?? 0);
 $canCreate = $role >= ROLES['editor'];
 $canManage = $role >= ROLES['admin'];
+$canManageCatalan = catalan_voice_can_manage($db,$ctx);
 $config = studio_config();
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
@@ -25,7 +27,7 @@ $flash = '';
 // --- binary downloads (tenant-scoped)
 if (isset($_GET['audio']) || isset($_GET['output'])) {
     if (isset($_GET['audio'])) {
-        $s = $db->prepare('SELECT filename f, mime FROM voice_samples WHERE tenant_id=? AND id=?');
+        $s = $db->prepare('SELECT filename f, mime FROM voice_samples WHERE tenant_id=? AND id=?'.($canManageCatalan?'':" AND language<>'ca'"));
         $s->execute([$tenant, (int)$_GET['audio']]);
         $dir = $root;
     } else {
@@ -59,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$brand) throw new InvalidArgumentException('Crea primero una marca');
         $a = (string)($_POST['action'] ?? '');
         if ($a === 'guided') {
-            if (!$canManage) throw new InvalidArgumentException('Tu rol no permite gestionar voces');
+            if (!$canManageCatalan) { http_response_code(403); header('Content-Type: application/json'); echo json_encode(['error'=>'Corpus català privat de la titular.']); exit; }
             if (empty($_POST['consent'])) throw new InvalidArgumentException('Confirma que la voz es tuya o que tienes autorización');
             voice_guided_save($db, $tenant, $brand, (int)($_POST['prompt'] ?? -1), $_FILES['sample'] ?? []);
             header('Content-Type: application/json'); echo json_encode(['ok' => true, 'done' => voice_guided_done($db, $tenant, $brand)]); exit;
@@ -94,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = 'Muestra guardada.';
                 break;
             case 'sample_delete':
-                $q = $db->prepare("SELECT s.filename FROM voice_samples s WHERE s.tenant_id=? AND s.brand_id=? AND s.id=? AND NOT EXISTS (SELECT 1 FROM voice_profiles p WHERE p.sample_id=s.id AND p.status='active')");
+                $q = $db->prepare("SELECT s.filename FROM voice_samples s WHERE s.tenant_id=? AND s.brand_id=? AND s.id=? AND ".($canManageCatalan?'1=1':"s.language<>'ca'")." AND NOT EXISTS (SELECT 1 FROM voice_profiles p WHERE p.sample_id=s.id AND p.status='active')");
                 $q->execute([$tenant, $brand, (int)$_POST['id']]);
                 $file = $q->fetchColumn();
                 if (!$file) throw new InvalidArgumentException('La muestra no existe o la usa un perfil activo (revócalo antes)');
@@ -139,8 +141,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $samples = $profiles = $jobs = [];
 if ($brand) {
-    $s = $db->prepare("SELECT id,created_at,bytes,language FROM voice_samples WHERE tenant_id=? AND brand_id=? AND (transcript IS NULL OR language<>'ca') ORDER BY id DESC"); $s->execute([$tenant, $brand]); $samples = $s->fetchAll();
-    $guidedDone = voice_guided_done($db, $tenant, $brand);
+    $s = $db->prepare("SELECT id,created_at,bytes,language FROM voice_samples WHERE tenant_id=? AND brand_id=? AND language<>'ca' ORDER BY id DESC"); $s->execute([$tenant, $brand]); $samples = $s->fetchAll();
+    $guidedDone = $canManageCatalan?voice_guided_done($db, $tenant, $brand):[];
     $s = $db->prepare('SELECT * FROM voice_profiles WHERE tenant_id=? AND brand_id=? ORDER BY status, id DESC'); $s->execute([$tenant, $brand]); $profiles = $s->fetchAll();
     $s = $db->prepare('SELECT * FROM voice_jobs WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 30'); $s->execute([$tenant, $brand]); $jobs = $s->fetchAll();
 }
@@ -149,7 +151,7 @@ $paidBlocked = (new CostEngine($db))->policy($tenant)['paid_policy'] === 'block'
 $active = array_filter($profiles, fn($p) => $p['status'] === 'active');
 $statusLabel = ['queued' => 'En cola', 'authorization' => 'Pendiente de autorización de coste', 'running' => 'Generando en GPU', 'done' => 'Terminado', 'failed' => 'Error', 'cancelled' => 'Cancelado'];
 $tabs=['generate'=>'Crear narración','jobs'=>'Narraciones GPU','profiles'=>'Perfiles de voz'];
-if($canManage){$tabs['guided']='Mi voz en catalán';$tabs['samples']='Grabaciones';}
+if($canManageCatalan)$tabs['guided']='Mi voz en catalán';if($canManage)$tabs['samples']='Grabaciones';
 $section=is_string($_GET['section']??null)?$_GET['section']:'generate';
 if($_SERVER['REQUEST_METHOD']==='POST'){
  $section=match($_POST['action']??''){'sample','sample_delete'=>'samples','profile','revoke','character'=>'profiles','generate','cancel','retry'=>'jobs','local_generate'=>'generate',default=>$section};
@@ -198,7 +200,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 <label>Velocidad<input type="number" name="speed" min="0.7" max="1.3" step="0.05" value="1"></label>
 <p class="wide" id="voice-availability" role="status"></p>
 <button data-generate <?= $endpoint && !$paidBlocked ? '' : 'disabled' ?>>Generar narración</button></form>
-<?php endif;?><?php endif;?></section><aside class="voice-options"><section class="panel"><h3>Disponibilidad</h3><p><?=isset($localEngines['piper'])?'Piper configurado (síntesis CA/ES/EN; funcionamiento por verificar).':'Piper no configurado en este entorno.'?></p><p><?=isset($localEngines['espeak'])?'eSpeak disponible como alternativa básica.':'eSpeak no disponible.'?></p><p><?=!$endpoint?'GPU deshabilitada.':($paidBlocked?'Pagos GPU bloqueados.':'GPU configurada; requiere autorización económica.')?></p><a href="consumo.php">Consumo y autorizaciones →</a></section><section class="panel"><h3>Tu propia voz</h3><p>Chatterbox permite clonar voces autorizadas en idiomas compatibles. Per al català, obre el nou estudi ZipVoice-CA: enregistrament, corpus i clonació per referència. L’ajust de pesos encara no està integrat.</p><?php if($canManage):?><a href="catalan-voice.php?brand=<?=$brand?>">La meva veu en català →</a><?php endif;?></section><section class="panel"><h3>Producción de audio</h3><a href="sound.php?brand=<?=$brand?>#mixing">Mesa de mezclas →</a><a href="engine-options.php">Motores y alternativas →</a></section></aside></div>
+<?php endif;?><?php endif;?></section><aside class="voice-options"><section class="panel"><h3>Disponibilidad</h3><p><?=isset($localEngines['piper'])?'Piper configurado (síntesis CA/ES/EN; funcionamiento por verificar).':'Piper no configurado en este entorno.'?></p><p><?=isset($localEngines['espeak'])?'eSpeak disponible como alternativa básica.':'eSpeak no disponible.'?></p><p><?=!$endpoint?'GPU deshabilitada.':($paidBlocked?'Pagos GPU bloqueados.':'GPU configurada; requiere autorización económica.')?></p><a href="consumo.php">Consumo y autorizaciones →</a></section><section class="panel"><h3>Tu propia voz</h3><p>Chatterbox permite clonar voces autorizadas en idiomas compatibles. Per al català, obre el nou estudi ZipVoice-CA: enregistrament, corpus i clonació per referència. L’ajust de pesos encara no està integrat.</p><?php if($canManageCatalan):?><a href="catalan-voice.php?brand=<?=$brand?>">La meva veu en català →</a><?php endif;?></section><section class="panel"><h3>Producción de audio</h3><a href="sound.php?brand=<?=$brand?>#mixing">Mesa de mezclas →</a><a href="engine-options.php">Motores y alternativas →</a></section></aside></div>
 <?php endif; ?>
 <?php if($brand):?>
 <?php if($section==='jobs'):?>
@@ -230,7 +232,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 <button>Crear perfil</button></form><?php endif; ?></details><?php endif; ?>
 </section>
 
-<?php elseif($canManage && $section==='guided'):?><section class="panel" id="guided"><h2>Tu voz en catalán · grabación guiada</h2>
+<?php elseif($canManageCatalan && $section==='guided'):?><section class="panel" id="guided"><h2>Tu voz en catalán · grabación guiada</h2>
 <p class="voice-state"><strong>Preparación del corpus, no entrenamiento activo.</strong> Graba frases en catalán y revisa cada toma. Se guardarán junto a su transcripción. La clonación por referencia está disponible en el nuevo estudio cuando el servicio privado se haya desplegado; no equivale a entrenamiento de pesos.</p>
 <p><a href="catalan-voice.php?brand=<?=$brand?>">Obrir l’estudi d’enregistrament i clonació catalana →</a></p><p class="hint">Consejos: habitación silenciosa, el móvil o el micrófono a un palmo, ritmo natural. Puedes repetir cualquier frase.</p>
 <label class="check"><input type="checkbox" id="guided-consent"> Esta voz es mía o tengo autorización de la persona titular para grabarla y usarla.</label>
