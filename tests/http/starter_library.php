@@ -1,0 +1,65 @@
+<?php
+declare(strict_types=1);
+// Shared starter library over HTTP: visible before any brand, files only for signed-in users,
+// range requests for video, detail with provenance, and personalisation that reuses the file.
+require __DIR__.'/lib.php';
+require_once TEST_ROOT.'/src/StarterLibrary.php';
+$db = test_db_fresh();
+$A = test_tenant($db, 'Cliente A'); $B = test_tenant($db, 'Cliente B');
+$pwA = http_user($db, $A, 'owner-a@example.test', 'owner');
+$pwB = http_user($db, $B, 'owner-b@example.test', 'owner');
+$env = new HttpEnv($db);
+$lib = $env->dir.'/assets/starter-library'; mkdir($lib, 0700, true);
+
+// One photographic hero and its composed piece, as the build script would store them.
+$add = function (string $concept, string $role, string $bytes, string $mime, array $extra = []) use ($db, $lib): int {
+    $sha = hash('sha256', $bytes); $ext = $mime === 'video/mp4' ? 'mp4' : 'jpg';
+    file_put_contents("$lib/$sha.$ext", $bytes);
+    $db->prepare("INSERT INTO starter_assets(concept,role,page,variant,status,filename,mime,bytes,width,height,sha256,engine,model,license,prompt,seed,quality,provenance) VALUES(?,?,0,1,'accepted',?,?,?,1024,1280,?,?,?,?,?,?,?,?)")
+        ->execute([$concept, $role, "$sha.$ext", $mime, strlen($bytes), $sha, 'Cloudflare Workers AI · FLUX.2 [klein] 4B', CF_KLEIN, 'Apache-2.0', 'test prompt', 42,
+            json_encode(['score' => 9.1, 'summary' => 'ok']), json_encode($extra + ['ai_generated' => true])]);
+    return (int)$db->lastInsertId();
+};
+$im = imagecreatetruecolor(1024, 1280); for ($i = 0; $i < 1280; $i += 8) imageline($im, 0, $i, 1023, $i, ($i * 7) % 255 * 0x10101); ob_start(); imagejpeg($im, null, 90); $jpg = (string)ob_get_clean();
+$hero = $add('ig-cafe-ritual', 'hero', $jpg, 'image/jpeg');
+$comp = $add('ig-cafe-ritual', 'composite', $jpg.' ', 'image/jpeg'); // distinct bytes
+$video = $add('ig-team-behind', 'video', str_repeat('v', 5000), 'video/mp4');
+$add('ig-team-behind', 'shot', $jpg.'  ', 'image/jpeg');
+
+$guest = new HttpClient($env);
+check($guest->get('starter-asset.php?id='.$hero)['status'] === 403, 'library files need a session');
+$a = new HttpClient($env); $a->login('owner-a@example.test', $pwA);
+$r = $a->get('proposals.php');
+check($r['status'] === 200 && str_contains($r['body'], 'starter-asset.php?id='.$comp) && str_contains($r['body'], 'El ritual de cada mañana'), 'gallery shows library piece before any brand');
+check(str_contains($r['body'], 'Fotografía IA') && str_contains($r['body'], 'Vídeo real · IA'), 'gallery labels AI photo and real video');
+check(!str_contains($r['body'], 'starter-preview.php?id=01'), 'vector fallback hidden once the library exists');
+$f = $a->get('starter-asset.php?id='.$hero);
+check($f['status'] === 200 && $f['body'] === $jpg && str_contains($f['headers'], 'image/jpeg'), 'library file served intact');
+$range = $a->request('GET', 'starter-asset.php?id='.$video);
+check($range['status'] === 200 && strlen($range['body']) === 5000, 'video served');
+$db->exec("UPDATE starter_assets SET status='rejected' WHERE id=$hero");
+check($a->get('starter-asset.php?id='.$hero)['status'] === 404, 'rejected files are never served');
+$db->exec("UPDATE starter_assets SET status='accepted' WHERE id=$hero");
+$d = $a->get('starter.php?id=ig-cafe-ritual');
+check($d['status'] === 200 && str_contains($d['body'], 'Generado con IA') && str_contains($d['body'], 'semilla 42') && str_contains($d['body'], 'Crear mi marca'), 'detail shows provenance and brand invitation');
+
+// With a brand: personalisation copies the file into that brand (no generation) and opens the proposals.
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A, 'Café Lluna', 'cafetería de especialidad']); $brand = (int)$db->lastInsertId();
+$d = $a->get('starter.php?id=ig-cafe-ritual');
+check(str_contains($d['body'], 'Adaptar a mi marca'), 'adapt offered once a brand exists');
+$r = $a->post('starter-adapt.php', ['concept' => 'ig-cafe-ritual', 'brand' => (string)$brand]);
+check($r['status'] === 302 && preg_match('/brief=(\d+)/', $r['headers'], $m), 'adaptation creates a brief: '.$r['status'].' '.substr(strip_tags($r['body']), 0, 200));
+$res = $db->query("SELECT id,filename,source_provider,source_ref FROM brand_resources WHERE tenant_id=$A AND brand_id=$brand")->fetch();
+check($res && $res['source_provider'] === 'starter' && $res['source_ref'] === 'starter:'.$hero && file_get_contents($env->dir.'/assets/'.$res['filename']) === $jpg, 'library photo copied into the brand intact');
+$brief = json_decode((string)$db->query('SELECT brief FROM design_briefs WHERE id='.(int)$m[1])->fetchColumn(), true);
+check($brief['photos'] === [(int)$res['id']] && $brief['headline'] === 'El ritual de cada mañana', 'brief uses the imported photo');
+check((int)$db->query('SELECT COUNT(*) FROM image_jobs')->fetchColumn() === 0, 'no image generation queued');
+$a->post('starter-adapt.php', ['concept' => 'ig-cafe-ritual', 'brand' => (string)$brand]);
+check((int)$db->query("SELECT COUNT(*) FROM brand_resources WHERE brand_id=$brand AND source_provider='starter'")->fetchColumn() === 1, 'import is idempotent');
+
+// Another tenant cannot adapt into a foreign brand.
+$b = new HttpClient($env); $b->login('owner-b@example.test', $pwB);
+$b->get('starter.php?id=ig-cafe-ritual');
+$r = $b->post('starter-adapt.php', ['concept' => 'ig-cafe-ritual', 'brand' => (string)$brand]);
+check($r['status'] === 422 && (int)$db->query("SELECT COUNT(*) FROM brand_resources WHERE tenant_id=$B")->fetchColumn() === 0, 'foreign brand refused');
+echo "HTTP starter library OK (".test_checks()." checks)\n";

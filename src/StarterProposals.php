@@ -17,8 +17,15 @@ function starter_proposals():array {
  '12'=>['kind'=>'reel','platform'=>'linkedin','title'=>'Una explicación visual de un proceso','caption'=>'Storyboard de vídeo profesional con una idea clara y subtítulos.','lines'=>['Una idea.','Un proceso.'],'tag'=>'VÍDEO PROFESIONAL','theme'=>'process','colors'=>['#e8e4d7','#273d43','#a5b997']],
  ];
 }
-function starter_proposal(string $id):array {return starter_proposals()[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');}
-function starter_entries():array {
+function starter_proposal(string $id):array {
+ if(isset(starter_proposals()[$id]))return starter_proposals()[$id];
+ require_once __DIR__.'/StarterLibrary.php';
+ $c=starter_library_catalog()[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');
+ return ['kind'=>$c['kind'],'platform'=>$c['platform'],'title'=>$c['title'],'caption'=>$c['body']??implode(' · ',$c['lines']??[]),'headline'=>$c['headline'],'cta'=>$c['cta']??'','offer'=>$c['offer']??'','points'=>$c['points']??($c['lines']??[]),'lines'=>$c['lines']??[],'goal'=>$c['goal'],'style'=>$c['style'],'piece'=>$c['piece'],'format'=>$c['format'],'library'=>true];
+}
+/** Library entries (real neural assets) when built; the vector catalogue is only the fallback of an empty install. */
+function starter_entries(?PDO $db=null,int $tenant=0):array {
+ if($db){require_once __DIR__.'/StarterLibrary.php';$lib=starter_library_entries($db,$tenant);if($lib)return $lib;}
  $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial')];}
  return $out;
 }

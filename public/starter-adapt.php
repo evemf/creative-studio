@@ -1,0 +1,44 @@
+<?php
+declare(strict_types=1);
+// Personalise a shared library concept for a brand: reuse the existing files (no new generation),
+// apply the brand kit through the art director and, for mockups, place the ORIGINAL logo.
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/StarterLibrary.php';
+require_once __DIR__.'/../src/DesignProposals.php';
+session_boot();
+$db = db();
+$ctx = auth_require_role($db, 'editor');
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_POST['csrf'] ?? ''))) { http_response_code(400); exit('Sesión caducada: recarga la página'); }
+$tenant = (int)$ctx['tenant']; $uid = (int)$ctx['user']['id']; $config = studio_config();
+$concept = (string)($_POST['concept'] ?? ''); $brand = (int)($_POST['brand'] ?? 0);
+$c = starter_library_catalog()[$concept] ?? null;
+if (!$c) { http_response_code(404); exit('Idea no disponible'); }
+try {
+    if ($c['kind'] === 'reel') {
+        // The video and its shots go to the brand library; production continues in the assistant with the brand context.
+        $video = array_slice(starter_library_assets($db, $concept, 'video'), 0, 1);
+        foreach (array_merge($video, starter_library_assets($db, $concept, 'shot')) as $a) starter_library_import($db, $tenant, $brand, (int)$a['id'], $uid);
+        header('Location: assistant.php?'.http_build_query(['starter' => $concept, 'brand' => $brand]).'#creative-composer'); exit;
+    }
+    $hero = starter_library_assets($db, $concept, 'hero')[0] ?? throw new InvalidArgumentException('Este concepto aún no tiene imágenes en la biblioteca');
+    $photo = starter_library_import($db, $tenant, $brand, (int)$hero['id'], $uid);
+    $kit = brand_kit($db, $tenant, $brand);
+    $prov = json_decode((string)$hero['provenance'], true) ?: [];
+    if ($c['style'] === 'mockup' && $kit['logo'] && is_array($prov['print_area'] ?? null)) {
+        $q = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/png','image/jpeg')");
+        $q->execute([$kit['logo'], $tenant, $brand]);
+        $logo = $q->fetchColumn();
+        if (is_string($logo) && preg_match('/^[a-f0-9]{48}$/D', $logo)) {
+            $bytes = starter_library_mockup_with_logo(starter_library_path($hero), $prov['print_area'], asset_root().'/'.$logo);
+            $photo = image_store_resource($db, $tenant, $brand, $bytes, 'Mockup con logotipo · '.$c['title'], ['operation' => 'mockup', 'engine' => 'Composición GD (logotipo original sin redibujar)',
+                'source_starter' => (int)$hero['id'], 'logo_resource' => (int)$kit['logo'], 'print_area' => $prov['print_area'], 'print_ready' => false, 'ai_generated' => true]);
+        }
+    }
+    $brief = ['platform' => $c['platform'], 'piece' => $c['piece'], 'format' => $c['format'], 'headline' => $c['headline'], 'body' => $c['body'] ?? '', 'cta' => $c['cta'] ?? '',
+        'offer' => $c['offer'] ?? '', 'points' => implode("\n", $c['points'] ?? []), 'photos' => [$photo], 'image_mode' => 'brand'];
+    $id = design_brief_create($db, $config, $tenant, $brand, $uid, $brief);
+    audit($db, $uid, $tenant, 'starter.adapted', 'brief:'.$id, ['concept' => $concept]);
+    header('Location: graphic-create.php?brief='.$id); exit;
+} catch (InvalidArgumentException $e) {
+    http_response_code(422); exit(h($e->getMessage()));
+}
