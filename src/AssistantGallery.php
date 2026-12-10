@@ -14,7 +14,9 @@ function assistant_gallery_ideas(array $entries,string $format='all',int $limit=
             $headline=mb_strtolower(trim((string)$entry['title']),'UTF-8');
             $headline=preg_replace('/[^\p{L}\p{N}]+/u',' ',$headline)??$headline;
             $headline=trim($headline);
-            $key='design:'.$entry['brand_id'].':'.$entry['kind'].':'.($headline!==''?$headline:'brief-'.$entry['brief_id']);
+            $body=trim(mb_strtolower((string)($entry['editorial_body']??''),'UTF-8'));
+            $body=trim(preg_replace('/\s+/u',' ',$body)??$body);
+            $key='design:'.$entry['brand_id'].':'.$entry['kind'].':'.($headline!==''?$headline:'brief-'.$entry['brief_id']).':'.hash('sha256',$body);
         }else $key=$entry['source'].':'.$entry['id'];
         $groups[$key][]=$entry;
     }
@@ -42,4 +44,21 @@ function assistant_gallery_ideas(array $entries,string $format='all',int $limit=
     }
     usort($out,static fn($a,$b)=>strcmp($b['idea_updated'],$a['idea_updated'])?:($b['id']<=>$a['id']));
     return array_slice($out,0,max(0,$limit));
+}
+
+/** Return a mixed editorial selection without allowing one format to crowd out all others. */
+function assistant_gallery_mixed(array $ideas,int $limit=12): array {
+    $buckets=array_fill_keys(['post','reel','story','carousel'],[]);
+    foreach($ideas as $idea)if(isset($buckets[$idea['kind']]))$buckets[$idea['kind']][]=$idea;
+    $result=[];$offset=0;
+    while(count($result)<$limit){
+        $added=false;
+        foreach($buckets as $bucket){
+            if(isset($bucket[$offset])){$result[]=$bucket[$offset];$added=true;}
+            if(count($result)>=$limit)break;
+        }
+        if(!$added)break;
+        $offset++;
+    }
+    return $result;
 }
