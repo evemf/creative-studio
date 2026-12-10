@@ -58,7 +58,7 @@ services:
     pids_limit: 256
     networks: [default, eveliax-ai]
     ports:
-      - "127.0.0.1:8095:80"
+      - "127.0.0.1:${STUDIO_WEB_PORT:-8095}:80"
     command: ["/bin/sh", "-ec", "php bin/migrate.php && exec apache2-foreground"]
     healthcheck:
       test: [CMD, php, -r, 'exit(@file_get_contents("http://127.0.0.1/") === false ? 1 : 0);']
