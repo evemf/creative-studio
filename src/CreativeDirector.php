@@ -97,7 +97,9 @@ function cd_brief(array $in): array {
     if (!isset(CD_PIECES[$piece])) throw new InvalidArgumentException('Tipo de pieza no válido');
     if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
     $t = fn(string $k, int $max) => trim(preg_replace('/[ \t]+/u', ' ', (string)($in[$k] ?? '')) ?? '');
-    $b = ['piece' => $piece, 'format' => $format, 'headline' => $t('headline', 0), 'body' => $t('body', 0), 'kicker' => $t('kicker', 0), 'cta' => $t('cta', 0),
+    $platform=(string)($in['platform']??'instagram');
+    if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))throw new InvalidArgumentException('Red de destino no válida');
+    $b = ['platform'=>$platform,'piece' => $piece, 'format' => $format, 'headline' => $t('headline', 0), 'body' => $t('body', 0), 'kicker' => $t('kicker', 0), 'cta' => $t('cta', 0),
         'offer' => $t('offer', 0), 'visual' => $t('visual', 0), 'image_mode' => (string)($in['image_mode'] ?? 'auto')];
     foreach (['headline' => 120, 'body' => 400, 'kicker' => 40, 'cta' => 40, 'offer' => 16, 'visual' => 500] as $k => $max) {
         if (studio_text_length($b[$k]) > $max) throw new InvalidArgumentException('«'.$k.'» admite hasta '.$max.' caracteres');
