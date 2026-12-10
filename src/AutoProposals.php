@@ -78,7 +78,7 @@ function auto_proposal_share(PDO $db,int $item,int $operator):void {
  $q=$db->prepare("SELECT a.id batch_id,i.*,r.filename,r.mime,r.bytes FROM auto_proposal_batches a JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE a.shared=1 AND i.id=? AND i.status IN ('review','approved')");
  $q->execute([$item]);$i=$q->fetch();if(!$i)throw new InvalidArgumentException('Solo muestras generadas en un lote compartido');
  $spec=json_decode($i['spec'],true)?:[];
- if(empty($spec['shared_editorial'])||empty($i['image_job_id'])||!empty($i['source_resource_id'])||!empty($i['audio_job_id']))throw new InvalidArgumentException('La muestra no es una generación original aislada');
+ if(empty($spec['shared_editorial'])||(empty($i['image_job_id'])&&empty($i['owned_image_job_id']))||!empty($i['source_resource_id'])||!empty($i['audio_job_id']))throw new InvalidArgumentException('La muestra no es una generación original aislada');
  if($i['kind']==='reel_video'&&empty($i['video_job_id'])&&empty($i['neural_job_id']))throw new InvalidArgumentException('El vídeo no es neuronal');
  if(!in_array($i['mime'],['image/jpeg','video/mp4'],true)||!preg_match('/^[a-f0-9]{48}$/D',$i['filename'])||!is_file($path=asset_root().'/'.$i['filename'])||!hash_equals((string)$i['result_sha256'],hash_file('sha256',$path)))throw new InvalidArgumentException('Archivo no válido');
  $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE approved_by=VALUES(approved_by),sha256=VALUES(sha256)')->execute([$item,$i['batch_id'],$operator,$i['result_sha256']]);
