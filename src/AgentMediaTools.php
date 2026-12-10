@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+/** Connect the agent runtime to the existing multimedia queues. No separate GPU client or billing path. */
+function agent_media_brand(array $ctx): int {
+    $brand=(int)($ctx['brand']??0);
+    $s=$ctx['db']->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');
+    $s->execute([$brand,$ctx['tenant']]);
+    if(!$s->fetchColumn())throw new InvalidArgumentException('Marca no disponible en este encargo');
+    return $brand;
+}
+function agent_media_owned_job(array $ctx,string $tool,int $id,string $table): void {
+    if(!in_array($table,['image_jobs','neural_jobs','audio_jobs'],true))throw new InvalidArgumentException('Cola no válida');
+    $brand=agent_media_brand($ctx);
+    $s=$ctx['db']->prepare("SELECT 1 FROM $table WHERE id=? AND tenant_id=? AND brand_id=?");
+    $s->execute([$id,$ctx['tenant'],$brand]);
+    if(!$s->fetchColumn())throw new InvalidArgumentException('Trabajo no disponible en este encargo');
+    $s=$ctx['db']->prepare("SELECT output FROM agent_run_steps WHERE run_id=? AND tenant_id=? AND kind='tool_result' AND tool=? AND ok=1 ORDER BY n DESC");
+    $s->execute([$ctx['run'],$ctx['tenant'],$tool]);
+    foreach($s->fetchAll(PDO::FETCH_COLUMN) as $raw){
+        $r=json_decode((string)$raw,true);
+        if((int)($r['result']['job_id']??0)===$id)return;
+    }
+    throw new InvalidArgumentException('El trabajo no fue creado por este encargo');
+}
+function agent_tool_create_video(array $ctx,array $in):array {
+    require_once __DIR__.'/NeuralJobs.php';
+    $brand=agent_media_brand($ctx);$preset=$in['preset']??'draft';
+    if($why=neural_video_blocker($ctx['db'],$ctx['config'],$preset))throw new RuntimeException($why);
+    $id=neural_job_enqueue($ctx['db'],$ctx['tenant'],$brand,(int)$ctx['user'],$in['prompt'],$preset,$in['reference']??null,'agent_run:'.$ctx['run']);
+    $quote=neural_video_quote($ctx['db'],$preset);
+    return ['result'=>['job_id'=>$id,'status'=>'queued','model'=>'Wan 2.2 TI2V 5B','max_estimated_micros'=>$quote['max_total']??null,'currency'=>$quote['currency']??null,'note'=>'En cola; no es un vídeo terminado. El worker exige autorización económica antes de enviar a la GPU.']];
+}
+function agent_tool_video_status(array $ctx,array $in):array {
+    require_once __DIR__.'/NeuralJobs.php';
+    agent_media_owned_job($ctx,'create_video',(int)$in['job_id'],'neural_jobs');
+    return ['result'=>neural_job_view($ctx['db'],$ctx['tenant'],(int)$in['job_id'])??throw new InvalidArgumentException('Vídeo no disponible')];
+}
+function agent_tool_create_audio(array $ctx,array $in):array {
+    require_once __DIR__.'/AudioGeneration.php';
+    $brand=agent_media_brand($ctx);$engine=$in['engine'];
+    if(studio_free_only($ctx['config']))throw new RuntimeException('GPU de pago bloqueada por la configuración');
+    if($why=audio_engine_blocker($ctx['db'],$ctx['config'],$engine))throw new RuntimeException($why);
+    $id=audio_job_enqueue($ctx['db'],$ctx['tenant'],$brand,(int)$ctx['user'],$engine,$in['prompt'],(float)$in['seconds'],$in['lyrics']??null,'agent_run:'.$ctx['run']);
+    return ['result'=>['job_id'=>$id,'status'=>'queued','model'=>AUDIO_ENGINES[$engine]['model'],'note'=>'En cola; el audio todavía no está generado. El worker aplica los límites económicos.']];
+}
+function agent_tool_audio_status(array $ctx,array $in):array {
+    require_once __DIR__.'/AudioGeneration.php';
+    agent_media_owned_job($ctx,'create_audio',(int)$in['job_id'],'audio_jobs');
+    return ['result'=>audio_job_view($ctx['db'],$ctx['tenant'],(int)$in['job_id'])??throw new InvalidArgumentException('Audio no disponible')];
+}
+function agent_tool_create_narration(array $ctx,array $in):array {
+    require_once __DIR__.'/LocalNarration.php';
+    $brand=agent_media_brand($ctx);
+    if(empty($ctx['config']['allow_local_narration']))throw new RuntimeException('Locución local desactivada');
+    if(!speech_service($ctx['config']))throw new RuntimeException('Piper no configurado; no se sustituye por una voz básica');
+    $id=local_narration_resource($ctx['db'],$ctx['tenant'],$brand,$in['language'],$in['text'],'piper');
+    return ['result'=>['resource'=>$id,'status'=>'done','engine'=>'Piper','language'=>$in['language'],'note'=>'Locución neuronal predefinida; no es una clonación personal.']];
+}
+function agent_tool_media_library(array $ctx,array $in):array {
+    $brand=agent_media_brand($ctx);
+    $s=$ctx['db']->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND (mime LIKE 'image/%' OR mime LIKE 'video/%' OR mime LIKE 'audio/%') ORDER BY id DESC LIMIT ".min(20,(int)($in['limit']??12)));
+    $s->execute([$ctx['tenant'],$brand]);
+    return ['result'=>['resources'=>$s->fetchAll()],'untrusted'=>true];
+}
