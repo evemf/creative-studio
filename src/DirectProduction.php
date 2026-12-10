@@ -184,7 +184,11 @@ function production_create(PDO $db, int $tenant, int $brand, int $user, array $p
             }
             if (($o['motion'] ?? '') === 'camera') $item['motion'] = 'camera';
             $source = isset($o['source_resource_id']) ? (int)$o['source_resource_id'] : null;
-            if ($source) image_resource_path($db, $tenant, $brand, $source);
+            if ($source) {
+                $mimes=in_array($item['kind'],['story_video','reel_video'],true)?['image/jpeg','image/png','video/mp4']:['image/jpeg','image/png'];
+                [, $sourceMime]=production_resource_file($db,$tenant,$brand,$source,$mimes);
+                if($sourceMime==='video/mp4')$item['motion']='library_clip';
+            }
             if ($item['kind'] === 'meme' && trim((string)($item['caption']['bottom'] ?? '')) === '' && trim((string)($item['caption']['top'] ?? '')) === '') throw new InvalidArgumentException('Escribe el texto del meme antes de producir.');
             $ins->execute([$order, $tenant, $brand, $i, $item['kind'], json_encode($item, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $source]);
         }
@@ -261,7 +265,9 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($v['status'] === 'failed') $image = null;
         elseif ($v['status'] !== 'completed' || !$v['resource']) $pending = true; else $image = (int)$v['resource'];
     } elseif ($row['source_resource_id']) {
-        $image = (int)$row['source_resource_id'];
+        $rid=(int)$row['source_resource_id'];
+        [, $sourceMime]=production_resource_file($db,$tenant,$brand,$rid,in_array($kind,['story_video','reel_video'],true)?['image/jpeg','image/png','video/mp4']:['image/jpeg','image/png']);
+        if($sourceMime==='video/mp4')$clip=$rid;else $image=$rid;
     }
     if ($row['audio_job_id']) {
         $a = audio_job_view($db, $tenant, (int)$row['audio_job_id']);
@@ -271,7 +277,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($a['status'] !== 'done' || !$a['resource']) $pending = true; else $audio = (int)$a['resource'];
     }
     if ($pending) return production_touch($db, $id);
-    if (in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural') {
+    if (!$clip && in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural') {
         require_once __DIR__.'/MediaGeneration.php';
         if (!$row['video_job_id']) {
             if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
@@ -287,7 +293,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($m['status'] !== 'completed' || !$m['resource_id']) return production_touch($db, $id);
         $clip = (int)$m['resource_id'];
     }
-    if (in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural_runpod') {
+    if (!$clip && in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural_runpod') {
         if (!$row['neural_job_id']) {
             if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
             try { $nj = neural_job_enqueue($db, $tenant, $brand, $user, (string)($spec['video_prompt'] ?? $spec['image_prompt']), 'draft', $image, 'production:'.$id.':'.(int)$row['attempts']); }
@@ -339,7 +345,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
-            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, $audioPath !== null, $clip ? 'neural' : 'camera');
+            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, $audioPath !== null, $clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera');
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
         } else {
@@ -350,7 +356,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'image/jpeg';
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
-        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => true];
+        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => ($spec['motion']??'')!=='library_clip'];
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
     } finally {
