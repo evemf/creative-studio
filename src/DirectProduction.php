@@ -42,8 +42,7 @@ function production_video_route(array $config): ?string {
     if (!is_file(__DIR__.'/MediaGeneration.php')) return null;
     require_once __DIR__.'/MediaGeneration.php';
     try { $routes = media_generation_routes($config); } catch (Throwable) { return null; }
-    foreach ($routes as $key => $r) if (($r['kind'] ?? '') === 'video' && !empty($r['reference'])) return substr($key, strlen('video:'));
-    return null;
+    try{return substr(creative_route_select($routes,'video',true,'quality','self_hosted'),strlen('video:'));}catch(RuntimeException){return null;}
 }
 
 /**
@@ -58,8 +57,10 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
     } else {
         $p['notes'][] = 'Sin modelo de lenguaje autorizado: los prompts usan el texto del encargo sin traducir.';
     }
+    require_once __DIR__.'/MediaGeneration.php';
+    $ownedRoute=media_owned_image_route($config,1024,1280);
     $imageBlocker = null;
-    try { $route = image_engine_route($db, $config, 'generate'); $imageEngine = $route['label'].' · '.$route['model']; }
+    try { if($ownedRoute){$imageEngine='ComfyUI propio · '.$ownedRoute;}else{ $route = image_engine_route($db, $config, 'generate'); $imageEngine = $route['label'].' · '.$route['model']; }}
     catch (RuntimeException $e) { $imageBlocker = $e->getMessage(); $imageEngine = null; }
     $videoRoute = production_video_route($config);
     foreach ($p['items'] as $i => &$item) {
@@ -225,13 +226,30 @@ function production_tick(PDO $db, array $config, ?int $tenant = null, int $max =
     return $changed;
 }
 
+/** Persist an owned image dependency atomically with the queue entry. */
+function production_enqueue_owned_image(PDO $db,array $cfg,array $row,array $spec,string $route):int {
+ require_once __DIR__.'/MediaGeneration.php';
+ $db->beginTransaction();
+ try{
+  $q=$db->prepare("SELECT owned_image_job_id,image_job_id,source_resource_id,status FROM production_items WHERE id=? AND tenant_id=? AND brand_id=? FOR UPDATE");
+  $q->execute([$row['id'],$row['tenant_id'],$row['brand_id']]);$current=$q->fetch();
+  if(!$current||$current['status']!=='pending'||$current['image_job_id']||$current['source_resource_id'])throw new RuntimeException('La pieza ya no admite generación');
+  $job=(int)$current['owned_image_job_id'];
+  if(!$job){
+   $job=media_generation_enqueue($db,(int)$row['tenant_id'],(int)$row['brand_id'],'image',(string)$spec['image_prompt'],$cfg,$route,null,true);
+   $db->prepare('UPDATE production_items SET owned_image_job_id=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$job,$row['id'],$row['tenant_id'],$row['brand_id']]);
+  }
+  $db->commit();return $job;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
 function production_step(PDO $db, array $config, array $row): bool {
     $spec = json_decode((string)$row['spec'], true, 512, JSON_THROW_ON_ERROR);
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $user = (int)$row['user_id']; $id = (int)$row['id'];
     $kind = (string)$row['kind'];
     if ($row['status'] === 'pending') {
         $set = [];
-        if(!empty($spec['auto_proposal'])&&!empty($spec['stock_topic'])&&!$row['source_resource_id']&&!$row['image_job_id']){
+        if(!empty($spec['auto_proposal'])&&!empty($spec['stock_topic'])&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
             require_once __DIR__.'/AutoStock.php';
             try{
                 $picked=auto_stock_select($db,$config,$tenant,$brand,$user,(string)$spec['stock_topic'],in_array($kind,PRODUCTION_VIDEO,true)?'video':'image',(int)$spec['width'],(int)$spec['height']);
@@ -252,16 +270,19 @@ function production_step(PDO $db, array $config, array $row): bool {
             $spec['motion']='neural';$spec['video_route']=$route;
             $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
         }
-        if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id']) {
+        if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
             [$w, $h] = production_generation_size($kind);
             if(!empty($spec['auto_proposal'])&&(int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];
             try {
-                $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => $w, 'height' => $h, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]);
+                require_once __DIR__.'/MediaGeneration.php';
+                $owned=media_owned_image_route($config,$w,$h);
+                if($owned)production_enqueue_owned_image($db,$config,$row,$spec,$owned);
+                else $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => $w, 'height' => $h, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]);
             } catch (RuntimeException $e) {
                 return production_item_block($db, $id, 'Imagen: '.$e->getMessage());
             }
         }
-        if ($kind === 'whiteboard_video' && !empty($spec['illustrate']) && !$row['source_resource_id'] && !$row['image_job_id']) {
+        if ($kind === 'whiteboard_video' && !empty($spec['illustrate']) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
             // The illustration is optional: an unavailable engine produces the board without it.
             try { $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => 1024, 'height' => 768, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]); }
             catch (RuntimeException) {}
@@ -280,7 +301,12 @@ function production_step(PDO $db, array $config, array $row): bool {
     }
     // waiting: a failed dependency fails the piece at once; otherwise every dependency must be ready.
     $image = null; $audio = null; $clip = null; $pending = false;
-    if ($row['image_job_id']) {
+    if (!empty($row['owned_image_job_id'])) {
+        require_once __DIR__.'/MediaGeneration.php';
+        $v=media_owned_job($db,$tenant,$brand,(int)$row['owned_image_job_id'],'image');
+        if(!$v||in_array($v['status'],['failed','uncertain'],true))return production_item_fail($db,$id,'Generación propia: '.($v['status']??'perdida'));
+        if($v['status']!=='completed'||!$v['resource'])$pending=true;else $image=(int)$v['resource'];
+    } elseif ($row['image_job_id']) {
         $v = image_job_view($db, $tenant, (int)$row['image_job_id']);
         if (!$v) return production_item_fail($db, $id, 'Trabajo de imagen perdido');
         if ($v['status'] === 'failed' && $kind !== 'whiteboard_video') return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
@@ -378,7 +404,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'image/jpeg';
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
-        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => !empty($row['image_job_id'])||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
+        $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
         if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
@@ -589,6 +615,8 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
     if (!empty($change['camera'])) { $spec['motion'] = 'camera'; $resetVideo = true; }
     if (in_array($row['kind'], PRODUCTION_AUDIO, true) && $resetAudio) throw new InvalidArgumentException('Una pieza de audio no puede producirse sin audio');
     // A failed job is never resubmitted under the same idempotency key: drop references to failed jobs.
+    $ownedImage=$row['owned_image_job_id']??null;
+    if($ownedImage){require_once __DIR__.'/MediaGeneration.php';$v=media_owned_job($db,$tenant,(int)$row['brand_id'],(int)$ownedImage,'image');if($v&&$v['status']==='uncertain')throw new InvalidArgumentException('Confirma primero el estado del encargo remoto antes de repetirlo');if(!$v||$v['status']==='failed')$ownedImage=null;}
     $image = $row['image_job_id']; $audio = $resetAudio ? null : $row['audio_job_id']; $video = $resetVideo ? null : $row['video_job_id'];
     if ($image) { $v = image_job_view($db, $tenant, (int)$image); if (!$v || $v['status'] === 'failed') $image = null; }
     if ($audio) {
@@ -599,8 +627,8 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
     }
     $neural = $resetVideo ? null : $row['neural_job_id'];
     if ($neural) { $nv = neural_job_view($db, $tenant, (int)$neural); if (!$nv || in_array($nv['status'], ['failed', 'uncertain'], true)) $neural = null; elseif ($nv['status'] === 'authorization') $db->prepare("UPDATE neural_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$neural, $tenant]); }
-    $db->prepare("UPDATE production_items SET status='pending',spec=?,image_job_id=?,audio_job_id=?,video_job_id=?,neural_job_id=?,error=NULL,attempts=attempts+1 WHERE id=? AND tenant_id=?")
-        ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $image, $audio, $video, $neural, $item, $tenant]);
+    $db->prepare("UPDATE production_items SET status='pending',spec=?,image_job_id=?,owned_image_job_id=?,audio_job_id=?,video_job_id=?,neural_job_id=?,error=NULL,attempts=attempts+1 WHERE id=? AND tenant_id=?")
+        ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $image, $ownedImage, $audio, $video, $neural, $item, $tenant]);
     production_order_refresh($db, (int)$row['order_id']);
 }
 
@@ -652,17 +680,19 @@ function production_order_view(PDO $db, int $tenant, int $order): ?array {
     $s->execute([$order, $tenant]);
     $o = $s->fetch();
     if (!$o) return null;
-    $s = $db->prepare('SELECT i.id,i.position,i.kind,i.spec,i.status,i.error,i.qa,i.result_resource_id,i.publication_id,i.image_job_id,i.audio_job_id,r.mime FROM production_items i LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id WHERE i.order_id=? AND i.tenant_id=? ORDER BY i.position');
+    $s = $db->prepare('SELECT i.id,i.position,i.kind,i.spec,i.status,i.error,i.qa,i.result_resource_id,i.publication_id,i.image_job_id,i.owned_image_job_id,i.audio_job_id,r.mime FROM production_items i LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id WHERE i.order_id=? AND i.tenant_id=? ORDER BY i.position');
     $s->execute([$order, $tenant]);
     $items = [];
     foreach ($s->fetchAll() as $i) {
         $spec = json_decode((string)$i['spec'], true) ?: [];
+        require_once __DIR__.'/MediaGeneration.php';
+        $ownedJob=$i['owned_image_job_id']?media_owned_job($db,$tenant,(int)$o['brand_id'],(int)$i['owned_image_job_id'],'image'):null;
         $audioJob = $i['audio_job_id'] ? audio_job_view($db, $tenant, (int)$i['audio_job_id']) : null;
         $items[] = ['id' => (int)$i['id'], 'kind' => $i['kind'], 'label' => BriefInterpreter::KINDS[$i['kind']]['label'] ?? $i['kind'], 'status' => $i['status'], 'error' => $i['error'],
             'subject' => $spec['subject'] ?? '', 'platform'=>$spec['platform']??'instagram', 'selected_source'=>$spec['selected_source']??null, 'seconds' => $spec['seconds'] ?? null, 'audio' => ($spec['audio']['kind'] ?? $spec['audio_spec']['kind'] ?? null), 'audio_declined' => !empty($spec['audio_declined']),
             'motion' => $spec['motion'] ?? null, 'caption' => $spec['caption'] ?? null, 'title' => $spec['title'] ?? null, 'steps' => $spec['steps'] ?? null, 'qa' => $i['qa'] ? json_decode((string)$i['qa'], true) : null,
             'resource' => $i['result_resource_id'] ? (int)$i['result_resource_id'] : null, 'mime' => $i['mime'], 'publication' => $i['publication_id'] ? (int)$i['publication_id'] : null,
-            'image_job' => $i['image_job_id'] ? image_job_view($db, $tenant, (int)$i['image_job_id']) : null, 'audio_job' => $audioJob];
+            'image_job' => $ownedJob??($i['image_job_id'] ? image_job_view($db, $tenant, (int)$i['image_job_id']) : null), 'audio_job' => $audioJob];
     }
     return ['id' => (int)$o['id'], 'brand' => (int)$o['brand_id'], 'request' => $o['request'], 'language' => $o['language'], 'status' => $o['status'], 'created_at' => $o['created_at'], 'items' => $items];
 }
