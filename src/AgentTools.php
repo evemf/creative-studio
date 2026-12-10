@@ -33,6 +33,9 @@ function agent_tools(): array {
         'create_image' => ['label' => 'Generar una imagen', 'risk' => 'cost',
             'description' => 'Encola la generación de una imagen con el motor autorizado de la plataforma. Devuelve el identificador del trabajo.',
             'input' => ['prompt' => ['string', true, 1500], 'format' => ['enum', false, ['square', 'portrait', 'story', 'wide']]], 'handler' => 'agent_tool_create_image'],
+        'brand_artwork' => ['label'=>'Crear arte de marca','risk'=>'write','description'=>'Exporta un PNG real con el logo original del kit de marca, sin IA ni coste adicional. Formatos sociales y merchandising raster, con fondo transparente o color de marca. No es un archivo certificado de imprenta.','input'=>['format'=>['enum',true,['merch_square','merch_portrait','social_square','social_portrait','story']],'background'=>['string',false,11]],'handler'=>'agent_tool_brand_artwork'],
+        'create_brand_mockup' => ['label'=>'Generar mockup con referencia','risk'=>'cost','description'=>'Genera una propuesta visual de producto o merchandising usando una imagen autorizada de la marca como referencia. Es una propuesta, no garantiza fidelidad del logo ni especificaciones de fabricación.','input'=>['prompt'=>['string',true,1500],'reference'=>['int',true,null],'format'=>['enum',false,['square','portrait','story','wide']]],'handler'=>'agent_tool_create_brand_mockup'],
+        'brand_mockup_status' => ['label'=>'Consultar mockup','risk'=>'read','description'=>'Consulta el trabajo de mockup de este encargo y devuelve el recurso si existe.','input'=>['job_id'=>['int',true,null]],'handler'=>'agent_tool_brand_mockup_status'],
         'image_status' => ['label' => 'Consultar una imagen', 'risk' => 'read',
             'description' => 'Estado de un trabajo de imagen creado en este encargo.',
             'input' => ['job_id' => ['int', true, null]], 'handler' => 'agent_tool_image_status'],
@@ -145,7 +148,7 @@ function agent_tool_brand_profile(array $ctx, array $in): array {
     $kit = brand_kit($ctx['db'], $ctx['tenant'], $ctx['brand']);
     $profile = function_exists('brand_profile') ? brand_profile($ctx['db'], $ctx['tenant'], $ctx['brand']) : [];
     return ['result' => ['name' => $b['name'], 'context' => mb_substr((string)$b['context'], 0, 2000), 'colors' => $kit['colors'], 'heading_font' => $kit['heading_font'], 'body_font' => $kit['body_font'],
-        'handle' => $kit['handle'], 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
+        'handle' => $kit['handle'], 'logo_resource' => $kit['logo'], 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
         'suspicious' => knowledge_is_suspicious((string)$b['context'].' '.json_encode($profile, JSON_UNESCAPED_UNICODE))];
 }
 
