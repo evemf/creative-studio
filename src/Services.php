@@ -25,6 +25,8 @@ const PANEL_SERVICES = [
     'cerebras' => ['Cerebras (texto)', 'free_limited', 'Nivel gratuito con cuota diaria.', 'https://cloud.cerebras.ai'],
     'deepseek' => ['DeepSeek (texto)', 'pay_per_use', 'API de pago por tokens.', 'https://platform.deepseek.com/api_keys'],
     'cloudflare_ai' => ['Cloudflare Workers AI (imagen FLUX.2)', 'free_limited', 'Token con permiso «Workers AI: Read/Edit». Plan Workers Free: 10.000 neuronas/día; por encima, la API devuelve error y no cobra. No actives Workers Paid. El ID de cuenta se indica en Motores de imagen.', 'https://dash.cloudflare.com/profile/api-tokens'],
+    'pexels' => ['Pexels (fotografías y vídeos)', 'free_limited', 'API gratuita con límites. Usar en composiciones, no como banco independiente; conservar créditos y derechos.', 'https://www.pexels.com/api/'],
+    'pixabay' => ['Pixabay (fotografías y vídeos)', 'free_limited', 'API gratuita con límites. Búsquedas en caché durante 24 horas.', 'https://pixabay.com/api/docs/'],
     'image_worker' => ['Worker de imagen propio (fondos y resolución)', 'free', 'Token Bearer del worker gpu-workers/image (Hugging Face Space CPU gratuito o tu equipo). Mínimo 32 caracteres.', ''],
 ];
 
