@@ -157,7 +157,30 @@ production_tick($db, $cfg, $A); image_jobs_work($db, $cfg, 2, $A, $fakeImage); p
 $i2 = production_order_view($db, $A, $o2)['items'][0];
 check($i2['status'] === 'review' && $i2['audio_declined'] && $i2['qa']['measured']['audio'] === null && abs($i2['qa']['measured']['duration'] - 6.0) <= 0.2, 'user-declined audio produces a silent reel, recorded as declined');
 
-// ---- 6. Caption fitting guards.
+// ---- 6. Narrated whiteboard video: script required, illustration from the image engine, real composition.
+$wbReq = 'Genera un reel educativo de pizarra sobre cómo hacer pan de masa madre, con narración en catalán y subtítulos';
+$wbPlan = production_plan($db, $cfg, $A, $brandA, $wbReq);
+$wb = $wbPlan['items'][0];
+check($wb['kind'] === 'whiteboard_video' && $wb['narration_language'] === 'ca' && $wb['steps'] === [] && !empty($wb['illustrate']), 'whiteboard planned in Catalan, script requested, illustration offered');
+expect(InvalidArgumentException::class, fn() => production_create($db, $A, $brandA, $ua, $wbPlan), 'no script, no production');
+// Declared local narration transport: a tone per sentence with its real timings.
+$cfgWb = $cfg + ['_whiteboard_tts' => function (string $text, string $lang): array {
+    $parts = preg_split('/(?<=[.!?])\s+/u', trim($text)); $t = 0.0; $seg = [];
+    foreach ($parts as $p) { $d = max(1.0, mb_strlen($p) / 14); $seg[] = ['start' => $t, 'end' => $t + $d, 'text' => $p]; $t += $d; }
+    $f = tempnam(sys_get_temp_dir(), 'tone'); media_ffmpeg('/usr/bin/ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=220:duration='.round($t, 2), '-ac', '1', '-ar', '22050', '-f', 'wav', $f]);
+    $wav = file_get_contents($f); @unlink($f); return ['wav' => $wav, 'segments' => $seg];
+}];
+$o3 = production_create($db, $A, $brandA, $ua, $wbPlan, [0 => ['title' => 'Pa de massa mare', 'steps' => [
+    ['text' => 'Barreja farina i aigua', 'narration' => 'Primer barregem la farina amb l\'aigua.'],
+    ['text' => 'Deixa fermentar 12 hores', 'narration' => 'Després deixem fermentar la massa.'],
+    ['text' => 'Enforna a 240 °C', 'narration' => 'Finalment el coem ben calent.']]]]);
+production_tick($db, $cfgWb, $A); image_jobs_work($db, $cfgWb, 2, $A, $fakeImage); production_tick($db, $cfgWb, $A);
+$wv = production_order_view($db, $A, $o3)['items'][0];
+check($wv['status'] === 'review' && $wv['qa']['measured']['width'] === 1080 && $wv['qa']['measured']['height'] === 1920 && $wv['qa']['measured']['audio'] === 'aac', 'narrated whiteboard composed: '.json_encode($wv['qa'] ?? $wv['error']));
+check($wv['qa']['measured']['subtitle_cues'] >= 3 && $wv['qa']['measured']['duration'] > 6, 'subtitle cues for every sentence');
+check(json_decode((string)$db->query('SELECT provenance FROM brand_resources WHERE id='.(int)$wv['resource'])->fetchColumn(), true)['image_resource'] > 0, 'generated illustration placed on the board');
+
+// ---- 7. Caption fitting guards.
 $font = media_font_file('impact', 800);
 check(production_fit_caption($font, str_repeat('PALABRA ', 40), 990, 237)['size'] === 0, 'impossible caption reported as not fitting');
 @unlink($tmpAudio);

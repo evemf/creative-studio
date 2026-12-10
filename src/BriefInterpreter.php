@@ -14,6 +14,7 @@ final class BriefInterpreter {
         'story_video' => ['label' => 'Story en vídeo', 'w' => 1080, 'h' => 1920, 'default_seconds' => 10, 'max_seconds' => 60],
         'reel_video' => ['label' => 'Reel', 'w' => 1080, 'h' => 1920, 'default_seconds' => 15, 'max_seconds' => 90],
         'story_image' => ['label' => 'Story (imagen)', 'w' => 1080, 'h' => 1920],
+        'whiteboard_video' => ['label' => 'Vídeo de pizarra narrado', 'w' => 1080, 'h' => 1920, 'default_seconds' => 30, 'max_seconds' => 120],
         'post' => ['label' => 'Post', 'w' => 1080, 'h' => 1350],
         'image' => ['label' => 'Imagen', 'w' => 1024, 'h' => 1024],
         'meme' => ['label' => 'Meme', 'w' => 1080, 'h' => 1080],
@@ -31,6 +32,7 @@ final class BriefInterpreter {
 
     // Ordered: the first pattern that matches a span wins, so "story" inside "stories" etc. is handled once.
     private const FORMAT_PATTERNS = [
+        'whiteboard' => '/pizarras?|pissarres?|pissarra|whiteboards?|v[ií]deos? (?:educativos?|explicativos?|did[aá]cticos?)|reels? (?:educativos?|explicativos?)|explainer|tutoriales?|tutorials?|lecci[oó]n|lli[cç][oó]|lessons?|microlearning/u',
         'meme' => '/\bmemes?\b/u',
         'reel_video' => '/\breels?\b|\bv[ií]deos?\b|\bclips?\b|\btiktoks?\b/u',
         'story' => '/\bstor(?:y|ies|ys)\b|\bhistorias?\b|\bhist[oò]ries?\b/u',
@@ -57,6 +59,20 @@ final class BriefInterpreter {
         $quoted = self::quoted($request);
         $subject = self::subject($request);
         $items = []; $unsupported = []; $notes = [];
+        if (isset($found['whiteboard'])) {
+            // A whiteboard lesson is the video itself: generic video/reel/story words only set its format.
+            $wb = self::item('whiteboard_video', $subject, $seconds);
+            if (preg_match('/horizontal|youtube|16:9|apaisad|panor[aà]mic|landscape/u', $text)) { $wb['format'] = 'wide'; $wb['width'] = 1920; $wb['height'] = 1080; }
+            elseif (preg_match('/\bcuadrad|\bquadrat|\bsquare|1:1/u', $text)) { $wb['format'] = 'square'; $wb['width'] = 1080; $wb['height'] = 1080; }
+            else $wb['format'] = 'story';
+            $wb['style'] = preg_match('/papel|paper/u', $text) ? 'paper' : (preg_match('/blanca|blanc\b|white/u', $text) ? 'white' : (preg_match('/digital|tecnol/u', $text) ? 'digital' : 'chalk'));
+            $wb['narration_language'] = preg_match('/(?:en|in) catal[aàá]n?\b|catalan/u', $text) ? 'ca' : (preg_match('/(?:en|in) (?:castellano|español|espanyol|spanish)/u', $text) ? 'es' : (preg_match('/(?:en|in) (?:ingl[eé]s|anglès|english)/u', $text) ? 'en' : $language));
+            $wb['steps'] = [];
+            $items[] = $wb;
+            unset($found['reel_video'], $found['story'], $found['voice']);
+            if (isset($found['ambient']) || isset($found['music'])) $notes[] = 'El vídeo de pizarra lleva narración; el sonido ambiental o la música se ignoran en esta pieza.';
+            unset($found['ambient'], $found['music']);
+        }
         $videoWanted = isset($found['reel_video']) || (isset($found['story']) && ($seconds !== null || isset($found['ambient']) || isset($found['music']) || preg_match('/animad|animat|movimiento|moviment|motion|v[ií]deo/u', $text)));
         if (isset($found['story'])) {
             $items[] = $videoWanted ? self::item('story_video', $subject, $seconds) : self::item('story_image', $subject, null);
@@ -87,7 +103,7 @@ final class BriefInterpreter {
             if (isset($found[$k])) $unsupported[] = ['kind' => $k, 'label' => $label, 'route' => ['presentation' => 'graphic-create.php', 'carousel' => 'graphic-create.php', 'avatar' => 'voice.php', 'voice' => 'voice.php'][$k]];
         }
         if (!$items && !$unsupported) $items[] = self::item('image', $subject, null);
-        if ($seconds !== null && !$videoItems && !array_filter($items, fn($i) => in_array($i['kind'], ['music', 'ambient_audio'], true))) $notes[] = 'La duración se ignora: ninguna pieza es de vídeo o audio.';
+        if ($seconds !== null && !$videoItems && !array_filter($items, fn($i) => in_array($i['kind'], ['music', 'ambient_audio', 'whiteboard_video'], true))) $notes[] = 'La duración se ignora: ninguna pieza es de vídeo o audio.';
         return ['language' => $language, 'subject' => $subject, 'items' => array_values($items), 'unsupported' => $unsupported, 'notes' => $notes];
     }
 
@@ -145,11 +161,14 @@ final class BriefInterpreter {
             '/\b(?:de|of)\s+(?:diez|deu|ten|cinco|cinc|five|quince|quinze|fifteen|veinte|vint|twenty|treinta|trenta|thirty)\s+(?:segundos?|segons?|seconds?)\b/u',
             '/[,;]?\s*(?:y|i|and|amb|con|with)\s+(?:un|una|a|an)?\s*(?:meme|memes)\b.*$/u',
             '/[,;]?\s*(?:con|amb|with|y|i|and)\s+(?:sonido ambiente|sonido ambiental|so ambient|ambient sound|música|musica|music|efectos de sonido|sound effects)\b[^,.;]*/u',
+            '/\b(?:educativos?|explicativos?|did[aá]cticos?|de pizarra|de pissarra|pizarra|pissarra|whiteboard|tutorial|narrad[oa]s?|con narraci[oó]n|amb narraci[oó]|with narration|y subt[ií]tulos|i subt[ií]tols|and subtitles|subt[ií]tulos|subt[ií]tols|subtitles)\b/u',
+            '/,?\s*\b(?:en|in) (?:catal[aàá]n?|castellano|español|ingl[eé]s|anglès|english|catalan|spanish)\b/u',
+            '/\b(?:horizontal|vertical|apaisado|lecci[oó]n|lli[cç][oó]|lesson|en formato \w+)\b/u',
             '/\b(?:story|stories|reel|reels|v[ií]deo|video|post|publicaci[oó]n|meme|imagen|imatge|image|foto|ilustraci[oó]n)\b\s*(?:de|d\'|of|sobre|about)?\s*/u',
         ];
         foreach ($drop as $re) $s = preg_replace($re, ' ', $s) ?? $s;
         $s = trim(preg_replace('/\s+/u', ' ', $s) ?? '', " \t\n\r\0\x0B,.;:-");
-        $s = preg_replace('/^(?:de|del|d\'|of|sobre|about|un|una|a|an)\s+/u', '', $s) ?? $s;
+        for ($k = 0; $k < 3; $k++) $s = preg_replace('/^(?:de|del|d\'|of|sobre|about|un|una|a|an)\s+/u', '', $s) ?? $s;
         $s = trim($s);
         return $s !== '' ? mb_substr($s, 0, 300) : mb_substr(trim($request), 0, 300);
     }

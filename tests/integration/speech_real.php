@@ -9,6 +9,7 @@ declare(strict_types=1);
 require __DIR__.'/bootstrap.php';
 require_once TEST_ROOT.'/src/LocalNarration.php';
 require_once TEST_ROOT.'/src/MediaTools.php';
+require_once TEST_ROOT.'/src/WhiteboardVideo.php';
 $url = rtrim((string)getenv('STUDIO_TEST_SPEECH_URL'), '/');
 $token = (string)getenv('STUDIO_TEST_SPEECH_TOKEN');
 if ($url === '' || strlen($token) < 32) { echo "BLOCKED: servicio de voz no disponible: configura STUDIO_TEST_SPEECH_URL y STUDIO_TEST_SPEECH_TOKEN\n"; exit(77); }
@@ -37,5 +38,15 @@ $bin = local_narration_binary('/usr/bin/espeak-ng');
 check($bin === LOCAL_NARRATION_SERVICE, 'narration routed to Piper');
 local_narration($bin, 'ca', 'Benvinguts al taller.', "$tmp/n.wav");
 check(media_streams('/usr/bin/ffprobe', "$tmp/n.wav")['audio'] !== null, 'narration file written');
+// Narrated whiteboard with real Piper voices and subtitles from real sentence timings.
+$r = whiteboard_video_render(['title' => 'Pa de massa mare', 'language' => 'ca', 'format' => 'story', 'style' => 'chalk',
+    'steps' => ['Barreja farina i aigua', 'Deixa fermentar 12 hores', 'Enforna a 240 °C'],
+    'narration' => ['Primer barregem la farina amb l\'aigua i la massa mare.', 'Després la deixem fermentar unes dotze hores.', 'Finalment la coem a dos-cents quaranta graus.']],
+    ['speech_url' => $url, 'speech_token' => $token], "$tmp/wb.mp4");
+$p = media_streams('/usr/bin/ffprobe', "$tmp/wb.mp4");
+check($r['engine'] === 'piper' && $p['video']['width'] === 1080 && $p['audio']['codec'] === 'aac' && abs($p['duration'] - $r['duration']) < 0.3 && $r['cues'] >= 4, 'whiteboard video with Piper narration: '.json_encode($p));
+$heard = mb_strtolower(implode(' ', array_column(speech_transcribe($svc, "$tmp/wb.mp4", 'ca')['segments'], 'text')));
+check(str_contains($heard, 'farina') || str_contains($heard, 'massa'), 'narration of the rendered video is intelligible: '.$heard);
+echo "Pizarra: {$r['duration']} s, {$r['cues']} subtítulos, transcripción: $heard\n";
 exec('rm -rf '.escapeshellarg($tmp));
 echo 'Speech real engines OK ('.test_checks()." checks; Piper y faster-whisper reales en CPU)\n";
