@@ -215,7 +215,7 @@ function image_engine_release(PDO $db, string $engine, int $units): void {
  * $req: operation, prompt, source (resource id), references (ids), width, height, seed,
  *       mask (PNG bytes, inpaint), target (outpaint: [w,h]), scale (upscale), proposal, slot.
  */
-function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int $user, array $req): int {
+function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int $user, array $req, ?int $avatarId = null): int {
     $op = (string)($req['operation'] ?? '');
     if (!isset(IMAGE_OPERATIONS[$op])) throw new InvalidArgumentException('Operación de imagen no válida');
     $prompt = trim((string)($req['prompt'] ?? ''));
@@ -226,11 +226,20 @@ function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int 
     if (count($refs) > 4) throw new InvalidArgumentException('Máximo 4 imágenes de referencia');
     $source = (int)($req['source'] ?? 0) ?: null;
     if (in_array($op, ['edit', 'inpaint', 'outpaint', 'remove_bg', 'upscale', 'retouch'], true) && !$source) throw new InvalidArgumentException('Selecciona la imagen que quieres procesar');
-    if ($op === 'reference' && !$refs) throw new InvalidArgumentException('Elige al menos una fotografía de referencia');
+    $avatar = null;
+    if ($avatarId !== null) {
+        require_once __DIR__.'/AvatarIdentity.php';
+        if ($op !== 'reference' || $refs || $source || !empty($req['proposal'])) throw new InvalidArgumentException('Operación de avatar no válida');
+        avatar_owned($db,$tenant,$brand,$avatarId,$user);
+        $avatar=avatar_job_references($db,$tenant,$brand,$avatarId);
+    }
+    if ($op === 'reference' && !$refs && !$avatar) throw new InvalidArgumentException('Elige al menos una fotografía de referencia');
     foreach (array_filter(array_merge([$source], $refs)) as $rid) image_resource_path($db, $tenant, $brand, $rid);
     $w = (int)($req['width'] ?? 1024); $h = (int)($req['height'] ?? 1024);
     if ($w < 256 || $h < 256 || $w > 2048 || $h > 2048) throw new InvalidArgumentException('Tamaño de 256 a 2048 px por lado');
     $params = ['width' => intdiv($w, 16) * 16, 'height' => intdiv($h, 16) * 16, 'seed' => (int)($req['seed'] ?? random_int(1, 2147483646)), 'references' => $refs];
+    if ($avatar) {$params['avatar_id']=$avatarId;$params['avatar_hashes']=$avatar['hashes'];}
+    $refCount=count($refs)+count($avatar['hashes']??[]);
     if ($op === 'upscale') $params['scale'] = in_array((int)($req['scale'] ?? 2), [2, 4], true) ? (int)$req['scale'] : 2;
     if ($op === 'outpaint') {
         $t = $req['target'] ?? null;
@@ -250,14 +259,14 @@ function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int 
     $proposal = (int)($req['proposal'] ?? 0) ?: null;
     $slot = (string)($req['slot'] ?? '');
     if ($slot !== '' && !preg_match('/^[a-z0-9:_-]{1,40}$/D', $slot)) throw new InvalidArgumentException('Hueco de imagen no válido');
-    $idem = sha1(json_encode([$brand, $op, $prompt, $source, $refs, $params['width'], $params['height'], $params['scale'] ?? 0, $params['target'] ?? 0, $proposal, $slot, $req['idem'] ?? null, $op === 'inpaint' ? sha1((string)$req['mask']) : '']));
+    $idem = sha1(json_encode([$brand, $op, $prompt, $source, $refs, $params['width'], $params['height'], $params['scale'] ?? 0, $params['target'] ?? 0, $proposal, $slot, $avatarId, $avatar['hashes']??null, $req['idem'] ?? null, $op === 'inpaint' ? sha1((string)$req['mask']) : '']));
     $s = $db->prepare('SELECT id FROM image_jobs WHERE tenant_id=? AND idem_key=?');
     $s->execute([$tenant, $idem]);
     if ($existing = $s->fetchColumn()) { if (isset($params['mask'])) @unlink(asset_root().'/'.$params['mask']); return (int)$existing; }
-    $route = image_engine_route($db, $config, $op, count($refs) + (in_array($op, ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0));
+    $route = image_engine_route($db, $config, $op, $refCount + (in_array($op, ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0));
     $outW = $op === 'outpaint' ? $params['target'][0] : $params['width'];
     $outH = $op === 'outpaint' ? $params['target'][1] : $params['height'];
-    $units = image_engine_units($route['engine'], $route['model'], $outW, $outH, count($refs) + ($source && $route['engine'] === 'cloudflare' ? 1 : 0));
+    $units = image_engine_units($route['engine'], $route['model'], $outW, $outH, $refCount + ($source && $route['engine'] === 'cloudflare' ? 1 : 0));
     $db->beginTransaction();
     try {
         $q = $db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');
@@ -335,8 +344,15 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
     if (!$j['active']) { $fail('Cliente inactivo'); return; }
     $reserved = 0;
     try {
+        $avatarRefs=[];
+        if(isset($params['avatar_id'])){
+            require_once __DIR__.'/AvatarIdentity.php';
+            if($j['engine']!=='cloudflare'||$j['model']!==CF_KLEIN||$j['operation']!=='reference')throw new InvalidArgumentException('Motor no autorizado para esta identidad.');
+            $avatarRefs=avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[])['paths'];
+        }
         $blocker = image_engine_blocker($db, $config, $j['engine']);
         if ($blocker !== null) {
+            if(isset($params['avatar_id']))throw new InvalidArgumentException('Motor autorizado no disponible: '.$blocker);
             // Engine became unavailable after queueing: try another eligible route once, never a lesser substitute silently.
             $route = image_engine_route($db, $config, $j['operation'], count($params['references'] ?? []) + ($j['source_resource_id'] && in_array($j['operation'], ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0));
             $w = $params['target'][0] ?? $params['width'];
@@ -353,6 +369,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         }
         $src = $j['source_resource_id'] ? image_resource_path($db, (int)$j['tenant_id'], (int)$j['brand_id'], (int)$j['source_resource_id']) : null;
         $refs = array_map(fn($r) => image_resource_path($db, (int)$j['tenant_id'], (int)$j['brand_id'], (int)$r), $params['references'] ?? []);
+        if($avatarRefs)$refs=$avatarRefs;
         $secret = image_engine_secret($db, $config, $j['engine']);
         $bytes = match ($j['engine']) {
             'cloudflare' => image_cf_execute($st['settings'] + ['base_url' => $config['cloudflare_api_base'] ?? null], $secret, $j['model'], $j['operation'], $j['prompt'], $params, $src, $refs, $http),
@@ -366,6 +383,11 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         $cat = image_engine_catalog()[$j['engine']];
         $provenance = ['job' => $id, 'operation' => $j['operation'], 'engine' => $cat['label'], 'model' => $j['model'], 'license' => $cat['models'][$j['model']]['license'] ?? '',
             'prompt' => $j['prompt'], 'seed' => $params['seed'] ?? null, 'source' => $j['source_resource_id'] ? (int)$j['source_resource_id'] : null, 'references' => $params['references'] ?? [], 'created' => gmdate('c')];
+        if(isset($params['avatar_id'])){
+            avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[]);
+            $provenance['avatar_id']=(int)$params['avatar_id'];
+            $provenance['synthetic_identity']=true;
+        }
         $resource = image_store_resource($db, (int)$j['tenant_id'], (int)$j['brand_id'], $bytes, IMAGE_OPERATIONS[$j['operation']].' #'.$id, $provenance);
         if ($j['proposal_id']) design_proposal_fill_slot($db, (int)$j['tenant_id'], (int)$j['proposal_id'], (string)$j['slot'], $resource);
         $db->prepare("UPDATE image_jobs SET status='completed', error='', result_resource_id=?, lease_until=NULL WHERE id=?")->execute([$resource, $id]);
@@ -377,6 +399,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         $fail($e->getMessage().'. Se reanudará automáticamente a las 00:05 UTC.', 'queued', $midnight);
     } catch (ImageEngineTransient $e) {
         // Unknown outcome (timeout, 5xx): units stay reserved; retry with backoff, at most 3 attempts.
+        if(isset($params['avatar_id'])){$fail('Resultado incierto del proveedor; no se reenvía automáticamente la identidad.');return;}
         if ((int)$j['attempts'] >= 3) { $fail('Motor no disponible tras 3 intentos: '.$e->getMessage()); return; }
         $fail('Reintento programado: '.$e->getMessage(), 'queued', gmdate('Y-m-d H:i:s', time() + 30 * 2 ** (int)$j['attempts']));
     } catch (Throwable $e) {
