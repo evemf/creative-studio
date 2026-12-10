@@ -110,7 +110,7 @@ $v = (string)filemtime(__FILE__);
 <?php if ($error): ?><p class="gx-alert" role="alert"><?= h($error) ?></p><?php endif; ?>
 
 <?php if ($readyInfo): ?>
-<section class="gx-ready"><h2><?= $readyInfo['ready'] ? 'Publicación lista para Instagram' : 'Casi lista' ?></h2><ul><?php foreach ($readyInfo['checks'] as $c): ?><li class="<?= $c['ok'] ? 'ok' : 'ko' ?>"><?= h($c['label']) ?></li><?php endforeach; ?></ul>
+<section class="gx-ready"><h2><?= $readyInfo['ready'] ? 'Composición exportada · revisa la red de destino' : 'Casi lista' ?></h2><ul><?php foreach ($readyInfo['checks'] as $c): ?><li class="<?= $c['ok'] ? 'ok' : 'ko' ?>"><?= h($c['label']) ?></li><?php endforeach; ?></ul>
 <p><a class="gx-btn" href="journey.php?id=<?= $ready ?>">Revisar texto y programar</a> <a class="gx-btn ghost" href="design.php?id=<?= $ready ?>">Seguir editando</a></p></section>
 <?php endif; ?>
 
