@@ -35,7 +35,7 @@ $status = ['queued' => 'Escribiendo guion', 'rendering' => 'Grabando voces', 'do
 $langs = ['ca' => 'Català', 'es' => 'Castellano', 'en' => 'English'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pódcast · Eveliax Studio</title>
 <?php if ($view && in_array($view['status'], ['queued', 'rendering'], true)): ?><meta http-equiv="refresh" content="8"><?php endif ?>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=4"><script src="studio.js?v=25" defer></script></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=5"><script src="studio.js?v=25" defer></script></head>
 <body><main class="campaign-workspace ai-config"><?=auth_banner($db)?>
 <header class="workspace-heading"><div><small>CREAR</small><h1>Pódcast a dos voces</h1><p>Una conversación entre dos presentadores basada en el conocimiento de tu empresa, con cada dato citado. Voces propias en català, castellano e inglés.</p></div>
 <div class="ai-actions"><a class="button secondary" href="knowledge.php">Conocimiento</a></div></header>

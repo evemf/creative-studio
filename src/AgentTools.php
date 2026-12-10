@@ -48,6 +48,9 @@ function agent_tools(): array {
         'create_podcast' => ['label' => 'Crear un pódcast', 'risk' => 'write',
             'description' => 'Encarga un pódcast a dos voces basado en el conocimiento de la marca (citado). Devuelve su identificador; se graba en segundo plano.',
             'input' => ['topic' => ['string', true, 600], 'language' => ['enum', true, ['ca', 'es', 'en']], 'minutes' => ['int', false, 15]], 'handler' => 'agent_tool_create_podcast'],
+        'create_presentation' => ['label' => 'Crear una presentación', 'risk' => 'write',
+            'description' => 'Encarga una presentación con la marca (PDF y PowerPoint) basada en el conocimiento de la empresa. Devuelve su identificador; se maqueta en segundo plano.',
+            'input' => ['topic' => ['string', true, 1000], 'language' => ['enum', true, ['ca', 'es', 'en']], 'slides' => ['int', false, 15]], 'handler' => 'agent_tool_create_presentation'],
         'draft_publication' => ['label' => 'Crear un borrador de publicación', 'risk' => 'write',
             'description' => 'Crea un borrador (nunca publica) con texto y opcionalmente un recurso de imagen o vídeo de la marca para revisión humana.',
             'input' => ['caption' => ['string', true, 2200], 'platform' => ['enum', true, ['instagram', 'facebook', 'linkedin', 'tiktok']], 'format' => ['enum', false, ['feed', 'story']], 'resource' => ['int',false,null]],
@@ -198,4 +201,11 @@ function agent_tool_create_podcast(array $ctx, array $in): array {
     require_once __DIR__.'/Podcast.php';
     $id = podcast_create($ctx['db'], $ctx['tenant'], $ctx['brand'], (int)$ctx['user'], $in['topic'], $in['language'], (int)($in['minutes'] ?? 3), null, true, 'agent_run:'.$ctx['run'].':'.sha1($in['topic']));
     return ['result' => ['podcast_id' => $id, 'status' => 'queued', 'note' => 'El guion y la grabación se completan en segundo plano.']];
+}
+
+function agent_tool_create_presentation(array $ctx, array $in): array {
+    require_once __DIR__.'/Presentation.php';
+    if (!$ctx['brand']) throw new InvalidArgumentException('La presentación necesita una marca');
+    $id = presentation_create($ctx['db'], $ctx['tenant'], (int)$ctx['brand'], (int)$ctx['user'], $in['topic'], $in['language'], max(4, (int)($in['slides'] ?? 8)), true, 'agent_run:'.$ctx['run'].':'.sha1($in['topic']));
+    return ['result' => ['presentation_id' => $id, 'status' => 'queued', 'note' => 'La estructura y el diseño se completan en segundo plano (PDF y PowerPoint).']];
 }
