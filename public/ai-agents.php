@@ -8,7 +8,7 @@ $db = db();
 $ctx = auth_require_role($db, 'editor');
 $tenant = (int)$ctx['tenant'];
 $uid = (int)$ctx['user']['id'];
-$isAdmin = !empty($ctx['user']['platform_admin']) || (ROLES[$ctx['user']['role']] ?? 0) >= ROLES['admin'];
+$isAdmin = !empty($ctx['user']['platform_admin']);
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $flash = ''; $error = '';
 $models = agent_available_models($db, $tenant);
