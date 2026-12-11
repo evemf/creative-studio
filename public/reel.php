@@ -254,7 +254,7 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=12"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=29" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=30" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -310,7 +310,7 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
    <p class="hint"><a href="brand.php">Editar colores, tipografías y logo de la marca</a></p>
    <h3>Preparar publicación</h3><p class="hint">Este texto acompaña al vídeo en la red social. Los textos que aparecen dentro del vídeo se editan en cada escena.</p><label>Red de destino<select id="export-platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option><option value="linkedin">LinkedIn</option></select></label><p class="hint" id="network-note"></p>
    <label>Texto de la publicación<textarea id="export-caption" maxlength="2200" rows="5"></textarea></label>
-   <button id="draft-export" disabled>Guardar vídeo en publicación</button>
+   <p id="publish-status" class="hint" role="status" aria-live="polite">Al preparar la publicación se renderiza y adjunta el vídeo automáticamente, sin descargarlo.</p><button id="draft-export" <?=$canEdit?'':'disabled'?>>Preparar y revisar publicación</button>
    <a id="draft-link" href="publications.php" hidden>Continuar publicación</a>
    <a class="button secondary" href="subtitles.php?id=<?= $id ?>">Descargar subtítulos (SRT)</a>
   </section>
