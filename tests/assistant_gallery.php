@@ -46,3 +46,10 @@ echo "Multichannel editorial capabilities OK\n";
 
 if(studio_network_caption_limit('linkedin')!==3000||studio_network_caption_limit('instagram')!==2200)throw new RuntimeException('Incorrect caption limit');
 if(mb_strlen(studio_network_caption_suggestion('instagram',str_repeat('a',3000)))!==2200)throw new RuntimeException('Incorrect caption suggestion');
+
+require_once __DIR__.'/../src/DeliveryStudio.php';
+if(delivery_frame('tiktok','post',1080,1350)!==[1080,1920])throw new RuntimeException('Photo adaptation missing');
+if(delivery_frame('instagram','post',1080,1920)!==[1080,1350])throw new RuntimeException('Feed adaptation missing');
+if(delivery_frame('instagram','story',1080,1920)!==null||delivery_frame('linkedin','post',1080,1080)!==null)throw new RuntimeException('Already compatible media should stay original');
+if(extension_loaded('gd')){$a=tempnam(sys_get_temp_dir(),'studio-source');$b=tempnam(sys_get_temp_dir(),'studio-target');try{$im=imagecreatetruecolor(400,500);imagefill($im,0,0,imagecolorallocate($im,40,80,120));imagepng($im,$a);imagedestroy($im);$before=hash_file('sha256',$a);if(!delivery_copy_asset($a,$b,'image/png','tiktok','post'))throw new RuntimeException('Reframe was not applied');$size=getimagesize($b);if($size[0]!==1080||$size[1]!==1920||hash_file('sha256',$a)!==$before)throw new RuntimeException('Reframed size or original changed');}finally{@unlink($a);@unlink($b);}}
+echo "Multichannel local image adaptation OK\n";
