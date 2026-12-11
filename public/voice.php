@@ -116,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if(!is_string($_POST['text']??null)||!is_string($_POST['language']??null)||!is_string($_POST['local_engine']??null))throw new InvalidArgumentException('Datos inválidos');
                 $speed=filter_var($_POST['speed']??1,FILTER_VALIDATE_FLOAT);
                 if($speed===false)throw new InvalidArgumentException('Velocidad no válida');
-                $resource=local_narration_resource($db,$tenant,$brand,$_POST['language'],$_POST['text'],$_POST['local_engine'],(float)$speed);
+                $resource=local_narration_resource($db,$tenant,$brand,$_POST['language'],$_POST['text'],$_POST['local_engine'],(float)$speed,$uid);
                 header('Location: voice.php?'.http_build_query(['brand'=>$brand,'section'=>'generate','resource'=>$resource]).'#local-result');exit;
             case 'generate':
                 $id = voice_job_create($db, $tenant, $brand, $uid, $_POST);
@@ -162,6 +162,7 @@ $mode=($_GET['mode']??'')==='gpu'||($_POST['action']??'')==='generate'?'gpu':'lo
 $localEngines=[];
 try{if(speech_service($config)!==null)$localEngines['piper']='Piper · voz neuronal propia';}catch(RuntimeException $e){}
 try{local_narration_binary(studio_setting('local_narration_binary'),false);$localEngines['espeak']='eSpeak · voz básica sin API';}catch(RuntimeException $e){}
+require_once __DIR__.'/../src/PersonalVoice.php';$personalVoice=personal_voice_status($db,$tenant,$uid);if($personalVoice['ok'])$localEngines['personal']='Veu personal en català (ZipVoice-CA)';
 $localResult=null;$localHistory=[];
 if($brand){
  $q=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('audio/wav','audio/x-wav') AND original_name LIKE 'Locución %' ORDER BY id DESC LIMIT 12");$q->execute([$tenant,$brand]);$localHistory=$q->fetchAll();

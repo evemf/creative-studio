@@ -52,6 +52,11 @@ function agent_tool_audio_status(array $ctx,array $in):array {
 function agent_tool_create_narration(array $ctx,array $in):array {
     require_once __DIR__.'/LocalNarration.php';
     $brand=agent_media_brand($ctx);
+    if(($in['voice']??'default')==='personal'){
+        // Owner's personal Catalan voice: only where she authorised it; never replaced by another voice.
+        $id=local_narration_resource($ctx['db'],$ctx['tenant'],$brand,'ca',$in['text'],'personal',(float)($in['speed']??1.0),(int)$ctx['user']);
+        return ['result'=>['resource'=>$id,'status'=>'done','engine'=>'ZipVoice-CA (veu personal)','language'=>'ca','note'=>'Locució amb la veu personal autoritzada per la titular; WAV i MP3 amb subtítols a la procedència.']];
+    }
     if(empty($ctx['config']['allow_local_narration']))throw new RuntimeException('Locución local desactivada');
     if(!speech_service($ctx['config']))throw new RuntimeException('Piper no configurado; no se sustituye por una voz básica');
     $id=local_narration_resource($ctx['db'],$ctx['tenant'],$brand,$in['language'],$in['text'],'piper');

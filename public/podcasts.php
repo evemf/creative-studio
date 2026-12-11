@@ -59,7 +59,10 @@ $langs = ['ca' => 'Català', 'es' => 'Castellano', 'en' => 'English'];
 <label>Idioma<select name="language"><?php foreach ($langs as $k => $l): ?><option value="<?=$k?>"><?=$l?></option><?php endforeach ?></select></label>
 <label>Duración<select name="minutes"><?php foreach ([1, 3, 5, 10, 15] as $m): ?><option value="<?=$m?>" <?= $m === 3 ? 'selected' : '' ?>><?=$m?> min</option><?php endforeach ?></select></label>
 <label class="check"><input type="checkbox" name="grounded" value="1" checked> Solo con datos de mis documentos (citados)</label>
-<p class="wide muted">Voces: <?php foreach (PODCAST_DEFAULT_VOICES as $l => $vs): ?><?=h($langs[$l])?>: <?=h(SPEECH_VOICES[$vs[0]][1].' y '.SPEECH_VOICES[$vs[1]][1])?>. <?php endforeach ?></p>
+<?php require_once __DIR__.'/../src/PersonalVoice.php'; $pv = personal_voice_status($db, $tenant, $uid); $voiceOpts = ['' => 'Por defecto del idioma'] + array_map(fn($v) => $langs[$v[0]].' · '.$v[1], SPEECH_VOICES) + ($pv['ok'] ? ['ca-personal' => 'Català · Veu personal de la titular'] : []); ?>
+<label>Voz presentadora A<select name="voice_a"><?php foreach ($voiceOpts as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
+<label>Voz B (la misma para un pódcast de una sola persona)<select name="voice_b"><?php foreach ($voiceOpts as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
+<p class="wide muted">Voces por defecto: <?php foreach (PODCAST_DEFAULT_VOICES as $l => $vs): ?><?=h($langs[$l])?>: <?=h(SPEECH_VOICES[$vs[0]][1].' y '.SPEECH_VOICES[$vs[1]][1])?>. <?php endforeach ?><?= $pv['ok'] ? '' : ' Veu personal en català: '.h($pv['reason']).'.' ?></p>
 <div class="wide ai-row-actions"><button>Crear pódcast</button></div></form></section>
 <?php if ($list): ?><section class="card"><h2>Mis pódcast</h2><ul class="ai-runs"><?php foreach ($list as $p): ?><li><a href="podcasts.php?id=<?= (int)$p['id'] ?>"><?=h(mb_strimwidth($p['topic'], 0, 80, '…'))?></a> <small><?=h($langs[$p['language']])?><?= $p['duration_seconds'] ? ' · '.gmdate('i:s', (int)$p['duration_seconds']) : '' ?></small> <span class="pill"><?=h($status[$p['status']] ?? $p['status'])?></span></li><?php endforeach ?></ul></section><?php endif ?>
 </main></body></html>

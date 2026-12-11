@@ -87,6 +87,20 @@ voice_lexicon_save($db, $O, $ob, 'Eveliax', 'Evèliax', 'name');
 $asked = []; personal_voice_synthesize($db, $O, $owner, 'Benvinguts a Eveliax.', [], $clone);
 check($asked[0]['text'] === 'Benvinguts a Evèliax.', 'pronunciation lexicon applied');
 
+// Integrations: podcast accepts the personal voice only where usable; whiteboard narrates with it; planner detects "amb la meva veu".
+require_once TEST_ROOT.'/src/Podcast.php'; require_once TEST_ROOT.'/src/WhiteboardVideo.php'; require_once TEST_ROOT.'/src/BriefInterpreter.php';
+$pid = podcast_create($db, $O, $ob, $owner, 'Com preparem el pa de massa mare', 'ca', 1, ['ca-personal', 'ca-personal']);
+check($pid > 0, 'single-person podcast with the personal voice accepted for the owner');
+expect(InvalidArgumentException::class, fn() => podcast_create($db, $O, $ob, $owner, 'How we bake bread at home', 'en', 1, ['ca-personal', 'en-joe']), 'personal voice refused outside Catalan');
+expect(InvalidArgumentException::class, fn() => podcast_create($db, $X, null, $xu, 'Tema del podcast', 'ca', 1, ['ca-personal', 'ca-ona']), 'personal voice refused for unauthorised spaces');
+$asked = [];
+$wb = whiteboard_video_render(['title' => 'Pa de massa mare', 'language' => 'ca', 'format' => 'story', 'style' => 'chalk', 'steps' => ['Barreja', 'Fermenta'], 'narration' => ['Primer barregem la farina.', 'Després esperem 12 hores.']],
+    ['ffprobe_binary' => '/usr/bin/ffprobe'], "$tmp/wb.mp4", null, personal_voice_tts_callable($db, $O, $owner, $clone));
+check(count($asked) === 2 && str_contains($asked[1]['text'], 'dotze hores') && $wb['cues'] >= 2 && is_file("$tmp/wb.mp4"), 'whiteboard video narrated with the personal voice and subtitles');
+$plan = BriefInterpreter::interpret('Fes un vídeo de pissarra sobre el reciclatge amb la meva veu');
+$wbItem = array_values(array_filter($plan['items'] ?? [], fn($i) => ($i['kind'] ?? '') === 'whiteboard_video'))[0] ?? null;
+check($wbItem && ($wbItem['voice'] ?? null) === 'ca-personal' && $wbItem['narration_language'] === 'ca', 'request "amb la meva veu" asks for the personal voice');
+
 // Fine-tune: not ready with little audio; with enough takes, deterministic split and recipe package.
 check(!voice_finetune_readiness($db, $O, $ob)['ready'], 'two takes are not enough to fine-tune');
 for ($i = 0; $i < 140; $i++) $addTake(CATALAN_PROMPTS[$i % count(CATALAN_PROMPTS)], array_keys(CATALAN_REGISTERS)[$i % 6]);

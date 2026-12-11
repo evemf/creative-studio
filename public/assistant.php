@@ -88,7 +88,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  $cfg=studio_config();$llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
  // The interpreter sees only the request; brand evidence is a separate model context.
  $refine=production_llm($db,$tenant,$llmCfg,$brand);
- $plan=production_plan($db,$cfg,$tenant,$brand,trim($q),$refine);
+ $cfg['_user']=(int)$ctx['user']['id'];$plan=production_plan($db,$cfg,$tenant,$brand,trim($q),$refine);
  $_SESSION[$planKey]=['token'=>bin2hex(random_bytes(16)),'brand'=>$brand,'plan'=>$plan];
  header('Location: assistant.php#plan');exit;
  }

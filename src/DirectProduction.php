@@ -101,7 +101,13 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
             $item['title'] = mb_substr(trim((string)($en['title'] ?? '')) ?: mb_strtoupper(mb_substr($item['subject'], 0, 1)).mb_substr($item['subject'], 1, 79), 0, 80);
             $item['requirements'][] = ['what' => 'Guion por pasos', 'engine' => $item['steps'] ? 'Propuesto por el asistente (editable)' : 'Escríbelo en el plan (2–6 pasos)', 'blocker' => null];
             $narration = null; $narrBlocker = null;
+            if (($item['voice'] ?? null) === 'ca-personal') {
+                require_once __DIR__.'/PersonalVoice.php';
+                $st = personal_voice_status($db, $tenant, (int)($config['_user'] ?? 0));
+                $st['ok'] ? $narration = 'Veu personal en català (ZipVoice-CA)' : $narrBlocker = 'Veu personal no disponible: '.$st['reason'].' (no se substitueix per una altra veu)';
+            } else {
             try { $narration = speech_service($config) ? 'Piper (voz neuronal propia, CPU)' : null; } catch (RuntimeException $e) { $narrBlocker = $e->getMessage(); }
+            }
             if (!$narration && !$narrBlocker) { try { local_narration_binary((string)($config['local_narration_binary'] ?? '')); $narration = 'espeak (voz sintética básica)'; } catch (RuntimeException $e) { $narrBlocker = 'Sin motor de locución: instala el servicio de voz (deployment/speech) o espeak-ng'; } }
             $item['requirements'][] = ['what' => 'Narración en '.['ca' => 'catalán', 'es' => 'castellano', 'en' => 'inglés'][$item['narration_language']].' y subtítulos sincronizados', 'engine' => $narration, 'blocker' => $narrBlocker];
             if ($imageBlocker === null) {
@@ -139,7 +145,7 @@ function production_llm(PDO $db, int $tenant, array $config, ?int $brand = null)
     return static function (array $plan) use ($db, $tenant, $config, $brand): array {
         $engine = intelligence_engine($db, $tenant, $config);
         $ctx = ['language' => $plan['language'], 'request' => $plan['request'] ?? $plan['subject'], 'items' => array_map(fn($i) => ['kind' => $i['kind'], 'subject' => $i['subject'], 'audio' => $i['audio']['kind'] ?? null]
-            + ($i['kind'] === 'whiteboard_video' ? ['narration_language' => $i['narration_language'], 'target_seconds' => $i['seconds']] : []), $plan['items']), 'no_cache' => true];
+            + ($i['kind'] === 'whiteboard_video' ? ['narration_language' => $i['narration_language'], 'target_seconds' => $i['seconds']] + (isset($i['voice']) ? ['voice' => $i['voice']] : []) : []), $plan['items']), 'no_cache' => true];
         if($brand!==null){
             require_once __DIR__.'/KnowledgeBase.php';
             $embedder=null;try{$embedder=Embedder::fromConfig($config);}catch(Throwable){}
@@ -370,7 +376,10 @@ function production_compose_whiteboard(PDO $db, array $config, array $row, array
     try {
         $input = ['title' => (string)$spec['title'], 'steps' => array_column($spec['steps'], 'text'), 'narration' => array_column($spec['steps'], 'narration'), 'language' => (string)$spec['narration_language'],
             'style' => (string)($spec['style'] ?? 'chalk'), 'format' => (string)($spec['format'] ?? 'story'), 'images' => $image ? [$image] : []];
-        $r = whiteboard_video_render($input, $config, $out, design_media_resolver($db, $tenant, $brand), $config['_whiteboard_tts'] ?? null);
+        $tts = $config['_whiteboard_tts'] ?? null;
+        if (!$tts && ($spec['voice'] ?? null) === 'ca-personal') { require_once __DIR__.'/PersonalVoice.php'; $tts = personal_voice_tts_callable($db, $tenant, (int)$row['user_id']); }
+        $r = whiteboard_video_render($input, $config, $out, design_media_resolver($db, $tenant, $brand), $tts);
+        if (($spec['voice'] ?? null) === 'ca-personal' && !isset($config['_whiteboard_tts'])) $r['engine'] = 'veu personal en català (ZipVoice-CA)';
         [$w, $h] = DESIGN_FORMATS[$input['format']];
         $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, (float)$r['duration'], true, 'whiteboard');
         if ($r['cues'] < count($input['steps'])) $qa['failures'][] = 'subtítulos incompletos';

@@ -60,7 +60,15 @@ function local_narration_track(string $ffmpeg,string $ffprobe,string $binary,str
 }
 
 /** Save an offline narration to the existing brand library, never to a public path. */
-function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,string $text,?string $engine=null,float $speed=1.0):int {
+function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,string $text,?string $engine=null,float $speed=1.0,?int $user=null):int {
+    if($engine==='personal'){
+        // Owner's personal Catalan voice: explicit authorisation, never replaced by another engine.
+        require_once __DIR__.'/PersonalVoice.php';
+        if($lang!=='ca')throw new InvalidArgumentException('La veu personal només parla català');
+        if(!$user)throw new InvalidArgumentException('Cal identificar qui demana la locució');
+        $r=personal_voice_synthesize($db,$tenant,$user,$text,['speed'=>$speed,'mp3'=>true]);
+        return personal_voice_store($db,$tenant,$brand,$r,'Locució veu personal')['wav'];
+    }
     require_once __DIR__.'/Assets.php';
     $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');
     $q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');

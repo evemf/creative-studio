@@ -67,6 +67,8 @@ final class BriefInterpreter {
             else $wb['format'] = 'story';
             $wb['style'] = preg_match('/papel|paper/u', $text) ? 'paper' : (preg_match('/blanca|blanc\b|white/u', $text) ? 'white' : (preg_match('/digital|tecnol/u', $text) ? 'digital' : 'chalk'));
             $wb['narration_language'] = preg_match('/(?:en|in) catal[aàá]n?\b|catalan/u', $text) ? 'ca' : (preg_match('/(?:en|in) (?:castellano|español|espanyol|spanish)/u', $text) ? 'es' : (preg_match('/(?:en|in) (?:ingl[eé]s|anglès|english)/u', $text) ? 'en' : $language));
+            // "amb la meva veu" / "con mi voz": the owner's personal Catalan voice (checked again at render time, no fallback).
+            if (preg_match('/\b(?:amb|con|with) (?:la )?(?:meva|mi|my) (?:pr[oò]pia |propia |own )?(?:veu|voz|voice)\b/u', $text)) { $wb['voice'] = 'ca-personal'; $wb['narration_language'] = 'ca'; }
             $wb['steps'] = [];
             $items[] = $wb;
             unset($found['reel_video'], $found['story'], $found['voice']);
