@@ -19,6 +19,10 @@ function draft_manage(PDO $db,int $tenant,int $actor,array $selection,string $ac
  if($action==='purge'){
   $db->prepare('DELETE FROM publication_assets WHERE publication_id=? AND tenant_id=?')->execute([$id,$tenant]);
   $db->prepare('DELETE FROM studio_documents WHERE publication_id=? AND tenant_id=?')->execute([$id,$tenant]);
+  $db->prepare('UPDATE production_items SET publication_id=NULL WHERE publication_id=? AND tenant_id=?')->execute([$id,$tenant]);
+  $db->prepare('UPDATE design_proposals SET publication_id=NULL WHERE publication_id=? AND tenant_id=?')->execute([$id,$tenant]);
+  $db->prepare('DELETE FROM campaign_piece_publications WHERE publication_id=? AND tenant_id=?')->execute([$id,$tenant]);
+  $db->prepare('DELETE m FROM job_publications m JOIN jobs j ON j.id=m.job_id WHERE m.publication_id=? AND j.tenant_id=?')->execute([$id,$tenant]);
   $db->prepare("UPDATE publications SET status='purged',caption='',social_options='{}',scheduled_at=NULL WHERE id=? AND tenant_id=?")->execute([$id,$tenant]);
  }else{$db->prepare('UPDATE publications SET status=? WHERE id=? AND tenant_id=?')->execute([$action==='trash'?'trashed':'draft',$id,$tenant]);}
  audit($db,$actor,$tenant,'publication.'.$action,'publication:'.$id);
