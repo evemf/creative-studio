@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/LicenseRegistry.php';
+require_once __DIR__.'/ResourceOrigin.php';
 const CREATIVE_SOURCE_LABELS=['brand'=>'Material propio de la marca','library'=>'Recursos ya disponibles en su biblioteca','stock'=>'Bancos gratuitos con licencia compatible','ai'=>'Generación con IA autorizada'];
 function creative_source_validate(array $sources):array {
  $out=[];foreach($sources as $v){if(!is_string($v)||!isset(CREATIVE_SOURCE_LABELS[$v]))throw new InvalidArgumentException('Fuente de recursos inválida');$out[]=$v;}
@@ -15,8 +16,7 @@ function creative_sources(PDO $db,int $tenant,int $brand):array {
 }
 function creative_resource_origin(array $r):string {
  $p=json_decode((string)($r['provenance']??''),true);if(!is_array($p))$p=[];
- if(!empty($p['ai_generated'])||!empty($p['engine'])||!empty($r['source_provider'])||!empty($p['selected_source'])||!empty($p['model']))return 'library';
- return 'brand';
+ return resource_origin($r)==='brand'?'brand':'library';
 }
 function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,string $kind,array $sources,array $used=[]):?array {
  require_once __DIR__.'/Campaigns.php';
