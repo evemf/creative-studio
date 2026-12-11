@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/StarterLibrary.php';
 require_once __DIR__.'/../src/DesignProposals.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();
 $db = db();
 $ctx = auth_require_role($db, 'editor');
@@ -14,13 +15,17 @@ $concept = (string)($_POST['concept'] ?? ''); $brand = (int)($_POST['brand'] ?? 
 $c = starter_library_catalog()[$concept] ?? null;
 if (!$c) { http_response_code(404); exit('Idea no disponible'); }
 try {
+    $variant=(int)($_POST['variant']??0);
+    $select=static fn(array $rows)=>array_values(array_filter($rows,fn($a)=>!$variant||(int)$a['variant']===$variant));
     if ($c['kind'] === 'reel') {
         // The video and its shots go to the brand library; production continues in the assistant with the brand context.
-        $video = array_slice(starter_library_assets($db, $concept, 'video'), 0, 1);
-        foreach (array_merge($video, starter_library_assets($db, $concept, 'shot')) as $a) starter_library_import($db, $tenant, $brand, (int)$a['id'], $uid);
+        $video = array_slice($select(starter_library_assets($db, $concept, 'video')), 0, 1);
+        foreach (array_merge($video, $select(starter_library_assets($db, $concept, 'shot'))) as $a) starter_library_import($db, $tenant, $brand, (int)$a['id'], $uid);
         header('Location: assistant.php?'.http_build_query(['starter' => $concept, 'brand' => $brand]).'#creative-composer'); exit;
     }
-    $hero = starter_library_assets($db, $concept, 'hero')[0] ?? throw new InvalidArgumentException('Este concepto aún no tiene imágenes en la biblioteca');
+    $network=$_POST['network']??$c['platform'];if(!is_string($network))throw new InvalidArgumentException('Red de destino inválida');
+    $format=studio_network_format($network,studio_network_default($network,$c['format']));
+    $hero = $select(starter_library_assets($db, $concept, 'hero'))[0] ?? throw new InvalidArgumentException('Este concepto aún no tiene imágenes en la biblioteca');
     $photo = starter_library_import($db, $tenant, $brand, (int)$hero['id'], $uid);
     $kit = brand_kit($db, $tenant, $brand);
     $prov = json_decode((string)$hero['provenance'], true) ?: [];
@@ -34,8 +39,8 @@ try {
                 'source_starter' => (int)$hero['id'], 'logo_resource' => (int)$kit['logo'], 'print_area' => $prov['print_area'], 'print_ready' => false, 'ai_generated' => true]);
         }
     }
-    $brief = ['platform' => $c['platform'], 'piece' => $c['piece'], 'format' => $c['format'], 'headline' => $c['headline'], 'body' => $c['body'] ?? '', 'cta' => $c['cta'] ?? '',
-        'offer' => $c['offer'] ?? '', 'points' => implode("\n", $c['points'] ?? []), 'photos' => [$photo], 'image_mode' => 'brand'];
+    $brief = ['platform' => $network, 'piece' => $c['piece'], 'format' => $format, 'headline' => $c['headline'], 'body' => $c['body'] ?? '', 'cta' => $c['cta'] ?? '',
+        'offer' => $c['offer'] ?? '', 'points' => implode("\n", $c['points'] ?? []), 'photos' => [$photo], 'image_mode' => 'brand','reuse_only'=>true];
     $id = design_brief_create($db, $config, $tenant, $brand, $uid, $brief);
     audit($db, $uid, $tenant, 'starter.adapted', 'brief:'.$id, ['concept' => $concept]);
     header('Location: graphic-create.php?brief='.$id); exit;
