@@ -62,9 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $a = (string)($_POST['action'] ?? '');
         if ($a === 'guided') {
             if (!$canManageCatalan) { http_response_code(403); header('Content-Type: application/json'); echo json_encode(['error'=>'Corpus català privat de la titular.']); exit; }
-            if (empty($_POST['consent'])) throw new InvalidArgumentException('Confirma que la voz es tuya o que tienes autorización');
-            voice_guided_save($db, $tenant, $brand, (int)($_POST['prompt'] ?? -1), $_FILES['sample'] ?? []);
-            header('Content-Type: application/json'); echo json_encode(['ok' => true, 'done' => voice_guided_done($db, $tenant, $brand)]); exit;
+            http_response_code(409);header('Content-Type: application/json');echo json_encode(['error'=>'Fes servir el nou estudi La meva veu en català per validar i desar les preses.','url'=>'catalan-voice.php?brand='.$brand]);exit;
         }
         if (in_array($a, ['sample', 'sample_delete', 'profile', 'revoke', 'character'], true) && !$canManage) throw new InvalidArgumentException('Tu rol no permite gestionar voces');
         if (in_array($a, ['generate', 'local_generate', 'cancel', 'retry'], true) && !$canCreate) throw new InvalidArgumentException('Tu rol no permite generar audio');
@@ -96,6 +94,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = 'Muestra guardada.';
                 break;
             case 'sample_delete':
+                $ca=$db->prepare("SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language='ca'");$ca->execute([(int)$_POST['id'],$tenant,$brand]);
+                if($ca->fetchColumn()){if(!$canManageCatalan)throw new InvalidArgumentException('Corpus privat');require_once __DIR__.'/../src/CatalanVoiceStudio.php';catalan_sample_delete($db,$tenant,$brand,(int)$_POST['id'],$uid);$flash='Muestra eliminada.';break;}
                 $q = $db->prepare("SELECT s.filename FROM voice_samples s WHERE s.tenant_id=? AND s.brand_id=? AND s.id=? AND ".($canManageCatalan?'1=1':"s.language<>'ca'")." AND NOT EXISTS (SELECT 1 FROM voice_profiles p WHERE p.sample_id=s.id AND p.status='active')");
                 $q->execute([$tenant, $brand, (int)$_POST['id']]);
                 $file = $q->fetchColumn();
