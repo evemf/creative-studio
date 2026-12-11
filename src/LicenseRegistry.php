@@ -31,6 +31,8 @@ function studio_publication_sources(PDO $db,int $tenant,int $id):array {
  $ids=array_slice(array_values(array_unique($ids)),0,200);
  if($ids){$q=$db->prepare('SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id IN ('.implode(',',array_fill(0,count($ids),'?')).')');$q->execute([$tenant,$brand,...$ids]);$rows=array_merge($rows,$q->fetchAll());}
  $out=[];foreach($rows as $r)$out[(int)$r['id']]=studio_license_resource($r);
+ $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND action='publication.delivery_origin' AND target=? ORDER BY id DESC LIMIT 1");$q->execute([$tenant,'publication:'.$id]);$origin=json_decode((string)$q->fetchColumn(),true);
+ foreach(($origin['sources']??[]) as $r)if(is_array($r)&&isset($r['id'],$r['name'],$r['license'],$r['state']))$out[(int)$r['id']]??=$r;
  return array_values($out);
 }
 function studio_license_assert_sources(array $sources):void {
