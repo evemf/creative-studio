@@ -209,6 +209,12 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
     $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
     $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
     $age = (int)($j['age'] ?? 0);
+    if ($r['status'] === 404 && $age > 120) {
+        $message='RunPod no encuentra el trabajo remoto (HTTP 404). Comprueba el endpoint y concilia el coste; no se reenvía automáticamente.';
+        if(!empty($j['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'],$message);
+        $db->prepare("UPDATE voice_jobs SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$j['id']]);
+        return;
+    }
     if ($state === 'COMPLETED') {
         $out = $body['output'] ?? [];
         $encoded = is_array($out) ? ($out['audio_b64'] ?? null) : null;
@@ -227,7 +233,7 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
         voice_settle($db, $j, $actual);
         $db->prepare("UPDATE voice_jobs SET status='done',output_file=?,output_mime=?,output_bytes=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")
             ->execute([$file, $mime, strlen($audio), $actual ?? (int)$j['estimated_micros'], $j['id']]);
-    } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true) || ($r['status'] === 404 && $age > 120)) {
+    } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true)) {
         voice_settle($db, $j, $actual);
         $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
         voice_fail($db, (int)$j['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
