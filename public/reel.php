@@ -190,12 +190,13 @@ $q = $db->prepare('SELECT kind FROM project_audio WHERE job_id=? AND tenant_id=?
 $q->execute([$id, $tenant]);
 $uploadedAudio = $q->fetchAll(PDO::FETCH_COLUMN);
 $kit = brand_kit($db, $tenant, (int)$j['brand_id']);
+if(!$saved||!array_key_exists('caption',json_decode($saved['document']??'{}',true)?:[]))$doc['caption']=(string)($r['copy']['caption']??'');
 $payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=4"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=13" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=14" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -204,7 +205,7 @@ $payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'
  <span id="save-state" role="status">Sin cambios</span>
  <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
  <button id="save" class="secondary">Guardar</button>
- <button id="render" class="primary">Exportar vídeo</button>
+ <button id="render" class="primary">Exportar vídeo</button><button id="go-publish" class="secondary">Preparar publicación</button>
 </header>
 <div class="video-body">
  <section class="video-stage">
@@ -239,8 +240,8 @@ $payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'
    <label class="check"><input type="checkbox" id="subtitles"> Mostrar textos en pantalla</label>
    <label class="check"><input type="checkbox" id="logo"> Logo de la marca en la esquina</label>
    <p class="hint"><a href="brand.php">Editar colores, tipografías y logo de la marca</a></p>
-   <h3>Publicar</h3>
-   <label>Texto de la publicación<textarea id="export-caption" maxlength="10000" rows="5"></textarea></label>
+   <h3>Preparar publicación</h3><p class="hint">Este texto acompaña al vídeo en la red social. Los textos que aparecen dentro del vídeo se editan en cada escena.</p><label>Red de destino<select id="export-platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option><option value="linkedin">LinkedIn</option></select></label><p class="hint" id="network-note"></p>
+   <label>Texto de la publicación<textarea id="export-caption" maxlength="2200" rows="5"></textarea></label>
    <button id="draft-export" disabled>Guardar vídeo en publicación</button>
    <a id="draft-link" href="publications.php" hidden>Continuar publicación</a>
    <a class="button secondary" href="subtitles.php?id=<?= $id ?>">Descargar subtítulos (SRT)</a>
