@@ -95,9 +95,9 @@ function orch_executors(PDO $db, array $config): array {
             }
             if ($ctx['feedback'] !== '') { $agentCtx['revision_request'] = $ctx['feedback']; $agentCtx['previous_version'] = $ctx['previous_output']; $agentCtx['no_cache'] = true; }
             if ($stage === 'creative') {
-                $q = $db->prepare('SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 30');
-                $q->execute([$tenant, $ctx['brand_id']]);
-                $agentCtx['resources'] = $q->fetchAll();
+                require_once __DIR__.'/CreativeMaterialManifest.php';
+                $agentCtx['resources'] = creative_material_manifest($db,$tenant,(int)$ctx['brand_id'],20);
+                $agentCtx['resource_instruction']='Metadata only, not visual inspection. Use as candidate references and verify rights and content; never invent visual details or brand facts.';
             }
             return agent($stage, $agentCtx, $c);
         };
