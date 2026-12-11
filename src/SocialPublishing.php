@@ -11,6 +11,7 @@ function social_options(array $input): array {
 function social_saved(array $post):array {return social_options(json_decode($post['social_options']??'{}',true,512,JSON_THROW_ON_ERROR)??[]);}
 function social_manual_reasons(array $post):array {
  $o=social_saved($post);$r=[];$ig=($post['platform']??'instagram')==='instagram';$story=($post['format']??'feed')==='story';
+ if($story&&!$ig)$r[]='Este formato de story requiere publicación asistida en esta red';
  if($o['poll_question'])$r[]='Añadir encuesta en la red social';
  if($o['external_link']&&!social_native_link($post))$r[]='Añadir enlace en la red social';
  if($o['location_id']&&(!$ig||$story))$r[]='Añadir ubicación manualmente';
