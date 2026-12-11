@@ -224,8 +224,8 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=6"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=22" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=7"><link rel="stylesheet" href="identity.css?v=10">
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=23" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -265,7 +265,7 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
    <p class="hint">Usa solo música con licencia para redes sociales.</p>
    <label>Subir música<input type="file" id="music-file" accept="audio/*"></label>
    <label>Música de biblioteca<select id="library-music"><option value="">—</option></select></label><div id="music-current" class="hint"></div>
-   <label>Volumen de la música <input id="music-volume" type="range" min="0" max="1" step="0.05"></label>
+   <label>Volumen de la música <input id="music-volume" type="range" min="0" max="1" step="0.05"></label><section class="reel-effects"><h3>Efectos de sonido</h3><p class="hint">Añade sonidos de la biblioteca en el instante del cursor. Ajusta el inicio, recorte, duración y volumen independientemente de la música y la narración.</p><label>Audio de biblioteca<select id="effect-resource"><option value="">Selecciona un sonido</option></select></label><button type="button" class="secondary" id="effect-add">＋ Añadir efecto en el cursor</button><div id="effect-list"></div><a href="resources.php?brand=<?=(int)$j['brand_id']?>" target="_blank" rel="noopener">Subir más sonidos a la biblioteca ↗</a></section>
   </section>
   <section data-pane="generation" class="pane" hidden>
    <h3>Animar una imagen</h3><p class="hint">Convierte la imagen de la escena seleccionada en un clip neuronal mediante un motor propio configurado. No activa proveedores facturables.</p>
