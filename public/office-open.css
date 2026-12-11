@@ -91,7 +91,7 @@
 .office .compact-feed .feed-detail{padding:1px 4px 5px;font-size:11px;line-height:1.35;color:#625e54;overflow-wrap:anywhere}.office .compact-feed .feed-detail p{font-size:11px;line-height:1.35;margin:2px 0}.office .compact-feed .feed-detail a,.office .compact-feed .feed-detail button{font-size:10px;margin:2px 0;padding:2px 3px}.office .compact-feed .feed-detail button{width:auto}
 .office .compact-feed .campaigns{border:0}.office .compact-feed #campaign-list{display:block;margin:0;padding:0}.office .compact-feed a.feed-campaign{display:block;padding:5px 1px;border:0;border-bottom:1px solid #e8e4dc;border-radius:0;margin:0;background:none;color:inherit;text-decoration:none}.office .compact-feed .feed-campaign>small{font-size:9px;color:#716b60}
 .office .compact-feed #office-costs{font-size:10px;line-height:1.3;color:#6a675c;border-top:1px solid #e8e4dc;padding:5px 0 0;margin:0;flex:none}
-.office #team-floor.scene-map.open-office:not(.arranging){display:block;position:relative;isolation:isolate;width:calc(min(100%, max(320px, (100dvh - 245px) * 1.33333)) * var(--scene-zoom,1));max-width:none;min-width:0;aspect-ratio:4/3;height:auto;padding:0;margin:0 auto;border:0;border-radius:3px;box-shadow:none;overflow:hidden;background:#d7c3a9 url("visual/office-scene.webp") center/100% 100% no-repeat}
+.office #team-floor.scene-map.open-office:not(.arranging){display:block;position:relative;isolation:isolate;width:calc(100% * var(--scene-zoom,1));max-width:none;min-width:0;aspect-ratio:4/3;height:auto;padding:0;margin:0 auto;border:0;border-radius:3px;box-shadow:none;overflow:hidden;background:#d7c3a9 url("visual/office-scene.webp") center/100% 100% no-repeat}
 .office #team-floor.scene-map .scene-person{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:end;width:8.7%;height:auto;transform:translate(-50%,-100%);margin:0;padding:0;background:none;border:0;border-radius:3px;box-shadow:none;gap:0;min-width:0;min-height:0;color:#2a2820;cursor:pointer}
 .office #team-floor.scene-map .scene-standing{width:5.7%}.office #team-floor.scene-map .scene-standing>img{display:block;width:100%;height:auto;aspect-ratio:0.65;object-fit:contain;object-position:center bottom;filter:drop-shadow(1px 2px 1px #251d1455)}
 .office #team-floor.scene-map .scene-person .cast-station{width:100%;max-width:none;margin:0;aspect-ratio:1.15;height:auto}
@@ -106,3 +106,40 @@
 .office #team-floor.scene-map.open-office:not(.arranging){zoom:1}
 .office .office-workspace:has(.compact-feed){grid-template-columns:minmax(0,1fr) clamp(232px,25%,310px)}
 @media(max-width:820px){.office .office-workspace:has(.compact-feed){grid-template-columns:minmax(0,1fr)}}
+
+/* The illustrated office is the primary workspace, not a thumbnail inside a panel.
+   At 100% its full width is visible; fit mode preserves the whole 4:3 image. */
+body.app-layout main.office>.office-head,.office>.office-head{margin:0 0 5px;padding:0;gap:5px}
+body.app-layout main.office>.office-head h1,.office>.office-head h1{font-size:21px;line-height:1.15;margin:0}
+.office .office-scope{gap:5px;margin:0 0 6px}
+.office .office-scope form{padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important;gap:5px}
+.office .office-scope select,.office .office-scope button{min-height:29px;font-size:11px;margin:0;padding:3px 7px}
+.office .office-workspace:has(.compact-feed){grid-template-columns:minmax(0,1fr) clamp(220px,23%,270px);gap:8px;align-items:start}
+.office .team-board{padding:5px;min-width:0;border-radius:7px}
+.office .team-board>header{display:flex;align-items:center;justify-content:flex-start;gap:5px;flex-wrap:wrap;padding:0 0 5px;margin:0;min-height:0}
+.office .team-board>header>strong{font-size:13px;margin:0}.office #team-count{font-size:11px;margin-right:auto;white-space:normal}
+.office .team-board>header button,.office .office-tools button{font-size:11px;line-height:1.2;min-height:28px;padding:4px 7px;margin:0;border-radius:5px;white-space:nowrap}
+.office .team-board .office-tools{display:flex;align-items:center;justify-content:flex-end;gap:3px;flex-wrap:wrap;margin:0;padding:0;min-height:0}
+.office #zoom-reset{min-width:42px}.office #zoom-fit[aria-pressed=true]{background:#e2e8de;color:#314c3b;border-color:#94aa96}
+.office #zoom-fit[hidden]{display:none!important}
+.office .office-viewport:has(#team-floor.scene-map){padding:0;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain;border-radius:4px;background:#d7c3a9;scrollbar-width:thin}
+.office #team-floor.scene-map.open-office:not(.arranging){width:calc(100% * var(--scene-zoom,1));max-width:none;min-width:0;min-height:0;height:auto;aspect-ratio:4/3;margin:0 auto;padding:0;border:0;zoom:1;box-sizing:border-box;container-type:inline-size}
+.office #team-floor.scene-map.open-office:not(.arranging)[data-fit="1"]{width:min(100%,var(--scene-fit-width,100%))}
+.office #team-floor.scene-map button.scene-person{width:9.5%;height:var(--avatar-height,15%);min-height:0;max-height:none;display:block;position:absolute;transform:translate(-50%,-100%);margin:0;padding:0;border:0;background:transparent;overflow:visible;box-shadow:none}
+.office #team-floor.scene-map button.scene-standing{width:8%}
+.office #team-floor.scene-map button.scene-standing>img{display:block;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;object-fit:contain;object-position:center bottom;filter:drop-shadow(1px 2px 1px #251d1455)}
+.office #team-floor.scene-map button.scene-seated{width:11%}
+.office #team-floor.scene-map .scene-person .cast-station{width:100%;height:100%;min-height:0;max-height:none;max-width:none;aspect-ratio:auto;margin:0;overflow:visible;position:relative}
+.office #team-floor.scene-map .scene-person .cast-station .station-person{width:100%;height:100%;object-fit:contain;object-position:center bottom;inset:0}
+.office #team-floor.scene-map .scene-person>strong{position:absolute;top:100%;left:50%;transform:translateX(-50%);width:max-content;max-width:18cqw;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;line-height:1.15;text-align:center;font-size:clamp(10px,1.45cqw,14px);padding:1px 4px;margin:1px 0 0;border-radius:3px;pointer-events:none}
+.office #team-floor.scene-map .scene-moving{width:8%;height:var(--avatar-height,15%);aspect-ratio:auto;max-height:none;object-fit:contain;object-position:center bottom}
+.office .office-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px;font-size:10px;line-height:1.3;padding:4px 1px 0;margin:0}
+.office .office-legend #team-message{font-size:10px;line-height:1.3;margin:0;color:#625f56}
+@media(min-width:821px) and (min-height:580px){
+ .office .office-workspace:has(#team-floor.scene-map){height:var(--office-available,calc(100dvh - 135px));min-height:300px;align-items:stretch}
+ .office .office-workspace:has(#team-floor.scene-map)>.team-board{display:flex;flex-direction:column;min-height:0;height:100%;box-sizing:border-box;overflow:hidden}
+ .office .office-workspace:has(#team-floor.scene-map) .office-viewport{flex:1 1 0;min-height:0}
+ .office .office-workspace:has(#team-floor.scene-map)>.compact-feed{height:100%;max-height:none;min-height:0;position:static;box-sizing:border-box}
+}
+@media(max-width:820px){.office .office-workspace:has(.compact-feed){grid-template-columns:minmax(0,1fr)}.office .office-viewport:has(#team-floor.scene-map){max-height:none}.office #zoom-fit{display:none}.office .office-feed.compact-feed{height:45dvh;max-height:45dvh}}
+@media(max-height:579px){.office .office-feed.compact-feed{height:calc(100dvh - 40px);max-height:calc(100dvh - 40px)}}
