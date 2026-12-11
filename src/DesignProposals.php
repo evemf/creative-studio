@@ -7,6 +7,7 @@ require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/CreativeSources.php';
 require_once __DIR__.'/NetworkProfiles.php';
+require_once __DIR__.'/LicenseRegistry.php';
 
 /**
  * Graphic department workflow, end to end:
@@ -144,12 +145,17 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
         if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
         $doc = design_adapt($db, $config, $tenant, $p, $format);
         $brief['format'] = $format;
-    } elseif (!$adapted && $p['publication_id']) {
-        return (int)$p['publication_id'];
     }
     $pubFormat = studio_network_publication_format($brief['platform']??'instagram',$brief['format']);
     $db->beginTransaction();
     try {
+        $lock=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$lock->execute([$tenant]);if(!$lock->fetchColumn())throw new InvalidArgumentException('Cliente no disponible.');
+        if(!$adapted){
+            $q=$db->prepare('SELECT p.publication_id, pub.status FROM design_proposals p LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
+            $q->execute([$proposal,$tenant]);$current=$q->fetch();if(!$current)throw new InvalidArgumentException('Propuesta no disponible.');
+            if(!empty($current['publication_id'])&&!in_array($current['status'],[null,'purged','cancelled'],true)){$db->commit();return (int)$current['publication_id'];}
+            if(!empty($current['publication_id']))$db->prepare('UPDATE design_proposals SET publication_id=NULL WHERE id=? AND tenant_id=?')->execute([$proposal,$tenant]);
+        }
         $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], $caption??design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
@@ -183,36 +189,44 @@ function design_adapt(PDO $db, array $config, int $tenant, array $p, string $for
 }
 
 /** Store image bytes as a publication asset (same storage as uploads). */
-function design_attach_bytes(PDO $db, int $tenant, int $publication, array $files): array {
-    $root = asset_root();
-    if (!is_dir($root) && !mkdir($root, 0700, true)) throw new RuntimeException('Almacenamiento no disponible');
-    $written = []; $ids = [];
-    $db->beginTransaction();
-    try {
-        $s = $db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND status='draft' FOR UPDATE");
-        $s->execute([$publication, $tenant]);
-        if (!$s->fetchColumn()) throw new InvalidArgumentException('Solo se pueden preparar borradores propios');
-        // Re-export replaces the previous export, so the draft never mixes versions.
-        $old = $db->prepare('SELECT id,filename FROM publication_assets WHERE publication_id=? AND tenant_id=?');
-        $old->execute([$publication, $tenant]);
-        $previous = $old->fetchAll();
-        $db->prepare('DELETE FROM publication_assets WHERE publication_id=? AND tenant_id=?')->execute([$publication, $tenant]);
-        foreach ($files as $i => $bytes) {
-            asset_require_space(strlen($bytes));
-            $name = bin2hex(random_bytes(24));
-            if (file_put_contents($root.'/'.$name, $bytes) !== strlen($bytes)) throw new RuntimeException('Escritura incompleta');
-            $written[] = $root.'/'.$name;
-            $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$publication, $tenant, $name, 'image/jpeg', strlen($bytes), $i + 1]);
-            $ids[] = (int)$db->lastInsertId();
+function design_attach_bytes(PDO $db, int $tenant, int $publication, array $files, ?int $revision=null, ?int $actor=null): array {
+    $root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
+    if(!$files||count($files)>10)throw new InvalidArgumentException('La publicación admite entre 1 y 10 imágenes.');
+    $written=[];$ids=[];$db->beginTransaction();
+    try{
+        $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible.');
+        $q=$db->prepare("SELECT brand_id FROM publications WHERE id=? AND tenant_id=? AND status='draft' FOR UPDATE");$q->execute([$publication,$tenant]);$brand=(int)$q->fetchColumn();if(!$brand)throw new InvalidArgumentException('Solo se pueden preparar borradores propios');
+        $q=$db->prepare('SELECT document,revision FROM studio_documents WHERE publication_id=? AND tenant_id=? FOR UPDATE');$q->execute([$publication,$tenant]);$saved=$q->fetch();
+        if($revision!==null&&(!$saved||(int)$saved['revision']!==$revision))throw new InvalidArgumentException('El diseño cambió durante la exportación. Guarda y vuelve a exportar.');
+        $doc=$saved?studio_document(json_decode($saved['document'],true,512,JSON_THROW_ON_ERROR)):null;
+        $sources=studio_publication_sources($db,$tenant,$publication);studio_license_assert_sources($sources);
+        $q=$db->prepare('SELECT id,filename,mime,bytes FROM publication_assets WHERE publication_id=? AND tenant_id=? FOR UPDATE');$q->execute([$publication,$tenant]);$previous=$q->fetchAll();$map=[];
+        $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND target=? AND action='design.export_assets' ORDER BY id DESC LIMIT 1");$q->execute([$tenant,'publication:'.$publication]);$prior=json_decode((string)$q->fetchColumn(),true)?:[];
+        $used=$doc?studio_document_media($doc)[0]:[];$obsolete=[];
+        foreach($previous as $old){
+            if(!in_array($old['mime'],['image/jpeg','image/png'],true))throw new InvalidArgumentException('Este borrador tiene un vídeo u otro adjunto. Usa su editor correspondiente.');
+            $name=$old['filename'];if(!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file($root.'/'.$name))throw new InvalidArgumentException('Falta una imagen del borrador. Recupera el recurso antes de exportar.');
+            // Keep uploaded originals and any images referenced by the editable document.
+            if(in_array($name,$prior['files']??[],true)&&!in_array((int)$old['id'],$used,true)){$obsolete[]=$name;continue;}
+            $q=$db->prepare('SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND filename=?');$q->execute([$tenant,$brand,$name]);$rid=(int)$q->fetchColumn();
+            if(!$rid){$db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'Original de diseño #'.$publication.' · '.$old['id'],$old['mime'],$old['bytes'],json_encode(['origin'=>'studio_edit','source_publication'=>$publication,'rights_review_required'=>true],JSON_THROW_ON_ERROR)]);$rid=(int)$db->lastInsertId();}
+            $map[(int)$old['id']]=$rid;
         }
+        if($doc&&$map){$changed=false;foreach($doc['pages'] as &$page){foreach($page['layers'] as &$layer){if($layer['type']==='image'&&!empty($layer['asset'])&&isset($map[$layer['asset']])){$layer['resource']=$map[$layer['asset']];$layer['asset']=0;$changed=true;}}unset($layer);}unset($page);
+            if($changed)$db->prepare('UPDATE studio_documents SET document=?,revision=revision+1 WHERE publication_id=? AND tenant_id=?')->execute([json_encode(studio_document($doc),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$publication,$tenant]);
+        }
+        $db->prepare('DELETE FROM publication_assets WHERE publication_id=? AND tenant_id=?')->execute([$publication,$tenant]);
+        $names=[];foreach($files as $i=>$bytes){
+            asset_require_space(strlen($bytes));$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$written[]=$path;
+            if(file_put_contents($path,$bytes)!==strlen($bytes)||!chmod($path,0600))throw new RuntimeException('Escritura incompleta');
+            $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$publication,$tenant,$name,'image/jpeg',strlen($bytes),$i+1]);$ids[]=(int)$db->lastInsertId();$names[]=$name;
+        }
+        if($actor!==null){audit($db,$actor,$tenant,'design.export_assets','publication:'.$publication,['files'=>$names]);audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$publication,['sources'=>$sources,'design_export'=>true]);}
         $db->commit();
-        foreach ($previous as $p) if (preg_match('/^[a-f0-9]{48}$/D', $p['filename'])) @unlink($root.'/'.$p['filename']);
-    } catch (Throwable $e) {
-        if ($db->inTransaction()) $db->rollBack();
-        foreach ($written as $f) @unlink($f);
-        throw $e;
-    }
-    return $ids;
+        // Only discard previously recorded exports, and never shared library or publication files.
+        foreach($obsolete as $name){$q=$db->prepare('SELECT (SELECT COUNT(*) FROM brand_resources WHERE filename=?)+(SELECT COUNT(*) FROM publication_assets WHERE filename=?)');$q->execute([$name,$name]);if(!(int)$q->fetchColumn())@unlink($root.'/'.$name);}
+        return $ids;
+    }catch(Throwable $e){if($db->inTransaction()){$db->rollBack();foreach($written as $path)@unlink($path);}throw $e;}
 }
 
 /**
@@ -221,7 +235,7 @@ function design_attach_bytes(PDO $db, int $tenant, int $publication, array $file
  * unless $force (the user saw the issues and decided to continue).
  */
 function design_publication_export(PDO $db, int $tenant, int $user, int $publication, bool $force = false): array {
-    $s = $db->prepare("SELECT p.brand_id, d.document FROM publications p JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='draft'");
+    $s = $db->prepare("SELECT p.brand_id, d.document, d.revision FROM publications p JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='draft'");
     $s->execute([$publication, $tenant]);
     $row = $s->fetch() ?: throw new InvalidArgumentException('Borrador sin diseño');
     $doc = studio_document(json_decode($row['document'], true));
@@ -233,7 +247,7 @@ function design_publication_export(PDO $db, int $tenant, int $user, int $publica
     $r = new DesignRenderer($resolve);
     $files = [];
     foreach ($doc['pages'] as $i => $_) { $im = $r->page($doc, $i, null, 2); $files[] = $r->encode($im, 'jpeg', 92); imagedestroy($im); }
-    $ids = design_attach_bytes($db, $tenant, $publication, $files);
+    $ids = design_attach_bytes($db, $tenant, $publication, $files,(int)$row['revision'],$user);
     audit($db, $user, $tenant, 'design.export', 'publication:'.$publication, ['pages' => count($files), 'score' => $q['score'], 'forced' => $force && $q['errors'] > 0]);
     return ['assets' => $ids, 'quality' => $q];
 }

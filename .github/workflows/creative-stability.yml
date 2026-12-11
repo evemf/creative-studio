@@ -113,6 +113,8 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg
           fi
           php tests/integration/personal_voice.php
+      - name: Real proposal draft and video editor HTTP regression
+        run: php tests/http/proposal_recovery.php
       - name: Clean test database
         if: always()
         run: docker compose -p creative-studio-ci -f docker-compose.test.yml down -v

@@ -130,6 +130,10 @@ $saved = $s->fetch();
 $doc = null;
 if ($saved) { try { $doc = studio_document(json_decode($saved['document'], true, 512, JSON_THROW_ON_ERROR)); } catch (Throwable) { $doc = null; } }
 $kit = brand_kit($db, $tenant, $brand);
+if(!$saved){
+ $images=array_values(array_filter(asset_list($db,$tenant,$id),fn($a)=>in_array($a['mime'],['image/jpeg','image/png'],true)));
+ if($images){$format=$post['format']==='story'?'story':'portrait';[$w,$h]=DESIGN_FORMATS[$format];$pages=[];foreach($images as $a){$pages[]=['background'=>'#ffffff','layers'=>[['type'=>'image','x'=>0,'y'=>0,'w'=>$w,'h'=>$h,'asset'=>(int)$a['id'],'fit'=>'contain']]];}$doc=studio_document(['format'=>$format,'pages'=>$pages]);}
+}
 $payload = ['id' => $id, 'brand' => $brand, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assetsOf(), 'resources' => brand_images($db, $tenant, $brand),
     'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'formats' => DESIGN_FORMATS, 'editable' => $editable, 'caption' => (string)($post['caption'] ?? ''), 'platform' => $post['platform'], 'start' => isset($_GET['start'])];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Design Studio · #<?= $id ?></title>
@@ -137,7 +141,7 @@ $payload = ['id' => $id, 'brand' => $brand, 'csrf' => $csrf, 'revision' => (int)
 <body class="design-app">
 <script type="application/json" id="design-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="top"><a class="brand" href="design.php"><img src="studio-eveliax.webp" alt="Volver a Design Studio"></a><span class="crumb">/ Design / #<?= $id ?></span><span class="grow"></span>
-<span id="status" role="status">Listo</span>
+<span id="status" role="status"><?=h($_SESSION['proposal_editor_notice']??'Listo')?></span><?php unset($_SESSION['proposal_editor_notice']);?>
 <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
 <button id="save">Guardar</button><button id="attach" class="primary" title="Añade todas las páginas como imágenes al borrador">Enviar al borrador</button>
 <div class="menu"><button id="export-menu" aria-haspopup="true" class="primary">Descargar ↓</button><div class="menu-list" hidden><button id="export">Esta página · JPG</button><button id="export-png">Esta página · PNG</button><button id="export-all">Todas las páginas · JPG</button></div></div>

@@ -26,7 +26,7 @@ function publication_video_open(PDO $db,int $tenant,int $publication):int {
    $s=$db->prepare('SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND filename=? AND mime=?');$s->execute([$tenant,$p['brand_id'],$name,'video/mp4']);$resource=(int)$s->fetchColumn();
    if(!$resource){$size=filesize($from);asset_require_space($size);$new=bin2hex(random_bytes(24));$path=asset_root().'/'.$new;if(!copy($from,$path)||!chmod($path,0600))throw new RuntimeException('No se pudo conservar el original.');
     $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$p['brand_id'],$new,'Vídeo de publicación '.$publication.'.mp4','video/mp4',$size,json_encode(['origin'=>'studio_edit','source_publication'=>$publication,'rights_review_required'=>true],JSON_THROW_ON_ERROR)]);$resource=(int)$db->lastInsertId();}
-   $scenes=publication_video_scenes($resource,$info['duration']);$allowed=[$resource];
+   $scenes=publication_video_scenes($resource,$info['duration']);if(!$info['audio'])foreach($scenes as &$scene){$scene['clipVolume']=0;}unset($scene);$allowed=[$resource];
   }
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,?,'manual',9)")->execute([$tenant,$p['brand_id'],'Vídeo de publicación #'.$publication,json_encode(['copy'=>['caption'=>$p['caption']]],JSON_THROW_ON_ERROR)]);$id=(int)$db->lastInsertId();
   $doc=creative_project(['aspect'=>$aspect,'platform'=>$p['platform'],'caption'=>$p['caption'],'logo'=>false,'scenes'=>$scenes],$allowed);

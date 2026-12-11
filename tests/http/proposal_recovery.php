@@ -1,0 +1,25 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/lib.php';
+require_once TEST_ROOT.'/src/MediaTools.php';
+$db=test_db_fresh();$t=test_tenant($db,'Cliente propuestas');$other=test_tenant($db,'Otro cliente');
+$pw=http_user($db,$t,'recovery@test.invalid');$pwOther=http_user($db,$other,'other-recovery@test.invalid');
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$t,'Marca','Contexto']);$brand=(int)$db->lastInsertId();
+$env=new HttpEnv($db);$c=new HttpClient($env);$c->login('recovery@test.invalid',$pw);
+$name=bin2hex(random_bytes(24));$tmp=$env->dir.'/assets/'.$name.'.mp4';
+media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','color=c=red:s=180x320:r=25','-f','lavfi','-i','sine=frequency=440','-t','3','-c:v','libx264','-c:a','aac','-pix_fmt','yuv420p',$tmp]);rename($tmp,$env->dir.'/assets/'.$name);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,'Original.mp4','video/mp4',?)")->execute([$t,$brand,$name,filesize($env->dir.'/assets/'.$name)]);$resource=(int)$db->lastInsertId();
+$results=['strategy'=>['calendar'=>[['title'=>'Reel real','type'=>'reel','caption'=>'Reel de prueba','platforms'=>['instagram']]]]];
+$db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,stage,status,results) VALUES(?,?,?,1,'review',?)")->execute([$t,$brand,'Reel',json_encode($results)]);$job=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,0,?)')->execute([$t,$job,json_encode(['video_id'=>$resource])]);
+$page=$c->get("quick.php?campaign=$job&piece=0");check(str_contains($page['body'],'value="'.$resource.'" selected'),'montaje original preseleccionado');
+$fields=['brand'=>$brand,'caption'=>'Reel de prueba','platform'=>'instagram','format'=>'feed','resource'=>$resource,'campaign'=>$job,'piece'=>0];
+$res=$c->post('quick.php',$fields);check($res['status']===302,'preparar borrador con archivo: '.$res['status']);$pub=(int)$db->query("SELECT publication_id FROM campaign_piece_publications WHERE job_id=$job")->fetchColumn();
+check($pub>0&&(int)$db->query("SELECT COUNT(*) FROM publication_assets WHERE publication_id=$pub")->fetchColumn()===1,'borrador conserva MP4');
+$c->post('quick.php',$fields);check((int)$db->query("SELECT COUNT(*) FROM publications WHERE tenant_id=$t")->fetchColumn()===1,'doble clic sin duplicados');
+$review=$c->get("publish-review.php?id=$pub");check(str_contains($review['body'],'Qué falta para publicar por API')&&str_contains($review['body'],'Editar vídeo existente'),'bloqueo visible y edición disponible');
+$res=$c->post("journey.php?id=$pub");check($res['status']===302,'editor abre vídeo: '.$res['status'].' '.substr(strip_tags($res['body']),0,200));
+$doc=json_decode((string)$db->query("SELECT d.document FROM creative_projects d JOIN publication_video_projects p ON p.job_id=d.job_id WHERE p.publication_id=$pub")->fetchColumn(),true);
+check($doc['scenes'][0]['asset']===$resource&&$doc['scenes'][0]['clipVolume']==1&&$doc['scenes'][0]['duration']==3,'vídeo y audio originales en timeline');
+$foreign=new HttpClient($env);$foreign->login('other-recovery@test.invalid',$pwOther);check($foreign->get("quick.php?campaign=$job&piece=0")['status']===404,'aislamiento de campañas');
+echo "HTTP proposal recovery OK (".test_checks()." checks)\n";
