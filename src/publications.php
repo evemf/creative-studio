@@ -8,14 +8,14 @@ function publication_fields(array $input): array {
 
 
 /** Reuse a published piece as a fresh draft, never resend its remote identifiers or date. */
-function publication_reuse(PDO $db,int $tenant,int $id,int $actor):int {
- require_once __DIR__.'/Assets.php';
+function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=false):int {
+ require_once __DIR__.'/Assets.php';require_once __DIR__.'/LicenseRegistry.php';
  $written=[];$db->beginTransaction();
  try {
   $q=$db->prepare("SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE");$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');
-  $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='published' FOR UPDATE");
-  $q->execute([$id,$tenant]);$p=$q->fetch();if(!$p)throw new InvalidArgumentException('Publicación original no disponible.');
-  $assets=asset_list($db,$tenant,$id);if(count($assets)>10)throw new InvalidArgumentException('Demasiados recursos en la publicación original.');
+  $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status=? FOR UPDATE");
+  $q->execute([$id,$tenant,$draft?'draft':'published']);$p=$q->fetch();if(!$p)throw new InvalidArgumentException('Publicación original no disponible.');
+  $sources=studio_publication_sources($db,$tenant,$id);studio_license_assert_sources($sources);$assets=asset_list($db,$tenant,$id);if(count($assets)>10)throw new InvalidArgumentException('Demasiados recursos en la publicación original.');
   // Deliberately reset network-specific collaboration, poll, approval and remote delivery metadata.
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status,social_options) VALUES(?,?,?,?,?,'draft','{}')")
      ->execute([$tenant,$p['brand_id'],$p['caption'],$p['platform'],$p['format']]);
@@ -28,6 +28,8 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor):int {
    if(!copy($source,$path)||filesize($path)!==$bytes||!chmod($path,0600))throw new RuntimeException('No se pudo copiar el recurso.');
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$new,$tenant,$name,$mime,$bytes,$a['position']]);
   }
+  $q=$db->prepare('SELECT document FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$id,$tenant]);if($doc=$q->fetchColumn())$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new,$tenant,$doc]);
+  audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$new,['source'=>$id,'platform'=>$p['platform'],'sources'=>array_slice($sources,0,200)]);
   audit($db,$actor,$tenant,'publication.reuse','publication:'.$new,['source'=>$id,'assets'=>count($assets)]);
   $db->commit();return $new;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
