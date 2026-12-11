@@ -120,7 +120,7 @@ function agent_tool_review_image(array $ctx,array $in):array {
     require_once __DIR__.'/VisionReview.php';
     $brand=agent_media_brand($ctx);
     $path=image_resource_path($ctx['db'],$ctx['tenant'],$brand,(int)$in['resource']);
-    $r=vision_review($ctx['db'],$ctx['config'],$path,$in['intent'],['min_edge'=>1080,'review_anyway'=>true]);
+    $r=vision_review($ctx['db'],$ctx['config'],$path,$in['intent'],['min_edge'=>1080,'review_anyway'=>true,'allow_slow'=>true]);
     return ['result'=>['accept'=>$r['accept'],'score'=>$r['score'],'issues'=>$r['issues'],'summary'=>$r['summary']??'','metrics'=>$r['metrics'],'reviewer'=>$r['model']['model']??null]];
 }
 function agent_tool_select_stock(array $ctx,array $in):array {
