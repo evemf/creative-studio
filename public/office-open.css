@@ -1,0 +1,30 @@
+
+/* Open-plan creative loft. Sprites include the original workstations;
+   never place replacement furniture over the original character artwork. */
+.office .office-viewport{background:#e8ebe6;padding:8px;container-type:inline-size}
+.office #team-floor.open-office:not(.arranging){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;padding:0 12px 12px;isolation:isolate;border:0;border-bottom:5px solid #aa9780;border-right:3px solid #c5b39a;border-radius:4px;box-shadow:0 6px 12px #43463718;background:repeating-linear-gradient(90deg,transparent 0 46px,#99866c18 46px 47px),repeating-linear-gradient(0deg,#e7d6bf 0 28px,#dfcbb1 28px 29px);align-items:start}
+.office #team-floor.open-office .open-panorama{grid-column:1/-1;height:clamp(82px,12cqw,150px);margin:0 -12px;background:url("visual/office-panorama.svg") center/cover no-repeat;box-shadow:0 4px 8px #8f7e6533;pointer-events:none}
+.office #team-floor.open-office .open-workfloor{display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px 20px;padding:14px 14px 10px;min-width:0;background:linear-gradient(115deg,#fff8 0 16%,transparent 16% 29%,#fff5 29% 42%,transparent 42% 100%);margin:0 -12px}
+.office #team-floor.open-office .open-island{position:relative;min-width:0;padding:7px 7px 9px;border-radius:9px;isolation:isolate;background:repeating-linear-gradient(0deg,#d9e0db 0 3px,#dce3de 3px 4px);box-shadow:0 2px 3px #8b796b26,inset 0 0 0 1px #b1bdb866}
+.office #team-floor.open-office .open-island:nth-child(3n+2){background:repeating-linear-gradient(0deg,#e9e4da 0 3px,#ebe7df 3px 4px)}
+.office #team-floor.open-office .open-island:nth-child(3n){background:repeating-linear-gradient(0deg,#d9dfdf 0 3px,#e0e5e5 3px 4px)}
+.office #team-floor.open-office .open-seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 5px;align-items:start}
+.office #team-floor.open-office .team-desk.occupied{min-height:0;gap:1px;justify-content:start;padding:2px!important;border-radius:5px}
+.office #team-floor.open-office .cast-station{width:100%;max-width:176px;height:auto;aspect-ratio:1.28;margin:0 auto}
+.office #team-floor.open-office .cast-station .station-person{filter:drop-shadow(2px 4px 2px #3a31272c)}
+.office #team-floor.open-office .team-desk strong{font-size:12px;background:transparent;padding:0 2px;line-height:1.25}
+.office #team-floor.open-office .team-desk>span:not(.cast-desk-legs){font-size:10px;line-height:1.2}
+.office #team-floor.open-office .team-desk small{font-size:10px;line-height:1.2}
+.office #team-floor.open-office .team-desk:focus-visible{outline:2px solid #79571f;outline-offset:1px}
+.office #team-floor.open-office .open-free-seat{min-width:0;aspect-ratio:1.1;min-height:66px;display:grid;place-items:center;opacity:.5}
+.office #team-floor.open-office .open-free-seat:before{content:"";width:68%;height:34%;border-radius:3px;background:linear-gradient(#f6e8d5 0 74%,#b69470 75% 100%);box-shadow:0 8px 0 -5px #69665b,0 3px 5px #67533d35}
+.office #team-floor.open-office .open-social-divider{grid-column:1/-1;height:11px;margin:0 7px 7px;background:linear-gradient(90deg,transparent 0 11%,#a7ac9866 11% 22%,transparent 22% 78%,#a7ac9866 78% 89%,transparent 89%);border-top:1px solid #bcae9877}
+.office #team-floor.open-office .office-hub,.office #team-floor.open-office .office-lounge{grid-column:span 1;align-self:stretch;border:0;border-radius:7px;background:linear-gradient(145deg,#f1ece2,#e3dccf);box-shadow:inset 0 0 0 1px #c7bca9,0 2px 4px #8a79651b;padding:10px 12px;gap:9px}
+.office #team-floor.open-office .office-lounge{background:linear-gradient(145deg,#e2e8dd,#d5ded2)}
+.office #team-floor.open-office .office-lounge .office-sofa{flex-basis:82px;height:40px;border-color:#53675d;border-top-color:#43594d;background:linear-gradient(90deg,#91a89b 0 48%,#718c7b 49% 51%,#91a89b 52%);box-shadow:2px 4px 0 #53645735}
+.office #team-floor.open-office .office-lounge .office-pool{transform:none;width:88px;height:40px;box-shadow:1px 5px 0 #594333}
+.office #team-floor.open-office .coordination-furniture{width:78px;height:38px;border-radius:35%;background:linear-gradient(135deg,#d7c3a5,#bca17c);border-color:#b39675;box-shadow:0 4px 0 #86705a}
+.office #team-floor.open-office .office-hub .handoff-list{max-height:85px}
+@container(max-width:700px){.office #team-floor.open-office .open-workfloor{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}.office #team-floor.open-office .open-panorama{height:95px}}
+@container(max-width:420px){.office #team-floor.open-office .open-workfloor{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:8px}.office #team-floor.open-office .open-island{padding:4px}.office #team-floor.open-office .open-seats{grid-template-columns:minmax(0,1fr);gap:4px}.office #team-floor.open-office .office-hub,.office #team-floor.open-office .office-lounge{grid-column:1/-1}.office #team-floor.open-office .open-panorama{height:80px}}
+@media(prefers-reduced-motion:reduce){.office #team-floor.open-office .team-desk{transition:none}}
