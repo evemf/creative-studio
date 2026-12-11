@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'publish') {
             $pub = design_proposal_choose($db, $config, $tenant, $uid, $proposal);
             design_publication_export($db, $tenant, $uid, $pub, !empty($_POST['force']));
-            header('Location: graphic-create.php?ready='.$pub); exit;
+            header('Location: publish-review.php?id='.$pub); exit;
         }
         throw new InvalidArgumentException('Acción no válida');
     } catch (DomainException $e) {
@@ -140,9 +140,9 @@ $v = (string)filemtime(__FILE__);
 <?php endforeach; ?>
 </section>
 <?php else: ?>
-<form method="post" class="gx-form" id="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="create">
+<form method="post" class="gx-form" id="gx-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="create"><?php if(isset($_GET['campaign'],$_GET['piece'])):?><input type="hidden" name="campaign_origin[job]" value="<?=(int)$_GET['campaign']?>"><input type="hidden" name="campaign_origin[piece]" value="<?=(int)$_GET['piece']?>"><?php endif;?>
 <fieldset><legend>1. Formato y marca</legend>
- <label>Red de destino<select name="platform"><?php foreach(['instagram'=>'Instagram','facebook'=>'Facebook','tiktok'=>'TikTok','linkedin'=>'LinkedIn'] as $pk=>$pl):?><option value="<?=h($pk)?>" <?=($starter['platform']??'instagram')===$pk?'selected':''?>><?=h($pl)?></option><?php endforeach;?></select></label><label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
+ <label>Red de destino<select name="platform"><?php foreach(['instagram'=>'Instagram','facebook'=>'Facebook','tiktok'=>'TikTok','linkedin'=>'LinkedIn'] as $pk=>$pl):?><option value="<?=h($pk)?>" <?=($starter['platform']??$seed['platforms'][0]??'instagram')===$pk?'selected':''?>><?=h($pl)?></option><?php endforeach;?></select></label><label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
  <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === $seedPiece ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
  <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
 </fieldset>
