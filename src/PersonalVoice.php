@@ -234,7 +234,7 @@ function voice_model_evaluate(PDO $db, int $tenant, int $brand, int $user, int $
         $tmp = tempnam(sys_get_temp_dir(), 'pv-eval-'); file_put_contents($tmp, $r['wav']);
         try {
             $t = $transcribe ? $transcribe($tmp) : implode(' ', array_column(speech_transcribe($svc, $tmp, 'ca')['segments'], 'text'));
-            $eval['asr'] = $t; $eval['wer'] = voice_wer(catalan_text_for_speech($text), $t);
+            $eval['asr'] = $t; $eval['wer'] = voice_wer_spoken($text, $t);
         } finally { @unlink($tmp); }
     } else $eval['wer'] = null;
     $q = $db->prepare('SELECT metrics FROM voice_models WHERE id=?'); $q->execute([$version]);
@@ -242,4 +242,117 @@ function voice_model_evaluate(PDO $db, int $tenant, int $brand, int $user, int $
     $metrics['evaluation'] = $eval;
     $db->prepare('UPDATE voice_models SET metrics=? WHERE id=?')->execute([json_encode($metrics, JSON_UNESCAPED_UNICODE), $version]);
     return $eval;
+}
+
+// ---------------------------------------------------------------- benchmark: comparable, held-out, per register
+
+/**
+ * Held-out benchmark: one sentence per register, never in the guided corpus, covering the hard
+ * features of central Catalan (l·l, ny, ix/tx, vowel contrasts, apostrophes, numbers, questions and
+ * exclamations). Changing a sentence changes the set hash, so old and new scores are never mixed.
+ */
+const VOICE_BENCHMARK_SET = [
+    'conversa' => 'Escolta, ahir vaig trobar la Núria a la plaça del Pi i em va dir que l’any que ve se’n va a viure a Girona. Què me’n dius?',
+    'narracio' => 'Aquella tarda de novembre plovia sobre les teulades, i la plaça, il·luminada per uns fanals vells, es buidava a poc a poc.',
+    'formacio' => 'Recordeu que la fotosíntesi transforma l’energia de la llum en energia química, i que les plantes també necessiten aigua i diòxid de carboni.',
+    'publicitat' => 'Aquest dissabte, a les 10 del matí, obrim la nova botiga del carrer Major. Vine a descobrir-la i emporta’t un 20 % de descompte!',
+    'entusiasme' => 'Ho hem aconseguit! Després de mesos de feina, l’equip ha guanyat el premi i estem feliços de compartir-ho amb tothom!',
+    'serenitat' => 'Respira a poc a poc, deixa anar les espatlles i escolta el xiuxiueig del vent entre els pins. No cal córrer.',
+];
+const VOICE_BENCHMARK_WER_TOLERANCE = 0.05;   // worse than the active version by more than this → warn
+const VOICE_BENCHMARK_PACE = [0.8, 1.25];     // speaking rate relative to the owner's own recordings
+
+function voice_benchmark_set_hash(): string { return substr(hash('sha256', json_encode(VOICE_BENCHMARK_SET, JSON_UNESCAPED_UNICODE)), 0, 12); }
+
+/** Pure: words, for speaking rate. */
+function voice_word_count(string $text): int { return count(preg_split('/[^\p{L}\p{N}·’\'-]+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY)); }
+
+/** Pure: intelligibility with numbers and symbols read the same way on both sides. */
+function voice_wer_spoken(string $ref, string $hyp): float { return voice_wer(catalan_text_for_speech($ref), catalan_text_for_speech($hyp)); }
+
+/** The owner's natural speaking rate (words per minute) measured on her approved takes. */
+function voice_owner_wpm(array $samples): ?float {
+    $words = 0; $sec = 0.0;
+    foreach ($samples as $s) {
+        $m = $s['metrics']['normalized'] ?? null;
+        if (!$m || ($m['duration'] ?? 0) <= 0) continue;
+        // Only voiced time counts: pauses inside a take are not speaking rate.
+        $words += voice_word_count((string)$s['transcript']); $sec += (float)$m['duration'] * max(0.35, min(1.0, (float)($m['speech_ratio'] ?? 1)));
+    }
+    return $sec >= 20 ? round($words / $sec * 60, 1) : null;
+}
+
+/** Pure: summary of per-sentence results. */
+function voice_benchmark_summary(array $items, float $audioSeconds, float $computeSeconds, ?float $ownerWpm): array {
+    $wers = array_values(array_filter(array_column($items, 'wer'), fn($w) => $w !== null));
+    $words = array_sum(array_map(fn($i) => voice_word_count(catalan_text_for_speech($i['text'])), $items));
+    $voiced = array_sum(array_map(fn($i) => max(0.0, $i['end'] - $i['start']), $items));
+    $wpm = $voiced > 0 ? round($words / $voiced * 60, 1) : null;
+    return ['set' => voice_benchmark_set_hash(), 'sentences' => count($items), 'wer_mean' => $wers ? round(array_sum($wers) / count($wers), 3) : null, 'wer_max' => $wers ? max($wers) : null,
+        'worst' => $wers ? $items[array_search(max($wers), array_column($items, 'wer'), true)]['register'] : null,
+        'rtf' => $audioSeconds > 0 ? round($computeSeconds / $audioSeconds, 2) : null, 'wpm' => $wpm, 'owner_wpm' => $ownerWpm,
+        'pace_ratio' => $wpm && $ownerWpm ? round($wpm / $ownerWpm, 2) : null];
+}
+
+/**
+ * Pure: reasons to hesitate before activating $candidate instead of $active. Empty = no evidence
+ * against it. Only like-for-like numbers are compared (same benchmark set).
+ */
+function voice_benchmark_compare(array $candidateMetrics, ?array $activeMetrics): array {
+    $c = $candidateMetrics['benchmark'] ?? null; $a = $activeMetrics['benchmark'] ?? null; $w = [];
+    if (!$c) return ['Encara no té cap avaluació comparable: passa-li la prova de referència abans d’activar-la'];
+    if ($c['pace_ratio'] !== null && ($c['pace_ratio'] < VOICE_BENCHMARK_PACE[0] || $c['pace_ratio'] > VOICE_BENCHMARK_PACE[1]))
+        $w[] = 'Ritme '.($c['pace_ratio'] < 1 ? 'més lent' : 'més ràpid').' que el teu (×'.$c['pace_ratio'].')';
+    if ($a && ($a['set'] ?? '') === $c['set']) {
+        if ($c['wer_mean'] !== null && $a['wer_mean'] !== null && $c['wer_mean'] > $a['wer_mean'] + VOICE_BENCHMARK_WER_TOLERANCE)
+            $w[] = 'S’entén pitjor que la versió activa (WER '.$c['wer_mean'].' davant '.$a['wer_mean'].')';
+        $avg = fn(?array $r) => $r ? (($r['similarity'] + $r['pronunciation'] + $r['naturalness']) / 3) : null;
+        $rc = $avg($candidateMetrics['owner_rating'] ?? null); $ra = $avg($activeMetrics['owner_rating'] ?? null);
+        if ($rc !== null && $ra !== null && $rc <= $ra - 0.5) $w[] = 'La valores pitjor que la versió activa ('.round($rc, 1).' davant '.round($ra, 1).' de 5)';
+    }
+    return $w;
+}
+
+/**
+ * Run the benchmark on one version: real synthesis of the whole set in one take (one sentence per
+ * chunk, so the timings delimit each sentence), stored in the owner's brand for listening; each
+ * sentence transcribed separately by the self-hosted Whisper when configured. Nothing is estimated.
+ */
+function voice_model_benchmark(PDO $db, int $tenant, int $brand, int $user, int $version, ?callable $clone = null, ?callable $transcribe = null): array {
+    $m = voice_model_get($db, $tenant, $brand, $version);
+    $text = implode("\n\n", VOICE_BENCHMARK_SET);
+    $r = personal_voice_synthesize($db, $tenant, $user, $text, ['version' => $version, 'mp3' => false], $clone);
+    if (count($r['segments']) !== count(VOICE_BENCHMARK_SET)) throw new RuntimeException('La prova no s’ha pogut segmentar per frases');
+    $ids = personal_voice_store($db, $tenant, $brand, $r, 'Prova de referència veu v'.$version);
+    $svc = $transcribe ? null : speech_service();
+    $items = []; $dir = sys_get_temp_dir().'/studio-bench-'.bin2hex(random_bytes(6));
+    if (!mkdir($dir, 0700)) throw new RuntimeException('Temporal no disponible');
+    try {
+        file_put_contents("$dir/all.wav", $r['wav']);
+        $i = 0;
+        foreach (VOICE_BENCHMARK_SET as $reg => $sentence) {
+            $seg = $r['segments'][$i++];
+            $item = ['register' => $reg, 'text' => $sentence, 'start' => $seg['start'], 'end' => $seg['end'], 'asr' => null, 'wer' => null];
+            if ($transcribe || $svc) {
+                media_ffmpeg('/usr/bin/ffmpeg', ['-i', "$dir/all.wav", '-ss', sprintf('%.3f', $seg['start']), '-to', sprintf('%.3f', $seg['end'] + 0.1), '-c:a', 'pcm_s16le', "$dir/s$i.wav"], 30);
+                $hyp = $transcribe ? (string)$transcribe("$dir/s$i.wav", $sentence) : implode(' ', array_column(speech_transcribe($svc, "$dir/s$i.wav", 'ca')['segments'], 'text'));
+                $item['asr'] = mb_substr($hyp, 0, 400); $item['wer'] = voice_wer_spoken($sentence, $hyp);
+            }
+            $items[] = $item;
+        }
+    } finally { exec('rm -rf '.escapeshellarg($dir)); }
+    $bench = voice_benchmark_summary($items, $r['duration'], (float)$r['seconds'], voice_owner_wpm(catalan_samples($db, $tenant, $brand)))
+        + ['items' => $items, 'resource' => $ids['wav'], 'transcriber' => $transcribe ? 'injectat' : ($svc ? 'whisper-propi' : null), 'at' => gmdate('c')];
+    $db->beginTransaction();
+    try {
+        $q = $db->prepare('SELECT metrics FROM voice_models WHERE id=? FOR UPDATE'); $q->execute([$version]);
+        $metrics = json_decode((string)$q->fetchColumn(), true) ?: [];
+        $metrics['benchmark_history'] = array_slice(array_merge([array_diff_key($metrics['benchmark'] ?? [], ['items' => 1])], $metrics['benchmark_history'] ?? []), 0, 10);
+        $metrics['benchmark_history'] = array_values(array_filter($metrics['benchmark_history']));
+        $metrics['benchmark'] = $bench;
+        $db->prepare('UPDATE voice_models SET metrics=? WHERE id=?')->execute([json_encode($metrics, JSON_UNESCAPED_UNICODE), $version]);
+        $db->commit();
+    } catch (Throwable $e) { $db->rollBack(); throw $e; }
+    audit($db, $user, $tenant, 'voice.benchmark', 'voice_model:'.$version, ['set' => $bench['set'], 'wer_mean' => $bench['wer_mean'], 'pace_ratio' => $bench['pace_ratio']]);
+    return $bench;
 }

@@ -82,6 +82,28 @@ check($asked[0]['version'] === $v1, 'rollback to the previous version');
 $e = voice_model_evaluate($db, $O, $ob, $owner, $v2, VOICE_EVAL_TEXT, $clone, fn(string $wav) => 'Bon dia avui us presento el nou projecte');
 check($e['wer'] !== null && $e['wer'] > 0 && $e['rtf'] !== null && $db->query("SELECT JSON_EXTRACT(metrics,'$.evaluation.wer') FROM voice_models WHERE id=$v2")->fetchColumn() !== null, 'evaluation of a non-active version stores WER and real-time factor');
 voice_model_rate($db, $O, $ob, $v2, ['similarity' => 4, 'pronunciation' => 5, 'naturalness' => 3]);
+// Benchmark: whole held-out set in one synthesis, each sentence cut by its timings and transcribed apart.
+$heard = [];
+$asr = function (string $path, string $sentence) use (&$heard): string {
+    $heard[] = (float)trim((string)shell_exec('ffprobe -v error -show_entries format=duration -of csv=p=0 '.escapeshellarg($path)));
+    return $sentence === VOICE_BENCHMARK_SET['narracio'] ? 'Aquella tarda de novembre plovia sobre les teulades' : str_replace(['10', '20 %'], ['deu', 'vint per cent'], $sentence);
+};
+$asked = [];
+$b = voice_model_benchmark($db, $O, $ob, $owner, $v2, $clone, $asr);
+check(count($asked) === count(VOICE_BENCHMARK_SET) && count($b['items']) === 6 && count($heard) === 6, 'one synthesis chunk and one transcription per benchmark sentence');
+check(abs($heard[0] - mb_strlen(catalan_text_for_speech(VOICE_BENCHMARK_SET['conversa'])) / 15) < 0.35, 'each cut matches its own sentence audio: '.$heard[0]);
+check($b['items'][0]['wer'] === 0.0 && $b['items'][2]['wer'] === 0.0 && $b['worst'] === 'narracio' && $b['wer_mean'] > 0 && $b['set'] === voice_benchmark_set_hash(), 'per-sentence WER, numbers compared as spoken: '.json_encode(array_column($b['items'], 'wer')));
+check((int)$db->query('SELECT COUNT(*) FROM brand_resources WHERE id='.(int)$b['resource']." AND tenant_id=$O AND brand_id=$ob")->fetchColumn() === 1, 'benchmark audio stored in the owner brand for listening');
+voice_model_benchmark($db, $O, $ob, $owner, $v2, $clone, $asr);
+$mv2 = json_decode((string)$db->query("SELECT metrics FROM voice_models WHERE id=$v2")->fetchColumn(), true);
+check(count($mv2['benchmark_history']) === 1 && !isset($mv2['benchmark_history'][0]['items']) && isset($mv2['evaluation']), 'history kept compactly; earlier evaluation untouched');
+$perfect = fn(string $p, string $sentence) => $sentence;
+voice_model_benchmark($db, $O, $ob, $owner, $v1, $clone, $perfect);
+$mv1 = json_decode((string)$db->query("SELECT metrics FROM voice_models WHERE id=$v1")->fetchColumn(), true);
+$worse = fn(array $w) => (bool)array_filter($w, fn($x) => str_contains($x, 'S’entén pitjor'));
+check((float)$mv1['benchmark']['wer_mean'] === 0.0 && $worse(voice_benchmark_compare($mv2, $mv1)) && !$worse(voice_benchmark_compare($mv1, $mv2)), 'a version that is understood worse than the active one is flagged before activation: '.json_encode([$mv1['benchmark']['wer_mean'], $mv2['benchmark']['wer_mean'], voice_benchmark_compare($mv2, $mv1), voice_benchmark_compare($mv1, $mv2)], JSON_UNESCAPED_UNICODE));
+expect(InvalidArgumentException::class, fn() => voice_model_benchmark($db, $C, $cb, $cu, $v2, $clone, $perfect), 'another tenant cannot benchmark the owner voice');
+
 check((int)$db->query("SELECT JSON_EXTRACT(metrics,'$.owner_rating.similarity') FROM voice_models WHERE id=$v2")->fetchColumn() === 4, 'owner listening scores stored');
 voice_lexicon_save($db, $O, $ob, 'Eveliax', 'Evèliax', 'name');
 $asked = []; personal_voice_synthesize($db, $O, $owner, 'Benvinguts a Eveliax.', [], $clone);
