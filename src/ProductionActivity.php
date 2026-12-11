@@ -10,11 +10,11 @@ require_once __DIR__.'/ImageEngine.php';
  * settled amount reported by the provider; engines are the ones that ran.
  * Each item names the team role that owns that kind of work.
  */
-function production_activity(PDO $db, int $tenant, int $limit = 20, int $brand = 0): array {
-    $items = [];
+function production_activity(PDO $db, int $tenant, int $limit = 20, int $brand = 0, bool $activeFirst = false): array {
+    $items = []; $warnings = []; $activeStatuses=['running','queued','authorization','pending','review','blocked','uncertain'];
     $add = static function (array $rows, callable $map) use (&$items) { foreach ($rows as $r) $items[] = $map($r); };
-    $q = static function (string $sql) use ($db, $tenant, $limit, $brand): array {
-        try { if($brand){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=? AND j.brand_id=?',$sql);} $args=$brand?[$tenant,$brand]:[$tenant]; $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute($args); return $s->fetchAll(); } catch (PDOException) { return []; }
+    $q = static function (string $sql) use ($db, $tenant, $limit, $brand, $activeFirst, &$warnings): array {
+        try { if($activeFirst && str_contains($sql,'ORDER BY j.updated_at DESC'))$sql=str_replace('ORDER BY j.updated_at DESC',"ORDER BY CASE WHEN j.status IN ('running','queued','authorization','pending','review','blocked','uncertain') THEN 0 ELSE 1 END,j.updated_at DESC",$sql); if($brand){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=? AND j.brand_id=?',$sql);} $args=$brand?[$tenant,$brand]:[$tenant]; $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute($args); return $s->fetchAll(); } catch (PDOException $e) { if($activeFirst){error_log('Production activity source: '.$e->getMessage());$warnings[]='Una fuente de producción no está disponible.';} return []; }
     };
     $label = ['queued' => 'En cola', 'running' => 'En curso', 'completed' => 'Terminado', 'done' => 'Terminado', 'failed' => 'Error', 'authorization' => 'Por aprobar', 'uncertain' => 'Pendiente de conciliar', 'cancelled' => 'Cancelado'];
     $add($q("SELECT j.id,j.operation,j.engine,j.model,j.status,j.error,j.units_est,j.result_resource_id,j.updated_at,b.name brand,j.brand_id FROM image_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
@@ -38,10 +38,10 @@ function production_activity(PDO $db, int $tenant, int $limit = 20, int $brand =
                 'engine' => 'Studio', 'model' => $r['action'] === 'stock.auto_selected' ? VISION_CF_MODEL_LABEL : '', 'status' => 'done', 'status_label' => 'Terminado', 'error' => null, 'estimated_micros' => 0, 'cost_micros' => 0,
                 'resource' => preg_match('/^resource:(\d+)$/', (string)$r['target'], $m) ? (int)$m[1] : null, 'brand' => null, 'updated_at' => $r['created_at']];
         });
-    usort($items, fn($a, $b) => strcmp((string)$b['updated_at'], (string)$a['updated_at']));
+    usort($items, fn($a, $b) => ($activeFirst ? ((int)in_array($b['status'],$activeStatuses,true)<=>(int)in_array($a['status'],$activeStatuses,true)) : 0) ?: strcmp((string)$b['updated_at'], (string)$a['updated_at']));
     $items = array_slice($items, 0, $limit);
     $spent = 0; $reserved = 0;
     foreach ($items as $i) { if (in_array($i['status'], ['completed', 'done'], true)) $spent += (int)($i['cost_micros'] ?? 0); elseif (in_array($i['status'], ['running', 'queued'], true)) $reserved += (int)($i['estimated_micros'] ?? 0); }
-    return ['items' => $items, 'spent_micros' => $spent, 'reserved_micros' => $reserved];
+    return ['items' => $items, 'spent_micros' => $spent, 'reserved_micros' => $reserved, 'warnings'=>array_values(array_unique($warnings))];
 }
 const VISION_CF_MODEL_LABEL = 'Mistral Small 3.1 (visión)';
