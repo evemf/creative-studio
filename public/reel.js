@@ -394,8 +394,9 @@ async function draftExport() {
   if(exportSnapshot!==visualSnapshot())return status("El proyecto ha cambiado. Exporta de nuevo antes de adjuntar.");
   const caption = $('#export-caption').value.trim();
   if(saving)return status('Espera a que termine el guardado del proyecto.');
-  if(dirty)await save();
-  if(dirty)return status('Guarda el proyecto antes de crear el borrador.');
+  if(dirty||rev===0)await save();
+  if(dirty||rev===0)return status('Guarda el proyecto antes de crear el borrador.');
+  if(exportSnapshot!==visualSnapshot())return status('El vídeo ha cambiado. Exporta de nuevo.');
   if (!caption) return status('Escribe el texto de la publicación');
   if (!D.conversion && !lastExport.type.includes('mp4')) return status('La conversión en el servidor está desactivada (allow_media_conversion). Descarga el vídeo y súbelo a la publicación.');
   const b = $('#draft-export'); b.disabled = true; status('Preparando MP4 en el servidor…');
