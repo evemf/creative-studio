@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/Assets.php';
+require_once __DIR__.'/LicenseRegistry.php';
 const DELIVERY_NETWORKS=['instagram','facebook','tiktok','linkedin'];
 function delivery_targets(array $input,string $origin):array {
  if(count($input)>4)throw new InvalidArgumentException('Demasiados destinos');
@@ -16,6 +17,7 @@ function delivery_prepare(PDO $db,int $tenant,int $id,int $actor,array $targets,
  try {
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
   $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status IN ('draft','published') FOR UPDATE");$q->execute([$id,$tenant]);$p=$q->fetch();if(!$p)throw new InvalidArgumentException('Contenido no disponible');
+  $sources=studio_publication_sources($db,$tenant,$id);studio_license_assert_sources($sources);
   $targets=delivery_targets($targets,$p['platform']);$assets=asset_list($db,$tenant,$id);if(count($assets)>10)throw new InvalidArgumentException('Demasiados archivos');
   $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND action='publication.delivery_copy' AND target=? ORDER BY id DESC");$q->execute([$tenant,'publication:'.$id]);$existing=[];
   foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$v=json_decode($raw,true);if(is_array($v)&&isset($v['platform'],$v['copy']))$existing[$v['platform']]??=(int)$v['copy'];}
@@ -32,7 +34,7 @@ function delivery_prepare(PDO $db,int $tenant,int $id,int $actor,array $targets,
     $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$copy,$tenant,$name,$a['mime'],$size,$a['position']]);
    }
    audit($db,$actor,$tenant,'publication.delivery_copy','publication:'.$id,['copy'=>$copy,'platform'=>$platform,'source'=>$id,'assets'=>count($assets)]);
-   audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$copy,['source'=>$id,'platform'=>$p['platform']]);
+   audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$copy,['source'=>$id,'platform'=>$p['platform'],'sources'=>array_slice($sources,0,200)]);
    $out[$platform]=$copy;
   }
   $db->commit();return $out;
