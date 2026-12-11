@@ -114,7 +114,7 @@ function stock_keywords(PDO $db, array $config, string $need): string {
       'books library'=>['libro','llibre','book','biblioteca','library','educacion','educació'],
       'woodworking tools'=>['madera','fusta','wood','carpinter','artesania','craft'],
       'computer keyboard'=>['teclado','keyboard','ordinador','computer','tecnologia','technology'],
-      'green leaves'=>['bienestar','wellness','benestar','hojas','fulles'],
+      'green leaves'=>['bienestar','wellness','benestar','hojas','fulles','green leaves'],
       'abstract texture'=>['textura','texture','abstract'],
       'ocean waves'=>['oceano','océano','oceà','ocean','playa','platja','waves']];
     $text=mb_strtolower($need); $selected=[];
