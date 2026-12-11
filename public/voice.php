@@ -236,10 +236,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 <?php elseif($canManageCatalan && $section==='guided'):?><section class="panel" id="guided"><h2>Tu voz en catalán · grabación guiada</h2>
 <p class="voice-state"><strong>Preparación del corpus, no entrenamiento activo.</strong> Graba frases en catalán y revisa cada toma. Se guardarán junto a su transcripción. La clonación por referencia está disponible en el nuevo estudio cuando el servicio privado se haya desplegado; no equivale a entrenamiento de pesos.</p>
 <p><a href="catalan-voice.php?brand=<?=$brand?>">Obrir l’estudi d’enregistrament i clonació catalana →</a></p><p class="hint">Consejos: habitación silenciosa, el móvil o el micrófono a un palmo, ritmo natural. Puedes repetir cualquier frase.</p>
-<label class="check"><input type="checkbox" id="guided-consent"> Esta voz es mía o tengo autorización de la persona titular para grabarla y usarla.</label>
-<p><strong id="guided-progress"><?= count($guidedDone) ?> / <?= count(CATALAN_PROMPTS) ?></strong> frases grabadas</p>
-<p id="guided-status" role="status" aria-live="polite"></p><ol class="guided-list" data-done="<?= h(json_encode($guidedDone)) ?>"><?php foreach (CATALAN_PROMPTS as $i => $p): ?><li data-prompt="<?= $i ?>" class="<?= in_array($i, $guidedDone, true) ? 'done' : '' ?>"><span lang="ca"><?= h($p) ?></span> <button type="button" class="secondary" data-guided="<?= $i ?>">● Grabar</button></li><?php endforeach; ?></ol>
-<form method="post" action="voice-corpus.php"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="brand" value="<?= (int)$brand ?>"><label><input type="checkbox" name="consent" required> Autoritzo l’exportació privada del corpus per entrenar la meva veu.</label><button>Descarrega el corpus català (.tar)</button></form><input type="hidden" id="guided-csrf" value="<?= h($csrf) ?>">
+<p class="hint">La grabación, revisión y exportación del corpus se gestionan ahora en el estudio dedicado.</p>
 </section>
 <?php elseif($canManage && $section==='samples'):?><section class="panel"><h2>Muestras de voz</h2>
 <form method="post" enctype="multipart/form-data" class="voice-form"><?= $t() ?><input type="hidden" name="action" value="sample">
