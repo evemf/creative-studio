@@ -37,3 +37,34 @@ body.app-layout .settings-page .hub-card i{left:12px;top:13px;background:#f0e5cf
 body.app-layout{--studio-ui-ink:#26221e;--studio-ui-muted:#655d52;--studio-ui-accent:#79571f;--studio-ui-line:#e6dfd3;--studio-ui-paper:#f8f6f1;--studio-ui-surface:#fff;color:var(--studio-ui-ink);background:var(--studio-ui-paper)}
 body.app-layout .studio-sidebar .studio-nav a.nav-create{background:#29241e;color:#fff;min-height:44px;font-weight:650}body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:#4b3923;color:#fff}body.app-layout .studio-sidebar .studio-nav a.nav-create:focus-visible{outline:2px solid #fff;outline-offset:-4px}body.app-layout .studio-sidebar .studio-nav a{min-height:38px}body.app-layout .studio-sidebar .nav-group{color:#655d52}body.app-layout .studio-sidebar .studio-nav a[aria-current=page]{font-weight:700}body.app-layout :focus-visible{outline:2px solid #79571f;outline-offset:3px}body.app-layout .studio-nav a:focus-visible{outline-offset:-3px}body.app-layout input[type=checkbox],body.app-layout input[type=radio],body.app-layout progress{accent-color:#79571f}
 @media(max-width:760px){body.app-layout .studio-sidebar .studio-nav a{min-height:44px}}
+
+/* Brand-toned scrollbars for navigation, including the mobile horizontal menu.
+   Leave editor canvases and native form controls unchanged. */
+body.app-layout .studio-sidebar,
+body.app-layout .studio-sidebar .studio-nav {
+  scrollbar-width: thin;
+  scrollbar-color: #9d7737 #f3eee4;
+}
+body.app-layout .studio-sidebar::-webkit-scrollbar,
+body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+body.app-layout .studio-sidebar::-webkit-scrollbar-track,
+body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-track {
+  background: #f3eee4;
+  border-radius: 8px;
+}
+body.app-layout .studio-sidebar::-webkit-scrollbar-thumb,
+body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-thumb {
+  background: #9d7737;
+  border-radius: 8px;
+}
+body.app-layout .studio-sidebar::-webkit-scrollbar-thumb:hover,
+body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-thumb:hover {
+  background: #79571f;
+}
+@media (forced-colors: active) {
+  body.app-layout .studio-sidebar,
+  body.app-layout .studio-sidebar .studio-nav { scrollbar-color: auto; }
+}
