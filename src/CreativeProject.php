@@ -40,7 +40,22 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
         if (studio_text_length($text) > 2000 || studio_text_length($visual) > 2000) throw new InvalidArgumentException('Texto demasiado largo');
         $logoResource=(int)($s['logoResource']??0);if($logoResource<0||($logoResource&&!in_array($logoResource,$allowed,true)))throw new InvalidArgumentException('Logotipo de escena no disponible');
         $size = (int)($s['textSize'] ?? 0);
+        $number=static function($v,float $default,float $min,float $max):float {
+            if(!is_numeric($v)||!is_finite((float)$v))return $default;
+            return round(max($min,min($max,(float)$v)),3);
+        };
+        $layers=$s['overlays']??[];if(!is_array($layers)||count($layers)>5)throw new InvalidArgumentException('Máximo 5 capas por escena');
+        $overlays=[];
+        foreach($layers as $layer){
+            if(!is_array($layer))throw new InvalidArgumentException('Capa no válida');
+            $rid=(int)($layer['asset']??0);if(!$rid||!in_array($rid,$allowed,true))throw new InvalidArgumentException('Recurso de capa no disponible');
+            $pose=static fn(array $p):array=>['x'=>$number($p['x']??50,50,0,100),'y'=>$number($p['y']??50,50,0,100),'scale'=>$number($p['scale']??30,30,5,100),'opacity'=>$number($p['opacity']??1,1,0,1),'rotation'=>$number($p['rotation']??0,0,-180,180)];
+            $from=$pose($layer);$end=$layer['end']??null;if($end!==null&&!is_array($end))throw new InvalidArgumentException('Fotograma final no válido');
+            $overlays[]=['asset'=>$rid]+$from+['end'=>$end===null?null:$pose($end)];
+        }
         $out[] = [
+            'overlays'=>$overlays,
+            'clipVolume'=>$number($s['clipVolume']??0,0,0,1),
             'speed' => max(0.25,min(4.0,is_numeric($s['speed'] ?? null)?(float)$s['speed']:1.0)),
             'sourceStart' => max(0,min(3600,is_numeric($s['sourceStart'] ?? null)?(float)$s['sourceStart']:0)),
             'brightness' => max(50,min(150,(int)($s['brightness']??100))),
