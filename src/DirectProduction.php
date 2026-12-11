@@ -443,7 +443,7 @@ function production_compose_whiteboard(PDO $db, array $config, array $row, array
     $out = sys_get_temp_dir().'/studio-wb-'.bin2hex(random_bytes(8)).'.mp4';
     try {
         $input = ['title' => (string)$spec['title'], 'steps' => array_column($spec['steps'], 'text'), 'narration' => array_column($spec['steps'], 'narration'), 'language' => (string)$spec['narration_language'],
-            'style' => (string)($spec['style'] ?? 'chalk'), 'format' => (string)($spec['format'] ?? 'story'), 'images' => $image ? [$image] : []];
+            'style' => (string)($spec['style'] ?? 'chalk'), 'format' => (string)($spec['format'] ?? 'story'), 'images' => $image ? [$image] : [], 'kit'=>brand_kit($db,$tenant,$brand)];
         $tts = $config['_whiteboard_tts'] ?? null;
         if (!$tts && ($spec['voice'] ?? null) === 'ca-personal') { require_once __DIR__.'/PersonalVoice.php'; $tts = personal_voice_tts_callable($db, $tenant, (int)$row['user_id']); }
         $r = whiteboard_video_render($input, $config, $out, design_media_resolver($db, $tenant, $brand), $tts);
@@ -455,7 +455,7 @@ function production_compose_whiteboard(PDO $db, array $config, array $row, array
         $qa['measured']['subtitle_cues'] = $r['cues'];
         $qa['notes'] = [$r['engine'] === 'espeak' ? 'Narración con voz sintética básica (espeak): instala el servicio Piper para voz natural.' : 'Narración con '.$r['engine'].'; subtítulos con los tiempos reales de cada frase.'];
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
-        $resource = production_store($db, $tenant, $brand, $out, 'video/mp4', 'pizarra-'.$id.'.mp4', ['origin' => 'production_item:'.$id, 'narration' => $r['engine'], 'image_resource' => $image, 'composed_with' => 'gd/ffmpeg/libass', 'generated' => true]);
+        $resource = production_store($db, $tenant, $brand, $out, 'video/mp4', 'pizarra-'.$id.'.mp4', ['origin' => 'production_item:'.$id, 'narration' => $r['engine'], 'image_resource' => $image, 'logo_resource'=>$input['kit']['logo']??null, 'composed_with' => 'gd/ffmpeg/libass', 'generated' => true]);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
     } finally { @unlink($out); }
 }
