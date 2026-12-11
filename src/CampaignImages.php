@@ -29,7 +29,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  $profile=brand_profile($db,$tenant,$brand);$sources=creative_sources($db,$tenant,$brand);/* Defaults permit free stock and local media; AI remains subject to existing generation opt-in. */
  $items=campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[]);$used=[];foreach($items as $item)foreach(['image_id','video_id'] as $key)if(!empty($item[$key]))$used[(int)$item[$key]]=true;
  foreach($items as $i=>$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id']))continue;
- if(!empty($p['creative_attempt_at'])&&time()-(int)$p['creative_attempt_at']<3600)continue;
+ if(!empty($p['creative_attempt_at'])&&time()-(int)$p['creative_attempt_at']<3600&&!( !empty($config['campaign_auto_images'])&&in_array($p['creative_state']??'',['stock_no_match','ai_disabled'],true)))continue;
  $s=$db->prepare('SELECT image_job_id FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?');$s->execute([$tenant,$job,$i]);if($s->fetchColumn())continue;
  if($budget<=0)return;
  $subject=trim((string)(($p['visuals']??'')?:($p['title']??'')));
@@ -44,7 +44,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  // Preserve edits made during remote selection; do not overwrite a manual decision.
  $q->execute([$tenant,$job,$i]);if($q->fetchColumn()!==$raw)continue;
  $doc=$old;$doc['creative_attempt_at']=time();
- $doc['creative_state']=$picked?'resource_ready':(!in_array('ai',$sources,true)?'no_match':(empty($config['campaign_auto_images'])?'ai_disabled':'awaiting_generation'));
+ $doc['creative_state']=$picked?'resource_ready':(!in_array('ai',$sources,true)?'no_match':(empty($config['campaign_auto_images'])?(!empty($config['_campaign_stock_pass'])?'stock_no_match':'ai_disabled'):'awaiting_generation'));
  if($picked){$key=$mediaKind==='video'?'video_id':'image_id';$doc[$key]=$picked['resource'];$doc['image_source']=$picked['source'];$doc['selected_source']=$picked;$used[$picked['resource']]=true;}
  if($raw===false){$stmt=$db->prepare('INSERT IGNORE INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?)');$stmt->execute([$tenant,$job,$i,json_encode($doc,JSON_THROW_ON_ERROR)]);}
  else{$stmt=$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND document=CAST(? AS JSON)');$stmt->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,$raw]);}
