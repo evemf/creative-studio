@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/CreativeProject.php';
 require __DIR__.'/../src/Assets.php';
+require_once __DIR__.'/../src/ReelVoice.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -83,6 +84,9 @@ $q = $db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=
 $q->execute([$tenant,$j['brand_id']]); $audioResources=$q->fetchAll(); $audioIds=array_map('intval',array_column($audioResources,'id'));
 $voiceIds = array_map('intval', array_column($narrations, 'id'));
 
+// ---------- private narration job status
+if(isset($_GET['personal_voice_jobs'])){header('Cache-Control: no-store');reel_json(200,['jobs'=>reel_voice_list($db,(int)$tenant,(int)$j['brand_id'],$id)]);}
+
 // ---------- audio streaming
 if (isset($_GET['audio'])) {
     $kind = $_GET['audio'] === 'music' ? 'music' : 'narration';
@@ -107,6 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$canEdit) reel_json(403, ['error' => 'Tu rol solo permite ver este proyecto']);
     $action = (string)($_POST['action'] ?? 'save');
     try {
+        if($action==='personal_voice'){if(!is_string($_POST['script']??null))throw new InvalidArgumentException('Text no vàlid');$speed=filter_var($_POST['speed']??1,FILTER_VALIDATE_FLOAT);if($speed===false)throw new InvalidArgumentException('Velocitat no vàlida');$request=reel_voice_enqueue($db,(int)$tenant,(int)$j['brand_id'],$id,$uid,$_POST['script'],(float)$speed);reel_json(202,['request'=>$request]);}
         if ($action === 'audio') {
             $kind = ($_POST['kind'] ?? '') === 'music' ? 'music' : 'narration';
             $f = $_FILES['audio'] ?? [];
@@ -191,12 +196,13 @@ $q->execute([$id, $tenant]);
 $uploadedAudio = $q->fetchAll(PDO::FETCH_COLUMN);
 $kit = brand_kit($db, $tenant, (int)$j['brand_id']);
 if(!$saved||!array_key_exists('caption',json_decode($saved['document']??'{}',true)?:[]))$doc['caption']=(string)($r['copy']['caption']??'');
-$payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
+$personalVoice=$canEdit?personal_voice_status($db,(int)$tenant,$uid):['ok'=>false,'reason'=>'Accés de lectura'];
+$payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=4"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=15" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=16" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -221,6 +227,9 @@ $payload = ['job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'
   <section data-pane="scene" class="pane"></section>
   <section data-pane="audio" class="pane" hidden>
    <h3>Narración</h3>
+   <div class="reel-personal-voice"><strong>Veu Eveliax · català</strong><p class="hint">Convierte un guion en una locución con la voz autorizada de Evelia. La síntesis se procesa en el servidor privado, sin activar GPU facturable.</p>
+   <?php if($personalVoice['ok']):?><label>Guió de la locució<textarea id="personal-script" maxlength="500" rows="4" placeholder="Escriu aquí el guió en català…"></textarea></label><button type="button" class="secondary" id="personal-from-scenes">Copiar textos de las escenas</button><label>Velocitat<select id="personal-speed"><option value="0.9">Pausada</option><option value="1" selected>Natural</option><option value="1.1">Àgil</option></select></label><button type="button" id="personal-generate">Generar locució</button><?php else:?><p class="hint"><?=h($personalVoice['reason'])?></p><?php endif;?>
+   <button type="button" class="secondary" id="personal-refresh">Actualizar locuciones</button><div id="personal-requests" aria-live="polite"></div></div>
    <p class="hint">Graba tu voz aquí (por ejemplo en catalán, con tu acento), sube un audio o usa una narración de Voice Studio. Se guarda con el proyecto.</p>
    <div id="mic" class="mic-controls"><button type="button" data-record>● Grabar narración</button><button type="button" data-stop disabled>■ Detener</button><audio controls hidden></audio><span role="status"></span></div>
    <button id="save-recording" hidden>Guardar grabación en el proyecto</button>
