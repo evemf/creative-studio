@@ -6,6 +6,7 @@ require_once __DIR__.'/ImageEngine.php';
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/CreativeSources.php';
+require_once __DIR__.'/NetworkProfiles.php';
 
 /**
  * Graphic department workflow, end to end:
@@ -44,7 +45,7 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     }
     if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
-    $engine = in_array('ai',$sources,true)&&design_engine_available($db, $config);
+    $engine = empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();
@@ -131,28 +132,32 @@ function design_caption(array $brief): string {
 }
 
 /** Create (once) the Design Studio draft of a proposal, optionally adapted to another format. Returns publication id. */
-function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null): int {
+function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null, ?string $network = null, ?string $caption = null): int {
     $p = design_proposal_row($db, $tenant, $proposal);
     $brief = json_decode($p['brief'], true);
     $doc = json_decode($p['document'], true);
+    $originalNetwork=$brief['platform']??'instagram';$changedNetwork=$network!==null&&$network!==$originalNetwork;
+    if($network!==null){$format=studio_network_format($network,$format??studio_network_default($network,$brief['format']));$brief['platform']=$network;}
+    if($caption!==null&&mb_strlen($caption)>2200)throw new InvalidArgumentException('Texto demasiado largo');
+    $adapted=$changedNetwork||($format!==null&&$format!==$brief['format'])||$caption!==null;
     if ($format !== null && $format !== $brief['format']) {
         if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
         $doc = design_adapt($db, $config, $tenant, $p, $format);
         $brief['format'] = $format;
-    } elseif ($p['publication_id']) {
+    } elseif (!$adapted && $p['publication_id']) {
         return (int)$p['publication_id'];
     }
-    $pubFormat = $brief['format'] === 'story' ? 'story' : 'feed';
+    $pubFormat = studio_network_publication_format($brief['platform']??'instagram',$brief['format']);
     $db->beginTransaction();
     try {
-        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], $caption??design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
-        if(isset($brief['campaign_origin']))campaign_bind_publication($db,$tenant,(int)$p['brand_id'],(int)$brief['campaign_origin']['job'],(int)$brief['campaign_origin']['piece'],$pub);
-        if ($format === null || $format === json_decode($p['brief'], true)['format']) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
+        if(!$adapted&&isset($brief['campaign_origin']))campaign_bind_publication($db,$tenant,(int)$p['brand_id'],(int)$brief['campaign_origin']['job'],(int)$brief['campaign_origin']['piece'],$pub);
+        if (!$adapted) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
-    audit($db, $user, $tenant, 'design.choose', 'publication:'.$pub, ['proposal' => $proposal, 'format' => $brief['format']]);
+    audit($db, $user, $tenant, 'design.choose', 'publication:'.$pub, ['proposal' => $proposal, 'format' => $brief['format'],'platform'=>$brief['platform']??'instagram','adapted'=>$adapted]);
     return $pub;
 }
 
@@ -160,7 +165,7 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
 function design_adapt(PDO $db, array $config, int $tenant, array $p, string $format): array {
     $brief = json_decode($p['brief'], true);
     $brief['format'] = $format;
-    if ($format === 'carousel' && !$brief['points'] && $brief['body'] === '') $brief['body'] = $brief['headline'];
+    if (in_array($format,['carousel','vertical_carousel'],true) && !$brief['points'] && $brief['body'] === '') $brief['body'] = $brief['headline'];
     $brief = cd_brief($brief);
     $meta = json_decode($p['meta'], true);
     $row = design_brand_row($db, $tenant, (int)$p['brand_id']);
