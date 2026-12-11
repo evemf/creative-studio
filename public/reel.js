@@ -76,7 +76,12 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.filter = "none";
   }
   if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) drawText(c, W, H, s, k, playing || exporting ? Math.min(1, lt / 0.3) : 1);
-  if (doc.logo && KIT.logo) { const lg = mediaFor(KIT.logo); if (ready(lg)) { const lw = W * 0.14, lh = lw * lg.naturalHeight / lg.naturalWidth; c.drawImage(lg, W - lw - 28 * k, 28 * k, lw, lh); } }
+  if (doc.logo && KIT.logo && s.logoPlacement!=='hidden') { const lg = mediaFor(KIT.logo); if (ready(lg)) {
+    const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
+    const lw=Math.min(W*(custom?(s.logoWidth??20)/100:.14),H*.8/ratio),lh=lw*ratio;
+    const x=custom?W*(s.logoX??50)/100:W-lw/2-28*k,y=custom?H*(s.logoY??50)/100:lh/2+28*k;
+    c.save();c.translate(x,y);if(custom)c.rotate((s.logoAngle??0)*Math.PI/180);c.drawImage(lg,-lw/2,-lh/2,lw,lh);c.restore();
+  } }
   c.restore();
 }
 function wrap(c, text, max) {
@@ -232,6 +237,12 @@ function renderScenePanel() {
   }
   pane.append(grid);
   if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));
+  if(KIT.logo){
+    pane.append(el('h3',{textContent:'Logotipo en esta escena'}));
+    pane.append(field('Colocación',select([['default','Esquina del proyecto'],['hidden','Ocultar en esta escena'],['custom','Posición manual']],s.logoPlacement||'default',v=>{commit();s.logoPlacement=v;if(v!=='hidden')doc.logo=true;syncProject();refresh();})));
+    if(s.logoPlacement==='custom')for(const [key,label,min,max,def] of [['logoX','Horizontal (%)',0,100,50],['logoY','Vertical (%)',0,100,50],['logoWidth','Anchura (%)',5,80,20],['logoAngle','Giro (°)',-45,45,0]]){const slider=el('input',{type:'range',min,max,step:1,value:s[key]??def});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider));}
+    pane.append(el('p',{className:'hint',textContent:'Se usa el logotipo original, no uno inventado por IA. La posición es fija en el encuadre; no sigue objetos en movimiento.'}));
+  }
   pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
   for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
