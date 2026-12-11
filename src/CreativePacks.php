@@ -14,7 +14,7 @@ function creative_pack_examples():array {
 function creative_pack_brief(array $input,string $style,string $network,string $format):array {
  $example=creative_pack_examples()[$style]??throw new InvalidArgumentException('Colección no válida');
  $format=studio_network_format($network,$format);
- return cd_brief(['pack_style'=>$style,'piece'=>$example['piece'],'format'=>$format,'platform'=>$network,'headline'=>$input['headline']??'','body'=>$input['body']??'','points'=>$input['points']??[],'cta'=>$input['cta']??'','offer'=>$style==='promo_series'?($input['offer']??''):'','kicker'=>$input['kicker']??'','image_mode'=>'none']);
+ return cd_brief(['pack_style'=>$style,'piece'=>$example['piece'],'format'=>$format,'platform'=>$network,'headline'=>$input['headline']??'','body'=>$input['body']??'','points'=>$input['points']??[],'cta'=>$input['cta']??'','offer'=>$style==='promo_series'?($input['offer']??''):'','kicker'=>$input['kicker']??'','image_mode'=>'none','photos'=>$input['photos']??[]]);
 }
 function creative_pack_copy(array $b):string {
  return mb_substr(implode("\n\n",array_filter([$b['headline'],$b['body'],implode("\n",array_map(fn($p)=>'• '.$p,$b['points'])),$b['cta']])),0,2200);
