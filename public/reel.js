@@ -78,6 +78,12 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.filter = "none";
   }
   if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset)drawBoardDecor(c,W,H,s);
+  for(const layer of s.overlays||[]){
+    const image=mediaFor(layer.asset);if(!ready(image)||image.tagName==='VIDEO')continue;
+    const value=key=>layer.end?layer[key]+(layer.end[key]-layer[key])*p:layer[key];
+    const lw=W*value('scale')/100,lh=lw*image.naturalHeight/image.naturalWidth;
+    c.save();c.globalAlpha*=value('opacity');c.translate(W*value('x')/100,H*value('y')/100);c.rotate(value('rotation')*Math.PI/180);c.drawImage(image,-lw/2,-lh/2,lw,lh);c.restore();
+  }
   if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) {
     const active=playing||exporting,mode=s.textAnimation||'fade';
     const reveal=active?Math.min(1,lt/Math.min(1.6,s.duration*.35)):1;
@@ -155,7 +161,7 @@ function syncVideos(time, play) {
   for(const m of media.values()) if(m.tagName==='VIDEO' && m!==active) m.pause();
   if(active?.tagName==='VIDEO' && Number.isFinite(active.duration) && active.duration>0){
     const rate=s.speed||1, target=Math.min(Math.max(0,active.duration-.04),(s.sourceStart||0)+lt*rate);
-    active.playbackRate=rate; active.loop=false;
+    active.playbackRate=rate; active.preservesPitch=false; active.loop=false;active.volume=s.clipVolume??0;active.muted=exporting||active.volume===0;
     if(Math.abs(active.currentTime-target)>.2 || !play) active.currentTime=target;
     if(play && target<active.duration-.05) active.play().catch(()=>{}); else active.pause();
   }
@@ -248,6 +254,31 @@ function swatches(value, onpick) {
   return wrap;
 }
 function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; commit(); s[key] = value; refresh(rerenderPanel); }
+let layerSelection=0,editEnd=false,layerDrag=null;
+function renderOverlays(pane,s){
+ const layers=s.overlays||[],images=D.assets.filter(a=>['image/png','image/jpeg'].includes(a.mime));
+ const add=select([['0','Seleccionar imagen para superponer'],...images.map(a=>[String(a.id),a.original_name])],'0',v=>{
+   if(!D.canEdit||exporting||!+v||layers.length>=5)return;pause();commit();(s.overlays??=[]).push({asset:+v,x:50,y:50,scale:30,opacity:1,rotation:0,end:null});layerSelection=s.overlays.length-1;editEnd=false;refresh();
+ });add.disabled=!D.canEdit||layers.length>=5;pane.append(field('Añadir capa (máximo 5)',add,'wide'));
+ if(!layers.length)return;
+ layerSelection=Math.min(layerSelection,layers.length-1);const layer=layers[layerSelection];
+ pane.append(field('Capa activa',select(layers.map((l,i)=>[String(i),(i+1)+' · '+(images.find(a=>+a.id===l.asset)?.original_name||'Imagen')]),String(layerSelection),v=>{layerSelection=+v;editEnd=false;renderScenePanel();}),'wide'));
+ const animate=el('button',{type:'button',className:'secondary',textContent:layer.end?'Quitar animación':'Añadir fotograma final'});
+ animate.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();layer.end=layer.end?null:{x:layer.x,y:layer.y,scale:layer.scale,opacity:layer.opacity,rotation:layer.rotation};editEnd=!!layer.end;refresh();};pane.append(animate);
+ if(layer.end){pane.append(field('Fotograma',select([['start','Inicio'],['end','Final']],editEnd?'end':'start',v=>{editEnd=v==='end';pause();const start=doc.scenes.slice(0,sel).reduce((a,b)=>a+b.duration,0);seek(start+(editEnd?Math.max(0,s.duration-.001):0));renderScenePanel();})));}else editEnd=false;
+ const pose=editEnd&&layer.end?layer.end:layer;
+ for(const [key,label,min,max,step] of [['x','X (%)',0,100,1],['y','Y (%)',0,100,1],['scale','Anchura (%)',5,100,1],['opacity','Opacidad',0,1,.05],['rotation','Rotación (°)',-180,180,1]]){
+  const input=el('input',{type:'number',min,max,step,value:pose[key]});input.onchange=()=>{if(!D.canEdit||exporting)return;pause();commit();pose[key]=Math.max(min,Math.min(max,Number(input.value)||0));draw();renderTimeline();};pane.append(field(label,input));
+ }
+ const actions=el('div',{className:'overlay-actions'});
+ for(const [label,delta] of [['Bajar capa',-1],['Subir capa',1]]){const b=el('button',{type:'button',className:'secondary',textContent:label,disabled:layerSelection+delta<0||layerSelection+delta>=layers.length});b.onclick=()=>{if(!D.canEdit||exporting)return;commit();const i=layerSelection,j=i+delta;[layers[i],layers[j]]=[layers[j],layers[i]];layerSelection=j;refresh();};actions.append(b);}
+ const remove=el('button',{type:'button',className:'secondary',textContent:'Quitar capa'});remove.onclick=()=>{if(!D.canEdit||exporting)return;commit();layers.splice(layerSelection,1);layerSelection=Math.max(0,layerSelection-1);editEnd=false;refresh();};actions.append(remove);pane.append(actions);
+ pane.append(el('p',{className:'hint wide',textContent:'Puedes arrastrar la capa activa sobre la vista previa. Los valores del inicio y final se interpolan durante la escena.'}));
+}
+canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.button!==0||document.querySelector('[data-pane=scene]').hidden)return;const s=doc.scenes[sel],layer=s?.overlays?.[layerSelection];if(!layer)return;const [i]=sceneAt(t);if(i!==sel)return;const pose=editEnd&&layer.end?layer.end:layer;const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*100,y=(e.clientY-rect.top)/rect.height*100;const image=mediaFor(layer.asset);if(!ready(image))return;const hh=pose.scale*image.naturalHeight/image.naturalWidth*canvas.width/canvas.height;if(Math.abs(x-pose.x)>pose.scale/2||Math.abs(y-pose.y)>hh/2)return;e.preventDefault();layerDrag={pose,x,y,ox:pose.x,oy:pose.y,snapshot:JSON.stringify(doc),id:e.pointerId};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',e=>{if(!layerDrag||e.pointerId!==layerDrag.id)return;const r=canvas.getBoundingClientRect();layerDrag.pose.x=Math.max(0,Math.min(100,layerDrag.ox+(e.clientX-r.left)/r.width*100-layerDrag.x));layerDrag.pose.y=Math.max(0,Math.min(100,layerDrag.oy+(e.clientY-r.top)/r.height*100-layerDrag.y));draw();});
+function endLayerDrag(e){if(!layerDrag||e.pointerId!==layerDrag.id)return;const old=layerDrag.snapshot;layerDrag=null;if(old!==JSON.stringify(doc))commit('',old);refresh();}
+canvas.addEventListener('pointerup',endLayerDrag);canvas.addEventListener('pointercancel',endLayerDrag);
 function renderScenePanel() {
   const pane = document.querySelector('[data-pane=scene]'); pane.replaceChildren();
   const s = doc.scenes[sel]; if (!s) return;
@@ -299,6 +330,8 @@ function renderScenePanel() {
     if(s.logoPlacement==='custom')for(const [key,label,min,max,def] of [['logoX','Horizontal (%)',0,100,50],['logoY','Vertical (%)',0,100,50],['logoWidth','Anchura (%)',5,80,20],['logoAngle','Giro (°)',-45,45,0]]){const slider=el('input',{type:'range',min,max,step:1,value:s[key]??def});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider));}
     pane.append(el('p',{className:'hint',textContent:'Se usa el logotipo original, no uno inventado por IA. La posición es fija en el encuadre; no sigue objetos en movimiento.'}));
   }
+  pane.append(el('h3',{textContent:'Capas de imagen y animación'}));
+  renderOverlays(pane,s);
   pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
   for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
@@ -308,6 +341,7 @@ function renderScenePanel() {
   const dur = el('input', { type: 'number', min: 0.5, max: 30, step: 0.5, value: s.duration });
   dur.onchange = () => { const v = Math.round(Math.max(0.5, Math.min(30, +dur.value || 1)) * 2) / 2; if (total() - s.duration + v > 180) { status('El vídeo no puede superar 3 minutos'); dur.value = s.duration; return; } update('duration', v); };
   pane.append(field('Duración (segundos)', dur));
+  if(D.assets.some(a=>+a.id===+s.asset&&a.mime.startsWith('video/'))){const vol=el('input',{type:'range',min:0,max:1,step:.05,value:s.clipVolume??0});vol.oninput=()=>{const m=mediaFor(s.asset);if(m?.tagName==='VIDEO'){m.volume=+vol.value;m.muted=exporting||+vol.value===0;}};vol.onchange=()=>update('clipVolume',+vol.value);pane.append(field('Audio original del clip (0 = silencio)',vol));}
   pane.append(field('Velocidad del vídeo', select([['0.25','0,25×'],['0.5','0,5×'],['1','Normal'],['1.5','1,5×'],['2','2×'],['4','4×']], String(s.speed||1), v=>{update('speed',+v);seek(t);} )));
   const start=el('input',{type:'number',min:0,max:3600,step:.5,value:s.sourceStart||0});
   start.onchange=()=>{update('sourceStart',Math.max(0,Math.min(3600,+start.value||0)));seek(t);};pane.append(field('Inicio del clip (segundos)',start));
@@ -433,8 +467,9 @@ async function exportVideo() {
   let ac, rec;
   try {
     status('Cargando recursos…');
-    await Promise.all(doc.scenes.map(s => new Promise(ok => { const m = mediaFor(s.asset); if (!m || ready(m)) return ok(); m.addEventListener(m.tagName === 'VIDEO' ? 'loadeddata' : 'load', ok, { once: true }); m.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); })));
-    if(doc.scenes.some(s=>s.asset&&!ready(mediaFor(s.asset))))throw new Error("Hay recursos que no se han podido cargar. Revisa las escenas.");
+    const required=[...new Set(doc.scenes.flatMap(s=>[s.asset,...(s.overlays||[]).map(l=>l.asset),...(doc.logo&&s.logoPlacement!=='hidden'?[s.logoResource||KIT.logo]:[]) ]).filter(Boolean))];
+    await Promise.all(required.map(id => new Promise(ok => { const m = mediaFor(id); if (!m || ready(m)) return ok(); m.addEventListener(m.tagName === 'VIDEO' ? 'loadeddata' : 'load', ok, { once: true }); m.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); })));
+    if(required.some(id=>!ready(mediaFor(id))))throw new Error("Hay recursos que no se han podido cargar. Revisa las escenas.");
     if(!exporting)return status("Exportación cancelada");
     const stream = out.captureStream(30);
     const tracks = [];
@@ -445,16 +480,27 @@ async function exportVideo() {
       tracks.push({ kind, buf });
     }
     for(const effect of doc.effects||[]){if(effect.start>=total())continue;ac??=new AudioContext();await ac.resume();const response=await fetch(effectUrl(effect.id));if(!response.ok)throw new Error('No se pudo cargar un efecto sonoro');const buf=await ac.decodeAudioData(await response.arrayBuffer());if(effect.offset>=buf.duration)throw new Error('El recorte de un efecto excede su audio original');tracks.push({kind:'effect',buf,effect});}
+    let clipStart=0;
+    for(const scene of doc.scenes){
+      const start=clipStart;clipStart+=scene.duration;
+      if(!(scene.clipVolume>0)||!D.assets.some(a=>+a.id===+scene.asset&&a.mime.startsWith('video/')))continue;
+      ac??=new AudioContext();await ac.resume();
+      const query=new URLSearchParams({id:String(D.job),clip_audio:String(scene.asset),start:String(scene.sourceStart||0),duration:String(scene.duration*(scene.speed||1))});
+      const response=await fetch('reel.php?'+query);if(response.status===204)continue;
+      if(!response.ok)throw new Error('No se pudo extraer el audio original del clip.');
+      const buf=await ac.decodeAudioData(await response.arrayBuffer());
+      tracks.push({kind:'clip',buf,effect:{start,offset:0,duration:scene.duration,volume:scene.clipVolume,rate:scene.speed||1}});
+    }
     let sources = [];
     if (tracks.length) {
       const dest = ac.createMediaStreamDestination();
-      sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
+      sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value=effect?.rate||1; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
       dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     }
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const done = new Promise(ok => rec.onstop = ok);
-    renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration,buf.duration-effect.offset,total()-effect.start));else src.start(audioStart);});
+    renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
     const start = performance.now(), len = total();
     while (exporting) {
       const time = (performance.now() - start) / 1000;
