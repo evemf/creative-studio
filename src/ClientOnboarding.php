@@ -18,12 +18,12 @@ function client_welcome_message(string $brand,string $email,string $password,str
  return compact('subject','plain','html');
 }
 function client_welcome_send(array $cfg,string $brand,string $email,string $password,?callable $transport=null):bool {
- $from=$cfg['welcome_mail_from']??$cfg['password_reset_from']??'';
+ $from=($cfg['welcome_mail_from']??'')?:($cfg['password_reset_from']??'');
  $base=rtrim((string)($cfg['public_url']??''),'/');
  if(!is_string($from)||!filter_var($from,FILTER_VALIDATE_EMAIL)||!filter_var($email,FILTER_VALIDATE_EMAIL)||!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9_/-]*)?$~D',$base))return false;
  $m=client_welcome_message($brand,$email,$password,$base);
  $boundary='studio_'.bin2hex(random_bytes(18));
  $headers=['From'=>'Eveliax Studio <'.$from.'>','MIME-Version'=>'1.0','Content-Type'=>'multipart/alternative; boundary="'.$boundary.'"'];
  $body='--'.$boundary."\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['plain'])).'--'.$boundary."\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['html'])).'--'.$boundary."--\r\n";
- try{return (bool)($transport??'mail')($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
+ try{return (bool)($transport??static fn($to,$subject,$message,$header)=>@mail($to,$subject,$message,$header))($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
 }
