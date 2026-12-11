@@ -11,7 +11,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  auth_switch_tenant($db,$id===(int)$ctx['user']['tenant_id']?0:$id);
  // Drop forms issued for the previous tenant; IDs and access remain tenant-scoped.
  $_SESSION['csrf']=bin2hex(random_bytes(32));
- header('Location: brand.php');exit;
+ header('Location: home.php');exit;
 }
 $rows=$db->query('SELECT t.id,t.name,t.active,(SELECT COUNT(*) FROM brands b WHERE b.tenant_id=t.id) brands,(SELECT COUNT(*) FROM users u WHERE u.tenant_id=t.id AND u.active=1) users FROM tenants t ORDER BY t.name,t.id')->fetchAll();
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
