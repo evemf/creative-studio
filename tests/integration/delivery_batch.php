@@ -28,6 +28,8 @@ $when=(new DateTimeImmutable('tomorrow 10:00',new DateTimeZone('Europe/Madrid'))
 $cid=$copies['facebook'];$revision=batch_publish_revision($p,asset_list($db,$a,$cid));
 expect(InvalidArgumentException::class,fn()=>batch_publish_schedule($db,$cfg,$a,$actor,[$cid],[$cid=>$when],[$cid=>'bad']),'stale revision refused');
 expect(InvalidArgumentException::class,fn()=>batch_publish_schedule($db,$cfg,$b,$actor,[$cid],[$cid=>$when],[$cid=>$revision]),'cross-tenant schedule refused');
+expect(InvalidArgumentException::class,fn()=>batch_publish_schedule($db,$cfg,$a,$actor,[$cid],[$cid=>$when],[$cid=>$revision]),'new source restriction blocks copied draft');
+$db->prepare('UPDATE brand_resources SET source_license=? WHERE filename=? AND tenant_id=?')->execute(['CC0',$file,$a]);
 check(batch_publish_schedule($db,$cfg,$a,$actor,[$cid],[$cid=>$when],[$cid=>$revision])===1,'local schedule with fixture credentials');
 $q->execute([$cid]);check($q->fetch()['status']==='scheduled','queued not published');
 expect(InvalidArgumentException::class,fn()=>batch_publish_schedule($db,$cfg,$a,$actor,[$cid],[$cid=>$when],[$cid=>$revision]),'no duplicate queue');
