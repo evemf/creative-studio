@@ -243,6 +243,15 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'visual_column' => ['name'=>'Editorial asimétrico','family'=>'photo','needs'=>'image','mood'=>['refined','clean','bold'],'strategies'=>['deep','tonal','pop'],
+            'pieces'=>['post'=>4,'announcement'=>3,'product'=>2,'educational'=>2,'promo'=>2,'quote'=>1],
+            'why'=>'Fotografía lateral, retícula asimétrica y un bloque de texto independiente.','shot'=>'portrait editorial photograph, vertically framed subject, clean background'],
+        'headline_first' => ['name'=>'Cartel visual de impacto','family'=>'illustration','needs'=>'image','mood'=>['bold','friendly','clean'],'strategies'=>['pop','deep','tonal'],
+            'pieces'=>['post'=>3,'announcement'=>4,'educational'=>3,'infographic'=>2,'promo'=>3,'quote'=>2],
+            'why'=>'Titular protagonista arriba y escena visual abajo, con una banda de marca.','shot'=>'wide editorial illustration or photograph, coherent shapes, no lettering'],
+        'image_stage' => ['name'=>'Escaparate de producto','family'=>'product','needs'=>'image','mood'=>['refined','clean','bold'],'strategies'=>['deep','tonal','pop'],
+            'pieces'=>['product'=>5,'promo'=>3,'post'=>2,'announcement'=>1],
+            'why'=>'El producto ocupa una escena enmarcada, con un titular superior y texto de apoyo al pie.','shot'=>'clean product photograph, full product visible, neutral studio lighting'],
         'editorial_cover' => ['name' => 'Portada editorial', 'family' => 'photo', 'needs' => 'image', 'mood' => ['refined', 'clean'], 'strategies' => ['deep', 'tonal'],
             'pieces' => ['post' => 3, 'announcement' => 3, 'product' => 3, 'quote' => 2, 'promo' => 1, 'educational' => 1],
             'why' => 'Fotografía a sangre con el titular en el tercio inferior sobre un degradado: lectura de portada de revista, emoción primero y mensaje después.',
@@ -314,7 +323,7 @@ function cd_personality(array $kit, string $context): string {
 function cd_fonts(array $kit, string $concept, string $personality): array {
     $head = $kit['configured'] ?? false ? ($kit['heading_font'] ?? 'modern') : match ($concept) {
         'editorial_cover', 'framed_gallery', 'quote_mark' => 'editorial', 'type_poster' => 'condensed', 'swiss_grid', 'stats_board' => 'grotesk',
-        'offer_burst' => 'impact', 'lesson_notes', 'steps_path' => 'expressive', 'geo_illustration' => 'expressive', default => $personality === 'refined' ? 'display' : 'modern',
+        'offer_burst', 'headline_first' => 'impact', 'visual_column' => 'grotesk', 'image_stage' => 'display', 'lesson_notes', 'steps_path' => 'expressive', 'geo_illustration' => 'expressive', default => $personality === 'refined' ? 'display' : 'modern',
     };
     $body = $kit['configured'] ?? false ? ($kit['body_font'] ?? 'modern') : (in_array($head, ['editorial', 'display', 'classic'], true) ? 'modern' : 'modern');
     $accent = in_array($head, ['condensed', 'impact'], true) ? 'grotesk' : ($concept === 'stats_board' || $concept === 'swiss_grid' ? 'grotesk' : 'condensed');
@@ -434,6 +443,37 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
         return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $p['ink']))];
     }
     switch ($concept) {
+        case 'visual_column':
+            $top=$f['top']+30;$height=$f['bottom']-$top-100;
+            $left=$inner*.50;$gap=30;$right=$inner-$left-$gap;
+            $layers[]=cd_rect('column-accent',$m,$top,8,$height,$p['accent']);
+            $layers[]=cd_image($c,'hero',$m+$left+$gap,$top,$right,$height,['radius'=>16]);
+            $layers=array_merge($layers,cd_stack($c,$m+28,$top+30,$left-28,$height-80,['head_max'=>78,'body'=>30,'head_lh'=>1.05,'measure'=>1]));
+            $layers=array_merge($layers,cd_signature($c,$p['ink']));
+            break;
+        case 'headline_first':
+            $top=$f['top']+28;$height=$f['bottom']-$top-100;
+            $textH=$height*.50;
+            $layers[]=cd_rect('top-rule',$m,$top,$inner,7,$p['ink']);
+            $layers=array_merge($layers,cd_stack($c,$m,$top+32,$inner,$textH-45,['head_max'=>110,'body'=>32,'uppercase'=>true,'head_lh'=>1.05]));
+            $iy=$top+$textH+20;$ih=$height-$textH-20;
+            $layers[]=cd_rect('image-mat',$m-14,$iy-14,$inner+28,$ih+28,$p['soft'],['radius'=>20]);
+            $layers[]=cd_image($c,'hero',$m,$iy,$inner,$ih,['radius'=>12]);
+            $layers=array_merge($layers,cd_signature($c,$p['ink']));
+            break;
+        case 'image_stage':
+            $top=$f['top']+24;$height=$f['bottom']-$top-100;
+            $headH=$height*.30;$imageH=$height*.43;
+            $headCopy=$c;$headCopy['copy']['body']='';$headCopy['copy']['cta']='';
+            $layers=array_merge($layers,cd_stack($headCopy,$m,$top,$inner,$headH,['head_max'=>92,'body'=>30,'align'=>'center','measure'=>1]));
+            $iy=$top+$headH+24;
+            $layers[]=cd_rect('stage-frame',$m,$iy,$inner,$imageH,$p['soft'],['radius'=>24]);
+            $layers[]=cd_image($c,'hero',$m+18,$iy+18,$inner-36,$imageH-36,['fit'=>'contain','radius'=>14]);
+            $by=$iy+$imageH+22;
+            if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m,$by,$inner,max(65,$height*.12),$c['fonts']['body'],500,$p['ink'],['align'=>'center']),26,38);
+            if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$top+$height-42,$inner,42,$c['fonts']['accent'],700,$p['ink'],['align'=>'center']),24,32);
+            $layers=array_merge($layers,cd_signature($c,$p['ink']));
+            break;
         case 'editorial_cover':
             $layers[] = cd_image($c, 'hero', 0, 0, $W, $H);
             $layers[] = cd_rect('scrim', 0, $H * 0.38, $W, $H * 0.62, $p['dark_scrim'], ['fade' => 'down', 'opacity' => 0.92]);
@@ -675,6 +715,13 @@ function cd_rationale(array $brief, string $concept, array $pal, array $fonts, s
 function cd_proposals(array $brief, array $ctx): array {
     $kit = $ctx['kit']; $roles = cd_brand_roles($kit);
     $pick = cd_choose($brief, $kit, (string)$ctx['brand']['context'], (bool)$ctx['engine'], (int)$ctx['variation']);
+    if(isset($ctx['art_direction'])){
+        $direction=$ctx['art_direction'];$key=$direction['concept']??'';$strategy=$direction['strategy']??'';
+        $concept=cd_concepts()[$key]??null;
+        if(!$concept||!in_array($strategy,$concept['strategies'],true))throw new InvalidArgumentException('Dirección artística no válida');
+        if($concept['needs']==='image'&&!$brief['photos'])throw new InvalidArgumentException('La dirección artística requiere una imagen');
+        $pick['choices']=[['concept'=>$key,'strategy'=>$strategy]];
+    }
     $frame = cd_frame($brief['format']);
     $pagesCopy = cd_pages_copy($brief);
     $out = [];
