@@ -38,12 +38,15 @@ function studio_proposal_target(string $kind,string $network):void {
  if(!in_array($network,studio_proposal_networks($kind),true))throw new InvalidArgumentException('El formato no es compatible con '.studio_network($network)['name'].'. Elige otro formato o destino.');
 }
 /** Conservative current Studio limits, not the maximum of every account tier. */
-function studio_network_caption_limit(string $network):int {studio_network($network);return 2200;}
+function studio_network_caption_limit(string $network):int {studio_network($network);return $network==='linkedin'?3000:2200;}
+/** An editable suggestion only; never silently truncate a text submitted for publication. */
+function studio_network_caption_suggestion(string $network,string $text):string { $limit=studio_network_caption_limit($network);if(mb_strlen($text)<=$limit)return $text;$short=mb_substr($text,0,$limit-1);$word=preg_replace('/\s+\S*$/u','',$short);if(is_string($word)&&mb_strlen($word)>$limit*.8)$short=$word;return rtrim($short).'…'; }
 function studio_proposal_route(string $network,string $kind):string {
  studio_proposal_target($kind,$network);
  return match(true){
   $network==='tiktok'&&$kind!=='reel'=>'Preparación de fotos · publicación asistida',
-  $network==='linkedin'&&in_array($kind,['carousel','reel'],true)=>'Preparación · publicación asistida si no hay ruta disponible',
+  $network==='linkedin'&&$kind==='reel'=>'Vídeo · publicación asistida',
+  $network==='linkedin'&&$kind==='carousel'=>'Varias imágenes · no equivale a un documento PDF',
   $network==='facebook'&&$kind==='story'=>'Story · publicación asistida',
   default=>'Revisión y publicación según cuenta, formato y permisos'};
 }
