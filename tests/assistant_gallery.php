@@ -34,5 +34,12 @@ foreach($initial as $e){
  $svg=starter_svg((string)$e['id']);
  if(!str_starts_with($svg,'<svg ')||str_contains($svg,'<script'))throw new RuntimeException('Invalid starter artwork');
 }
-if(count(assistant_gallery_ideas([['id'=>31,'platform'=>'instagram']+$base,['id'=>32,'platform'=>'facebook']+$base]))!==2)throw new RuntimeException('Ideas for different networks collapsed');
+if(count(assistant_gallery_ideas([['id'=>31,'platform'=>'instagram']+$base,['id'=>32,'platform'=>'facebook']+$base]))!==1)throw new RuntimeException('Identical multichannel editorial ideas must share a card');
 echo "Brand-independent starter catalogue OK\n";
+require_once __DIR__.'/../src/NetworkProfiles.php';
+foreach(['post','carousel','reel'] as $kind)if(count(studio_proposal_networks($kind))!==4)throw new RuntimeException('Missing reusable destination');
+if(studio_proposal_networks('story')!==['instagram','facebook'])throw new RuntimeException('Stories must not be offered as ephemeral posts on other networks');
+if(studio_proposal_kind('story','tiktok','image/png')!=='post'||studio_proposal_kind('story','tiktok','video/mp4')!=='reel')throw new RuntimeException('TikTok vertical media is not a story');
+if(studio_network_format('tiktok',studio_proposal_format('carousel','tiktok'))!=='vertical_carousel')throw new RuntimeException('TikTok carousel must be recomposed vertically');
+try{studio_proposal_target('story','linkedin');throw new LogicException('Invalid target accepted');}catch(InvalidArgumentException){}
+echo "Multichannel editorial capabilities OK\n";
