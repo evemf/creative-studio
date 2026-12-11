@@ -5,8 +5,8 @@ function campaign_items(array $r): array {
 }
 function campaign_status(string $s):string{return ['queued'=>'En cola','review'=>'Para revisión','failed'=>'Incidencia','cancelled'=>'Cancelada','published'=>'Publicada','authorization'=>'Pendiente de autorización de coste','manual'=>'Proyecto manual'][$s]??$s;}
 
-function campaign_edit_items(PDO $db,int $tenant,int $job,array $results):array {
- $items=campaign_items($results);$q=$db->prepare('SELECT piece,document FROM campaign_art_edits WHERE tenant_id=? AND job_id=?');$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];$d=json_decode($row['document'],true);if(isset($items[$i])&&is_array($d))$items[$i]=array_replace($items[$i],$d);} $q=$db->prepare("SELECT l.piece,i.status,i.result_resource_id FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources b ON b.id=i.result_resource_id AND b.tenant_id=j.tenant_id AND b.brand_id=j.brand_id WHERE l.tenant_id=? AND l.job_id=? AND (i.result_resource_id IS NULL OR b.id IS NOT NULL)");$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];if(!isset($items[$i])||array_key_exists('image_id',$items[$i]))continue;$items[$i]['image_status']=$row['status'];if($row['status']==='completed'&&$row['result_resource_id'])$items[$i]['image_id']=(int)$row['result_resource_id'];}
+function campaign_edit_items(PDO $db,int $tenant,int $job,array $results,bool $suggestLocal=true):array {
+ $items=campaign_items($results);$q=$db->prepare('SELECT piece,document FROM campaign_art_edits WHERE tenant_id=? AND job_id=?');$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];$d=json_decode($row['document'],true);if(isset($items[$i])&&is_array($d))$items[$i]=array_replace($items[$i],$d);} $q=$db->prepare("SELECT l.piece,i.status,i.result_resource_id,i.operation FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id JOIN jobs j ON j.id=l.job_id AND j.tenant_id=l.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources b ON b.id=i.result_resource_id AND b.tenant_id=j.tenant_id AND b.brand_id=j.brand_id WHERE l.tenant_id=? AND l.job_id=? AND (i.result_resource_id IS NULL OR b.id IS NOT NULL)");$q->execute([$tenant,$job]);foreach($q as $row){$i=(int)$row['piece'];if(!isset($items[$i])||array_key_exists('image_id',$items[$i]))continue;$items[$i]['image_status']=$row['status'];if($row['status']==='completed'&&$row['result_resource_id']){$items[$i]['image_id']=(int)$row['result_resource_id'];$items[$i]['image_source']=$row['operation']==='reference'?'brand_reference_generation':'ai_generation';}}
 // Explicit media requests belong to a piece. The worker's completed resource is
 // resolved here, so all campaign views consume the same current image.
  $mediaIds=[];foreach($items as $p)if(!empty($p['media_job_id']))$mediaIds[]=(int)$p['media_job_id'];
@@ -16,6 +16,8 @@ function campaign_edit_items(PDO $db,int $tenant,int $job,array $results):array 
   $s->execute([$job,$tenant,...$mediaIds]);$resolved=[];foreach($s as $row)$resolved[(int)$row['id']]=$row;
   foreach($items as &$p){if(empty($p['media_job_id']))continue;$row=$resolved[(int)$p['media_job_id']]??null;$p['image_id']=0;$p['image_source']='manual_generation';$p['image_status']=$row['status']??'failed';if($p['image_status']==='completed'){if(!empty($row['resource_id']))$p['image_id']=(int)$row['resource_id'];else $p['image_status']='failed';}}unset($p);
  }
+ // The worker must see persisted decisions, not transient UI suggestions.
+ if(!$suggestLocal)return $items;
  // Read-only, tenant-scoped suggestions. External searches are worker-only.
  require_once __DIR__.'/CreativeSources.php';
  $q=$db->prepare('SELECT brand_id FROM jobs WHERE id=? AND tenant_id=?');$q->execute([$job,$tenant]);$brand=(int)$q->fetchColumn();
