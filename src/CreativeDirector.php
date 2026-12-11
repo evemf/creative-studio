@@ -21,7 +21,7 @@ const CD_PIECES = [
     'post' => 'Publicación', 'promo' => 'Promoción', 'infographic' => 'Infografía', 'educational' => 'Contenido formativo',
     'announcement' => 'Anuncio o novedad', 'quote' => 'Cita o testimonio', 'product' => 'Producto',
 ];
-const CD_FORMATS = ['story' => 'Story 9:16', 'square' => 'Post 1:1', 'portrait' => 'Post 4:5', 'carousel' => 'Carrusel 4:5'];
+const CD_FORMATS = ['story' => 'Story 9:16', 'square' => 'Post 1:1', 'portrait' => 'Post 4:5', 'carousel' => 'Carrusel 4:5', 'vertical_carousel'=>'Secuencia vertical 9:16'];
 
 // ---------------------------------------------------------------- colour science
 
@@ -112,7 +112,7 @@ function cd_brief(array $in): array {
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
     if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
-    if ($format === 'carousel' && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
+    if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
     if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
     $b['photos'] = $refs;
@@ -134,7 +134,7 @@ function cd_parse_stats(array $points): ?array {
 
 function cd_frame(string $format): array {
     return match ($format) {
-        'story' => ['format' => 'story', 'W' => 1080, 'H' => 1920, 'm' => 90, 'top' => 250, 'bottom' => 1580],
+        'story','vertical_carousel' => ['format' => 'story', 'W' => 1080, 'H' => 1920, 'm' => 90, 'top' => 250, 'bottom' => 1580],
         'square' => ['format' => 'square', 'W' => 1080, 'H' => 1080, 'm' => 80, 'top' => 80, 'bottom' => 1000],
         default => ['format' => 'portrait', 'W' => 1080, 'H' => 1350, 'm' => 80, 'top' => 90, 'bottom' => 1260],
     };
@@ -336,11 +336,11 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($aff === 0) continue;
         if ($k['needs'] === 'image' && !$imageOk) continue;
         if ($k['needs'] === 'photos' && (count($brief['photos']) < 2 || in_array($brief['image_mode'], ['none', 'generate'], true))) continue;
-        if ($id === 'chalkboard' && $brief['format'] !== 'carousel') continue;
+        if ($id === 'chalkboard' && !in_array($brief['format'],['carousel','vertical_carousel'],true)) continue;
         if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
         if ($k['needs'] === 'stats' && !$brief['stats']) continue;
         if ($k['needs'] === 'points' && count($brief['points']) < 2) continue;
-        if ($brief['format'] === 'carousel' && in_array($id, ['offer_burst', 'product_stage', 'type_poster'], true) && count($brief['points']) > 0) $aff -= 1;
+        if (in_array($brief['format'],['carousel','vertical_carousel'],true) && in_array($id, ['offer_burst', 'product_stage', 'type_poster'], true) && count($brief['points']) > 0) $aff -= 1;
         if ($brief['image_mode'] === 'generate' && in_array($k['family'], ['photo', 'illustration'], true) && $k['needs'] !== '') $aff += 1;
         if (in_array($brief['image_mode'], ['brand', 'auto'], true) && $hasPhoto && $k['family'] === 'photo') $aff += 1;
         $jitter = (crc32($id.'|'.$variation.'|'.$brief['headline']) % 100) / 100 * ($variation > 0 ? 2.4 : 0.6);
@@ -373,7 +373,7 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
 /** Copy for one page of a carousel: cover uses the headline, slides use one point each, the last one closes. */
 function cd_pages_copy(array $brief): array {
     $base = ['kicker' => $brief['kicker'], 'headline' => $brief['headline'], 'body' => $brief['body'], 'cta' => $brief['cta'], 'offer' => $brief['offer']];
-    if ($brief['format'] !== 'carousel') return [$base + ['role' => 'single']];
+    if (!in_array($brief['format'],['carousel','vertical_carousel'],true)) return [$base + ['role' => 'single']];
     $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
