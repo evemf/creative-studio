@@ -21,10 +21,11 @@ function creative_pack_copy(array $b):string {
  return mb_substr(implode("\n\n",array_filter([$b['headline'],$b['body'],implode("\n",array_map(fn($p)=>'• '.$p,$b['points'])),$b['cta']])),0,2200);
 }
 /** Semantic adaptation, not a crop of a flattened graphic. Exactly 30 seconds initially. */
-function creative_pack_reel(array $b,array $kit):array {
+function creative_pack_reel(array $b,array $kit,int $seconds=30):array {
  $style=$b['pack_style'];$white=$style==='whiteboard';$airport=$style==='airport_board';$roles=cd_brand_roles($kit);
  $texts=array_values(array_filter([$b['headline'],...$b['points'],$b['cta']?:$b['body']],fn($s)=>trim($s)!==''));
- $n=count($texts);$half=60;$base=intdiv($half,$n);$extra=$half%$n;$scenes=[];
+ if($seconds===10){if(!$airport||count($b['points'])!==2)throw new InvalidArgumentException('El reel de 10 segundos necesita exactamente dos líneas de texto (una por pantalla).');foreach($b['points'] as $pt)if(mb_strlen($pt)>90)throw new InvalidArgumentException('Cada pantalla de 5 segundos admite hasta 90 caracteres.');$texts=$b['points'];}elseif($seconds!==30)throw new InvalidArgumentException('Duración no disponible');
+ $n=count($texts);$half=$seconds*2;$base=intdiv($half,$n);$extra=$half%$n;$scenes=[];
  foreach($texts as $i=>$text){
   $bg=$airport?'#123d30':($white?'#ffffff':($i%2?$roles['accent']:$roles['dark']));
   $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
@@ -44,6 +45,18 @@ function creative_pack_auto_plan(array $b,string $language,bool $personal):array
  $item=['kind'=>'whiteboard_video','platform'=>$b['platform'],'subject'=>$b['headline'],'title'=>$b['headline'],'steps'=>$steps,'style'=>'white','format'=>'story','width'=>1080,'height'=>1920,'seconds'=>30,'narration_language'=>$language,'social_caption'=>creative_pack_copy($b),'pack_style'=>'whiteboard'];
  if($personal)$item['voice']='ca-personal';
  return ['request'=>$b['headline'],'language'=>$language,'subject'=>$b['headline'],'items'=>[$item],'notes'=>[],'unsupported'=>[]];
+}
+/** Built-in, original background; rasterised only when a user asks to store it as a brand asset. */
+function creative_pack_board_background():array {
+ $W=1080;$H=1920;
+ return studio_document(['format'=>'story','pages'=>[['background'=>'#123d30','layers'=>[
+   cd_rect('Marco metálico',18,18,$W-36,$H-36,'#a8b3b0',['radius'=>14]),
+   cd_rect('Superficie verde',36,36,$W-72,$H-72,'#123d30',['radius'=>6]),
+   cd_rect('Bandeja',56,$H-56,$W-112,17,'#b8c2bd',['radius'=>4]),
+   cd_rect('Borrador · base',100,$H-91,148,34,'#c69b61',['radius'=>4]),
+   cd_rect('Borrador · fieltro',108,$H-103,132,27,'#343c39',['radius'=>5]),
+   cd_rect('Tiza blanca',$W-230,$H-76,105,19,'#f8f6e8',['radius'=>5])
+ ]]]]);
 }
 function creative_pack_sample(string $style):array {
  $e=creative_pack_examples()[$style]??throw new InvalidArgumentException('Colección no válida');

@@ -24,6 +24,10 @@ foreach(creative_pack_examples() as $style=>$example){
   $assert($quality['errors']===0,'Graphic review: '.$style.'/'.$network.' '.json_encode($quality['issues']));
  }
 }
+$shortInput=creative_pack_examples()['airport_board'];$shortInput['points']=['Primera pantalla','Segunda pantalla'];
+$short=creative_pack_reel(creative_pack_brief($shortInput,'airport_board','instagram','story'),$kit,10);
+$assert(array_column($short['scenes'],'duration')===[5,5]&&array_column($short['scenes'],'text')===$shortInput['points'],'Two exact five-second scenes');
+$background=creative_pack_board_background();$assert($background['format']==='story'&&!in_array('text',array_column($background['pages'][0]['layers'],'type'),true),'Reusable blank board');
 $airport=creative_pack_brief(creative_pack_examples()['airport_board'],'airport_board','instagram','story');
 $airportDoc=cd_proposals($airport,['kit'=>$kit,'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0])[0]['document'];
 $assert(in_array('Botón CTA',array_column($airportDoc['pages'][0]['layers'],'name'),true),'Airport CTA is a native layer');
