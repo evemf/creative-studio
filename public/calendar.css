@@ -1,5 +1,5 @@
 /* Calendar only: corporate chrome, semantic editorial states. */
-.planner.calendar-workspace{--cal-ink:#26221e;--cal-muted:#655d52;--cal-line:#e4ded3;--cal-accent:#79571f;max-width:none;color:var(--cal-ink)}
+.planner.calendar-workspace{--cal-ink:#26221e;--cal-muted:#655d52;--cal-line:#e4ded3;--cal-grid-line:#918778;--cal-grid-frame:#807361;--cal-accent:#79571f;max-width:none;color:var(--cal-ink)}
 .planner [data-state=idea]{--state-ink:#654581;--state-bg:#f3edf9;--state-line:#8b66aa}
 .planner [data-state=draft]{--state-ink:#844416;--state-bg:#fff0df;--state-line:#b5682e}
 .planner [data-state=scheduled]{--state-ink:#164d7b;--state-bg:#e9f2fc;--state-line:#477cad}
@@ -36,15 +36,15 @@ body.app-layout main.planner .calendar-heading p{font-size:11px;color:var(--cal-
 .planner .cal-tools form select,.planner .cal-tools form input{margin:0;min-height:32px;width:100%;font-size:12px}
 .planner .cal-tools form button{min-height:32px;padding:5px 12px;font-size:12px}
 .planner .cal-help p{margin:3px 0;font-size:11px;color:var(--cal-muted)}
-.planner .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--cal-line);border:1px solid var(--cal-line);border-radius:10px;overflow:hidden;margin:0;box-sizing:border-box}
+.planner .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--cal-grid-line);border:1px solid var(--cal-grid-frame);border-radius:8px;overflow:hidden;margin:0;box-sizing:border-box}
 .planner .calendar.month.is-compact{grid-template-rows:28px repeat(var(--weeks,5),minmax(58px,1fr));height:var(--cal-height,auto);min-height:calc(29px + var(--weeks,5)*59px)}
 .weeks-4{--weeks:4}.weeks-5{--weeks:5}.weeks-6{--weeks:6}
-.planner .calendar>.weekday{display:grid;place-items:center;min-width:0;padding:5px 2px;background:#f8f6f1;color:var(--cal-muted);font-size:11px;font-weight:650;line-height:1.2}
+.planner .calendar>.weekday{display:grid;place-items:center;min-width:0;padding:5px 2px;background:#eee8dd;color:#40382c;font-size:12px;font-weight:700;line-height:1.2}
 .planner .weekday abbr{display:none;text-decoration:none}
-.planner .calendar>.empty{background:#eeebe5;min-width:0}
+.planner .calendar>.empty{background:#e8e3da;min-width:0}
 .planner .calendar>.day{display:flex;flex-direction:column;min-width:0;min-height:100px;padding:6px;background:#fff;box-sizing:border-box}
-.planner .calendar>.day.weekend{background:#fcfaf6}
-.planner .calendar>.day.today{background:#fffaf0;box-shadow:inset 0 0 0 1px #b58a36}
+.planner .calendar>.day.weekend{background:#f5f0e7}
+.planner .calendar>.day.today{background:#fffaf0;box-shadow:inset 0 0 0 2px #a37a2f}
 .planner .calendar.month.is-compact>.day{min-height:0;padding:3px 5px;overflow:hidden}
 .day-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 3px;flex:none}
 .planner .day-number,.planner .day-add{display:inline-grid;place-items:center;min-width:25px;height:25px;border-radius:50%;text-decoration:none;font-weight:650;color:var(--cal-ink);font-size:12px}
