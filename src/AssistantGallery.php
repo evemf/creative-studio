@@ -16,7 +16,7 @@ function assistant_gallery_ideas(array $entries,string $format='all',int $limit=
             $headline=trim($headline);
             $body=trim(mb_strtolower((string)($entry['editorial_body']??''),'UTF-8'));
             $body=trim(preg_replace('/\s+/u',' ',$body)??$body);
-            $key='design:'.$entry['brand_id'].':'.($entry['platform']??'instagram').':'.$entry['kind'].':'.($headline!==''?$headline:'brief-'.$entry['brief_id']).':'.hash('sha256',$body);
+            $key='design:'.$entry['brand_id'].':'.$entry['kind'].':'.($headline!==''?$headline:'brief-'.$entry['brief_id']).':'.hash('sha256',$body);
         }else $key=$entry['source'].':'.$entry['id'];
         $groups[$key][]=$entry;
     }
