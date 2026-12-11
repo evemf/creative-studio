@@ -48,8 +48,8 @@ function drawWave(bar,url,offset,length,loop=false){
 }
 let assetSearch='',assetType='all',assetOrigin='all';
 let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
-let exportSnapshot=null;
-const visualSnapshot=()=>JSON.stringify({...doc,caption:undefined,platform:undefined});
+let exportSnapshot=null, preparing=false;
+const visualSnapshot=()=>JSON.stringify([{...doc,caption:undefined,platform:undefined},audioRevision]);
 let playing = false, t = 0, playStart = 0, raf = 0, exporting = false, lastExport = null;
 const media = new Map();
 const audio = { narration: new Audio(), music: new Audio() };
@@ -58,7 +58,7 @@ audio.narration.preload = audio.music.preload = 'auto';
 
 // ---------- helpers
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); kids.forEach(k => e.append(k)); return e; };
-const status = m => { $('#status').textContent = m; };
+const status = m => { $('#status').textContent = m; const p=$('#publish-status');if(p)p.textContent=m; };
 const total = () => doc.scenes.reduce((n, s) => n + s.duration, 0);
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const fontStack = k => (FONTS[k] || FONTS.modern).stack;
@@ -497,22 +497,22 @@ async function save() {
 }
 
 // ---------- export (real time, audio mixed with WebAudio)
-async function exportVideo() {
+async function exportVideo(download=true) {
   if (exporting) { exporting = false; return; }
   const mime = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder?.isTypeSupported(m));
   if (!mime || !canvas.captureStream) return status('Este navegador no permite exportar vídeo. Usa Chrome, Edge o Safari actualizados.');
   if (total() > 180) return status('El vídeo no puede superar 3 minutos');
-  pause(); exporting = true; const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button:not(#render)')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true); $('#render').textContent = 'Cancelar exportación';
+  pause(); exporting = true; lastExport=null;exportSnapshot=null; const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button:not(#render)')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true); $('#render').textContent = 'Cancelar exportación';
   const [w, h] = ASPECT[doc.aspect], W = w * 1.5, H = h * 1.5; // 1080 px wide
   const out = el('canvas', { width: W, height: H }), oc = out.getContext('2d');
-  let ac, rec;
+  let ac, rec, stream;
   try {
     status('Cargando recursos…');
     const required=[...new Set(doc.scenes.flatMap(s=>[s.asset,...(s.overlays||[]).map(l=>l.asset),...(doc.logo&&s.logoPlacement!=='hidden'?[s.logoResource||KIT.logo]:[]) ]).filter(Boolean))];
     await Promise.all(required.map(id => new Promise(ok => { const m = mediaFor(id); if (!m || ready(m)) return ok(); m.addEventListener(m.tagName === 'VIDEO' ? 'loadeddata' : 'load', ok, { once: true }); m.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); })));
     if(required.some(id=>!ready(mediaFor(id))))throw new Error("Hay recursos que no se han podido cargar. Revisa las escenas.");
     if(!exporting)return status("Exportación cancelada");
-    const stream = out.captureStream(30);
+    stream = out.captureStream(30);
     const tracks = [];
     for (const kind of ['narration', 'music']) {
       const url = audioUrl(kind); if (!url) continue;
@@ -538,9 +538,9 @@ async function exportVideo() {
       sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value=effect?.rate||1; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
       dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     }
-    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000) });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-    const done = new Promise(ok => rec.onstop = ok);
+    let recorderError=null;const done = new Promise(ok => {rec.onstop=ok;rec.onerror=e=>{recorderError=e.error||new Error('Error del grabador');exporting=false;ok();};});
     renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
     const start = performance.now(), len = total();
     while (exporting) {
@@ -552,34 +552,57 @@ async function exportVideo() {
     }
     const cancelled = !exporting;
     sources.forEach(({src}) => { try { src.stop(); } catch {} });
-    rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());
+    if(rec.state!=='inactive')rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());if(recorderError)throw recorderError;
     syncVideos(t, false);
     if (cancelled) return status('Exportación cancelada');
     exportSnapshot=visualSnapshot();
     lastExport = new Blob(chunks, { type: mime.split(';')[0] });
-    const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    if(!lastExport.size||lastExport.size>50*1024*1024){lastExport=null;throw new Error('El vídeo está vacío o supera 50 MB. Reduce la duración.');}
+    if(download){const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);}
     $('#draft-export').disabled = !D.canEdit;
-    status(`Vídeo exportado (${(lastExport.size / 1048576).toFixed(1)} MB). Puedes preparar el borrador para la red elegida en «Proyecto».`);
+    status(`Vídeo preparado (${(lastExport.size / 1048576).toFixed(1)} MB).`);return true;
   } catch (e) { status('No se pudo exportar: ' + e.message); }
-  finally { frozen.forEach(e=>e.disabled=false); $('#draft-export').disabled=!D.canEdit||!lastExport; exporting = false; $('#render').textContent = 'Exportar vídeo'; if (ac) ac.close(); draw(); }
+  finally { if(rec&&rec.state!=='inactive')rec.stop();stream?.getTracks().forEach(tr=>tr.stop()); frozen.forEach(e=>e.disabled=false); $('#draft-export').disabled=!D.canEdit||preparing;$('#go-publish').disabled=!D.canEdit||preparing; exporting = false; $('#render').textContent = 'Exportar vídeo'; if (ac) ac.close(); draw(); }
 }
 async function draftExport() {
-  if (!lastExport) return;
-  if(exportSnapshot!==visualSnapshot())return status("El proyecto ha cambiado. Exporta de nuevo antes de adjuntar.");
+  if (!lastExport) throw new Error('No hay vídeo renderizado.');
+  if(exportSnapshot!==visualSnapshot())throw new Error('El proyecto ha cambiado. Vuelve a preparar la publicación.');
   const caption = $('#export-caption').value.trim();
-  if(saving)return status('Espera a que termine el guardado del proyecto.');
+  if(saving)throw new Error('El proyecto se está guardando. Vuelve a intentarlo.');
   if(dirty||rev===0)await save();
-  if(dirty||rev===0)return status('Guarda el proyecto antes de crear el borrador.');
-  if(exportSnapshot!==visualSnapshot())return status('El vídeo ha cambiado. Exporta de nuevo.');
-  if (!caption) return status('Escribe el texto de la publicación');
-  if (!D.conversion && !lastExport.type.includes('mp4')) return status('La conversión en el servidor está desactivada (allow_media_conversion). Descarga el vídeo y súbelo a la publicación.');
+  if(dirty||rev===0)throw new Error('No se pudo guardar el proyecto antes de preparar el borrador.');
+  if(exportSnapshot!==visualSnapshot())throw new Error('El vídeo ha cambiado. Vuelve a prepararlo.');
+  if (!caption) throw new Error('Escribe el texto de la publicación');
+  if (!D.conversion && !lastExport.type.includes('mp4')) throw new Error('Este navegador ha generado WebM. Activa allow_media_conversion y comprueba FFmpeg para convertirlo a MP4.');
   const b = $('#draft-export'); b.disabled = true; status('Preparando MP4 en el servidor…');
   try {
     const f = new FormData(); f.set('csrf', D.csrf); f.set('job', D.job); f.set('caption', caption); f.set('platform',doc.platform||'instagram'); f.set('revision',rev); f.set('video', lastExport, lastExport.type.includes('mp4') ? 'reel.mp4' : 'reel.webm');
-    const r = await fetch('reel-export.php', { method: 'POST', body: f }); const j = await r.json();
-    if (!r.ok) throw new Error(j.error); status(`Vídeo guardado en la publicación #${j.publication}.`); $('#draft-link').href = `publish-review.php?id=${j.publication}`; $('#draft-link').hidden = false;
-  } catch (e) { status(e.message); b.disabled = false; }
+    const r = await fetch('reel-export.php', { method: 'POST', body: f }); const j = await r.json().catch(()=>({error:r.status===413?'El servidor rechaza el tamaño del vídeo. Revisa post_max_size y upload_max_filesize.':'Respuesta no válida del servidor ('+r.status+').'}));
+    if (!r.ok) throw new Error(j.error); status(`Vídeo guardado en la publicación #${j.publication}.`); $('#draft-link').href = `publish-review.php?id=${j.publication}`; $('#draft-link').hidden = false;return j.publication;
+  } catch (e) { b.disabled = false; throw e; }
+}
+
+async function preparePublication(){
+ if(!D.canEdit||preparing||exporting)return;
+ document.querySelector('[data-tab=project]').click();
+ const caption=$('#export-caption').value.trim(),platform=$('#export-platform').value;
+ if(!caption){status('Escribe el texto de la publicación para continuar.');$('#export-caption').focus();return;}
+ if([...caption].length>(platform==='linkedin'?3000:2200)){status('El texto supera el límite de esta red.');$('#export-caption').focus();return;}
+ preparing=true;const controls=[$('#go-publish'),$('#draft-export')];controls.forEach(b=>b.disabled=true);
+ try{
+  if(doc.caption!==caption||doc.platform!==platform){commit();doc.caption=caption;doc.platform=platform;}
+  // An autosave already in flight must settle before saving the selected destination.
+  for(let i=0;saving&&i<200;i++)await new Promise(r=>setTimeout(r,50));
+  if(saving)throw new Error('El guardado sigue ocupado. Vuelve a intentarlo.');
+  if(dirty||rev===0)await save();
+  if(dirty||rev===0)throw new Error('No se ha podido guardar el proyecto.');
+  if(!lastExport||exportSnapshot!==visualSnapshot()){const ok=await exportVideo(false);if(!ok)return;}
+  // Freeze editing while uploading and validating the saved revision.
+  const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true);
+  try{const id=await draftExport();if(id)location.assign('publish-review.php?id='+encodeURIComponent(id));}finally{frozen.forEach(e=>e.disabled=false);}
+ }catch(e){status(e.message||'No se pudo preparar la publicación.');}
+ finally{preparing=false;controls.forEach(b=>b.disabled=!D.canEdit);}
 }
 
 // ---------- private Catalan narration
@@ -662,9 +685,9 @@ $('#template').onchange = e => { applyTemplate(e.target.value); e.target.value =
 $('#undo').onclick = () => { if (!undo.length) return; redo.push(JSON.stringify(doc)); doc = JSON.parse(undo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
 $('#redo').onclick = () => { if (!redo.length) return; undo.push(JSON.stringify(doc)); doc = JSON.parse(redo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
 $('#save').onclick = save;
-$('#render').onclick = exportVideo;
-$('#go-publish').onclick=()=>{document.querySelector('[data-tab=project]').click();$('#export-platform').focus();if(!lastExport)status('Exporta el vídeo revisado y después guárdalo como borrador.');};
-$('#draft-export').onclick = draftExport;
+$('#render').onclick = ()=>exportVideo(true);
+$('#go-publish').onclick=preparePublication;
+$('#draft-export').onclick=preparePublication;
 $('#title').onchange = () => { dirty = true; scheduleSave(); };
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
@@ -683,7 +706,7 @@ let lastRec = null;
 setInterval(() => { if (window.studioNarration && window.studioNarration !== lastRec) { lastRec = window.studioNarration; $('#save-recording').hidden = false; } }, 500);
 $('#save-recording').onclick = async () => { const blob = lastRec; if (!blob) return; await uploadAudio('narration', new File([blob], 'grabacion.' + (blob.type.includes('mp4') ? 'm4a' : 'webm'), { type: blob.type })); $('#save-recording').hidden = true; };
 function syncProject() {
-  $('#export-platform').value=doc.platform||'instagram';$('#export-caption').value=doc.caption??D.caption??'';$('#network-note').textContent=({instagram:'Reel: se recomienda 9:16.',facebook:'Reel: se recomienda 9:16.',tiktok:'Vídeo vertical; el envío requiere consentimiento en TikTok.',linkedin:'Vídeo: publicación asistida en Studio.'})[doc.platform||'instagram'];
+  $('#export-platform').value=doc.platform||'instagram';$('#export-caption').maxLength=doc.platform==='linkedin'?3000:2200;$('#export-caption').value=doc.caption??D.caption??'';$('#network-note').textContent=({instagram:'Reel: se recomienda 9:16.',facebook:'Reel: se recomienda 9:16.',tiktok:'Vídeo vertical; el envío requiere consentimiento en TikTok.',linkedin:'Vídeo: publicación asistida en Studio.'})[doc.platform||'instagram'];
   $('#aspect').value = doc.aspect; $('#subtitles').checked = doc.subtitles; $('#logo').checked = doc.logo; $('#logo').disabled = !KIT.logo || !D.canEdit;
 }
 $('#aspect').onchange = e => { commit(); doc.aspect = e.target.value; refresh(); };
