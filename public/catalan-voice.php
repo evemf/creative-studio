@@ -92,7 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'allowed') {
             $ids = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['tenants'] ?? [])), fn($v) => $v > 0)));
             voice_owner_set($db, 'allowed_tenants', implode(',', $ids));
-            audit($db, $actor, $tenant, 'voice.ca_allowed_tenants', null, ['tenants' => $ids]);
+            voice_owner_set($db,'allow_all_clients',($_POST['all_clients']??'')==='1'?'1':'0');
+            audit($db, $actor, $tenant, 'voice.ca_allowed_tenants', null, ['tenants' => $ids,'all_clients'=>($_POST['all_clients']??'')==='1']);
             $back('Espais autoritzats actualitzats.'); exit;
         }
         throw new InvalidArgumentException('Acció no vàlida.');
@@ -234,7 +235,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <h2>6. Qui pot fer servir la meva veu</h2>
 <p class="ca-hint">Els espais autoritzats poden generar locucions amb la versió activa. No poden descarregar les teves preses ni els models, ni gestionar, entrenar o revocar la veu. Pots retirar l’autorització en qualsevol moment; les generacions en curs s’aturen.</p>
 <form method="post"><?=$t()?><input type="hidden" name="action" value="allowed">
-<div class="ca-tenants"><?php foreach ($allTenants as $tn): if ((int)$tn['id'] === $tenant) continue; ?><label class="check"><input type="checkbox" name="tenants[]" value="<?=(int)$tn['id']?>" <?=in_array((int)$tn['id'], $allowedIds, true) ? 'checked' : ''?>> <?=h($tn['name'])?></label><?php endforeach ?></div>
+<label class="check"><input type="checkbox" name="all_clients" value="1" <?=voice_owner_get($db,'allow_all_clients','0')==='1'?'checked':''?>> Autoritzo tots els espais de clients actuals i futurs a generar locucions amb la meva veu activa.</label><p class="ca-hint">Les autoritzacions individuals s’apliquen quan aquesta opció està desactivada. Retirar l’accés impedeix noves síntesis, però no elimina els àudios ja exportats.</p><div class="ca-tenants"><?php foreach ($allTenants as $tn): if ((int)$tn['id'] === $tenant) continue; ?><label class="check"><input type="checkbox" name="tenants[]" value="<?=(int)$tn['id']?>" <?=in_array((int)$tn['id'], $allowedIds, true) ? 'checked' : ''?>> <?=h($tn['name'])?></label><?php endforeach ?></div>
 <button class="secondary">Desa les autoritzacions</button></form>
 </section>
 </div>
