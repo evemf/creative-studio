@@ -17,7 +17,7 @@ function brand_network_statuses(PDO $db,array $cfg,int $tenant,int $brand):array
   $keys=match($n){'instagram','facebook'=>['meta_app_id','meta_app_secret'],'tiktok'=>['tiktok_client_key','tiktok_client_secret'],default=>['linkedin_client_id','linkedin_client_secret']};
   $raw=$tokens[$n]??null;
   if(!$raw&&in_array($n,['instagram','facebook'],true)&&!empty($cfg[$n.'_accounts'][$tenant][$brand]['token'])){$out[$n]=['state'=>'stored','label'=>'Cuenta configurada · sin verificar'];continue;}
-  if(!$raw){$ready=true;foreach($keys as $k)if(empty($cfg[$k]))$ready=false;$out[$n]=['state'=>'pending','label'=>$ready?'Sin conectar':'Integración pendiente de administración'];continue;}
+  if(!$raw){$ready=true;foreach($keys as $k)if(empty($cfg[$k]))$ready=false;if($n==='instagram'&&!empty($cfg['instagram_app_id'])&&!empty($cfg['instagram_app_secret']))$ready=true;$out[$n]=['state'=>'pending','label'=>$ready?'Sin conectar':'Integración pendiente de administración'];continue;}
   try{$v=tt_open($raw,$cfg);$ok=!empty($v[$n==='tiktok'?'access_token':'token'])&&(empty($v['expires_at'])||(int)$v['expires_at']>time());$identity=$v['username']??$v['name']??'';if(!is_string($identity))$identity='';
   $out[$n]=['state'=>$ok?'stored':'pending','label'=>$ok?'Autorización guardada · sin verificar':($n==='tiktok'&&!empty($v['refresh_token'])?'Renovación pendiente':'Reconectar cuenta'),'identity'=>mb_substr($identity,0,200)];}
   catch(Throwable){$out[$n]=['state'=>'pending','label'=>'No se pudo leer la autorización'];}
