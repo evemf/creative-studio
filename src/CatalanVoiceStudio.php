@@ -177,6 +177,7 @@ function catalan_sample_delete_tx(PDO $db, int $tenant, int $brand, int $id, int
     if (preg_match('/^[a-f0-9]{48}$/D', (string)$s['filename'])) $files[] = voice_root().'/'.$s['filename'];
     $db->prepare("UPDATE voice_profiles SET status='revoked',revoked_at=UTC_TIMESTAMP() WHERE tenant_id=? AND brand_id=? AND sample_id=? AND status='active'")->execute([$tenant, $brand, $id]);
     foreach ($deps['models'] as $m) {
+        $files[]=voice_root().'/finetune/v'.(int)$m['id'].'.tar.gz';
         $db->prepare("UPDATE voice_models SET status='retired',retired_at=UTC_TIMESTAMP(),retired_reason=? WHERE id=?")->execute([mb_substr('Depenia de la mostra #'.$id.' ('.$reason.')', 0, 300), $m['id']]);
         if ($m['artifact'] && preg_match('/^[a-z0-9_\/.-]+$/D', (string)$m['artifact'])) $files[] = voice_root().'/models/'.basename((string)$m['artifact']);
     }
@@ -274,6 +275,7 @@ function voice_model_retire(PDO $db, int $tenant, int $brand, int $id, int $acto
     $m = voice_model_get($db, $tenant, $brand, $id);
     $db->prepare("UPDATE voice_models SET status='retired',retired_at=UTC_TIMESTAMP(),retired_reason=? WHERE id=?")->execute([mb_substr($reason, 0, 300), $id]);
     if ((int)voice_owner_get($db, 'active_model', '0') === $id) voice_owner_set($db, 'active_model', '0');
+    if($m['kind']==='finetune')@unlink(voice_root().'/finetune/v'.$id.'.tar.gz');
     if ($m['kind'] === 'finetune' && $m['artifact'] && is_file($f = voice_root().'/models/'.basename((string)$m['artifact']))) @unlink($f);
     audit($db, $actor, $tenant, 'voice.model_retired', 'voice_model:'.$id, ['reason' => $reason]);
 }
