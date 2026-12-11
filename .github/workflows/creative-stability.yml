@@ -63,6 +63,8 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Editable teaching and editorial presets
+        run: php tests/teaching_board.php
       - name: Real talking reel media conversion
         run: php tests/talking_reel.php --media
       - name: Multi-shot campaign reel render
