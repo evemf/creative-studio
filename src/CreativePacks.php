@@ -29,7 +29,8 @@ function creative_pack_reel(array $b,array $kit):array {
   $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
   $scenes[]=['duration'=>($base+($i<$extra?1:0))/2,'asset'=>0,'text'=>$text,'visual'=>'','color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textStyle'=>'title','textPos'=>'middle','font'=>$white?'script':'impact','motion'=>'none','transition'=>'cut','boardStyle'=>$style,'boardAccent'=>cd_ensure_contrast($roles['accent'],$bg,4.5),'textAnimation'=>$white?'write':'pop'];
  }
- return creative_project(['aspect'=>'9:16','platform'=>$b['platform'],'caption'=>creative_pack_copy($b),'logo'=>!empty($kit['logo']),'scenes'=>$scenes],[]);
+ if(!$white&&!empty($b['photos'])){ $scenes[0]['asset']=(int)$b['photos'][0];$scenes[0]['textStyle']='subtitle';$scenes[0]['textSize']=60;$scenes[0]['textColor']='#ffffff';$scenes[0]['textBg']='#000000'; }
+ return creative_project(['aspect'=>'9:16','platform'=>$b['platform'],'caption'=>creative_pack_copy($b),'logo'=>!empty($kit['logo']),'scenes'=>$scenes],array_map('intval',$b['photos']??[]));
 }
 function creative_pack_auto_plan(array $b,string $language,bool $personal):array {
  if($b['pack_style']!=='whiteboard')throw new InvalidArgumentException('La producción narrada automática se reserva a la pizarra.');
