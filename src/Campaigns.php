@@ -16,15 +16,15 @@ function campaign_edit_items(PDO $db,int $tenant,int $job,array $results):array 
   $s->execute([$job,$tenant,...$mediaIds]);$resolved=[];foreach($s as $row)$resolved[(int)$row['id']]=$row;
   foreach($items as &$p){if(empty($p['media_job_id']))continue;$row=$resolved[(int)$p['media_job_id']]??null;$p['image_id']=0;$p['image_source']='manual_generation';$p['image_status']=$row['status']??'failed';if($p['image_status']==='completed'){if(!empty($row['resource_id']))$p['image_id']=(int)$row['resource_id'];else $p['image_status']='failed';}}unset($p);
  }
- // Only suggest matching images from the campaign's own brand. Explicit edits win.
- $q=$db->prepare("SELECT b.id,b.original_name FROM brand_resources b JOIN jobs j ON j.tenant_id=b.tenant_id AND j.brand_id=b.brand_id WHERE j.id=? AND j.tenant_id=? AND b.mime IN ('image/jpeg','image/png','image/webp') ORDER BY b.id DESC LIMIT 300");
- $q->execute([$job,$tenant]);$resources=$q->fetchAll(PDO::FETCH_ASSOC);
- $used=[];foreach($items as $p)if(!empty($p['image_id']))$used[(int)$p['image_id']]=true;
- foreach($items as &$p){
-  if(array_key_exists('image_id',$p)||isset($p['image_status']))continue;
-  $id=campaign_resource_match($p,$resources,$used);
-  if($id!==null){$p['image_id']=$id;$p['image_source']='library_suggestion';$used[$id]=true;}
- }unset($p);
+ // Read-only, tenant-scoped suggestions. External searches are worker-only.
+ require_once __DIR__.'/CreativeSources.php';
+ $q=$db->prepare('SELECT brand_id FROM jobs WHERE id=? AND tenant_id=?');$q->execute([$job,$tenant]);$brand=(int)$q->fetchColumn();
+ if($brand){$sources=creative_sources($db,$tenant,$brand);$used=[];foreach($items as $p){foreach(['image_id','video_id'] as $key)if(!empty($p[$key]))$used[(int)$p[$key]]=true;}
+ foreach($items as &$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id']))continue;
+ $video=in_array(strtolower($p['type']),['reel','reels','tiktok','short','shorts'],true);
+ $picked=creative_local_resource($db,$tenant,$brand,$p,$video?'video':'image',$sources,$used);
+ if($picked){$key=$video?'video_id':'image_id';$p[$key]=$picked['resource'];$p['image_source']=$picked['source'];$used[$picked['resource']]=true;}
+ }unset($p);}
  return $items;
 }
 function campaign_edit_validate(array $p):array {
