@@ -15,6 +15,7 @@ $opt = [];
 foreach (array_slice($argv, 1) as $a) {
     if (str_starts_with($a, '--only=')) $opt['only'] = array_filter(explode(',', substr($a, 7)));
     elseif (str_starts_with($a, '--variant=')) $opt['variant'] = (int)substr($a, 10);
+    elseif ($a === '--recompose') $opt['recompose'] = true;
     elseif ($a === '--force') $opt['force'] = true;
     elseif ($a === '--status') $opt['status'] = true;
     elseif (str_starts_with($a, '--add-music=')) $opt['music'] = (int)substr($a, 12);
@@ -42,6 +43,11 @@ if (!empty($opt['status'])) {
     $u = $db->prepare('SELECT units FROM image_engine_usage WHERE engine=? AND day=?'); $u->execute(['cloudflare', gmdate('Y-m-d')]);
     echo 'Cuota Cloudflare usada hoy: ', (int)$u->fetchColumn(), " neuronas\n";
     exit(0);
+}
+if(!empty($opt['recompose'])){
+    $r=starter_library_recompose($db,$opt);
+    printf("\nRenovadas: %d · omitidas: %d · incidencias: %d. Sin solicitudes de IA ni publicaciones.\n",$r['updated'],$r['skipped'],count($r['errors']));
+    exit($r['errors']?1:0);
 }
 $t0 = microtime(true);
 $r = starter_library_build($db, $config, $opt);
