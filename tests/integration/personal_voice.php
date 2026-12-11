@@ -1,0 +1,120 @@
+<?php
+declare(strict_types=1);
+/**
+ * Personal Catalan voice end to end on a real database with real FFmpeg: reference
+ * version, activation/rollback, long text in chunks with pauses and speed, subtitles,
+ * WAV+MP3 storage in an authorised client brand, no fallback, revocation, owner-only
+ * evaluation, fine-tune readiness/split/package and weight reception. The ZipVoice
+ * service is replaced by a declared local transport that returns real WAV audio.
+ */
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/PersonalVoice.php';
+require_once TEST_ROOT.'/src/VoiceFinetune.php';
+$db = test_db_fresh();
+$config = studio_config() + ['media_signing_key' => str_repeat('ab', 32)];
+$O = test_tenant($db, 'Eve'); $C = test_tenant($db, 'Client'); $X = test_tenant($db, 'Altre');
+$db->prepare("INSERT INTO users(tenant_id,email,password,role,platform_admin) VALUES(?,?,?,?,1)")->execute([$O, 'eve@test', 'x', 'owner']); $owner = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,?)")->execute([$C, 'c@test', 'x', 'editor']); $cu = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,?)")->execute([$X, 'x@test', 'x', 'editor']); $xu = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,?,'')")->execute([$O, 'Veu']); $ob = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,?,'')")->execute([$C, 'Client']); $cb = (int)$db->lastInsertId();
+@mkdir(voice_root(), 0700, true);
+// A stored, analysed take (as the studio would save it).
+$tmp = sys_get_temp_dir().'/pv-'.getmypid(); @mkdir($tmp);
+exec("ffmpeg -v error -y -f lavfi -i \"aevalsrc='if(between(t,0.4,5.6),0.1*sin(2*PI*190*t)*(0.65+0.35*sin(2*PI*4*t)),0)+0.0003*(random(0)-0.5)':s=24000\" -t 6 -ac 1 -ar 24000 $tmp/take.wav");
+$addTake = function (string $text, string $register = 'narracio') use ($db, $O, $ob, $tmp): int {
+    $name = bin2hex(random_bytes(24)); copy("$tmp/take.wav", voice_root().'/'.$name);
+    $m = catalan_audio_metrics(catalan_audio_pcm(voice_root().'/'.$name));
+    $db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,transcript,language,register,duration_ms,sha256,metrics) VALUES(?,?,?,?,?,?,'ca',?,?,?,?)")
+        ->execute([$O, $ob, $name, 'audio/wav', filesize("$tmp/take.wav"), $text, $register, (int)($m['duration'] * 1000), hash_file('sha256', voice_root().'/'.$name), json_encode(['original' => $m, 'normalized' => $m])]);
+    return (int)$db->lastInsertId();
+};
+$take = $addTake(CATALAN_PROMPTS[0]);
+
+// Fake private service: returns real WAV whose length depends on the text; records what it was asked.
+$asked = [];
+$clone = function (string $text, array $m) use (&$asked, $tmp): string {
+    $asked[] = ['text' => $text, 'version' => (int)$m['id'], 'kind' => $m['kind']];
+    $d = max(0.5, mb_strlen($text) / 15);
+    exec('ffmpeg -v error -y -f lavfi -i '.escapeshellarg("sine=f=220:d=$d").' -ac 1 -ar 24000 '.escapeshellarg("$tmp/out.wav"));
+    return (string)file_get_contents("$tmp/out.wav");
+};
+putenv('STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000'); putenv('STUDIO_ZIPVOICE_TOKEN='.str_repeat('t', 40));
+
+check(!personal_voice_status($db, $O, $owner)['ok'], 'no active version: personal voice unavailable');
+expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $O, $owner, 'Hola a tothom.', [], $clone), 'no version means no synthesis (no fallback voice)');
+$v1 = voice_model_create_reference($db, $O, $ob, $take, $owner);
+voice_model_activate($db, $O, $ob, $v1, $owner);
+check(personal_voice_status($db, $O, $owner)['ok'], 'owner can use the active version');
+
+// Long text: two paragraphs, numbers and an acronym, slower speed, MP3 export.
+$text = "Bon dia a tothom. Avui us explico el projecte de la FCSD, que arrenca el 3 de març a les 9:30.\n\nHi participaran 25 persones voluntàries i el pressupost creix un 12%. Gràcies!";
+$r = personal_voice_synthesize($db, $O, $owner, $text, ['speed' => 0.9, 'mp3' => true], $clone);
+check(count($asked) === 2 && str_contains($asked[0]['text'], 'efa ce essa de') && str_contains($asked[0]['text'], 'nou i trenta') && str_contains($asked[1]['text'], 'vint-i-cinc') && str_contains($asked[1]['text'], 'dotze per cent'), 'text normalised before synthesis and split by paragraph');
+check(str_starts_with($r['wav'], 'RIFF') && str_starts_with($r['mp3'], 'ID3') || substr($r['mp3'], 0, 2) === "\xFF\xFB", 'WAV and MP3 produced');
+$raw = array_sum(array_map(fn($a) => max(0.5, mb_strlen($a['text']) / 15), $asked)) + PERSONAL_VOICE_PARAGRAPH;
+check(abs($r['duration'] - $raw / 0.9) < 0.6, 'speed applied with paragraph pause (got '.$r['duration'].' s, expected '.round($raw / 0.9, 2).')');
+check(count($r['segments']) === 2 && $r['segments'][1]['start'] > $r['segments'][0]['end'] && str_contains($r['srt'], '-->'), 'timed segments and SRT subtitles');
+
+// Clients: forbidden until the owner allows them; then they can generate but never get her takes.
+expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $C, $cu, 'Hola des del client.', [], $clone), 'unauthorised client cannot use the voice');
+voice_owner_set($db, 'allowed_tenants', (string)$C);
+$rc = personal_voice_synthesize($db, $C, $cu, 'Hola des del client.', ['mp3' => true], $clone);
+$ids = personal_voice_store($db, $C, $cb, $rc, 'Locució');
+check($db->query('SELECT COUNT(*) FROM brand_resources WHERE tenant_id='.$C)->fetchColumn() == 2 && isset($ids['wav'], $ids['mp3']), 'client output stored as WAV and MP3 in the client brand');
+check(!$db->query("SELECT COUNT(*) FROM brand_resources WHERE tenant_id=$C AND original_name LIKE '%take%'")->fetchColumn(), 'no owner sample copied to the client');
+expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $X, $xu, 'Hola.', [], $clone), 'other tenants still excluded');
+expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $C, $cu, 'Hola.', ['version' => $v1], $clone), 'only the owner can choose a non-active version');
+
+// Revocation in the middle of a long job stops it.
+$n = 0; $revoking = function (string $t, array $m) use (&$n, $clone, $db) { if (++$n === 2) voice_owner_set($db, 'allowed_tenants', ''); return $clone($t, $m); };
+expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $C, $cu, "Primera part.\n\nSegona part.\n\nTercera part.", [], $revoking), 'revocation stops a running job');
+
+// Rollback: a second version, then back to the first.
+$take2 = $addTake('La llum de la tarda entra per la finestra.', 'conversa');
+$v2 = voice_model_create_reference($db, $O, $ob, $take2, $owner);
+voice_model_activate($db, $O, $ob, $v2, $owner);
+$asked = []; personal_voice_synthesize($db, $O, $owner, 'Prova de versió.', [], $clone);
+check($asked[0]['version'] === $v2, 'active version used');
+voice_model_activate($db, $O, $ob, $v1, $owner);
+$asked = []; personal_voice_synthesize($db, $O, $owner, 'Prova de versió.', [], $clone);
+check($asked[0]['version'] === $v1, 'rollback to the previous version');
+$e = voice_model_evaluate($db, $O, $ob, $owner, $v2, VOICE_EVAL_TEXT, $clone, fn(string $wav) => 'Bon dia avui us presento el nou projecte');
+check($e['wer'] !== null && $e['wer'] > 0 && $e['rtf'] !== null && $db->query("SELECT JSON_EXTRACT(metrics,'$.evaluation.wer') FROM voice_models WHERE id=$v2")->fetchColumn() !== null, 'evaluation of a non-active version stores WER and real-time factor');
+voice_model_rate($db, $O, $ob, $v2, ['similarity' => 4, 'pronunciation' => 5, 'naturalness' => 3]);
+check((int)$db->query("SELECT JSON_EXTRACT(metrics,'$.owner_rating.similarity') FROM voice_models WHERE id=$v2")->fetchColumn() === 4, 'owner listening scores stored');
+voice_lexicon_save($db, $O, $ob, 'Eveliax', 'Evèliax', 'name');
+$asked = []; personal_voice_synthesize($db, $O, $owner, 'Benvinguts a Eveliax.', [], $clone);
+check($asked[0]['text'] === 'Benvinguts a Evèliax.', 'pronunciation lexicon applied');
+
+// Fine-tune: not ready with little audio; with enough takes, deterministic split and recipe package.
+check(!voice_finetune_readiness($db, $O, $ob)['ready'], 'two takes are not enough to fine-tune');
+for ($i = 0; $i < 140; $i++) $addTake(CATALAN_PROMPTS[$i % count(CATALAN_PROMPTS)], array_keys(CATALAN_REGISTERS)[$i % 6]);
+$ready = voice_finetune_readiness($db, $O, $ob);
+check($ready['ready'] && $ready['train_minutes'] >= VOICE_FINETUNE_MIN_MINUTES && $ready['dev'] >= 3 && $ready['test'] >= 3, 'corpus ready: train/dev/test split');
+$again = voice_finetune_readiness($db, $O, $ob);
+check(array_column($again['split']['dev'], 'id') === array_column($ready['split']['dev'], 'id'), 'split is deterministic');
+$req = voice_finetune_request($db, $O, $ob, $owner);
+check($db->query("SELECT status FROM voice_models WHERE id={$req['id']}")->fetchColumn() === 'draft' && $req['quote'] === null, 'request stays draft without endpoint or tariff');
+expect(InvalidArgumentException::class, fn() => voice_finetune_launch($db, $config, $O, $ob, $req['id'], $owner, false), 'launch needs consent to transfer the corpus');
+expect(InvalidArgumentException::class, fn() => voice_finetune_launch($db, $config, $O, $ob, $req['id'], $owner, true), 'launch needs a GPU endpoint');
+$pkg = "$tmp/pkg.tar.gz"; $p = voice_finetune_package($ready['split'], $pkg, VOICE_FINETUNE_DEFAULTS);
+exec('tar -tzf '.escapeshellarg($pkg), $list);
+$x = "$tmp/x"; @mkdir($x); exec('tar -C '.escapeshellarg($x).' -xzf '.escapeshellarg($pkg));
+$row = explode("\t", trim(explode("\n", (string)file_get_contents("$x/custom_train.tsv"))[0]));
+check(in_array('./custom_train.tsv', $list, true) && in_array('./custom_dev.tsv', $list, true) && count($row) === 3 && is_file("$x/".$row[2]), 'package in recipe TSV format with audio');
+check(count(json_decode((string)file_get_contents("$x/manifest.json"), true)['files']) === $p['files'], 'manifest lists every file with its hash');
+
+// Weight reception: tokens are scoped, fake weights are refused, a real-looking checkpoint is accepted.
+$db->prepare("UPDATE voice_models SET status='training' WHERE id=?")->execute([$req['id']]);
+$put = voice_finetune_token($config, $req['id'], 'put');
+expect(InvalidArgumentException::class, fn() => voice_finetune_token_check($config, voice_finetune_token($config, $req['id'], 'get'), 'put'), 'download token cannot upload');
+file_put_contents("$tmp/bad.pt", 'not weights');
+expect(InvalidArgumentException::class, fn() => voice_finetune_receive($db, $config, $put, "$tmp/bad.pt", hash_file('sha256', "$tmp/bad.pt")), 'fake weights refused');
+$fh = fopen("$tmp/w.pt", 'wb'); fwrite($fh, "PK\x03\x04"); for ($i = 0; $i < 60; $i++) fwrite($fh, random_bytes(1 << 20)); fclose($fh);
+$got = voice_finetune_receive($db, $config, $put, "$tmp/w.pt", hash_file('sha256', "$tmp/w.pt"));
+check($db->query("SELECT status FROM voice_models WHERE id={$req['id']}")->fetchColumn() === 'ready' && is_file(voice_root().'/models/'.$got['artifact']), 'real-looking checkpoint stored; version ready');
+$asked = []; voice_model_activate($db, $O, $ob, $req['id'], $owner); personal_voice_synthesize($db, $O, $owner, 'Amb els pesos ajustats.', [], $clone);
+check($asked[0]['kind'] === 'finetune', 'fine-tuned version used once active');
+exec('rm -rf '.escapeshellarg($tmp));
+echo 'Personal voice integration OK ('.test_checks()." checks; ZipVoice simulated with a declared local transport, FFmpeg real)\n";

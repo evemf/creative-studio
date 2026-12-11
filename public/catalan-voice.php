@@ -5,6 +5,8 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/CatalanVoiceAccess.php';
 require_once __DIR__.'/../src/CatalanVoiceStudio.php';
+require_once __DIR__.'/../src/PersonalVoice.php';
+require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/SpeechService.php';
 session_boot();
@@ -73,12 +75,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db->query("SELECT RELEASE_LOCK('studio_zipvoice')");
             }
         }
+        if ($action === 'make_reference') { $id = voice_model_create_reference($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, (string)($_POST['label'] ?? '')); $back('Versió #'.$id.' creada (referència, sense reentrenament).'); exit; }
+        if ($action === 'activate') { voice_model_activate($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor); $back('Versió #'.(int)$_POST['id'].' activa per a tota la plataforma.'); exit; }
+        if ($action === 'retire') { voice_model_retire($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, 'Retirada per la titular'); $back('Versió retirada.'); exit; }
+        if ($action === 'rate') { voice_model_rate($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $_POST); $back('Valoració desada.'); exit; }
+        if ($action === 'evaluate') {
+            if (!$configured) throw new InvalidArgumentException('El servei privat ZipVoice-CA no està desplegat: no es pot avaluar.');
+            session_write_close();
+            $e = voice_model_evaluate($db, $tenant, $brand, $actor, (int)($_POST['id'] ?? 0), trim((string)($_POST['text'] ?? '')) ?: VOICE_EVAL_TEXT);
+            $back('Avaluació feta: '.$e['duration'].' s d’àudio en '.$e['seconds'].' s'.($e['wer'] !== null ? ' · WER '.$e['wer'] : ' · sense transcriptor configurat').'.'); exit;
+        }
+        if ($action === 'finetune_request') { $r = voice_finetune_request($db, $tenant, $brand, $actor); $back('Sol·licitud d’ajust fi #'.$r['id'].' creada en esborrany ('.$r['gpu_seconds'].' s de GPU pressupostats'.($r['quote'] ? ', màxim '.money((int)$r['quote']['max_total'], 'USD') : ', sense endpoint ni tarifa').'). No s’ha executat res.'); exit; }
+        if ($action === 'finetune_launch') { $r = voice_finetune_launch($db, studio_config(), $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, !empty($_POST['consent_transfer'])); $back($r['remote'] ? 'Entrenament enviat a la GPU.' : 'Resultat incert en enviar: no es reenvia.'); exit; }
+        if ($action === 'lexicon') { voice_lexicon_save($db, $tenant, $brand, (string)($_POST['term'] ?? ''), (string)($_POST['spoken'] ?? ''), (string)($_POST['kind'] ?? 'word')); $back('Pronunciació desada.'); exit; }
+        if ($action === 'lexicon_delete') { voice_lexicon_delete($db, $tenant, $brand, (int)($_POST['id'] ?? 0)); $back('Pronunciació eliminada.'); exit; }
+        if ($action === 'allowed') {
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['tenants'] ?? [])), fn($v) => $v > 0)));
+            voice_owner_set($db, 'allowed_tenants', implode(',', $ids));
+            audit($db, $actor, $tenant, 'voice.ca_allowed_tenants', null, ['tenants' => $ids]);
+            $back('Espais autoritzats actualitzats.'); exit;
+        }
         throw new InvalidArgumentException('Acció no vàlida.');
     } catch (InvalidArgumentException $e) { $flash = $e->getMessage(); }
     catch (Throwable $e) { error_log('Catalan voice: '.$e->getMessage()); $flash = 'No s’ha pogut completar la tasca. Comprova el servei privat i els registres.'; }
 }
 $samples = $brand ? catalan_samples($db, $tenant, $brand) : [];
 $progress = catalan_corpus_progress($samples);
+$models = $brand ? voice_models_list($db, $tenant, $brand) : [];
+$activeId = (int)voice_owner_get($db, 'active_model', '0');
+$lexicon = $brand ? voice_lexicon_list($db, $tenant, $brand) : [];
+$ready = $brand ? voice_finetune_readiness($db, $tenant, $brand) : null;
+$allowedIds = array_map('intval', array_filter(explode(',', voice_owner_get($db, 'allowed_tenants', (string)getenv('STUDIO_CATALAN_SHARED_TENANT_IDS')))));
+$allTenants = $db->query('SELECT id,name FROM tenants WHERE active=1 ORDER BY name')->fetchAll();
 $deps = []; foreach ($samples as $s) $deps[$s['id']] = catalan_sample_dependencies($db, $tenant, $brand, (int)$s['id']);
 $doneIdx = array_flip(array_filter(array_map(fn($s) => $s['prompt_index'], $samples), fn($v) => $v !== null));
 $nextPrompt = 0; foreach (CATALAN_PROMPTS as $i => $_) if (!isset($doneIdx[$i])) { $nextPrompt = $i; break; }
@@ -143,6 +171,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <div class="ca-row-actions">
 <button type="button" class="secondary" data-repeat="<?=(int)$s['id']?>" data-transcript="<?=h((string)$s['transcript'])?>" data-register="<?=h($s['register'])?>" data-prompt="<?=$s['prompt_index'] === null ? '' : (int)$s['prompt_index']?>">↺ Repeteix</button>
 <?php $warnDel = 'S’eliminarà el fitxer i el registre de la mostra #'.$s['id'].'.'.($d['profiles'] ? ' Es revocaran '.count($d['profiles']).' perfil(s) que la fan servir.' : '').($d['models'] ? ' Es retiraran les versions '.implode(', ', array_map(fn($x) => '#'.$x['id'].' '.$x['label'], $d['models'])).' (els pesos entrenats amb aquesta veu s’esborren).' : '').($d['active_model_affected'] ? ' La veu activa quedarà desactivada.' : ''); ?>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="make_reference"><input type="hidden" name="id" value="<?=(int)$s['id']?>"><button class="secondary" title="Crea una versió de la veu que clona a partir d’aquesta presa">Fes-la referència</button></form>
 <form method="post" data-confirm="<?=h($warnDel)?>"><?=$t()?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?=(int)$s['id']?>"><button class="danger">Elimina</button></form>
 </div>
 <?php if ($d['models'] || $d['profiles']): ?><p class="ca-hint">Depenen d’aquesta presa: <?=h(implode(', ', array_merge(array_map(fn($x) => 'versió #'.$x['id'], $d['models']), array_map(fn($x) => 'perfil «'.$x['name'].'»', $d['profiles']))))?></p><?php endif ?>
@@ -161,6 +190,52 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <label class="check"><input type="checkbox" name="consent" required> Autoritzo aquesta síntesi amb la presa seleccionada.</label>
 <button <?=$configured && $samples ? '' : 'disabled'?>>Genera i desa a la biblioteca</button></form>
 <?php if ($resource): ?><audio controls src="resources.php?file=<?=(int)$resource['id']?>"></audio><a href="resources.php?file=<?=(int)$resource['id']?>&amp;download=1">Descarrega WAV</a><?php endif ?>
+</section>
+
+<section class="panel" id="versions">
+<h2>4. Versions de la meva veu</h2>
+<p class="ca-hint"><strong>Referència</strong>: clonació immediata a partir d’una presa aprovada, sense canviar pesos. <strong>Ajust fi</strong>: entrenament real dels pesos de ZipVoice-CA amb el teu corpus (requereix GPU, autorització de cost i que autoritzis enviar el corpus al proveïdor de GPU). Activar una versió antiga és la manera de tornar-hi.</p>
+<?php if (!$models): ?><p>Encara no hi ha cap versió. Crea’n una amb «Fes-la referència» en una presa del corpus.</p><?php endif ?>
+<table class="ca-versions"><thead><tr><th>#</th><th>Versió</th><th>Tipus</th><th>Estat</th><th>Corpus</th><th>Avaluació</th><th></th></tr></thead><tbody>
+<?php foreach ($models as $m): $ev = $m['metrics']['evaluation'] ?? null; $rt = $m['metrics']['owner_rating'] ?? null; ?>
+<tr class="<?= (int)$m['id'] === $activeId ? 'is-active' : '' ?>"><td><?=(int)$m['id']?></td><td><?=h($m['label'])?><?= (int)$m['id'] === $activeId ? ' <span class="pill">Activa</span>' : '' ?><br><small><?=h($m['base_model'])?> · <?=h((string)$m['created_at'])?></small></td>
+<td><?= $m['kind'] === 'finetune' ? 'Ajust fi' : 'Referència' ?></td><td><?=h($m['status'])?><?= $m['retired_reason'] ? '<br><small>'.h($m['retired_reason']).'</small>' : '' ?></td><td><?=count($m['corpus']['samples'] ?? [])?> preses</td>
+<td><?php if ($ev): ?><audio controls preload="none" src="resources.php?file=<?=(int)$ev['resource']?>"></audio><small>RTF <?=$fmt($ev['rtf'])?><?= $ev['wer'] !== null ? ' · WER '.$fmt($ev['wer']) : '' ?></small><?php endif ?>
+<?php if ($rt): ?><br><small>Semblança <?=$rt['similarity']?>/5 · pronúncia <?=$rt['pronunciation']?>/5 · naturalitat <?=$rt['naturalness']?>/5</small><?php endif ?></td>
+<td class="ca-version-actions"><?php if ($m['status'] === 'ready'): ?>
+<?php if ((int)$m['id'] !== $activeId): ?><form method="post"><?=$t()?><input type="hidden" name="action" value="activate"><input type="hidden" name="id" value="<?=(int)$m['id']?>"><button>Activa</button></form><?php endif ?>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="evaluate"><input type="hidden" name="id" value="<?=(int)$m['id']?>"><button class="secondary" <?=$configured ? '' : 'disabled title="Servei privat no desplegat"'?>>Avalua</button></form>
+<?php if ($ev): ?><form method="post" class="ca-rate"><?=$t()?><input type="hidden" name="action" value="rate"><input type="hidden" name="id" value="<?=(int)$m['id']?>"><?php foreach (['similarity' => 'Semblança', 'pronunciation' => 'Pronúncia', 'naturalness' => 'Naturalitat'] as $k => $l): ?><label><?=$l?><select name="<?=$k?>"><?php for ($i = 1; $i <= 5; $i++): ?><option <?=($rt[$k] ?? 3) === $i ? 'selected' : ''?>><?=$i?></option><?php endfor ?></select></label><?php endforeach ?><button class="secondary">Valora</button></form><?php endif ?>
+<form method="post" data-confirm="Es retirarà la versió #<?=(int)$m['id']?><?= $m['kind'] === 'finetune' ? ' i se n’esborraran els pesos' : '' ?>."><?=$t()?><input type="hidden" name="action" value="retire"><input type="hidden" name="id" value="<?=(int)$m['id']?>"><button class="danger">Retira</button></form>
+<?php endif ?></td></tr>
+<?php endforeach ?></tbody></table>
+<h3>Ajust fi dels pesos</h3>
+<?php if ($ready): ?><p>Corpus vàlid per entrenar: <strong><?=$fmt($ready['train_minutes'])?> min</strong> d’entrenament (<?=$ready['train']?> preses), <?=$fmt($ready['dev_minutes'])?> min de validació i <?=$fmt($ready['test_minutes'])?> min de prova reservats. Mínim <?=VOICE_FINETUNE_MIN_MINUTES?> min, recomanat <?=$ready['recommended']?>.<?= $ready['excluded'] ? ' Excloses: '.count($ready['excluded']).' preses per qualitat.' : '' ?></p>
+<?php if ($ready['blocking']): ?><p class="ca-warn"><?=h(implode(' · ', $ready['blocking']))?></p><?php endif ?>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="finetune_request"><button class="secondary" <?=$ready['ready'] ? '' : 'disabled'?>>Prepara una sol·licitud d’ajust fi (no s’executa)</button></form>
+<?php foreach ($models as $m): if ($m['kind'] !== 'finetune' || $m['status'] !== 'draft') continue; $qt = $m['metrics']['quote'] ?? null; ?>
+<form method="post" class="ca-launch" data-confirm="S’enviarà el corpus de la versió #<?=(int)$m['id']?> al proveïdor de GPU i es reservarà el cost màxim."><?=$t()?><input type="hidden" name="action" value="finetune_launch"><input type="hidden" name="id" value="<?=(int)$m['id']?>">
+<p>Sol·licitud #<?=(int)$m['id']?> · <?=(int)($m['params']['gpu_seconds'] ?? 0)?> s de GPU · <?= $qt ? 'cost màxim '.h(money((int)$qt['max_total'], 'USD')) : 'sense endpoint ni tarifa verificada: no es pot executar' ?></p>
+<label class="check"><input type="checkbox" name="consent_transfer" required> Autoritzo enviar aquest corpus de la meva veu al proveïdor de GPU només per a aquest entrenament; s’esborra en acabar.</label>
+<button <?=$qt ? '' : 'disabled'?>>Llança l’entrenament</button></form>
+<?php endforeach ?><?php endif ?>
+<p class="ca-hint">L’avaluació genera un text que no has pronunciat (<?=h(VOICE_EVAL_TEXT)?>), mesura el temps real i, si el transcriptor propi (Whisper) està configurat, la taxa d’error de paraules (intel·ligibilitat). La semblança, la pronúncia i la naturalitat les valores tu escoltant.</p>
+</section>
+
+<section class="panel" id="lexic">
+<h2>5. Diccionari de pronunciació</h2>
+<p class="ca-hint">Noms propis, sigles, marques i paraules estrangeres. Els números, els percentatges, els euros i les hores ja es llegeixen en català; les sigles que no hi siguin es lletregen.</p>
+<form method="post" class="ca-lex-form"><?=$t()?><input type="hidden" name="action" value="lexicon"><label>Escrit<input name="term" required maxlength="120" placeholder="FCSD"></label><label>Com s’ha de dir<input name="spoken" required maxlength="300" placeholder="efa ce essa de"></label>
+<label>Tipus<select name="kind"><option value="name">Nom propi</option><option value="acronym">Sigla</option><option value="foreign">Paraula estrangera</option><option value="word">Altres</option></select></label><button class="secondary">Desa</button></form>
+<ul class="ca-lexicon"><?php foreach ($lexicon as $l): ?><li><strong><?=h($l['term'])?></strong> → <?=h($l['spoken'])?> <form method="post"><?=$t()?><input type="hidden" name="action" value="lexicon_delete"><input type="hidden" name="id" value="<?=(int)$l['id']?>"><button class="secondary" aria-label="Elimina <?=h($l['term'])?>">×</button></form></li><?php endforeach ?></ul>
+</section>
+
+<section class="panel" id="autoritzacions">
+<h2>6. Qui pot fer servir la meva veu</h2>
+<p class="ca-hint">Els espais autoritzats poden generar locucions amb la versió activa. No poden descarregar les teves preses ni els models, ni gestionar, entrenar o revocar la veu. Pots retirar l’autorització en qualsevol moment; les generacions en curs s’aturen.</p>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="allowed">
+<div class="ca-tenants"><?php foreach ($allTenants as $tn): if ((int)$tn['id'] === $tenant) continue; ?><label class="check"><input type="checkbox" name="tenants[]" value="<?=(int)$tn['id']?>" <?=in_array((int)$tn['id'], $allowedIds, true) ? 'checked' : ''?>> <?=h($tn['name'])?></label><?php endforeach ?></div>
+<button class="secondary">Desa les autoritzacions</button></form>
 </section>
 </div>
 <?php endif ?>

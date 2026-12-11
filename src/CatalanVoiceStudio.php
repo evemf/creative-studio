@@ -160,7 +160,7 @@ function catalan_sample_dependencies(PDO $db, int $tenant, int $brand, int $id):
         $ids = array_map(fn($s) => (int)$s['id'], json_decode((string)$m['corpus'], true)['samples'] ?? []);
         if ((int)$m['reference_sample_id'] === $id || in_array($id, $ids, true)) { unset($m['corpus']); $models[] = $m; }
     }
-    $active = (int)voice_owner_get($db, 'active_model_'.$brand, '0');
+    $active = (int)voice_owner_get($db, 'active_model', '0');
     return ['profiles' => $profiles, 'models' => $models, 'active_model_affected' => (bool)array_filter($models, fn($m) => (int)$m['id'] === $active)];
 }
 
@@ -180,7 +180,7 @@ function catalan_sample_delete_tx(PDO $db, int $tenant, int $brand, int $id, int
         $db->prepare("UPDATE voice_models SET status='retired',retired_at=UTC_TIMESTAMP(),retired_reason=? WHERE id=?")->execute([mb_substr('Depenia de la mostra #'.$id.' ('.$reason.')', 0, 300), $m['id']]);
         if ($m['artifact'] && preg_match('/^[a-z0-9_\/.-]+$/D', (string)$m['artifact'])) $files[] = voice_root().'/models/'.basename((string)$m['artifact']);
     }
-    if ($deps['active_model_affected']) voice_owner_set($db, 'active_model_'.$brand, '0');
+    if ($deps['active_model_affected']) voice_owner_set($db, 'active_model', '0');
     $db->prepare('DELETE FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$id, $tenant, $brand]);
     audit($db, $actor, $tenant, 'voice.ca_sample_deleted', 'voice_sample:'.$id, ['reason' => $reason, 'profiles' => array_column($deps['profiles'], 'id'), 'models' => array_column($deps['models'], 'id')]);
     return ['files' => $files, 'profiles' => count($deps['profiles']), 'models' => array_column($deps['models'], 'id'), 'active_cleared' => $deps['active_model_affected']];
@@ -206,7 +206,7 @@ function catalan_sample_update(PDO $db, int $tenant, int $brand, int $id, string
 }
 
 function catalan_samples(PDO $db, int $tenant, int $brand): array {
-    $q = $db->prepare("SELECT id,transcript,register,prompt_index,duration_ms,bytes,metrics,created_at FROM voice_samples WHERE tenant_id=? AND brand_id=? AND language='ca' AND transcript IS NOT NULL ORDER BY id DESC");
+    $q = $db->prepare("SELECT id,filename,sha256,transcript,register,prompt_index,duration_ms,bytes,metrics,created_at FROM voice_samples WHERE tenant_id=? AND brand_id=? AND language='ca' AND transcript IS NOT NULL ORDER BY id DESC");
     $q->execute([$tenant, $brand]);
     return array_map(function ($r) { $r['metrics'] = json_decode((string)$r['metrics'], true) ?: null; return $r; }, $q->fetchAll());
 }
@@ -230,4 +230,85 @@ function voice_owner_get(PDO $db, string $k, string $default = ''): string {
 }
 function voice_owner_set(PDO $db, string $k, string $v): void {
     $db->prepare('INSERT INTO voice_owner_settings(k,v) VALUES(?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)')->execute([$k, $v]);
+}
+
+// ---------------------------------------------------------------- versions of the voice
+
+const VOICE_EVAL_TEXT = 'Bon dia! Avui us presento el nou projecte de la Fundació, que arrenca el 3 de març amb vint-i-cinc persones voluntàries. Quina il·lusió compartir-ho amb vosaltres.';
+
+/** A reference version = zero-shot cloning from one approved take. No weights change. */
+function voice_model_create_reference(PDO $db, int $tenant, int $brand, int $sampleId, int $actor, string $label = ''): int {
+    $s = catalan_sample_get($db, $tenant, $brand, $sampleId);
+    $m = json_decode((string)$s['metrics'], true) ?: [];
+    if (($m['original']['snr_db'] ?? 0) < 25 || ($m['normalized']['duration'] ?? 0) < 3 || ($m['normalized']['duration'] ?? 99) > 20)
+        throw new InvalidArgumentException('Per a referència cal una presa analitzada de 3 a 20 s i senyal/soroll ≥ 25 dB');
+    $label = trim($label) !== '' ? mb_substr(trim($label), 0, 120) : 'Referència #'.$sampleId.' · '.(CATALAN_REGISTERS[$s['register']] ?? $s['register']);
+    $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,reference_sample_id,corpus,params,created_by) VALUES(?,?,'reference','ready',?,?,?,?,?,?)")
+        ->execute([$tenant, $brand, $label, 'ebellob/ZipVoice-CA', $sampleId, json_encode(['samples' => [['id' => $sampleId, 'sha256' => $s['sha256']]]]), json_encode(['num_step' => 25, 'guidance_scale' => 1.0]), $actor]);
+    $id = (int)$db->lastInsertId();
+    audit($db, $actor, $tenant, 'voice.model_created', 'voice_model:'.$id, ['kind' => 'reference', 'sample' => $sampleId]);
+    return $id;
+}
+
+function voice_models_list(PDO $db, int $tenant, int $brand): array {
+    $q = $db->prepare('SELECT * FROM voice_models WHERE tenant_id=? AND brand_id=? ORDER BY id DESC'); $q->execute([$tenant, $brand]);
+    return array_map(function ($m) { foreach (['corpus', 'params', 'metrics'] as $k) $m[$k] = json_decode((string)$m[$k], true) ?: []; return $m; }, $q->fetchAll());
+}
+
+function voice_model_get(PDO $db, int $tenant, int $brand, int $id): array {
+    $q = $db->prepare('SELECT * FROM voice_models WHERE id=? AND tenant_id=? AND brand_id=?'); $q->execute([$id, $tenant, $brand]);
+    return $q->fetch() ?: throw new InvalidArgumentException('Versió no trobada');
+}
+
+/** Activating an older version is the rollback: versions are immutable, only the pointer moves. */
+function voice_model_activate(PDO $db, int $tenant, int $brand, int $id, int $actor): void {
+    $m = voice_model_get($db, $tenant, $brand, $id);
+    if ($m['status'] !== 'ready') throw new InvalidArgumentException('Només es pot activar una versió preparada');
+    $prev = voice_owner_get($db, 'active_model', '0');
+    voice_owner_set($db, 'active_model', (string)$id);
+    $db->prepare('UPDATE voice_models SET activated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);
+    audit($db, $actor, $tenant, 'voice.model_activated', 'voice_model:'.$id, ['previous' => (int)$prev]);
+}
+
+function voice_model_retire(PDO $db, int $tenant, int $brand, int $id, int $actor, string $reason): void {
+    $m = voice_model_get($db, $tenant, $brand, $id);
+    $db->prepare("UPDATE voice_models SET status='retired',retired_at=UTC_TIMESTAMP(),retired_reason=? WHERE id=?")->execute([mb_substr($reason, 0, 300), $id]);
+    if ((int)voice_owner_get($db, 'active_model', '0') === $id) voice_owner_set($db, 'active_model', '0');
+    if ($m['kind'] === 'finetune' && $m['artifact'] && is_file($f = voice_root().'/models/'.basename((string)$m['artifact']))) @unlink($f);
+    audit($db, $actor, $tenant, 'voice.model_retired', 'voice_model:'.$id, ['reason' => $reason]);
+}
+
+/** Owner listening scores (1–5): similarity to her voice, pronunciation, naturalness. */
+function voice_model_rate(PDO $db, int $tenant, int $brand, int $id, array $scores): void {
+    $m = voice_model_get($db, $tenant, $brand, $id);
+    $clean = [];
+    foreach (['similarity', 'pronunciation', 'naturalness'] as $k) { $v = (int)($scores[$k] ?? 0); if ($v < 1 || $v > 5) throw new InvalidArgumentException('Puntuacions de 1 a 5'); $clean[$k] = $v; }
+    $metrics = json_decode((string)$m['metrics'], true) ?: [];
+    $metrics['owner_rating'] = $clean + ['at' => gmdate('c')];
+    $db->prepare('UPDATE voice_models SET metrics=? WHERE id=?')->execute([json_encode($metrics, JSON_UNESCAPED_UNICODE), $id]);
+}
+
+/** Pure: word error rate between reference text and ASR transcript (intelligibility). */
+function voice_wer(string $ref, string $hyp): float {
+    $norm = fn(string $s) => array_values(array_filter(preg_split('/\s+/u', trim(preg_replace('/[^\p{L}\p{N}\s·\'’-]/u', ' ', mb_strtolower($s)) ?? '')) ?: [], fn($w) => $w !== ''));
+    $r = $norm($ref); $h = $norm($hyp);
+    if (!$r) return $h ? 1.0 : 0.0;
+    $prev = range(0, count($h));
+    foreach ($r as $i => $rw) { $cur = [$i + 1]; foreach ($h as $j => $hw) $cur[] = min($prev[$j + 1] + 1, $cur[$j] + 1, $prev[$j] + ($rw === $hw ? 0 : 1)); $prev = $cur; }
+    return round($prev[count($h)] / count($r), 3);
+}
+
+// ---------------------------------------------------------------- pronunciation lexicon
+
+function voice_lexicon_list(PDO $db, int $tenant, int $brand): array {
+    $q = $db->prepare('SELECT id,term,spoken,kind FROM voice_lexicon WHERE tenant_id=? AND brand_id=? ORDER BY term'); $q->execute([$tenant, $brand]); return $q->fetchAll();
+}
+function voice_lexicon_save(PDO $db, int $tenant, int $brand, string $term, string $spoken, string $kind): void {
+    $term = trim($term); $spoken = trim($spoken);
+    if (!preg_match('/^[\p{L}\p{N} .·\'’&-]{1,120}$/u', $term) || !preg_match('/^[\p{L}\p{N} .,·\'’-]{1,300}$/u', $spoken)) throw new InvalidArgumentException('Terme o pronunciació no vàlids');
+    if (!in_array($kind, ['word', 'name', 'acronym', 'foreign'], true)) throw new InvalidArgumentException('Tipus no vàlid');
+    $db->prepare('INSERT INTO voice_lexicon(tenant_id,brand_id,term,spoken,kind) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE spoken=VALUES(spoken),kind=VALUES(kind)')->execute([$tenant, $brand, $term, $spoken, $kind]);
+}
+function voice_lexicon_delete(PDO $db, int $tenant, int $brand, int $id): void {
+    $db->prepare('DELETE FROM voice_lexicon WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$id, $tenant, $brand]);
 }

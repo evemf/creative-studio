@@ -58,23 +58,38 @@ check($db->query("SELECT prompt_index IS NULL FROM voice_samples WHERE id=$s3")-
 $o->post('catalan-voice.php', ['action' => 'update', 'brand' => $brand, 'id' => $s3, 'transcript' => 'Avui parlo, amb les meves paraules.', 'register' => 'entusiasme']);
 check($db->query("SELECT CONCAT(transcript,'|',register) FROM voice_samples WHERE id=$s3")->fetchColumn() === 'Avui parlo, amb les meves paraules.|entusiasme', 'transcript and register corrected');
 
+// Versions, lexicon and permissions from the studio page.
+$o->post('catalan-voice.php', ['action' => 'make_reference', 'brand' => $brand, 'id' => $s3]);
+$ref = (int)$db->query("SELECT id FROM voice_models WHERE kind='reference' AND reference_sample_id=$s3")->fetchColumn();
+check($ref > 0, 'reference version created from an approved take');
+$o->post('catalan-voice.php', ['action' => 'activate', 'brand' => $brand, 'id' => $ref]);
+check($db->query("SELECT v FROM voice_owner_settings WHERE k='active_model'")->fetchColumn() === (string)$ref, 'version activated');
+$o->post('catalan-voice.php', ['action' => 'lexicon', 'brand' => $brand, 'term' => 'FCSD', 'spoken' => 'efa ce essa de', 'kind' => 'acronym']);
+$o->post('catalan-voice.php', ['action' => 'allowed', 'brand' => $brand, 'tenants' => [$B]]);
+$page = $o->get('catalan-voice.php?brand='.$brand)['body'];
+check(str_contains($page, 'efa ce essa de') && str_contains($page, 'Activa'), 'lexicon and active version shown');
+check($db->query("SELECT v FROM voice_owner_settings WHERE k='allowed_tenants'")->fetchColumn() === (string)$B, 'owner sets which spaces may use her voice');
+$db->prepare("DELETE FROM voice_owner_settings WHERE k='active_model'")->execute();
+
 // Deletion with dependencies: profile revoked, dependent version retired with its weights, active selection cleared.
 $db->prepare("INSERT INTO voice_profiles(tenant_id,brand_id,name,language,sample_id,consent_holder,consent_text,consent_user_id) VALUES(?,?,?,?,?,?,?,?)")->execute([$A, $brand, 'Eve', 'ca', $s2['id'], 'Eve', 'ok', 1]);
 mkdir($env->dir.'/voices/models', 0700); file_put_contents($env->dir.'/voices/models/v1.pt', 'weights');
 $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,corpus,artifact,created_by) VALUES(?,?,'finetune','ready','v1','ebellob/ZipVoice-CA',?,'v1.pt',1)")
     ->execute([$A, $brand, json_encode(['samples' => [['id' => (int)$s2['id'], 'sha256' => $s2['sha256']], ['id' => $s3]]])]);
 $model = (int)$db->lastInsertId();
-$db->prepare("INSERT INTO voice_owner_settings(k,v) VALUES(?,?)")->execute(['active_model_'.$brand, (string)$model]);
+$db->prepare("INSERT INTO voice_owner_settings(k,v) VALUES(?,?)")->execute(['active_model', (string)$model]);
 check(str_contains($o->get('catalan-voice.php?brand='.$brand)['body'], 'versió #'.$model), 'dependencies shown before deleting');
 $o->post('catalan-voice.php', ['action' => 'delete', 'brand' => $brand, 'id' => $s2['id']]);
 clearstatcache();
 check(!$db->query("SELECT 1 FROM voice_samples WHERE id=".(int)$s2['id'])->fetchColumn() && !is_file($env->dir.'/voices/'.$s2['filename']), 'deletion removes row and file');
 check($db->query("SELECT status FROM voice_profiles WHERE sample_id=".(int)$s2['id'])->fetchColumn() === 'revoked', 'profile using the take revoked');
 check($db->query("SELECT status FROM voice_models WHERE id=$model")->fetchColumn() === 'retired' && !is_file($env->dir.'/voices/models/v1.pt'), 'dependent fine-tune retired and weights deleted');
-check($db->query("SELECT v FROM voice_owner_settings WHERE k='active_model_$brand'")->fetchColumn() === '0', 'active voice cleared');
+check($db->query("SELECT v FROM voice_owner_settings WHERE k='active_model'")->fetchColumn() === '0', 'active voice cleared');
 
 // Privacy: other users cannot open the studio or the owner's takes.
 $c = new HttpClient($env); $c->login('client@example.test', $pwB);
 check($c->get('catalan-voice.php')['status'] === 403, 'clients cannot open the owner studio');
 check($c->get('voice.php?audio='.$s3)['status'] === 404, 'clients cannot download the owner takes');
+$use = $c->get('catalan-voice-use.php');
+check($use['status'] === 200 && str_contains($use['body'], 'No se substitueix per cap altra veu') && str_contains($use['body'], 'disabled'), 'authorised client sees the honest unavailable state, no fallback');
 echo 'HTTP Catalan voice studio OK ('.test_checks()." checks)\n";
