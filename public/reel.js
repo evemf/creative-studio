@@ -613,8 +613,12 @@ async function refreshPersonalVoice(){
 }
 $('#personal-refresh').onclick=refreshPersonalVoice;
 if($('#personal-generate')){
- $('#personal-from-scenes').onclick=()=>{const text=doc.scenes.map(s=>s.text.trim()).filter(Boolean).join('\n\n');if(text.length>500){status('El guion supera los 500 caracteres. Acórtalo antes de generar.');return;}$('#personal-script').value=text;};
+ $('#personal-from-scenes').onclick=()=>{const text=(doc.script||'').trim()||doc.scenes.map(s=>s.text.trim()).filter(Boolean).join('\n\n');if(text.length>500){status('El guion supera los 500 caracteres. Acórtalo antes de generar.');return;}$('#personal-script').value=text;};
  $('#personal-generate').onclick=async()=>{if(!D.canEdit||personalSubmitting||personalPending||exporting)return;const script=$('#personal-script').value.trim();if(script.length<3||script.length>500)return status('Escriu entre 3 i 500 caràcters.');personalSubmitting=true;$('#personal-generate').disabled=true;try{await post({action:'personal_voice',script,speed:$('#personal-speed').value});personalPending=true;status('Locución en cola. Puedes seguir editando o cerrar el proyecto.');await refreshPersonalVoice();}catch(e){status(e.message);}finally{personalSubmitting=false;$('#personal-generate').disabled=personalPending;}};
+}
+if($('#piper-generate')){
+ let piperBusy=false;
+ $('#piper-generate').onclick=async()=>{if(piperBusy||!D.canEdit||exporting)return;const text=$('#piper-script').value.trim();if(!text||text.length>500)return status('Escribe entre 1 y 500 caracteres.');piperBusy=true;$('#piper-generate').disabled=true;const box=$('#piper-result');box.textContent='Generando en el servicio privado…';try{const {resource:r}=await post({action:'piper_voice',script:text,voice:$('#piper-voice').value});const id=Number(r.id);if(!D.audioResources.some(a=>+a.id===id)){D.audioResources.push(r);for(const kind of ['narration','music'])$('#library-'+kind).append(el('option',{value:id,textContent:r.original_name}));}box.replaceChildren(el('audio',{controls:true,preload:'none',src:'resources.php?file='+id}));const b=el('button',{type:'button',className:'secondary',textContent:'Añadir esta locución'});b.onclick=()=>{if(exporting)return;if(doc.scenes.some(s=>s.clipVolume>0)&&!confirm('El vídeo tiene voz original. ¿Silenciar el audio de los clips y usar la voz sintética?'))return;pause();commit();doc.scenes.forEach(s=>s.clipVolume=0);doc.narration={source:'resource',id};loadAudio();refresh();status('Locución añadida; revisa tiempos y derechos.');};box.append(b);}catch(e){box.textContent=e.message;}finally{piperBusy=false;$('#piper-generate').disabled=false;}};
 }
 refreshPersonalVoice();setInterval(()=>{if(personalPending&&!exporting)refreshPersonalVoice();},10000);
 

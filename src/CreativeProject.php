@@ -111,6 +111,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
         'version' => 2,
         'platform' => $pick($input['platform'] ?? null, ['instagram','facebook','tiktok','linkedin'], 'instagram'),
         'caption' => mb_substr((string)($input['caption'] ?? ''),0,2200),
+        'script' => mb_substr((string)($input['script'] ?? ''),0,2200),
         'aspect' => $pick($input['aspect'] ?? null, REEL_ASPECTS, '9:16'),
         'subtitles' => (bool)($input['subtitles'] ?? true),
         'narrationVolume' => max(0,min(1,(float)($input['narrationVolume']??1))),

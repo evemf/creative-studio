@@ -4,6 +4,7 @@ require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/CreativeProject.php';
 require __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/ReelVoice.php';
+require_once __DIR__.'/../src/TalkingReel.php';
 require_once __DIR__.'/../src/MediaGeneration.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
 require_once __DIR__.'/../src/ResourceOrigin.php';
@@ -61,7 +62,7 @@ if (!$id) {
     $projects = $s->fetchAll();
     ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio</title>
 <link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=3"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
-<body><main class="campaign-workspace"><p><a href="skills.php">Especialidades y modelos utilizados</a> · <a href="generate.php">Modelos multimedia configurados</a> · <a href="providers.php">Proveedores opcionales</a></p><?= auth_banner($db) ?><header class="workspace-heading"><div><small>VÍDEO</small><h1>Editor de vídeo</h1><p><a href="premium-voice.php">Generar locución premium</a></p></div></header>
+<body><main class="campaign-workspace"><p><a href="skills.php">Especialidades y modelos utilizados</a> · <a href="generate.php">Modelos multimedia configurados</a> · <a href="providers.php">Proveedores opcionales</a></p><?= auth_banner($db) ?><header class="workspace-heading"><div><small>VÍDEO</small><h1>Editor de vídeo</h1><p><a href="talking-reel.php">Grabar reel con cámara y teleprompter</a> · <a href="premium-voice.php">Generar locución premium</a></p></div></header>
 <?php if ($error): ?><p class="notice"><?= h($error) ?></p><?php endif; ?>
 <?php if ($canEdit): ?><section class="panel"><h2>Nuevo vídeo</h2><?php if (!$brands): ?><p>Crea primero una <a href="index.php?view=brands">marca</a>.</p><?php else: ?>
 <form method="post" class="reel-new"><input type="hidden" name="csrf" value="<?= h($csrf) ?>">
@@ -144,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$canEdit) reel_json(403, ['error' => 'Tu rol solo permite ver este proyecto']);
     $action = (string)($_POST['action'] ?? 'save');
     try {
+        if($action==='piper_voice'){if(!is_string($_POST['script']??null)||!is_string($_POST['voice']??null))throw new InvalidArgumentException('Guion o voz no válidos.');$r=talking_reel_piper($db,studio_config(),(int)$tenant,(int)$j['brand_id'],$uid,$_POST['script'],$_POST['voice']);reel_json(200,['resource'=>$r]);}
         if($action==='personal_voice'){if(!is_string($_POST['script']??null))throw new InvalidArgumentException('Text no vàlid');$speed=filter_var($_POST['speed']??1,FILTER_VALIDATE_FLOAT);if($speed===false)throw new InvalidArgumentException('Velocitat no vàlida');$request=reel_voice_enqueue($db,(int)$tenant,(int)$j['brand_id'],$id,$uid,$_POST['script'],(float)$speed);reel_json(202,['request'=>$request]);}
         if($action==='scene_video'){
             if(($_POST['consent']??'')!=='yes'||!is_string($_POST['prompt']??null))throw new InvalidArgumentException('Confirma los derechos y describe el movimiento.');
@@ -245,13 +247,14 @@ $q->execute([$id, $tenant]);
 $uploadedAudio = $q->fetchAll(PDO::FETCH_COLUMN);
 $kit = brand_kit($db, $tenant, (int)$j['brand_id']);
 if(!$saved||!array_key_exists('caption',json_decode($saved['document']??'{}',true)?:[]))$doc['caption']=(string)($r['copy']['caption']??'');
+$piperReady=false;try{$piperReady=$canEdit&&speech_service()!==null;}catch(Throwable){}
 $personalVoice=$canEdit?personal_voice_status($db,(int)$tenant,$uid):['ok'=>false,'reason'=>'Accés de lectura'];
 $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=12"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=28" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=29" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -275,10 +278,11 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
   <nav class="tabs" role="tablist"><button data-tab="scene" class="active">Escena</button><button data-tab="audio">Audio</button><button data-tab="generation">Animar</button><button data-tab="project">Proyecto</button></nav>
   <section data-pane="scene" class="pane"></section>
   <section data-pane="audio" class="pane" hidden>
-   <h3>Narración</h3>
+   <h3>Narración</h3><p><a href="talking-reel.php?brand=<?=(int)$j['brand_id']?>">Grabar un nuevo reel con cámara y teleprompter</a></p>
    <div class="reel-personal-voice"><strong>Veu Eveliax · català</strong><p class="hint">Convierte un guion en una locución con la voz autorizada de Evelia. La síntesis se procesa en el servidor privado, sin activar GPU facturable.</p>
-   <?php if($personalVoice['ok']):?><label>Guió de la locució<textarea id="personal-script" maxlength="500" rows="4" placeholder="Escriu aquí el guió en català…"></textarea></label><button type="button" class="secondary" id="personal-from-scenes">Copiar textos de las escenas</button><label>Velocitat<select id="personal-speed"><option value="0.9">Pausada</option><option value="1" selected>Natural</option><option value="1.1">Àgil</option></select></label><button type="button" id="personal-generate">Generar locució</button><?php else:?><p class="hint"><?=h($personalVoice['reason'])?></p><?php endif;?>
+   <?php if($personalVoice['ok']):?><label>Guió de la locució<textarea id="personal-script" maxlength="500" rows="4" placeholder="Escriu aquí el guió en català…"><?=h(mb_substr($doc['script']??'',0,500))?></textarea></label><button type="button" class="secondary" id="personal-from-scenes">Copiar textos de las escenas</button><label>Velocitat<select id="personal-speed"><option value="0.9">Pausada</option><option value="1" selected>Natural</option><option value="1.1">Àgil</option></select></label><button type="button" id="personal-generate">Generar locució</button><?php else:?><p class="hint"><?=h($personalVoice['reason'])?></p><?php endif;?>
    <button type="button" class="secondary" id="personal-refresh">Actualizar locuciones</button><div id="personal-requests" aria-live="polite"></div></div>
+   <details class="reel-personal-voice"><summary>Voces catalanas genéricas · Piper</summary><p class="hint">Ona y Pau son voces sintéticas distintas de la tuya. Servicio CPU privado, sin pago por generación. Revisa atribución y licencia CC BY-SA 3.0 ES de FestCat/UPC.</p><?php if($piperReady):?><label>Texto en català<textarea id="piper-script" maxlength="500" rows="4"><?=h(mb_substr($doc['script']??'',0,500))?></textarea></label><label>Voz<select id="piper-voice"><option value="ca-ona">Ona · femenina</option><option value="ca-pau">Pau · masculina</option></select></label><button type="button" id="piper-generate">Generar locución de prueba</button><div id="piper-result" aria-live="polite"></div><?php else:?><p class="hint">Piper no está configurado. No se usará una voz alternativa ni un servicio de pago.</p><?php endif;?></details>
    <p class="hint">Graba tu voz aquí (por ejemplo en catalán, con tu acento), sube un audio o usa una narración de Voice Studio. Se guarda con el proyecto.</p>
    <div id="mic" class="mic-controls"><button type="button" data-record>● Grabar narración</button><button type="button" data-stop disabled>■ Detener</button><audio controls hidden></audio><span role="status"></span></div>
    <button id="save-recording" hidden>Guardar grabación en el proyecto</button>

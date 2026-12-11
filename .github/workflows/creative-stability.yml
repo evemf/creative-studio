@@ -29,6 +29,8 @@ jobs:
 
       - name: Independent Instagram publishing regression
         run: php tests/instagram_direct.php
+      - name: Talking reel timeline
+        run: php tests/talking_reel.php
 
       - name: Multimodal routing regression
         run: php tests/creative_routing.php
