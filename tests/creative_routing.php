@@ -18,3 +18,8 @@ if(creative_route_select($routes,'image',false,'quality','self_hosted')!=='own')
 unset($routes['own']);
 try{creative_route_select($routes,'image',false,'quality','self_hosted');throw new LogicException('External fallback accepted');}catch(RuntimeException $e){}
 echo "Execution policy OK\n";
+
+require_once __DIR__.'/../src/CreativeSources.php';
+foreach([['title'=>'Presentación','visuals'=>'El avatar de la marca en una oficina'],['title'=>'Retrat de la marca'],['visuals'=>'Character in a studio']] as $p)if(!creative_identity_requested($p))throw new RuntimeException('Identity reference not detected');
+foreach([['title'=>'Checklist de automatización'],['visuals'=>'Logotipo sobre fondo blanco'],['visuals'=>'Paisaje natural']] as $p)if(creative_identity_requested($p))throw new RuntimeException('Unrelated image must not use a portrait');
+echo "Campaign identity selection OK\n";
