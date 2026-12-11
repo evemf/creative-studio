@@ -432,7 +432,7 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         $out[] = ['source' => 'starter', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
             'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => '2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
             'mime' => $main['mime'], 'pages' => count($variants[$v][$final]), 'pending' => 0, 'publication' => 0, 'edit' => 'starter.php?id='.$concept,
-            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? 'Vídeo real · IA' : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'tags' => $c['tags']];
+            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? 'Vídeo real · IA' : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'tags' => $c['tags']];
     }
     return $out;
 }
