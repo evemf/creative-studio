@@ -3,7 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/Services.php';
 
-const STOCK_PROVIDERS=['commons'=>'Wikimedia Commons · CC0','openverse'=>'Openverse · CC0','pexels'=>'Pexels','pixabay'=>'Pixabay'];
+const STOCK_PROVIDERS=['commons'=>'Wikimedia Commons · CC0','openverse'=>'Openverse · CC0 (Wikimedia y StockSnap)','pexels'=>'Pexels','pixabay'=>'Pixabay'];
 const STOCK_LICENSES=['commons'=>'https://creativecommons.org/publicdomain/zero/1.0/','openverse'=>'https://creativecommons.org/publicdomain/zero/1.0/','pexels'=>'https://www.pexels.com/license/','pixabay'=>'https://pixabay.com/service/license-summary/'];
 const STOCK_MAX_BYTES=50*1024*1024;
 
@@ -13,8 +13,9 @@ function stock_url(string $provider,string $url,string $purpose):bool {
  $host=strtolower($p['host']??'');$path=$p['path']??'';
  if($provider==='openverse')return match($purpose){
  'api'=>$host==='api.openverse.org'&&$path==='/v1/images/',
- 'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
- 'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
+ 'source'=>($host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'))||($host==='stocksnap.io'&&preg_match('~^/photo/[a-zA-Z0-9-]+$~D',$path)),
+ 'media'=>($host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'))||($host==='cdn.stocksnap.io'&&preg_match('~^/(?:img-thumbs/[0-9]+w|img)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png)$~iD',$path)),
+ 'thumb'=>stock_url('openverse',$url,'media'),
  default=>false};
  if($provider==='commons')return match($purpose){
  'api'=>$host==='commons.wikimedia.org'&&$path==='/w/api.php',
@@ -56,11 +57,11 @@ function stock_results(string $provider,string $kind,array $data,string $query):
  if($provider==='openverse'){
   if($kind!=='image')return [];
   foreach(array_slice((array)($data['results']??[]),0,50) as $r){
-   if(!is_array($r)||($r['license']??'')!=='cc0'||($r['source']??'')!=='wikimedia')continue;
+   if(!is_array($r)||($r['license']??'')!=='cc0'||!in_array($r['source']??'',['wikimedia','stocksnap'],true))continue;
    $uuid=(string)($r['id']??'');if(!preg_match('/^[a-f0-9-]{36}$/D',$uuid))continue;
    $src=(string)($r['foreign_landing_url']??'');$media=(string)($r['url']??'');
    if(!stock_url($provider,$src,'source')||!stock_url($provider,$media,'media')||!preg_match('/\.(?:png|jpe?g)$/iD',(string)parse_url($media,PHP_URL_PATH)))continue;
-   $out[]=['id'=>$uuid,'kind'=>'image','title'=>mb_substr((string)($r['title']??$query),0,180),'author'=>mb_substr((string)($r['creator']??''),0,150),'source'=>$src,'media'=>$media,'preview'=>'','license'=>'cc0'];
+   $out[]=['id'=>$uuid,'kind'=>'image','title'=>mb_substr((string)($r['title']??$query),0,180),'author'=>mb_substr((string)($r['creator']??''),0,150),'source'=>$src,'media'=>$media,'preview'=>$media,'license'=>'cc0','origin'=>$r['source']];
   }
   return $out;
  }
@@ -88,13 +89,13 @@ function stock_results(string $provider,string $kind,array $data,string $query):
 /** Cache public search responses for 24h, including empty results. */
 function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $query,int $page=1,?callable $http=null):array {
  if(!isset(STOCK_PROVIDERS[$provider])||!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Proveedor o formato inválido');
- $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v2',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
+ $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v3',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
  if($provider==='openverse'&&$kind!=='image')throw new InvalidArgumentException('Openverse CC0 admite imágenes en esta integración');
  $key=in_array($provider,['commons','openverse'],true)?'':service_key($db,$cfg,$provider);if(!in_array($provider,['commons','openverse'],true)&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
  $q=$db->prepare('SELECT document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$hash]);$cached=$q->fetchColumn();
  if(is_string($cached))return ['cache'=>$hash,'items'=>json_decode($cached,true,512,JSON_THROW_ON_ERROR)];
- if($provider==='commons'){$url='https://commons.wikimedia.org/w/api.php?'.http_build_query(['action'=>'query','generator'=>'search','gsrnamespace'=>6,'gsrsearch'=>$query.' filetype:'.($kind==='video'?'video':'bitmap'),'gsrlimit'=>50,'gsroffset'=>($page-1)*50,'prop'=>'imageinfo','iiprop'=>'url|size|mime|extmetadata','iiurlwidth'=>480,'format'=>'json','formatversion'=>2]);$headers=['Accept: application/json'];}
- elseif($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia','page_size'=>50,'page'=>$page]);$headers=['Accept: application/json'];}
+ if($provider==='commons'){$url='https://commons.wikimedia.org/w/api.php?'.http_build_query(['action'=>'query','generator'=>'search','gsrnamespace'=>6,'gsrsearch'=>$query.' filetype:'.($kind==='video'?'video':'bitmap').' incategory:"CC-Zero"','gsrlimit'=>50,'gsroffset'=>($page-1)*50,'prop'=>'imageinfo','iiprop'=>'url|size|mime|extmetadata','iiurlwidth'=>480,'format'=>'json','formatversion'=>2]);$headers=['Accept: application/json'];}
+ elseif($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia,stocksnap','page_size'=>20,'page'=>$page]);$headers=['Accept: application/json'];}
  elseif($provider==='pexels'){$url='https://api.pexels.com/'.($kind==='image'?'v1/search':'v1/videos/search').'?'.http_build_query(['query'=>$query,'per_page'=>15,'page'=>$page]);$headers=['Authorization: '.$key];}
  else{$url='https://pixabay.com/api/'.($kind==='video'?'videos/':'').'?'.http_build_query(['key'=>$key,'q'=>$query,'per_page'=>15,'page'=>$page,'safesearch'=>'true']+($kind==='image'?['image_type'=>'photo']:[]));$headers=[];}
  $raw=($http??'stock_http')($provider,$url,$headers,'api',2*1024*1024);$data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($data)||isset($data['error'])||isset($data['detail']))throw new RuntimeException('Respuesta de búsqueda no válida');
