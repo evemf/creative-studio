@@ -11,7 +11,7 @@ function campaign_art_routes(array $config): array {
 /** Persist the editorial edit and its owned generation request atomically. */
 function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece,array $input): void {
     $action=$input['action']??'';
-    if(!in_array($action,['save','generate'],true))throw new InvalidArgumentException('Acción no válida.');
+    if(!in_array($action,['save','generate','auto'],true))throw new InvalidArgumentException('Acción no válida.');
     $selection=filter_var($input['image_id']??0,FILTER_VALIDATE_INT);
     if($selection===false||$selection< -1)throw new InvalidArgumentException('Selecciona una imagen válida.');
     $doc=campaign_edit_validate($input);
@@ -26,7 +26,13 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
-        if($action==='generate'){
+        if($action==='auto'){
+            if($previous){$q=$db->prepare("SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=?");$q->execute([$previous,$tenant,$brand]);if(in_array($q->fetchColumn(),['queued','submitting','running','uncertain'],true))throw new InvalidArgumentException('Ya hay una generación activa o pendiente de confirmar.');}
+            $q=$db->prepare("SELECT i.status FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id WHERE l.tenant_id=? AND l.job_id=? AND l.piece=?");$q->execute([$tenant,$job,$piece]);$autoState=$q->fetchColumn();
+            if($autoState&&!in_array($autoState,['failed','completed','cancelled'],true))throw new InvalidArgumentException('Ya hay una imagen en producción.');
+            $db->prepare('DELETE FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?')->execute([$tenant,$job,$piece]);
+            unset($doc['image_id']);$doc['creative_state']='awaiting_generation';$doc['creative_attempt_at']=0;
+        }elseif($action==='generate'){
             if(!in_array('ai',creative_sources($db,$tenant,$brand),true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca.');
             $expected=filter_var($input['generation_revision']??0,FILTER_VALIDATE_INT);
             if($expected===false||$expected!==$previous){
