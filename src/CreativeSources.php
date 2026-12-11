@@ -38,7 +38,7 @@ function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $a
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');
  $keywords=stock_keywords($db,$cfg,$need);if($keywords==='')return null;
- $pick=stock_auto_select($db,$cfg,$tenant,$brand,$actor,$keywords,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720,'technical_only'=>true,'exclude_resources'=>array_keys($used)],7.0);
+ $pick=stock_auto_select($db,$cfg,$tenant,$brand,$actor,$need,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720,'technical_only'=>true,'exclude_resources'=>array_keys($used)],7.0);
  if(empty($pick['resource'])||empty($pick['chosen']))return null;
  return ['resource'=>(int)$pick['resource'],'source'=>'stock','provider'=>$pick['chosen']['provider'],'license'=>$pick['chosen']['license']['label'],'review_required'=>true,'mime'=>$kind==='video'?'video/mp4':null];
 }
