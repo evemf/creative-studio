@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/ImageEngine.php';
+require_once __DIR__.'/ComputeSafety.php';
 
 /**
  * Visual quality control and visual ranking.
@@ -109,7 +110,7 @@ function vision_json(string $text): ?array {
  */
 function vision_chat(PDO $db, array $config, string $prompt, array $images, int $maxTokens = 300, bool $allowSlow = false, ?callable $http = null): array {
     $t0 = (hrtime(true) / 1e9);
-    $cf = image_engine_blocker($db, $config, 'cloudflare');
+    $cf = !empty($config['_public_visual_review']) ? image_engine_blocker($db, $config, 'cloudflare') : 'Revisión externa no autorizada para recursos privados';
     if ($cf === null) {
         $st = image_engine_state($db, 'cloudflare');
         $cap = (int)($st['settings']['daily_cap'] ?? 0);
@@ -139,10 +140,11 @@ function vision_chat(PDO $db, array $config, string $prompt, array $images, int 
     }
     $base = rtrim((string)($config['ollama_url'] ?? ''), '/');
     $model = (string)($config['vision_ollama_model'] ?? 'qwen3.5:4b');
-    if ($allowSlow && preg_match('#^https?://[a-z0-9.\-]+(:\d+)?$#iD', $base)) {
+    if ($allowSlow && (studio_ollama_private_service($config)||studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$config))) {
         $payload = ['model' => $model, 'stream' => false, 'think' => false, 'options' => ['num_predict' => $maxTokens, 'temperature' => 0.1],
             'messages' => [['role' => 'user', 'content' => $prompt, 'images' => array_map('base64_encode', $images)]]];
-        [$status, $body] = ($http ?? 'image_http')('POST', $base.'/api/chat', ['Content-Type: application/json'], json_encode($payload, JSON_THROW_ON_ERROR), 900);
+        $headers=['Content-Type: application/json'];if(!empty($config['ollama_gateway_token']))$headers[]='Authorization: Bearer '.$config['ollama_gateway_token'];
+        [$status, $body] = ($http ?? 'image_http')('POST', $base.'/api/chat', $headers, json_encode($payload, JSON_THROW_ON_ERROR), 900);
         $j = json_decode((string)$body, true);
         if ($status !== 200 || !is_array($j)) throw new RuntimeException('Ollama no ha completado la revisión visual ('.$status.')');
         return ['text' => (string)($j['message']['content'] ?? ''), 'engine' => 'Ollama (servidor propio)', 'model' => $model, 'license' => 'Apache-2.0 (Qwen3.5)', 'units' => 0, 'ms' => (int)round(((hrtime(true) / 1e9) - $t0) * 1000)];
