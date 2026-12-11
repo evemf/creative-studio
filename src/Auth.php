@@ -85,7 +85,7 @@ function auth_banner(PDO $db): string {
     $s = $db->prepare('SELECT name FROM tenants WHERE id=?');
     $s->execute([$ctx['tenant']]);
     return '<div class="admin-acting" role="status">Superadministración actuando en el cliente <strong>'
-        .h((string)$s->fetchColumn()).'</strong> · <a href="admin.php?leave=1">Salir del cliente</a></div>';
+        .h((string)$s->fetchColumn()).'</strong> · <a href="workspaces.php">Cambiar espacio o volver al propio</a></div>';
 }
 
 // ---------- login throttling (persistent, independent of the browser session)
