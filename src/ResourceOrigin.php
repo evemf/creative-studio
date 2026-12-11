@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+/** Origin and collection are independent: an imported starter may itself be AI-generated. */
+const RESOURCE_ORIGINS=['brand'=>'Subido por la marca','ai'=>'Generado con IA','stock'=>'Banco de recursos','starter'=>'Catálogo de Studio','edited'=>'Editado / compuesto','unknown'=>'Origen no documentado'];
+function resource_origin(array $r):string {
+ $p=json_decode((string)($r['provenance']??''),true);if(!is_array($p))$p=[];
+ $provider=strtolower((string)($r['source_provider']??''));
+ if($provider==='starter'||!empty($p['starter_asset']))return 'starter';
+ if(in_array($provider,['pexels','pixabay','commons','openverse','unsplash','wikimedia','wikimedia-commons'],true))return 'stock';
+ if(($p['origin']??'')==='manual_upload')return 'brand';
+ if(($p['origin']??'')==='studio_edit')return 'edited';
+ if(!empty($p['ai_generated'])||!empty($p['generated'])||!empty($p['model'])||!empty($p['engine']))return 'ai';
+ return 'unknown';
+}
+function resource_origin_detail(array $r):string {
+ $p=json_decode((string)($r['provenance']??''),true);if(!is_array($p))$p=[];
+ $origin=resource_origin($r);
+ if($origin==='starter')return !empty($p['ai_generated'])?'Importado de una propuesta de Studio · contiene IA':'Importado del catálogo de Studio';
+ if($origin==='stock')return ucfirst((string)$r['source_provider']).' · '.((string)($r['source_author']??'')?:'Autor no registrado');
+ if($origin==='ai')return trim((string)($p['engine']??'').' '.(string)($p['model']??''))?:'Motor no registrado';
+ if($origin==='edited')return 'Revisar derechos del material original';
+ if($origin==='unknown')return 'No se puede determinar por el nombre del archivo';
+ return 'Archivo aportado al espacio de la marca';
+}
