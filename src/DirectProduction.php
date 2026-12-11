@@ -693,6 +693,7 @@ function production_publication_draft(PDO $db, int $tenant, int $item, string $c
         $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $row['brand_id'], mb_substr($caption, 0, 2200), $platform, $story ? 'story' : 'feed']);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,1)')->execute([$pub, $tenant, $row['filename'], $row['mime'], $row['bytes']]);
+        if(isset($spec['campaign_origin'])){require_once __DIR__.'/Campaigns.php';campaign_bind_publication($db,$tenant,(int)$row['brand_id'],(int)$spec['campaign_origin']['job'],(int)$spec['campaign_origin']['piece'],$pub);}
         $db->prepare("UPDATE production_items SET publication_id=? WHERE id=?")->execute([$pub, $item]);
         $db->commit();
         return $pub;
