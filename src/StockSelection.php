@@ -113,7 +113,7 @@ function stock_keywords(PDO $db, array $config, string $need): string {
       'running track'=>['atletismo','running','esport','deporte'],
       'books library'=>['libro','llibre','book','biblioteca','library','educacion','educació'],
       'woodworking tools'=>['madera','fusta','wood','carpinter','artesania','craft'],
-      'computer keyboard'=>['teclado','keyboard','ordinador','computer','tecnologia','technology'],
+      'computer keyboard'=>['teclado','keyboard','ordinador','computer','tecnologia','technology','tecnología','automatiza','automatización','chatbot','software','inteligencia artificial','artificial intelligence'],
       'green leaves'=>['bienestar','wellness','benestar','hojas','fulles','green leaves'],
       'abstract texture'=>['textura','texture','abstract'],
       'ocean waves'=>['oceano','océano','oceà','ocean','playa','platja','waves']];
@@ -163,6 +163,10 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     // Licence preference: no obligations first, then by technical fit. Only the top 9 reach the vision model.
     uasort($pool, fn($a, $b) => ($b['overlap'] * 3 + $b['tech'] - count($b['license']['obligations'])) <=> ($a['overlap'] * 3 + $a['tech'] - count($a['license']['obligations'])));
     $top = array_slice(array_values($pool), 0, 9);
+    if(!empty($opt['technical_only'])){
+        $ok=[];foreach($top as $c){if(!$c['license']['auto']||$c['overlap']<1)continue;$c['visual']=null;$c['reason']='Coincidencia temática y técnica; revisión humana pendiente';$c['score']=round(min(10,$c['tech']*.8+min(2,$c['overlap'])),2);$ok[]=$c;}
+        usort($ok,fn($a,$b)=>$b['score']<=>$a['score']);return ['keywords'=>$keywords,'candidates'=>$ok,'units'=>0,'considered'=>count($pool)+count($rejected),'rejected'=>array_slice($rejected,0,20),'errors'=>$errors,'visual_ranking'=>false];
+    }
     $thumbs = []; $ok = [];
     foreach ($top as $i => $c) {
         try { $bytes = stock_http($c['provider'] === 'openverse' ? 'openverse' : $c['provider'], $c['thumb'], [], $c['provider'] === 'commons' ? 'thumb' : 'media', 8 * 1024 * 1024); }
@@ -253,7 +257,7 @@ function stock_auto_select(PDO $db, array $config, int $tenant, int $brand, int 
     $r = stock_auto_candidates($db, $config, $need, $opt);
     foreach ($r['candidates'] as $c) {
         if (($c['score'] ?? 0) < $threshold) break;
-        try { return ['resource' => stock_store_candidate($db, $tenant, $brand, $actor, $c, $need), 'chosen' => $c, 'report' => $r]; }
+        try { $id=stock_store_candidate($db,$tenant,$brand,$actor,$c,$need);if(in_array($id,$opt['exclude_resources']??[],true))continue;return ['resource'=>$id,'chosen'=>$c,'report'=>$r]; }
         catch (Throwable $e) { $r['errors'][] = $c['title'].': '.$e->getMessage(); }
     }
     return ['resource' => null, 'chosen' => null, 'report' => $r];
