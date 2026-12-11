@@ -9,4 +9,4 @@ if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8094/; then
   exit 0
 fi
 export STUDIO_DEVELOPMENT_LIGHT=1
-exec php -d memory_limit=256M -S 127.0.0.1:8094 -t public
+exec php -d memory_limit=256M -d upload_max_filesize=50M -d post_max_size=64M -d max_execution_time=180 -S 127.0.0.1:8094 -t public
