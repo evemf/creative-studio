@@ -43,3 +43,6 @@ if(studio_proposal_kind('story','tiktok','image/png')!=='post'||studio_proposal_
 if(studio_network_format('tiktok',studio_proposal_format('carousel','tiktok'))!=='vertical_carousel')throw new RuntimeException('TikTok carousel must be recomposed vertically');
 try{studio_proposal_target('story','linkedin');throw new LogicException('Invalid target accepted');}catch(InvalidArgumentException){}
 echo "Multichannel editorial capabilities OK\n";
+
+if(studio_network_caption_limit('linkedin')!==3000||studio_network_caption_limit('instagram')!==2200)throw new RuntimeException('Incorrect caption limit');
+if(mb_strlen(studio_network_caption_suggestion('instagram',str_repeat('a',3000)))!==2200)throw new RuntimeException('Incorrect caption suggestion');
