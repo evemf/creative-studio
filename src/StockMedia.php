@@ -41,21 +41,21 @@ function stock_query(string $q):string {
 function stock_results(string $provider,string $kind,array $data,string $query):array {
  $out=[];
  if($provider==='commons'){
-  foreach(array_slice((array)($data['query']['pages']??[]),0,15) as $r){
+  foreach(array_slice((array)($data['query']['pages']??[]),0,50) as $r){
    $f=$r['imageinfo'][0]??[];$m=$f['extmetadata']??[];
    // Only explicit CC0 from the original repository. Other rights still require editorial review.
-   if(($m['LicenseShortName']['value']??'')!=='CC0'||!in_array(rtrim((string)($m['LicenseUrl']['value']??''),'/'),['https://creativecommons.org/publicdomain/zero/1.0','http://creativecommons.org/publicdomain/zero/1.0'],true))continue;
+   if(!in_array(strtolower(trim((string)($m['LicenseShortName']['value']??''))),['cc0','cc0 1.0','cc0 1.0 universal'],true)||!in_array(rtrim((string)($m['LicenseUrl']['value']??''),'/'),['https://creativecommons.org/publicdomain/zero/1.0','http://creativecommons.org/publicdomain/zero/1.0'],true))continue;
    $mime=$f['mime']??'';$id=(string)($r['pageid']??'');$src=(string)($f['descriptionurl']??'');$media=(string)($f['url']??'');
    if(!preg_match('/^[0-9]{1,20}$/D',$id)||!stock_url($provider,$src,'source')||!stock_url($provider,$media,'media'))continue;
    if($kind==='video'?$mime!=='video/mp4':!in_array($mime,['image/jpeg','image/png'],true))continue;
    if((int)($f['size']??0)>STOCK_MAX_BYTES||min((int)($f['width']??0),(int)($f['height']??0))<480)continue;
-   $out[]=['id'=>$id,'kind'=>$kind,'title'=>mb_substr(str_replace('File:','',(string)($r['title']??$query)),0,180),'author'=>mb_substr(strip_tags((string)($m['Artist']['value']??'')),0,150),'source'=>$src,'media'=>$media,'preview'=>'','license'=>'cc0','width'=>(int)$f['width'],'height'=>(int)$f['height']];
+   $out[]=['id'=>$id,'kind'=>$kind,'title'=>mb_substr(str_replace('File:','',(string)($r['title']??$query)),0,180),'author'=>mb_substr(strip_tags((string)($m['Artist']['value']??'')),0,150),'source'=>$src,'media'=>$media,'preview'=>stock_url($provider,(string)($f['thumburl']??''),'thumb')?(string)$f['thumburl']:'','license'=>'cc0','width'=>(int)$f['width'],'height'=>(int)$f['height']];
   }
   return $out;
  }
  if($provider==='openverse'){
   if($kind!=='image')return [];
-  foreach(array_slice((array)($data['results']??[]),0,15) as $r){
+  foreach(array_slice((array)($data['results']??[]),0,50) as $r){
    if(!is_array($r)||($r['license']??'')!=='cc0'||($r['source']??'')!=='wikimedia')continue;
    $uuid=(string)($r['id']??'');if(!preg_match('/^[a-f0-9-]{36}$/D',$uuid))continue;
    $src=(string)($r['foreign_landing_url']??'');$media=(string)($r['url']??'');
@@ -88,18 +88,19 @@ function stock_results(string $provider,string $kind,array $data,string $query):
 /** Cache public search responses for 24h, including empty results. */
 function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $query,int $page=1,?callable $http=null):array {
  if(!isset(STOCK_PROVIDERS[$provider])||!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Proveedor o formato inválido');
- $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode([$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
+ $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v2',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
  if($provider==='openverse'&&$kind!=='image')throw new InvalidArgumentException('Openverse CC0 admite imágenes en esta integración');
  $key=in_array($provider,['commons','openverse'],true)?'':service_key($db,$cfg,$provider);if(!in_array($provider,['commons','openverse'],true)&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
  $q=$db->prepare('SELECT document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$hash]);$cached=$q->fetchColumn();
  if(is_string($cached))return ['cache'=>$hash,'items'=>json_decode($cached,true,512,JSON_THROW_ON_ERROR)];
- if($provider==='commons'){$url='https://commons.wikimedia.org/w/api.php?'.http_build_query(['action'=>'query','generator'=>'search','gsrnamespace'=>6,'gsrsearch'=>$query.' filetype:'.($kind==='video'?'video':'bitmap'),'gsrlimit'=>15,'gsroffset'=>($page-1)*15,'prop'=>'imageinfo','iiprop'=>'url|size|mime|extmetadata','format'=>'json','formatversion'=>2]);$headers=['Accept: application/json'];}
- elseif($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia','page_size'=>15,'page'=>$page]);$headers=['Accept: application/json'];}
+ if($provider==='commons'){$url='https://commons.wikimedia.org/w/api.php?'.http_build_query(['action'=>'query','generator'=>'search','gsrnamespace'=>6,'gsrsearch'=>$query.' filetype:'.($kind==='video'?'video':'bitmap'),'gsrlimit'=>50,'gsroffset'=>($page-1)*50,'prop'=>'imageinfo','iiprop'=>'url|size|mime|extmetadata','iiurlwidth'=>480,'format'=>'json','formatversion'=>2]);$headers=['Accept: application/json'];}
+ elseif($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia','page_size'=>50,'page'=>$page]);$headers=['Accept: application/json'];}
  elseif($provider==='pexels'){$url='https://api.pexels.com/'.($kind==='image'?'v1/search':'v1/videos/search').'?'.http_build_query(['query'=>$query,'per_page'=>15,'page'=>$page]);$headers=['Authorization: '.$key];}
  else{$url='https://pixabay.com/api/'.($kind==='video'?'videos/':'').'?'.http_build_query(['key'=>$key,'q'=>$query,'per_page'=>15,'page'=>$page,'safesearch'=>'true']+($kind==='image'?['image_type'=>'photo']:[]));$headers=[];}
- $raw=($http??'stock_http')($provider,$url,$headers,'api',2*1024*1024);$data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($data))throw new RuntimeException('Respuesta de búsqueda no válida');
+ $raw=($http??'stock_http')($provider,$url,$headers,'api',2*1024*1024);$data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($data)||isset($data['error'])||isset($data['detail']))throw new RuntimeException('Respuesta de búsqueda no válida');
  $items=stock_results($provider,$kind,$data,$query);
  $db->prepare("INSERT INTO stock_search_cache(cache_key,provider,document,expires_at) VALUES(?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR)) ON DUPLICATE KEY UPDATE document=VALUES(document),expires_at=VALUES(expires_at)")->execute([$hash,$provider,json_encode($items,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+ if(!$items)$db->prepare('UPDATE stock_search_cache SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE) WHERE cache_key=?')->execute([$hash]);
  $db->exec("DELETE FROM stock_search_cache WHERE expires_at<UTC_TIMESTAMP() LIMIT 100");
  return ['cache'=>$hash,'items'=>$items];
 }
