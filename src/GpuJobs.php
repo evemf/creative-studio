@@ -93,6 +93,12 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
     $state = (string)($body['status'] ?? '');
     $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
     $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
+    if ($r['status'] === 404 && (int)$job['age'] > 120) {
+        $message='RunPod no encuentra el trabajo remoto (HTTP 404). Comprueba el endpoint y concilia el coste; no se reenvía automáticamente.';
+        if(!empty($job['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$job['spend_operation_id'],$message);
+        $db->prepare("UPDATE $table SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$job['id']]);
+        return;
+    }
     if ($state === 'COMPLETED') {
         gpu_job_settle($db, $job, $actual);
         $out = is_array($body['output'] ?? null) ? $body['output'] : [];
@@ -104,7 +110,7 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
             return;
         }
         $db->prepare("UPDATE $table SET status='done',result_resource_id=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")->execute([$resource, $actual ?? (int)$job['estimated_micros'], $job['id']]);
-    } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true) || ($r['status'] === 404 && (int)$job['age'] > 120)) {
+    } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true)) {
         gpu_job_settle($db, $job, $actual);
         $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
         gpu_job_fail($db, $table, (int)$job['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
