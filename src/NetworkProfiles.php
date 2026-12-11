@@ -9,7 +9,7 @@ const STUDIO_NETWORK_PROFILES=[
 ];
 function studio_network(string $network):array {return STUDIO_NETWORK_PROFILES[$network]??throw new InvalidArgumentException('Red de destino no válida');}
 function studio_network_format(string $network,string $format):string {
- $p=studio_network($network);if(!isset($p['formats'][$format]))throw new InvalidArgumentException('Elige un formato compatible con '. $p['name']);
+ $p=studio_network($network);if($format==='vertical_carousel'&&$network==='tiktok')return $format;if(!isset($p['formats'][$format]))throw new InvalidArgumentException('Elige un formato compatible con '. $p['name']);
  return $network==='tiktok'&&$format==='carousel'?'vertical_carousel':$format;
 }
 function studio_network_publication_format(string $network,string $format):string {
@@ -24,3 +24,38 @@ function studio_network_copy_hint(string $network):string {return match($network
  'tiktok'=>'Mensaje breve, directo y comprensible en los primeros segundos.',
  'linkedin'=>'Contexto profesional, aprendizaje útil y afirmaciones verificables.',
  default=>throw new InvalidArgumentException('Red no válida')};}
+
+/** Editorial capability is separate from the live publishing route. The catalogue
+ * lists only destinations for which Studio has a preparation workflow. */
+function studio_proposal_networks(string $kind):array {
+ return match($kind){
+  'post','reel','carousel'=>array_keys(STUDIO_NETWORK_PROFILES),
+  'story'=>['instagram','facebook'],
+  default=>[]};
+}
+function studio_proposal_target(string $kind,string $network):void {
+ studio_network($network);
+ if(!in_array($network,studio_proposal_networks($kind),true))throw new InvalidArgumentException('El formato no es compatible con '.studio_network($network)['name'].'. Elige otro formato o destino.');
+}
+/** Conservative current Studio limits, not the maximum of every account tier. */
+function studio_network_caption_limit(string $network):int {studio_network($network);return 2200;}
+function studio_proposal_route(string $network,string $kind):string {
+ studio_proposal_target($kind,$network);
+ return match(true){
+  $network==='tiktok'&&$kind!=='reel'=>'Preparación de fotos · publicación asistida',
+  $network==='linkedin'&&in_array($kind,['carousel','reel'],true)=>'Preparación · publicación asistida si no hay ruta disponible',
+  $network==='facebook'&&$kind==='story'=>'Story · publicación asistida',
+  default=>'Revisión y publicación según cuenta, formato y permisos'};
+}
+function studio_proposal_format(string $kind,string $network,string $original='portrait'):string {
+ studio_proposal_target($kind,$network);
+ return match($kind){
+  'carousel'=>'carousel',
+  'story'=>'story',
+  'post'=>$network==='tiktok'?'story':(in_array($original,['square','portrait'],true)?$original:studio_network($network)['default']),
+  default=>throw new InvalidArgumentException('El vídeo se adapta en el editor audiovisual')};
+}
+/** A vertical TikTok photo is a feed post, not an ephemeral Story. */
+function studio_proposal_kind(string $kind,string $network,string $mime=''):string {
+ return $network==='tiktok'&&$kind==='story'?($mime==='video/mp4'?'reel':'post'):$kind;
+}
