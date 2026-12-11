@@ -110,7 +110,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
     return [
         'version' => 2,
         'platform' => $pick($input['platform'] ?? null, ['instagram','facebook','tiktok','linkedin'], 'instagram'),
-        'caption' => mb_substr((string)($input['caption'] ?? ''),0,2200),
+        'caption' => mb_substr((string)($input['caption'] ?? ''),0,($input['platform']??'')==='linkedin'?3000:2200),
         'script' => mb_substr((string)($input['script'] ?? ''),0,2200),
         'aspect' => $pick($input['aspect'] ?? null, REEL_ASPECTS, '9:16'),
         'subtitles' => (bool)($input['subtitles'] ?? true),
