@@ -21,3 +21,5 @@
 .teaching-page #board-status,.teaching-page #board-fit-note{font-size:11px;line-height:1.35;margin:0}.teaching-page #board-fit-note:empty{display:none}
 @media(min-width:801px){.teaching-page .teaching-preview{position:sticky;top:8px}}
 @media(max-width:800px){.teaching-page .teaching-grid{grid-template-columns:minmax(0,1fr)}.teaching-page .teaching-preview{position:static}}
+
+.teaching-page #board-publish{grid-column:1/-1;background:#805b20;color:white}.teaching-page #board-export{background:#f0ece4;color:#352d20}.teaching-page #board-license-note{font-size:12px;overflow-wrap:anywhere}.teaching-page #board-music-preview{width:100%;max-width:100%}.teaching-page #board-retry-download[hidden]{display:none}

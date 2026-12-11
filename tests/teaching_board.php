@@ -21,3 +21,10 @@ foreach(editorial_presets() as $id=>$p)foreach(array_unique([$p['format'],'story
  if(extension_loaded('gd')){$r=new DesignRenderer(static fn(array $layer)=>null);$im=$r->page($doc,0,180,1);if(strlen($r->encode($im,'png'))<100)throw new RuntimeException('Vista previa inválida');imagedestroy($im);}
 }
 echo "OK editorial preset documents and preview renderer\n";
+
+require_once __DIR__.'/../src/TeachingDelivery.php';
+$long="Desenvolupadora web amb zero inspiració artística i l'etern neguit de voler abastar-ho tot sense acabar de dominar res.";
+$in=['title'=>'Què és EveliaX?','steps'=>[$long,'Un guionista que improvisa.'],'format'=>'story','style'=>'chalk','design'=>['layout'=>'single','footer'=>'El projecte més estable d’una vida en fase beta.']];
+$video=teaching_reel_document($in,'instagram');if(!str_contains($video['scenes'][1]['text'],$long)||!str_contains(teaching_delivery_caption($in,'instagram'),$long))throw new RuntimeException('Se ha perdido texto');
+try{teaching_board(array_replace($in,['steps'=>[str_repeat('à',241),'B']]));throw new LogicException('Límite no aplicado');}catch(InvalidArgumentException){}
+echo "OK teaching long Catalan text and delivery caption\n";

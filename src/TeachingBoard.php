@@ -12,7 +12,7 @@ function teaching_board(array $input,array $kit=[]):array {
  $photo=$style==='photo_chalk';if($photo&&$format!=='story')throw new InvalidArgumentException('La pizarra fotográfica utiliza el formato vertical 9:16.');$background=(int)($input['background_resource']??0);
  $title=trim((string)($input['title']??'')); $steps=$input['steps']??[];
  if($title===''||studio_text_length($title)>80||!is_array($steps)||count($steps)<2||count($steps)>6)throw new InvalidArgumentException('Título de hasta 80 caracteres y entre 2 y 6 pasos');
- foreach($steps as &$s){if(!is_string($s)||trim($s)===''||studio_text_length($s)>110)throw new InvalidArgumentException('Cada paso debe tener entre 1 y 110 caracteres');$s=trim($s);}unset($s);
+ foreach($steps as &$s){if(!is_string($s)||trim($s)===''||studio_text_length($s)>240)throw new InvalidArgumentException('Cada paso debe tener entre 1 y 240 caracteres');$s=trim($s);}unset($s);
  // Optional editor controls. Keep the legacy document layout for other callers.
  if(!empty($input['design'])&&is_array($input['design'])){
   $d=$input['design'];
