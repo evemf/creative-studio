@@ -1,0 +1,51 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/CreativeDirector.php';
+require_once __DIR__.'/CreativeProject.php';
+require_once __DIR__.'/NetworkProfiles.php';
+
+/** Original sample copy, not scraped from social platforms. All copy remains editable. */
+function creative_pack_examples():array {
+ return [
+ 'whiteboard'=>['name'=>'¿Sabías que? · Pizarra blanca','piece'=>'educational','headline'=>'¿Sabías que puedes organizar tus tareas en tres pasos?','body'=>'Una pequeña rutina para ordenar el día.','points'=>['Anota las tareas pendientes','Elige la prioridad del día','Revisa qué queda por hacer'],'cta'=>'Guárdalo para mañana','offer'=>'','kicker'=>'MICROFORMACIÓN'],
+ 'promo_series'=>['name'=>'Campaña promocional · Impacto','piece'=>'promo','headline'=>'Una novedad que merece tu atención','body'=>'Descubre la colección y encuentra tu favorito.','points'=>['Descubre las novedades','Elige tu combinación','Consulta las condiciones'],'cta'=>'Descubre la colección','offer'=>'','kicker'=>'NUEVA COLECCIÓN']
+ ];
+}
+function creative_pack_brief(array $input,string $style,string $network,string $format):array {
+ $example=creative_pack_examples()[$style]??throw new InvalidArgumentException('Colección no válida');
+ $format=studio_network_format($network,$format);
+ return cd_brief(['pack_style'=>$style,'piece'=>$example['piece'],'format'=>$format,'platform'=>$network,'headline'=>$input['headline']??'','body'=>$input['body']??'','points'=>$input['points']??[],'cta'=>$input['cta']??'','offer'=>$style==='promo_series'?($input['offer']??''):'','kicker'=>$input['kicker']??'','image_mode'=>'none']);
+}
+function creative_pack_copy(array $b):string {
+ return mb_substr(implode("\n\n",array_filter([$b['headline'],$b['body'],implode("\n",array_map(fn($p)=>'• '.$p,$b['points'])),$b['cta']])),0,2200);
+}
+/** Semantic adaptation, not a crop of a flattened graphic. Exactly 30 seconds initially. */
+function creative_pack_reel(array $b,array $kit):array {
+ $style=$b['pack_style'];$white=$style==='whiteboard';$roles=cd_brand_roles($kit);
+ $texts=array_values(array_filter([$b['headline'],...$b['points'],$b['cta']?:$b['body']],fn($s)=>trim($s)!==''));
+ $n=count($texts);$half=60;$base=intdiv($half,$n);$extra=$half%$n;$scenes=[];
+ foreach($texts as $i=>$text){
+  $bg=$white?'#ffffff':($i%2?$roles['accent']:$roles['dark']);
+  $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
+  $scenes[]=['duration'=>($base+($i<$extra?1:0))/2,'asset'=>0,'text'=>$text,'visual'=>'','color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textStyle'=>'title','textPos'=>'middle','font'=>$white?'script':'impact','motion'=>'none','transition'=>'cut','boardStyle'=>$style,'boardAccent'=>cd_ensure_contrast($roles['accent'],$bg,4.5),'textAnimation'=>$white?'write':'pop'];
+ }
+ return creative_project(['aspect'=>'9:16','platform'=>$b['platform'],'caption'=>creative_pack_copy($b),'logo'=>!empty($kit['logo']),'scenes'=>$scenes],[]);
+}
+function creative_pack_auto_plan(array $b,string $language,bool $personal):array {
+ if($b['pack_style']!=='whiteboard')throw new InvalidArgumentException('La producción narrada automática se reserva a la pizarra.');
+ if(!in_array($language,['ca','es','en'],true)||($personal&&$language!=='ca'))throw new InvalidArgumentException('Idioma de locución no válido.');
+ if(mb_strlen($b['headline'])>80||count($b['points'])<2||count($b['points'])>6)throw new InvalidArgumentException('Para vídeo narrado: titular hasta 80 caracteres y de 2 a 6 pasos.');
+ foreach($b['points'] as $pt)if(mb_strlen($pt)>110)throw new InvalidArgumentException('Cada paso del vídeo admite hasta 110 caracteres.');
+ $steps=array_map(fn($p)=>['text'=>$p,'narration'=>$p],$b['points']);
+ // A CTA is optional and is spoken after the final step rather than inventing additional content.
+ if($b['cta']!=='')$steps[count($steps)-1]['narration'].='. '.$b['cta'];
+ $item=['kind'=>'whiteboard_video','platform'=>$b['platform'],'subject'=>$b['headline'],'title'=>$b['headline'],'steps'=>$steps,'style'=>'white','format'=>'story','width'=>1080,'height'=>1920,'seconds'=>30,'narration_language'=>$language,'social_caption'=>creative_pack_copy($b),'pack_style'=>'whiteboard'];
+ if($personal)$item['voice']='ca-personal';
+ return ['request'=>$b['headline'],'language'=>$language,'subject'=>$b['headline'],'items'=>[$item],'notes'=>[],'unsupported'=>[]];
+}
+function creative_pack_sample(string $style):array {
+ $e=creative_pack_examples()[$style]??throw new InvalidArgumentException('Colección no válida');
+ $b=creative_pack_brief($e,$style,'instagram','carousel');
+ $kit=['colors'=>$style==='whiteboard'?['#20364b','#227b78','#ffffff']:['#151022','#b90072','#ffcb42','#ffffff'],'logo'=>null,'handle'=>'','configured'=>false];
+ return cd_proposals($b,['kit'=>$kit,'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0])[0]['document'];
+}
