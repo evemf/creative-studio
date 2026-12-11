@@ -202,7 +202,7 @@ function starter_library_image(PDO $db, array $config, string $concept, string $
         $ms = (int)round(((hrtime(true) / 1e9) - $t0) * 1000);
         $tmp = tempnam(sys_get_temp_dir(), 'stl'); file_put_contents($tmp, $bytes);
         try {
-            $review = vision_review($db, $config, $tmp, $intent, ['min_edge' => min($w, $h), 'threshold' => 7.0]);
+            $review = vision_review($db, ['_public_visual_review'=>true]+$config, $tmp, $intent, ['min_edge' => min($w, $h), 'threshold' => 7.0]);
             if ($review['model'] === null && !$review['technical']) $review['accept'] = false; // never accept unreviewed
             $dup = starter_library_duplicate($db, $review['metrics']['dhash']);
             if ($dup) { $review['accept'] = false; $review['issues'][] = 'casi idéntica al recurso #'.$dup; }
@@ -327,7 +327,7 @@ function starter_library_montage(array $stills, array $lines, string $out, ?stri
  */
 function starter_library_print_area(PDO $db, array $config, string $path): ?array {
     $prompt = 'This is a product mockup with a blank printable surface (label, bag front, mug side, card). Return ONLY JSON {"box":[x,y,w,h]} with the largest flat blank printable rectangle, as fractions 0-1 of image width/height. Be conservative: keep the box fully inside the blank area.';
-    try { $v = vision_chat($db, $config, $prompt, [vision_thumb($path, 768)], 80); } catch (Throwable) { return null; }
+    try { $v = vision_chat($db, ['_public_visual_review'=>true]+$config, $prompt, [vision_thumb($path, 768)], 80); } catch (Throwable) { return null; }
     $b = vision_json($v['text'])['box'] ?? null;
     if (!is_array($b) || count($b) !== 4) return null;
     $b = array_map(fn($x) => max(0.0, min(1.0, (float)$x)), array_values($b));
