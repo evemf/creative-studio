@@ -7,6 +7,7 @@ require_once __DIR__.'/NetworkProfiles.php';
 /** Original sample copy, not scraped from social platforms. All copy remains editable. */
 function creative_pack_examples():array {
  return [
+ 'airport_board'=>['name'=>'Terminal · Pizarra verde','piece'=>'educational','headline'=>'Tres pasos para organizar tu día','body'=>'Una idea clara, una acción cada vez.','points'=>['Define tu prioridad','Prepara lo necesario','Revisa el resultado'],'cta'=>'Guarda esta guía','offer'=>'','kicker'=>'MICROFORMACIÓN'],
  'whiteboard'=>['name'=>'¿Sabías que? · Pizarra blanca','piece'=>'educational','headline'=>'¿Sabías que puedes organizar tus tareas en tres pasos?','body'=>'Una pequeña rutina para ordenar el día.','points'=>['Anota las tareas pendientes','Elige la prioridad del día','Revisa qué queda por hacer'],'cta'=>'Guárdalo para mañana','offer'=>'','kicker'=>'MICROFORMACIÓN'],
  'promo_series'=>['name'=>'Campaña promocional · Impacto','piece'=>'promo','headline'=>'Una novedad que merece tu atención','body'=>'Descubre la colección y encuentra tu favorito.','points'=>['Descubre las novedades','Elige tu combinación','Consulta las condiciones'],'cta'=>'Descubre la colección','offer'=>'','kicker'=>'NUEVA COLECCIÓN']
  ];
@@ -21,13 +22,13 @@ function creative_pack_copy(array $b):string {
 }
 /** Semantic adaptation, not a crop of a flattened graphic. Exactly 30 seconds initially. */
 function creative_pack_reel(array $b,array $kit):array {
- $style=$b['pack_style'];$white=$style==='whiteboard';$roles=cd_brand_roles($kit);
+ $style=$b['pack_style'];$white=$style==='whiteboard';$airport=$style==='airport_board';$roles=cd_brand_roles($kit);
  $texts=array_values(array_filter([$b['headline'],...$b['points'],$b['cta']?:$b['body']],fn($s)=>trim($s)!==''));
  $n=count($texts);$half=60;$base=intdiv($half,$n);$extra=$half%$n;$scenes=[];
  foreach($texts as $i=>$text){
-  $bg=$white?'#ffffff':($i%2?$roles['accent']:$roles['dark']);
+  $bg=$airport?'#123d30':($white?'#ffffff':($i%2?$roles['accent']:$roles['dark']));
   $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
-  $scenes[]=['duration'=>($base+($i<$extra?1:0))/2,'asset'=>0,'text'=>$text,'visual'=>'','color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textStyle'=>'title','textPos'=>'middle','font'=>$white?'script':'impact','motion'=>'none','transition'=>'cut','boardStyle'=>$style,'boardAccent'=>cd_ensure_contrast($roles['accent'],$bg,4.5),'textAnimation'=>$white?'write':'pop'];
+  $scenes[]=['duration'=>($base+($i<$extra?1:0))/2,'asset'=>0,'text'=>$text,'visual'=>'','color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textStyle'=>'title','textPos'=>'middle','font'=>$airport?'condensed':($white?'script':'impact'),'motion'=>'none','transition'=>'cut','boardStyle'=>$style,'boardAccent'=>cd_ensure_contrast($roles['accent'],$bg,4.5),'textAnimation'=>$airport?'none':($white?'write':'pop')];
  }
  if(!$white&&!empty($b['photos'])){ $scenes[0]['asset']=(int)$b['photos'][0];$scenes[0]['textStyle']='subtitle';$scenes[0]['textSize']=60;$scenes[0]['textColor']='#ffffff';$scenes[0]['textBg']='#000000'; }
  return creative_project(['aspect'=>'9:16','platform'=>$b['platform'],'caption'=>creative_pack_copy($b),'logo'=>!empty($kit['logo']),'scenes'=>$scenes],array_map('intval',$b['photos']??[]));

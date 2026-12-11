@@ -112,14 +112,14 @@ function cd_brief(array $in): array {
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
     if(isset($in['pack_style'])&&$in['pack_style']!==''){
-        if(!in_array($in['pack_style'],['whiteboard','promo_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
-        $b['pack_style']=$in['pack_style'];$b['image_mode']=$b['pack_style']==='whiteboard'?'none':'brand';
+        if(!in_array($in['pack_style'],['whiteboard','promo_series','airport_board'],true))throw new InvalidArgumentException('Estilo de colección no válido');
+        $b['pack_style']=$in['pack_style'];$b['image_mode']=$b['pack_style']==='promo_series'?'brand':'none';
     }
     if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
     if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
     if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
-    $b['photos'] = ($b['pack_style']??'')==='whiteboard'?[]:$refs;
+    $b['photos'] = in_array($b['pack_style']??'',['whiteboard','airport_board'],true)?[]:$refs;
     $b['stats'] = cd_parse_stats($points);
     return $b;
 }
@@ -247,6 +247,7 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'airport_board' => ['name'=>'Pizarra verde · terminal','family'=>'data','needs'=>'','mood'=>['clean','friendly','bold','refined'],'strategies'=>['deep'],'pieces'=>['educational'=>5,'infographic'=>5,'announcement'=>3,'promo'=>3,'post'=>2,'product'=>2],'why'=>'Panel de información con marco, jerarquía, filas, señalética y llamada a la acción independientes. Sin texto incrustado ni datos inventados.'],
         'whiteboard' => ['name'=>'Pizarra blanca · microformación','family'=>'data','needs'=>'points','mood'=>['clean','friendly'],'strategies'=>['paper'],'pieces'=>['educational'=>4,'infographic'=>3],'why'=>'Rotulador, líneas y numeración: una idea por página, editable y sin imágenes de relleno.'],
         'promo_series' => ['name'=>'Campaña promocional · gráfica bold','family'=>'product','needs'=>'','mood'=>['bold','friendly'],'strategies'=>['deep','pop'],'pieces'=>['promo'=>5,'announcement'=>3,'product'=>2],'why'=>'Retícula publicitaria de alto contraste con formas, ritmo, titular y llamada a la acción.'],
         'visual_column' => ['name'=>'Editorial asimétrico','family'=>'photo','needs'=>'image','mood'=>['refined','clean','bold'],'strategies'=>['deep','tonal','pop'],
@@ -352,6 +353,7 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($k['needs'] === 'image' && !$imageOk) continue;
         if ($k['needs'] === 'photos' && (count($brief['photos']) < 2 || in_array($brief['image_mode'], ['none', 'generate'], true))) continue;
         if($id==='whiteboard'&&!preg_match('/sab[ií]as que|sabies que|microformaci|pizarra|pissarra|whiteboard|did you know/iu',$brief['headline'].' '.$brief['kicker'].' '.$brief['visual']))continue;
+        if($id==='airport_board' && preg_match('/terminal|aeropuerto|airport|pizarra|pissarra|chalkboard|microformaci|sab[ií]as que/iu',$brief['headline'].' '.$brief['kicker'].' '.$brief['visual']))$aff+=8;
         if($id==='promo_series'&&$brief['piece']!=='promo')continue;
         if ($id === 'chalkboard' && !in_array($brief['format'],['carousel','vertical_carousel'],true)) continue;
         if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
@@ -460,11 +462,66 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
 
+
+/** Original editable airport-inspired chalkboard. Every decorative primitive and copy block is a native layer. */
+function cd_airport_board(array $c,int $i,int $n):array {
+    $f=$c['frame']; $copy=$c['copy']; $p=$c['pal']; $W=$f['W']; $H=$f['H'];
+    $m=$f['m']; $w=$W-2*$m; $top=$f['top']; $bottom=$f['bottom']; $avail=$bottom-$top;
+    $bg='#123d30'; $ink='#f8f6e8'; $accent=cd_ensure_contrast($p['accent_raw']??'#f4d45a',$bg,4.5); $soft='#205443';
+    $layers=[
+        cd_rect('Marco metálico',18,18,$W-36,$H-36,'#a8b3b0',['radius'=>14]),
+        cd_rect('Superficie verde',36,36,$W-72,$H-72,$bg,['radius'=>6]),
+        cd_rect('Bandeja',56,$H-56,$W-112,17,'#b8c2bd',['radius'=>4]),
+        cd_rect('Borrador · base',100,$H-91,148,34,'#c69b61',['radius'=>4]),
+        cd_rect('Borrador · fieltro',108,$H-103,132,27,'#343c39',['radius'=>5]),
+        cd_rect('Tiza blanca',$W-230,$H-76,105,19,$ink,['radius'=>5])
+    ];
+    $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):($c['handle']?:''));
+    $header=$avail*.075;
+    if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w,$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
+    $layers[]=cd_rect('Separador superior',$m,$top+$header,$w,4,$accent);
+    $y=$top+$header+18;
+    $points=in_array($copy['role'],['cover','single'],true)?$c['points']:[];
+    $body=$copy['body'];
+    // Keep source copy intact; use all supplied points across carousel pages, not fabricated statuses.
+    // On single posts the row count is bounded and remaining points are grouped into rows.
+    $rows=$points;
+    if($copy['role']==='cover')$rows=array_slice($rows,0,3);
+    if($copy['role']==='single'&&count($rows)>4)$rows=array_merge(array_slice($rows,0,3),[implode("\n",array_slice($rows,3))]);
+    $hasRows=(bool)$rows;$hasCTA=$copy['cta']!=='';
+    $ctaH=$hasCTA?max(60,$avail*.10):0;
+    $contentBottom=$bottom-$ctaH-($hasCTA?18:0);
+    $headH=$avail*($hasRows?.20:($body!==''?.38:.66));
+    $head=cd_fit(cd_text('headline',$copy['headline'],$m,$y,$w,$headH,'condensed',800,$ink,['lineHeight'=>1.06]),30,($hasRows?72:104));
+    $layers[]=$head;$y+=max($headH,$head['h'])+18;
+    if($body!==''){
+        $bodyH=$hasRows?$avail*.13:max(40,$contentBottom-$y-12);
+        $layers[]=cd_fit(cd_text('Texto de apoyo',$body,$m,$y,$w,$bodyH,'modern',400,$ink,['lineHeight'=>1.15]),22,38);
+        $y+=max($bodyH,end($layers)['h'])+14;
+    }
+    if($hasRows){
+        $rowH=max(45,($contentBottom-$y)/count($rows));
+        foreach($rows as $j=>$row){
+            $ry=$y+$j*$rowH;
+            $layers[]=cd_rect('Fila '.($j+1),$m,$ry,$w,max(10,$rowH-5),$soft,['radius'=>5]);
+            $layers[]=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+12,$ry+8,65,max(24,$rowH-16),'modern',700,$accent),22,30);
+            $layers[]=cd_rect('Divisor '.($j+1),$m+86,$ry+8,3,max(10,$rowH-20),$accent);
+            $layers[]=cd_fit(cd_text('Contenido '.($j+1),$row,$m+105,$ry+8,$w-120,max(25,$rowH-18),'modern',600,$ink,['lineHeight'=>1.12]),22,36);
+        }
+    }
+    if($hasCTA){
+        $layers[]=cd_rect('Botón CTA',$m,$bottom-$ctaH,$w,$ctaH,$accent,['radius'=>10]);
+        $layers[]=cd_fit(cd_text('Llamada a la acción',$copy['cta'],$m+18,$bottom-$ctaH+10,$w-36,$ctaH-20,'modern',800,cd_best_ink($accent),['align'=>'center','lineHeight'=>1.05]),22,34);
+    }
+    return ['background'=>$bg,'layers'=>$layers];
+}
+
 function cd_build_page(string $concept, array $c, int $i, int $n): array {
     $f = $c['frame']; $p = $c['pal']; $W = $f['W']; $H = $f['H']; $m = $f['m'];
     $copy = $c['copy']; $role = $copy['role'];
     $inner = $W - 2 * $m;
     $bg = $p['bg']; $layers = [];
+    if ($concept === 'airport_board') return cd_airport_board($c,$i,$n);
     if ($concept === 'chalkboard') return cd_chalkboard($c, $i, $n);
     if (in_array($concept,['whiteboard','promo_series'],true)) return cd_pack_page($concept,$c,$i,$n);
     // Inner pages of carousels share one calm system per concept so the series reads as a whole.
@@ -787,6 +844,7 @@ function cd_proposals(array $brief, array $ctx): array {
         $fonts = cd_fonts($kit, $concept, $pick['personality']);
         $images = [];
         if($concept==='whiteboard'){$pal['bg']='#ffffff';$pal['ink']='#202a36';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],'#ffffff',4.5);$pal['muted']='#48515b';$pal['soft']='#e9eef2';$fonts=['head'=>'script','body'=>'modern','accent'=>'modern'];}
+        if($concept==='airport_board'){$pal['bg']='#123d30';$pal['ink']='#f8f6e8';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['soft']='#205443';$pal['muted']='#d2e0d5';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'condensed','body'=>'modern','accent'=>'modern'];}
         if($concept==='promo_series')$fonts=['head'=>'impact','body'=>'modern','accent'=>'modern'];
         if ($concept === 'chalkboard') {$pal['bg']='#18352f';$pal['ink']='#f6f2e7';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['muted']=cd_ensure_contrast('#c7d4ca',$pal['bg'],4.5);$pal['soft']='#29483d';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'expressive','body'=>'modern','accent'=>'modern'];}
         if ($concept === 'photo_collage') {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}

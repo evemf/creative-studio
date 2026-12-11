@@ -67,7 +67,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
             'logoY' => max(0,min(100,(float)($s['logoY']??50))),
             'logoWidth' => max(5,min(80,(float)($s['logoWidth']??20))),
             'logoAngle' => max(-45,min(45,(float)($s['logoAngle']??0))),
-            'boardStyle' => $pick($s['boardStyle']??null,['none','whiteboard','promo_series'],'none'),
+            'boardStyle' => $pick($s['boardStyle']??null,['none','whiteboard','promo_series','airport_board'],'none'),
             'boardAccent' => $color($s['boardAccent']??null,'#227b78'),
             'textAnimation' => $pick($s['textAnimation']??null,['fade','write','pop','none'],'fade'),
             'duration' => $d, 'asset' => $asset, 'text' => $text, 'visual' => $visual,

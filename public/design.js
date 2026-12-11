@@ -183,7 +183,7 @@ function toggle(key, label) { const b = h('button', { type: 'button', textConten
 function colorRow(key, allowNone) {
   const wrap = h('div', { className: 'swatches' });
   if (allowNone) { const n = h('button', { type: 'button', className: 'swatch none' + (!L()[key] ? ' on' : ''), title: 'Sin color' }); n.onclick = () => { remember(); L()[key] = ''; refresh(); }; wrap.append(n); }
-  for (const c of [...new Set([...KIT.colors, '#ffffff', '#000000'])]) { const b = h('button', { type: 'button', className: 'swatch' + (L()[key] === c ? ' on' : ''), title: c }); b.style.background = c; b.onclick = () => { remember(); L()[key] = c; refresh(); }; wrap.append(b); }
+  for (const c of [...new Set([...KIT.colors, '#ffffff', '#000000', '#f8f6e8', '#f4d45a', '#f3a5ab', '#99d8ef', '#a8e0b5', '#123d30'])]) { const b = h('button', { type: 'button', className: 'swatch' + (L()[key] === c ? ' on' : ''), title: c }); b.style.background = c; b.onclick = () => { remember(); L()[key] = c; refresh(); }; wrap.append(b); }
   const custom = h('input', { type: 'color', value: L()[key] || '#ffffff', title: 'Otro color' }); custom.onchange = () => { remember(); L()[key] = custom.value; refresh(); }; wrap.append(custom);
   return wrap;
 }
@@ -271,6 +271,18 @@ function sticker(kind) { const [W, H] = dims(); const tall = ['question', 'poll'
 // ---------- templates (relative to the format; use the brand kit)
 const C = i => KIT.colors[i % KIT.colors.length] || ['#233c35', '#c69b61', '#f4efe5', '#111111'][i % 4];
 const TEMPLATES = {
+  airport_board: ['Terminal · Pizarra verde', (W,H) => {
+    const bg='#123d30', ink='#f8f6e8', accent='#f4d45a', safe=H/W>1.5?.14:.08, bottom=H/W>1.5?.80:.90, span=bottom-safe;
+    const rect=(name,x,y,w,hh,color,extra={})=>make('rect',{name,x:W*x,y:H*y,w:W*w,h:H*hh,color,...extra});
+    const t=(name,text,x,y,w,hh,size,extra={})=>make('text',{name,text,x:W*x,y:H*y,w:W*w,h:H*hh,size:W*size,color:ink,font:'modern',weight:700,...extra});
+    const layers=[rect('Marco metálico',.018,.012,.964,.976,'#a8b3b0',{radius:12}),rect('Superficie verde',.033,.025,.934,.95,bg),rect('Bandeja',.06,.96,.88,.009,'#b8c2bd'),rect('Borrador',.10,.939,.15,.022,'#343c39'),rect('Tiza',.76,.947,.11,.009,ink),
+      t('Antetítulo','TU MARCA · GUÍA',.08,safe,.84,.05,.031,{color:accent}),rect('Separador',.08,safe+.052,.84,.003,accent),
+      t('Titular','Escribe tu mensaje',.08,safe+.078,.84,span*.24,.075,{font:'condensed',weight:800})];
+    for(let i=0;i<3;i++){const y=safe+span*.43+i*span*.13;layers.push(rect('Fila '+(i+1),.08,y,.84,span*.115,'#205443',{radius:6}),t('Índice','0'+(i+1),.10,y+.012,.075,.05,.03,{color:accent}),t('Contenido','Añade una idea',.20,y+.012,.69,.07,.037));}
+    layers.push(t('Botón CTA','Tu llamada a la acción',.08,bottom-.063,.84,.055,.032,{bg:accent,color:bg,align:'center',radius:8}));
+    return {background:bg,layers};
+  }],
+  blank_chalkboard: ['Pizarra verde vacía', (W,H) => ({background:'#123d30',layers:[make('rect',{name:'Marco metálico',x:18,y:18,w:W-36,h:H-36,color:'#a8b3b0',radius:14}),make('rect',{name:'Superficie verde',x:36,y:36,w:W-72,h:H-72,color:'#123d30',radius:6}),make('rect',{name:'Bandeja',x:56,y:H-56,w:W-112,h:17,color:'#b8c2bd'}),make('rect',{name:'Borrador',x:100,y:H-91,w:148,h:34,color:'#343c39',radius:4}),make('rect',{name:'Tiza',x:W-230,y:H-76,w:105,h:19,color:'#f8f6e8',radius:5})]})],
   impacto: ['Impacto', (W, H) => ({ background: C(1), layers: [make('text', { x: W * .08, y: H * .3, w: W * .84, h: H * .3, size: W * .13, weight: 800, font: 'impact', uppercase: true, text: 'Hazlo hoy', color: C(3) }), make('text', { x: W * .08, y: H * .62, w: W * .84, h: H * .08, size: W * .04, text: 'Tu marca · descubre más', color: C(3) })] })],
   editorial: ['Editorial', (W, H) => ({ background: C(2), layers: [make('rect', { x: W * .08, y: H * .09, w: W * .2, h: 10, color: C(1) }), make('text', { x: W * .08, y: H * .16, w: W * .84, h: H * .36, size: W * .09, font: 'editorial', weight: 600, text: 'Una historia que merece contarse', color: C(0) }), make('text', { x: W * .08, y: H * .78, w: W * .84, h: H * .1, size: W * .032, uppercase: true, letterSpacing: 5, weight: 800, text: 'Editorial · 01', color: C(0) })] })],
   oferta: ['Promoción', (W, H) => ({ background: C(0), layers: [make('text', { x: W * .1, y: H * .14, w: W * .8, h: H * .06, size: W * .035, uppercase: true, letterSpacing: 8, weight: 800, align: 'center', text: 'Solo esta semana', color: '#ffffff' }), make('circle', { x: W * .25, y: H * .27, w: W * .5, h: W * .5, color: C(1) }), make('text', { x: W * .25, y: H * .27 + W * .17, w: W * .5, h: W * .2, size: W * .12, weight: 800, align: 'center', text: '-20%', color: C(0) }), make('text', { x: W * .1, y: H * .78, w: W * .8, h: H * .1, size: W * .045, align: 'center', text: 'En toda la colección', color: '#ffffff' })] })],
@@ -292,7 +304,7 @@ for (const [key,label,cols,rows] of [['collage2','Collage dúo',2,1],['collage4'
     return {background:C(2),layers};}];
 }
 // Original, editable editorial layouts; no external stock assets or API calls.
-const GROUPS = {impacto:'commercial',editorial:'editorial',oferta:'commercial',consejos:'editorial',cita:'editorial',evento:'commercial',foto:'photo',novedad:'commercial',pregunta:'social',enlace:'social',portada:'social',antesdespues:'photo',collage2:'photo',collage3:'photo',collage4:'photo'};
+const GROUPS = {airport_board:'editorial',blank_chalkboard:'editorial',impacto:'commercial',editorial:'editorial',oferta:'commercial',consejos:'editorial',cita:'editorial',evento:'commercial',foto:'photo',novedad:'commercial',pregunta:'social',enlace:'social',portada:'social',antesdespues:'photo',collage2:'photo',collage3:'photo',collage4:'photo'};
 const extraLayouts = [
  ['checklist','Lista práctica','editorial','GUÍA PRÁCTICA','Tu lista de hoy','01 / Define el objetivo\n02 / Prepara los recursos\n03 / Revisa el resultado','Guarda esta guía',0],
  ['faq','Preguntas frecuentes','editorial','PREGUNTAS FRECUENTES','¿Por dónde empezar?','Una respuesta clara y útil para tu comunidad.','Más información',1],
@@ -568,7 +580,7 @@ on('carousel-kit', carouselKit);
 on('auto-caption',()=>autoDesign(false));on('auto-carousel',()=>autoDesign(true));
 $('template-search').addEventListener('input',renderTemplates);$('template-category').addEventListener('change',renderTemplates);
 on('focus-mode',()=>{const active=document.body.classList.toggle('focus-canvas');$('focus-mode').setAttribute('aria-pressed',String(active));fitPhone();});
-const elements=[['Marco','rect',{color:C(2),stroke:C(0),strokeWidth:12,radius:20}],['Píldora','rect',{radius:150,h:140,color:C(1)}],['Punto','circle',{w:90,h:90,color:C(1)}],['Anillo','circle',{w:240,h:240,color:C(2),stroke:C(0),strokeWidth:16}],['Separador','line',{h:8,color:C(0)}],['Tarjeta','rect',{h:320,radius:30,color:'#ffffff'}],['Flecha','text',{text:'→',size:160,w:240,h:200}],['Estrella','text',{text:'✦',size:160,w:220,h:200}],['Comillas','text',{text:'“',font:'editorial',size:200,w:240,h:240}],['Check','text',{text:'✓',size:130,w:200,h:180}],['Número','text',{text:'01',size:140,w:260,h:200}],['Etiqueta','text',{text:'NUEVO',size:48,w:360,h:100,bg:C(1),align:'center'}]];
+const elements=[['Botón CTA','text',{text:'Tu llamada a la acción',bg:'#f4d45a',color:'#123d30',radius:10,w:560,h:100,size:38,align:'center',weight:800}],['Fila de panel','rect',{color:'#205443',w:820,h:100,radius:5}],['Etiqueta de estado','text',{text:'ESTADO',bg:'#f4d45a',color:'#123d30',w:260,h:70,size:30,align:'center',radius:8,weight:800}],['Separador tiza','line',{w:820,h:4,color:'#f8f6e8'}],['Avión','text',{text:'✈',font:'modern',size:100,w:160,h:130}],['Dirección','text',{text:'↗',size:100,w:150,h:130}],['Aviso','text',{text:'!',size:110,w:100,h:140,color:'#f4d45a',weight:800}],['Marco','rect',{color:C(2),stroke:C(0),strokeWidth:12,radius:20}],['Píldora','rect',{radius:150,h:140,color:C(1)}],['Punto','circle',{w:90,h:90,color:C(1)}],['Anillo','circle',{w:240,h:240,color:C(2),stroke:C(0),strokeWidth:16}],['Separador','line',{h:8,color:C(0)}],['Tarjeta','rect',{h:320,radius:30,color:'#ffffff'}],['Flecha','text',{text:'→',size:160,w:240,h:200}],['Estrella','text',{text:'✦',size:160,w:220,h:200}],['Comillas','text',{text:'“',font:'editorial',size:200,w:240,h:240}],['Check','text',{text:'✓',size:130,w:200,h:180}],['Número','text',{text:'01',size:140,w:260,h:200}],['Etiqueta','text',{text:'NUEVO',size:48,w:360,h:100,bg:C(1),align:'center'}]];
 for(const [label,type,props] of elements){const b=h('button',{type:'button',disabled:!D.editable},h('span',{textContent:props.text||({rect:'▰',circle:'●',line:'━'}[type])}),h('small',{textContent:label}));b.onclick=()=>add(make(type,{name:label,...props}));$('element-catalog').append(b);}
 
 $('upload').onchange = e => { upload(e.target.files); e.target.value = ''; };

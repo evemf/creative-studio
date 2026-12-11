@@ -148,7 +148,14 @@ function wrap(c, text, max) {
 }
 function drawBoardDecor(c,W,H,s){
  const accent=s.boardAccent||'#227b78';c.save();
- if(s.boardStyle==='whiteboard'){
+ if(s.boardStyle==='airport_board'){
+  c.strokeStyle='#a8b3b0';c.lineWidth=W*.018;roundRect(c,W*.025,H*.025,W*.95,H*.95,W*.014);c.stroke();
+  c.fillStyle=accent;c.fillRect(W*.08,H*.27,W*.84,H*.003);c.fillRect(W*.08,H*.72,W*.84,H*.003);
+  c.fillStyle='#b8c2bd';c.fillRect(W*.06,H*.95,W*.88,H*.009);
+  c.fillStyle='#c69b61';roundRect(c,W*.10,H*.932,W*.15,H*.018,W*.004);c.fill();
+  c.fillStyle='#343c39';roundRect(c,W*.11,H*.923,W*.13,H*.014,W*.004);c.fill();
+  c.fillStyle='#f8f6e8';roundRect(c,W*.76,H*.937,W*.11,H*.009,W*.004);c.fill();
+ }else if(s.boardStyle==='whiteboard'){
   c.strokeStyle='#d5dce0';c.lineWidth=W*.018;roundRect(c,W*.04,H*.04,W*.92,H*.92,W*.025);c.stroke();
   c.fillStyle=accent;roundRect(c,W*.10,H*.28,W*.30,H*.005,W*.002);c.fill();
   c.fillStyle='#b9c3c9';roundRect(c,W*.1,H*.91,W*.8,H*.006,W*.003);c.fill();
@@ -333,7 +340,7 @@ function renderScenePanel() {
   pane.append(field('Texto en pantalla', text, 'wide'));
   pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
   pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
-  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
+  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
   if(s.boardStyle&&s.boardStyle!=='none')pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
   pane.append(field('Posición', select([['top', 'Arriba'], ['middle', 'Centro'], ['bottom', 'Abajo']], s.textPos, v => update('textPos', v))));
   pane.append(field('Tipografía', select(Object.entries(FONTS).map(([k, f]) => [k, f.label]), s.font, v => update('font', v))));

@@ -17,13 +17,17 @@ foreach(creative_pack_examples() as $style=>$example){
   $b=creative_pack_brief($example,$style,$network,'carousel');$doc=creative_pack_reel($b,$kit);
   $assert(array_sum(array_column($doc['scenes'],'duration'))===30||array_sum(array_column($doc['scenes'],'duration'))===30.0,'30-second editable timeline');
   $assert($doc['platform']===$network&&$doc['scenes'][0]['text']===$b['headline'],'Destination and original copy');
-  $assert($doc['scenes'][0]['boardStyle']===$style&&$doc['scenes'][0]['textAnimation']===($style==='whiteboard'?'write':'pop'),'Persistent visual hook');
+  $assert($doc['scenes'][0]['boardStyle']===$style&&$doc['scenes'][0]['textAnimation']===($style==='airport_board'?'none':($style==='whiteboard'?'write':'pop')),'Persistent visual hook');
   $ps=cd_proposals($b,['kit'=>$kit,'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
   $assert(count($ps)===1&&count($ps[0]['document']['pages'])===5&&!$ps[0]['slots'],'Fully composed local pack');
   [$fixed]=design_autofix($ps[0]['document']);$quality=design_quality($fixed);
   $assert($quality['errors']===0,'Graphic review: '.$style.'/'.$network.' '.json_encode($quality['issues']));
  }
 }
+$airport=creative_pack_brief(creative_pack_examples()['airport_board'],'airport_board','instagram','story');
+$airportDoc=cd_proposals($airport,['kit'=>$kit,'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0])[0]['document'];
+$assert(in_array('Botón CTA',array_column($airportDoc['pages'][0]['layers'],'name'),true),'Airport CTA is a native layer');
+$assert(in_array('Contenido 1',array_column($airportDoc['pages'][0]['layers'],'name'),true),'Airport data rows are native layers');
 $b=creative_pack_brief(creative_pack_examples()['whiteboard'],'whiteboard','instagram','carousel');
 $p=creative_pack_auto_plan($b,'ca',true);$assert($p['items'][0]['voice']==='ca-personal'&&$p['items'][0]['style']==='white'&&count($p['items'][0]['steps'])===3,'Narrated worker plan');
 try{creative_pack_auto_plan($b,'es',true);throw new RuntimeException('Invalid language accepted');}catch(InvalidArgumentException){}
