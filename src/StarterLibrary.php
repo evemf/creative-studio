@@ -435,7 +435,7 @@ function starter_library_build(PDO $db, array $config, array $opt = [], ?callabl
  */
 function starter_library_entries(PDO $db, int $tenant = 0): array {
     try {
-        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height,quality FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
+        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height,quality,provenance FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
     } catch (PDOException) { return []; }
     $by = [];
     foreach ($rows as $r) $by[$r['concept']][(int)$r['variant']][$r['role']][] = $r;
@@ -452,7 +452,7 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         $out[] = ['source' => 'starter', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
             'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => '2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
             'mime' => $main['mime'], 'pages' => count($variants[$v][$final]), 'pending' => 0, 'publication' => 0, 'edit' => 'starter.php?id='.$concept,
-            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? 'Vídeo real · IA' : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'art_concept'=>(json_decode((string)($main['quality']??''),true)['concept']??null), 'tags' => $c['tags']];
+            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? (!empty(json_decode((string)($main['provenance']??''),true)['neural_motion'])?'Vídeo con animación IA':'Montaje · imágenes IA') : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'art_concept'=>(json_decode((string)($main['quality']??''),true)['concept']??null), 'tags' => $c['tags']];
     }
     return $out;
 }
