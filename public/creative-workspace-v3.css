@@ -42,3 +42,5 @@ body.creative-workspace.app-layout main{padding:22px clamp(16px,2.4vw,36px);max-
 .creative-workspace .customer-home .cw-empty{min-height:64px}
 @media(max-width:850px){.creative-workspace .cw-home-composer{grid-template-columns:1fr;gap:8px}}
 @media(max-width:450px){.creative-workspace .customer-home .cw-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.creative-workspace .cw-home-composer{padding:10px}.creative-workspace .customer-home .cw-header .cw-primary{display:none}}
+
+.home-quick-start{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 14px}.home-quick-start a{border:1px solid #e8e1d6;border-radius:10px;background:#fff;padding:11px;display:grid;gap:4px;color:#302d29;text-decoration:none;min-width:0}.home-quick-start strong{font-size:13px}.home-quick-start small{font-size:11px;color:#716b63}.home-quick-start a:hover{border-color:#bca16c}.home-quick-start a:focus-visible{outline:2px solid currentColor;outline-offset:2px}@media(max-width:850px){.home-quick-start{grid-template-columns:repeat(2,minmax(0,1fr))}}
