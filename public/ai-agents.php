@@ -30,7 +30,7 @@ $formConfig = static function (array $p): array {
         'permissions' => ['max_iterations' => (int)($p['max_iterations'] ?? 6), 'max_tool_calls' => (int)($p['max_tool_calls'] ?? 6), 'max_seconds' => (int)($p['max_seconds'] ?? 600),
             'approval_tools' => array_map('strval', (array)($p['approval'] ?? [])), 'can_write_memory' => !empty($p['can_write_memory']), 'delegate_to' => $list($p['delegate_to'] ?? '')],
         'quality' => ['output_fields' => $fields, 'language' => (string)($p['language'] ?? ''), 'max_words' => (int)($p['max_words'] ?? 0), 'must_include' => $list($p['must_include'] ?? ''),
-            'must_avoid' => $list($p['must_avoid'] ?? ''), 'require_citations' => !empty($p['require_citations'])]];
+            'must_avoid' => $list($p['must_avoid'] ?? ''), 'require_citations' => !empty($p['require_citations']), 'self_review' => !empty($p['self_review'])]];
 };
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -136,7 +136,7 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <div><dt>Requieren aprobación</dt><dd><?=h(implode(', ', $v['permissions']['approval_tools']) ?: 'ninguna (salvo tras contenido externo)')?></dd></div>
 <div><dt>Conocimiento</dt><dd><?= $v['knowledge']['enabled'] ? h(($v['knowledge']['kinds'] ? implode(', ', array_map(fn($k) => KNOWLEDGE_KINDS[$k], $v['knowledge']['kinds'])) : 'todo').($v['knowledge']['use_memory'] ? ' + memoria propia' : '')) : 'sin conocimiento' ?></dd></div>
 <div><dt>Límites</dt><dd><?= (int)$v['permissions']['max_iterations'] ?> iteraciones · <?= (int)$v['permissions']['max_tool_calls'] ?> herramientas · <?= (int)$v['permissions']['max_seconds'] ?> s</dd></div>
-<div><dt>Entrega</dt><dd><?=h(implode(', ', array_column($v['quality']['output_fields'], 'name')))?><?= $v['quality']['language'] ? ' · '.h($v['quality']['language']) : '' ?><?= $v['quality']['require_citations'] ? ' · con citas' : '' ?></dd></div></dl>
+<div><dt>Entrega</dt><dd><?=h(implode(', ', array_column($v['quality']['output_fields'], 'name')))?><?= $v['quality']['language'] ? ' · '.h($v['quality']['language']) : '' ?><?= $v['quality']['require_citations'] ? ' · con citas' : '' ?><?= !empty($v['quality']['self_review']) ? ' · con autocrítica' : '' ?></dd></div></dl>
 <?php if ($isAdmin): ?><form method="post" class="ai-inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="bind"><input type="hidden" name="id" value="<?= (int)$agent['id'] ?>">
 <label>Trabaja en las campañas como<select name="stage"><option value="">No participa en campañas</option><?php foreach (AGENT_STAGES as $sk => $sl): ?><option value="<?=$sk?>" <?= ($agent['stage'] ?? '') === $sk ? 'selected' : '' ?>><?=h($sl)?></option><?php endforeach ?></select></label><button class="secondary">Guardar</button></form><?php elseif ($agent['stage']): ?><p>Trabaja en las campañas: <?=h(AGENT_STAGES[$agent['stage']] ?? $agent['stage'])?></p><?php endif ?>
 <details><summary>Instrucciones</summary><pre class="ai-output"><?=h($v['instructions'])?></pre></details>
@@ -144,6 +144,17 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <label class="wide">Encargo de prueba<textarea name="task" rows="3" required maxlength="6000" placeholder="Escribe un post para anunciar el menú de otoño"></textarea></label>
 <label>Marca<select name="brand"><option value="0">Sin marca</option><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?=h($b['name'])?></option><?php endforeach ?></select></label>
 <div class="ai-row-actions"><button <?= $agent['status'] === 'active' ? '' : 'disabled' ?>>Encargar</button><?php if ($isAdmin): ?><a class="button secondary" href="ai-agents.php?agent=<?= (int)$agent['id'] ?>&amp;edit=1">Editar configuración</a><?php endif ?></div></form></section>
+<?php $score = agent_scorecard($db, $tenant, (int)$agent['id']); $trendLabel = ['better' => 'Mejora', 'worse' => 'Empeora', 'similar' => 'Similar', 'baseline' => 'Referencia', 'insufficient' => 'Datos insuficientes']; ?>
+<section class="card"><h2>Evolución de la calidad</h2>
+<?php if (!$score): ?><p class="muted">Aún no hay ejecuciones. La evolución se mide con encargos reales: entregas a tiempo, entregas que superan los controles al primer intento, autocrítica, aprobaciones y correcciones humanas.</p>
+<?php else: ?><div class="table-scroll"><table class="ai-versions ai-scorecard"><thead><tr><th>Versión</th><th title="60 % entregadas + 40 % superan los controles al primer intento">Puntuación</th><th>Tendencia</th><th>Entregadas</th><th>1.er intento</th><th>Autocrítica pide cambios</th><th>Correcciones humanas</th><th>Aprob. / rechazos</th><th>Iteraciones</th></tr></thead><tbody>
+<?php $fmt = fn($x) => $x === null ? '—' : rtrim(rtrim(number_format((float)$x, 1, ',', ''), '0'), ',').' %';
+foreach ($score as $sc): ?><tr><td>v<?= (int)$sc['version'] ?> <small class="muted"><?= (int)$sc['finished'] ?>/<?= (int)$sc['runs'] ?></small></td>
+<td><?= $sc['score'] === null ? '—' : '<strong>'.h(number_format((float)$sc['score'], 1, ',', '')).'</strong>' ?></td>
+<td><span class="pill trend-<?=h($sc['trend'])?>"><?=h($trendLabel[$sc['trend']])?><?= $sc['delta'] !== null ? ' '.($sc['delta'] > 0 ? '+' : '').h(number_format((float)$sc['delta'], 1, ',', '')).' vs v'.(int)$sc['compared_to'] : '' ?></span></td>
+<td><?= $fmt($sc['success_rate']) ?></td><td><?= $fmt($sc['first_pass_rate']) ?></td><td><?= $fmt($sc['revision_rate']) ?></td><td><?= $fmt($sc['correction_rate']) ?></td>
+<td><?= (int)$sc['approved'] ?> / <?= (int)$sc['rejected'] ?></td><td><?= $sc['avg_iterations'] ?? '—' ?></td></tr><?php endforeach ?></tbody></table></div>
+<p class="muted"><small>Se necesitan <?= AGENT_SCORECARD_MIN_RUNS ?> encargos terminados por versión para puntuar y una diferencia de <?= (int)AGENT_SCORECARD_DELTA ?> puntos para hablar de mejora o empeoramiento. Es un indicador interno basado en controles automáticos y decisiones humanas, no una evaluación externa.</small></p><?php endif ?></section>
 <section class="card"><h2>Rendimiento por versión</h2><div class="table-scroll"><table class="ai-versions"><thead><tr><th>Versión</th><th>Ejecuciones</th><th>Terminadas</th><th>A revisar</th><th>Errores</th><th>Media</th><th>Tokens</th><th></th></tr></thead><tbody>
 <?php foreach (agent_metrics($db, $tenant, (int)$agent['id']) as $mm): ?><tr><td>v<?= (int)$mm['version'] ?></td><td><?= (int)$mm['runs'] ?></td><td><?= (int)$mm['done'] ?></td><td><?= (int)$mm['review'] ?></td><td><?= (int)$mm['failed'] ?></td>
 <td><?= $mm['avg_seconds'] !== null ? round((float)$mm['avg_seconds']).' s · '.round((float)$mm['avg_iterations'], 1).' it.' : '—' ?></td><td><?= (int)$mm['tin'] + (int)$mm['tout'] ?></td>
@@ -189,6 +200,7 @@ foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id
 <label>Máx. palabras<input name="max_words" type="number" min="0" max="5000" value="<?= (int)$c['quality']['max_words'] ?>"></label>
 <label>Debe incluir (comas)<input name="must_include" value="<?=h(implode(', ', $c['quality']['must_include']))?>"></label><label>Debe evitar (comas)<input name="must_avoid" value="<?=h(implode(', ', $c['quality']['must_avoid']))?>"></label>
 <label class="check"><input type="checkbox" name="require_citations" value="1" <?= $c['quality']['require_citations'] ? 'checked' : '' ?>> Exigir citas [S#] del conocimiento</label>
+<label class="check"><input type="checkbox" name="self_review" value="1" <?= !empty($c['quality']['self_review']) ? 'checked' : '' ?>> Autocrítica antes de entregar <small>(una llamada extra al modelo; como máximo una revisión por encargo)</small></label>
 <?php if ($e): ?><label class="wide">Nota de la versión<input name="note" maxlength="300"></label><?php endif ?>
 <div class="wide ai-row-actions"><button>Guardar</button><a class="button secondary" href="ai-agents.php<?= $e ? '?agent='.(int)$e['id'] : '' ?>">Cancelar</a></div></form>
 <?php if ($e): ?><form method="post" class="ai-inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="id" value="<?= (int)$e['id'] ?>"><button name="action" value="archive" class="secondary">Archivar agente</button></form><?php endif ?></section>

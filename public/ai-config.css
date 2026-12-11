@@ -38,3 +38,5 @@
 .ai-config audio{width:100%;max-width:640px;margin:8px 0}
 @media(max-width:640px){.podcast-turn{grid-template-columns:1fr}}
 .deck-outline{display:grid;gap:10px;margin-top:12px}.deck-slide{display:grid;gap:6px;border:1px solid #e3dccf;border-radius:12px;padding:10px 12px}.deck-slide legend{font-weight:700;padding:0 6px}
+.ai-scorecard td{white-space:nowrap}.ai-scorecard .pill{font-size:.8rem}
+.trend-better{background:#e6f4ea;color:#14532d}.trend-worse{background:#fdecea;color:#7f1d1d}.trend-similar,.trend-baseline{background:#eef2f7;color:#1f2937}.trend-insufficient{background:#f5f5f4;color:#57534e}

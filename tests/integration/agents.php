@@ -156,4 +156,40 @@ agent_activate_version($db, $A, $ua, $copy, $v1);
 check((int)agent_get($db, $A, $copy)['version']['version'] === 1, 'rollback to version 1');
 $metrics = agent_metrics($db, $A, $copy);
 check(count($metrics) === 2 && (int)$metrics[1]['runs'] >= 5 && (int)$metrics[1]['tin'] > 0, 'metrics per version: '.json_encode($metrics[1]));
+
+// ---- 10. Self-critique (opt-in, bounded) and the measurable scorecard.
+$res = agent_from_template($db, $A, $ua, 'researcher', $m9);
+$rv = agent_get($db, $A, $res)['version'];
+check(empty($rv['quality']['self_review']), 'self-critique is off unless enabled');
+agent_update($db, $A, $ua, $res, [], ['instructions' => $rv['instructions'], 'model_id' => $rv['model_id'], 'fallback_model_ids' => [], 'tools' => $rv['tools'], 'knowledge' => $rv['knowledge'],
+    'permissions' => ['max_iterations' => 6] + $rv['permissions'], 'quality' => ['self_review' => true] + $rv['quality']], 'Con autocrítica');
+check(agent_get($db, $A, $res)['version']['quality']['self_review'] === true, 'self-critique stored in a new version');
+$weak = ['action' => 'final', 'output' => ['findings' => ['El ramen gusta']]];
+$strong = ['action' => 'final', 'output' => ['findings' => ['El ramen de miso aparece en la carta de 3 locales del barrio'], 'unverified' => ['Crecimiento de la demanda: sin datos propios']]];
+$script = [$weak, ['verdict' => 'revise', 'issues' => ['Hallazgo genérico: concreta qué, dónde y con qué evidencia']], $strong];
+$r12 = agent_run_create($db, $A, $res, $ua, 'Investiga el ramen de miso en el barrio', $bA);
+$before = count($seen);
+$tick();
+$kinds = array_column(agent_run_steps($db, $A, $r12), 'kind');
+check(agent_run_row($db, $r12)['status'] === 'done' && $kinds === ['final', 'quality', 'self_review', 'final', 'quality'], 'critique asks once, agent revises, no second critique: '.json_encode($kinds));
+check(count($seen) - $before === 3, 'exactly one extra model call for the critique');
+check(str_contains($seen[$before + 1]['system'], 'revisor exigente') && ($seen[$before + 1]['ctx']['delivery']['findings'][0] ?? '') === 'El ramen gusta', 'critic sees the delivery as data');
+check(str_contains(json_encode($seen[$before + 2]['ctx']['transcript'], JSON_UNESCAPED_UNICODE), 'concreta qué, dónde'), 'critique issues fed back to the agent');
+check(json_decode(agent_run_row($db, $r12)['output'], true) === $strong['output'], 'revised delivery is the one kept');
+$script = [$strong, ['verdict' => 'pass', 'issues' => []]];
+$r13 = agent_run_create($db, $A, $res, $ua, 'Investiga otra vez', $bA);
+$tick();
+check(agent_run_row($db, $r13)['status'] === 'done' && json_decode(agent_run_row($db, $r13)['quality'], true)['checks']['self_review'] === 'pass', 'critique pass delivers at once');
+$script = [$strong, ['verdict' => 'revise', 'issues' => []], ['verdict' => 'revise', 'issues' => []], ['verdict' => 'revise', 'issues' => []]];
+$r14 = agent_run_create($db, $A, $res, $ua, 'Investiga con revisor roto', $bA);
+$tick();
+$rv14 = array_values(array_filter(agent_run_steps($db, $A, $r14), fn($s) => $s['kind'] === 'self_review'));
+check(agent_run_row($db, $r14)['status'] === 'done' && ($rv14[0]['output']['verdict'] ?? '') === 'unavailable', 'a critic outside the protocol never blocks a delivery that passed the checks');
+check(!agent_self_review_due(['quality' => ['self_review' => true], 'permissions' => ['max_iterations' => 3]], [], 2), 'no critique when the revision would not fit in the budget');
+$card = agent_scorecard($db, $A, $res);
+check(count($card) === 1 && $card[0]['version'] === 2 && $card[0]['finished'] === 3 && $card[0]['revised'] === 1 && $card[0]['reviewed'] === 2 && $card[0]['trend'] === 'insufficient', 'scorecard from real runs: '.json_encode($card[0]));
+agent_run_feedback($db, $A, $r13, $ua, 'Cita siempre el número de locales visitados');
+check(agent_scorecard($db, $A, $res)[0]['feedback'] === 1, 'human corrections counted per version');
+check(agent_scorecard($db, $B, $res) === [], 'scorecard is tenant-scoped');
+
 echo 'Agents integration OK ('.test_checks()." checks; modelo guionizado con transporte local declarado; herramientas y datos reales)\n";

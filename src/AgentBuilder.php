@@ -124,7 +124,9 @@ function agent_config_validate(PDO $db, int $tenant, array $c): array {
     $lang = (string)($q['language'] ?? '');
     if (!in_array($lang, ['', 'ca', 'es', 'en'], true)) throw new InvalidArgumentException('Idioma no válido');
     $quality = ['output_fields' => $fields, 'language' => $lang, 'max_words' => max(0, min(5000, (int)($q['max_words'] ?? 0))), 'must_include' => $list($q['must_include'] ?? []),
-        'must_avoid' => $list($q['must_avoid'] ?? []), 'require_citations' => !empty($q['require_citations']) && $knowledge['enabled']];
+        'must_avoid' => $list($q['must_avoid'] ?? []), 'require_citations' => !empty($q['require_citations']) && $knowledge['enabled'],
+        // Opt-in: one extra model call per run that reviews the delivery against the brief.
+        'self_review' => !empty($q['self_review'])];
     sort($tools);
     return ['instructions' => $instr, 'model_id' => $model, 'fallback_model_ids' => $fallbacks, 'tools' => $tools, 'knowledge' => $knowledge, 'permissions' => $perm, 'quality' => $quality];
 }
@@ -263,4 +265,84 @@ function agent_metrics(PDO $db, int $tenant, int $agentId): array {
         $out[] = $r + $q->fetch();
     }
     return $out;
+}
+
+const AGENT_SCORECARD_MIN_RUNS = 5;      // below this a rate is noise, not evidence
+const AGENT_SCORECARD_DELTA = 10.0;      // points of score needed to call a change better or worse
+
+/**
+ * Pure: quality evolution per version from what actually happened in each run. Inputs are rows
+ * {id, version, status, iterations}, steps {run_id, kind, ok, verdict, decision} and the run ids
+ * that received a human correction. Score (0–100) = 60 % delivered on time + 40 % passed the
+ * checks at the first attempt; reported with its components, never alone.
+ */
+function agent_scorecard_compute(array $runs, array $steps, array $feedbackRuns): array {
+    $byRun = [];
+    foreach ($steps as $s) $byRun[(int)$s['run_id']][] = $s;
+    $fb = array_flip(array_map('intval', $feedbackRuns));
+    $v = [];
+    foreach ($runs as $r) {
+        $k = (int)$r['version'];
+        $v[$k] ??= ['version' => $k, 'runs' => 0, 'finished' => 0, 'done' => 0, 'review' => 0, 'failed' => 0, 'checked' => 0, 'first_pass' => 0,
+            'reviewed' => 0, 'revised' => 0, 'approved' => 0, 'rejected' => 0, 'feedback' => 0, 'iterations' => 0];
+        $c = &$v[$k];
+        $c['runs']++;
+        if (in_array($r['status'], ['done', 'needs_review', 'failed'], true)) {
+            $c['finished']++; $c['iterations'] += (int)$r['iterations'];
+            $c[$r['status'] === 'needs_review' ? 'review' : $r['status']]++;
+        }
+        $firstQuality = null; $revised = false; $reviewed = false;
+        foreach ($byRun[(int)$r['id']] ?? [] as $s) {
+            if ($s['kind'] === 'quality' && $firstQuality === null) $firstQuality = (bool)$s['ok'];
+            if ($s['kind'] === 'self_review' && in_array($s['verdict'] ?? '', ['pass', 'revise'], true)) { $reviewed = true; $revised = $revised || $s['verdict'] === 'revise'; }
+            if ($s['kind'] === 'approval') { if (($s['decision'] ?? '') === 'approved') $c['approved']++; elseif (($s['decision'] ?? '') === 'rejected') $c['rejected']++; }
+        }
+        if ($firstQuality !== null) { $c['checked']++; if ($firstQuality) $c['first_pass']++; }
+        if ($reviewed) { $c['reviewed']++; if ($revised) $c['revised']++; }
+        if (isset($fb[(int)$r['id']])) $c['feedback']++;
+        unset($c);
+    }
+    krsort($v);
+    $pct = fn(int $a, int $b) => $b > 0 ? round(100 * $a / $b, 1) : null;
+    $out = [];
+    foreach ($v as $c) {
+        $c['success_rate'] = $pct($c['done'], $c['finished']);
+        $c['first_pass_rate'] = $pct($c['first_pass'], $c['checked']);
+        $c['revision_rate'] = $pct($c['revised'], $c['reviewed']);
+        $c['correction_rate'] = $pct($c['feedback'], $c['finished']);
+        $c['avg_iterations'] = $c['finished'] ? round($c['iterations'] / $c['finished'], 1) : null;
+        $c['enough_data'] = $c['finished'] >= AGENT_SCORECARD_MIN_RUNS;
+        $c['score'] = $c['enough_data'] && $c['success_rate'] !== null ? round(0.6 * $c['success_rate'] + 0.4 * ($c['first_pass_rate'] ?? $c['success_rate']), 1) : null;
+        $out[] = $c;
+    }
+    // Compare each version with the closest older version that has enough data.
+    foreach ($out as $i => &$c) {
+        $c['trend'] = 'insufficient'; $c['delta'] = null; $c['compared_to'] = null;
+        if ($c['score'] === null) continue;
+        for ($j = $i + 1; $j < count($out); $j++) if ($out[$j]['score'] !== null) {
+            $c['compared_to'] = $out[$j]['version']; $c['delta'] = round($c['score'] - $out[$j]['score'], 1);
+            $c['trend'] = $c['delta'] >= AGENT_SCORECARD_DELTA ? 'better' : ($c['delta'] <= -AGENT_SCORECARD_DELTA ? 'worse' : 'similar');
+            break;
+        }
+        if ($c['compared_to'] === null) $c['trend'] = 'baseline';
+    }
+    unset($c);
+    return $out;
+}
+
+/** Scorecard of one agent of one tenant (last 500 runs, top-level and delegated). */
+function agent_scorecard(PDO $db, int $tenant, int $agentId): array {
+    $s = $db->prepare('SELECT r.id, v.version, r.status, r.iterations FROM agent_runs r JOIN agent_versions v ON v.id=r.version_id AND v.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.agent_id=? ORDER BY r.id DESC LIMIT 500');
+    $s->execute([$tenant, $agentId]);
+    $runs = $s->fetchAll();
+    if (!$runs) return [];
+    $ids = array_map(fn($r) => (int)$r['id'], $runs);
+    $in = implode(',', $ids);   // integers from the database
+    $steps = $db->prepare("SELECT run_id, kind, ok, JSON_UNQUOTE(JSON_EXTRACT(output,'$.verdict')) verdict, JSON_UNQUOTE(JSON_EXTRACT(output,'$.decision')) decision
+        FROM agent_run_steps WHERE tenant_id=? AND run_id IN ($in) AND kind IN ('quality','self_review','approval') ORDER BY run_id, n");
+    $steps->execute([$tenant]);
+    $fb = $db->prepare("SELECT CAST(SUBSTRING(origin, 16) AS UNSIGNED) FROM knowledge_sources WHERE tenant_id=? AND origin LIKE 'agent_feedback:%'");
+    $fb->execute([$tenant]);
+    $feedback = array_values(array_intersect(array_map('intval', $fb->fetchAll(PDO::FETCH_COLUMN)), $ids));
+    return agent_scorecard_compute($runs, $steps->fetchAll(), $feedback);
 }
