@@ -9,7 +9,7 @@ session_boot();
 $db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$id=(int)($_GET['id']??0);
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 $q=$db->prepare('SELECT p.*,b.name brand FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=?');
-$q->execute([$id,$tenant]);$p=$q->fetch();if(!$p){http_response_code(404);exit('Publicación no disponible');}
+$q->execute([$id,$tenant]);$p=$q->fetch();if($p&&in_array($p['status'],['trashed','purged'],true)){header('Location: drafts.php?view=trash');exit;}if(!$p){http_response_code(404);exit('Publicación no disponible');}
 $c=studio_config();$assets=asset_list($db,$tenant,$id);$error='';$sources=studio_publication_sources($db,$tenant,$id);
 $previewPost=$p;if(trim((string)$previewPost['caption'])==='')$previewPost['caption']='Texto pendiente de revisión';
 $blockers=review_blockers($db,$c,$previewPost,$assets);
