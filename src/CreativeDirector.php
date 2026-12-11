@@ -111,11 +111,15 @@ function cd_brief(array $in): array {
     if (count($points) > 8) throw new InvalidArgumentException('Hasta 8 puntos o datos');
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
+    if(isset($in['pack_style'])&&$in['pack_style']!==''){
+        if(!in_array($in['pack_style'],['whiteboard','promo_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
+        $b['pack_style']=$in['pack_style'];$b['image_mode']='none';
+    }
     if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
     if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
     if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
-    $b['photos'] = $refs;
+    $b['photos'] = isset($b['pack_style'])?[]:$refs;
     $b['stats'] = cd_parse_stats($points);
     return $b;
 }
@@ -757,6 +761,10 @@ function cd_rationale(array $brief, string $concept, array $pal, array $fonts, s
 function cd_proposals(array $brief, array $ctx): array {
     $kit = $ctx['kit']; $roles = cd_brand_roles($kit);
     $pick = cd_choose($brief, $kit, (string)$ctx['brand']['context'], (bool)$ctx['engine'], (int)$ctx['variation']);
+    if(isset($brief['pack_style'])&&!isset($ctx['art_direction'])){
+        $key=$brief['pack_style'];$strategies=cd_concepts()[$key]['strategies'];
+        $ctx['art_direction']=['concept'=>$key,'strategy'=>$strategies[(int)$ctx['variation']%count($strategies)]];
+    }
     if(isset($ctx['art_direction'])){
         $direction=$ctx['art_direction'];$key=$direction['concept']??'';$strategy=$direction['strategy']??'';
         $concept=cd_concepts()[$key]??null;
@@ -774,6 +782,8 @@ function cd_proposals(array $brief, array $ctx): array {
         $pal['accent_light'] = cd_ensure_contrast($roles['accent'], '#1a1a1a', 4.5);
         $fonts = cd_fonts($kit, $concept, $pick['personality']);
         $images = [];
+        if($concept==='whiteboard'){$pal['bg']='#ffffff';$pal['ink']='#202a36';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],'#ffffff',4.5);$pal['muted']='#48515b';$pal['soft']='#e9eef2';$fonts=['head'=>'script','body'=>'modern','accent'=>'modern'];}
+        if($concept==='promo_series')$fonts=['head'=>'impact','body'=>'modern','accent'=>'modern'];
         if ($concept === 'chalkboard') {$pal['bg']='#18352f';$pal['ink']='#f6f2e7';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['muted']=cd_ensure_contrast('#c7d4ca',$pal['bg'],4.5);$pal['soft']='#29483d';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'expressive','body'=>'modern','accent'=>'modern'];}
         if ($concept === 'photo_collage') {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}
         $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate')));
