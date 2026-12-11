@@ -48,3 +48,24 @@ function brand_profile_update_group(PDO $db,int $tenant,int $brand,string $group
   audit($db,$actor,$tenant,'brand.profile_saved','brand:'.$brand,['group'=>$group]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** Save visual identity and optionally upload its logo in one transaction. */
+function brand_save_visual(PDO $db,int $tenant,int $brand,array $input,array $file,int $actor):void {
+ require_once __DIR__.'/Assets.php';
+ $error=$file['error']??UPLOAD_ERR_NO_FILE;
+ if($error===UPLOAD_ERR_NO_FILE){brand_kit_save($db,$tenant,$brand,$input,$actor);return;}
+ if($error!==UPLOAD_ERR_OK||!is_string($file['tmp_name']??null)||!is_uploaded_file($file['tmp_name']))throw new InvalidArgumentException('No se pudo recibir el logotipo.');
+ if(($input['logo_rights']??'')!=='1')throw new InvalidArgumentException('Confirma los derechos de uso del logotipo.');
+ $tmp=$file['tmp_name'];$size=filesize($tmp);if(!$size||$size>10*1024*1024)throw new InvalidArgumentException('El logotipo debe ocupar como máximo 10 MB.');
+ $mime=asset_type($tmp);if(!in_array($mime,['image/png','image/jpeg'],true))throw new InvalidArgumentException('Sube un logotipo PNG o JPEG.');
+ asset_require_space($size);$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true)&&!is_dir($root))throw new RuntimeException('Almacenamiento no disponible.');
+ $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$written=false;$db->beginTransaction();
+ try{
+  $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+  if(!move_uploaded_file($tmp,$path))throw new RuntimeException('No se pudo guardar el logotipo.');$written=true;if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el archivo.');
+  $original=mb_substr(basename((string)($file['name']??'logo')),0,240);if(!preg_match('//u',$original))$original='logo';
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,$original,$mime,$size,json_encode(['origin'=>'brand_logo_upload','rights_confirmed'=>true],JSON_THROW_ON_ERROR)]);
+  $input['logo']=(int)$db->lastInsertId();brand_kit_save($db,$tenant,$brand,$input,$actor);
+  audit($db,$actor,$tenant,'brand.logo_uploaded','brand:'.$brand,['resource'=>$input['logo'],'rights_confirmed'=>true]);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($written)@unlink($path);throw $e;}
+}
