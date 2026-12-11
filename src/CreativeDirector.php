@@ -581,28 +581,42 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
 }
 
 /** Inner carousel slides: big number or stat, one idea, consistent margins and progress. */
+/** Carousel interiors retain a coherent palette and alternate real editorial compositions.
+ * No extra neural slots: only existing hero media is reused.
+ */
 function cd_slide(string $concept, array $c, int $i, int $n): array {
-    $f = $c['frame']; $p = $c['pal']; $m = $f['m']; $W = $f['W']; $inner = $W - 2 * $m; $copy = $c['copy'];
-    $alt = $i % 2 === 0 && in_array($concept, ['swiss_grid', 'type_poster', 'geo_illustration'], true);
-    $bg = $copy['role'] === 'close' ? $p['accent'] : ($alt ? $p['soft'] : $p['bg']);
-    $ink = $copy['role'] === 'close' ? $p['on_accent'] : $p['ink'];
-    $layers = [];
-    if ($copy['role'] === 'close') {
-        $layers[] = cd_fit(cd_text('headline', $copy['headline'], $m, $f['top'] + 200, $inner, 460, $c['fonts']['head'], 800, $ink, ['lineHeight' => 1.04]), 56, 120);
-        if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('body', $copy['body'], $m, $f['top'] + 700, $inner, 160, $c['fonts']['body'], 400, $ink), 28, 38);
-        $layers = array_merge($layers, cd_signature($c, $ink));
-    } else {
-        if (!empty($copy['stat'])) {
-            $layers[] = cd_fit(cd_text('stat', $copy['headline'], $m, $f['top'] + 140, $inner, 330, $c['fonts']['head'], 800, $p['accent'], ['lineHeight' => 1]), 90, 280);
-            $layers[] = cd_fit(cd_text('stat-label', $copy['body'], $m, $f['top'] + 520, $inner, 360, $c['fonts']['body'], 600, $ink, ['lineHeight' => 1.25]), 34, 60);
-        } else {
-            $layers[] = cd_text('number', sprintf('%02d', $copy['n']), $m, $f['top'] + 90, 400, 220, $c['fonts']['accent'], 800, $p['accent'], ['size' => 180, 'lineHeight' => 1]);
-            $layers[] = cd_rect('rule', $m, $f['top'] + 330, 120, 10, $p['accent']);
-            $layers[] = cd_fit(cd_text('headline', $copy['headline'], $m, $f['top'] + 390, $inner, $f['bottom'] - $f['top'] - 520, $c['fonts']['head'], 800, $ink, ['lineHeight' => 1.1]), 44, 92);
-        }
-        $layers = array_merge($layers, cd_signature($c, $p['muted']));
+    $f=$c['frame'];$p=$c['pal'];$m=$f['m'];$W=$f['W'];$inner=$W-2*$m;$copy=$c['copy'];
+    $top=$f['top']+30;$bottom=$f['bottom']-110;$height=$bottom-$top;$head=$c['fonts']['head'];$accentFont=$c['fonts']['accent'];
+    $family=cd_concepts()[$concept]['family']??'typography';
+    $close=$copy['role']==='close';$number=sprintf('%02d',(int)($copy['n']??$i));$hasHero=isset($c['images']['hero']);
+    $dark=cd_mix($p['ink'],'#000000',.18);if(cd_lum($dark)>.35)$dark=cd_mix($p['bg'],'#000000',.72);
+    $mode=$close?'closing':(!empty($copy['stat'])?'data':($family==='photo'||$family==='illustration'||$family==='product'?($hasHero&&$i%2===1?'photo':'block'):($family==='data'?'index':($i%2===1?'block':'type'))));
+    $bg=match($mode){'closing'=>$p['accent_raw'],'photo'=>$p['bg'],'block'=>$dark,'data'=>$p['bg'],'index'=>$p['soft'],default=>$p['bg']};
+    $ink=cd_ensure_contrast(cd_best_ink($bg),$bg,7);$accent=cd_ensure_contrast($p['accent_raw'],$bg,4.5);$layers=[];
+    if($mode==='closing'){
+        $layers[]=cd_rect('closing-rule',$m,$top,$inner,8,$ink);
+        $layers[]=cd_fit(cd_text('closing-label','PARA RECORDAR',$m,$top+42,$inner,44,$accentFont,700,$ink,['letterSpacing'=>3]),24,32);
+        $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$top+$height*.23,$inner,$height*.44,$head,800,$ink,['lineHeight'=>1.05]),42,110);
+        if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m,$top+$height*.73,$inner,$height*.20,$c['fonts']['body'],500,$ink),25,42);
+    }elseif($mode==='photo'){
+        $layers[]=cd_image($c,'hero',$m,$top,$inner,$height*.42,['radius'=>22]);
+        $layers[]=cd_fit(cd_text('number','IDEA '.$number,$m,$top+$height*.46,$inner,45,$accentFont,700,$accent,['letterSpacing'=>3]),24,34);
+        $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$top+$height*.55,$inner,$height*.40,$head,800,$ink,['lineHeight'=>1.08]),38,88);
+    }elseif($mode==='data'){
+        $layers[]=cd_rect('data-panel',$m,$top,$inner,$height*.49,$p['soft'],['radius'=>24]);
+        $layers[]=cd_fit(cd_text('stat',$copy['headline'],$m+32,$top+32,$inner-64,$height*.38,$head,800,cd_ensure_contrast($p['accent_raw'],$p['soft'],4.5),['lineHeight'=>1]),60,215);
+        $layers[]=cd_fit(cd_text('stat-label',$copy['body'],$m,$top+$height*.57,$inner,$height*.36,$c['fonts']['body'],600,$ink),32,66);
+    }elseif($mode==='index'){
+        $side=cd_ensure_contrast($p['accent_raw'],$bg,4.5);
+        $layers[]=cd_rect('index-rule',$m,$top,12,$height*.94,$side);
+        $layers[]=cd_fit(cd_text('number',$number,$m+44,$top+15,$inner-44,$height*.23,$accentFont,800,$side,['lineHeight'=>1]),64,150);
+        $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m+44,$top+$height*.32,$inner-44,$height*.60,$head,800,$ink,['lineHeight'=>1.1]),38,92);
+    }else{
+        $layers[]=cd_fit(cd_text('number',$number,$m,$top,$inner,$height*.24,$accentFont,800,$accent,['lineHeight'=>1]),65,155);
+        $layers[]=cd_rect('rule',$m,$top+$height*.28,$inner,6,$accent);
+        $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$top+$height*.37,$inner,$height*.58,$head,800,$ink,['lineHeight'=>1.06]),38,104);
     }
-    return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $ink))];
+    return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
 
 /** Original vector illustration: seeded Bauhaus composition in the brand palette. */
