@@ -407,6 +407,42 @@ async function draftExport() {
   } catch (e) { status(e.message); b.disabled = false; }
 }
 
+// ---------- private Catalan narration
+let personalLoading=false,personalPending=false,personalSubmitting=false;
+async function refreshPersonalVoice(){
+ if(personalLoading||document.hidden)return;personalLoading=true;
+ const box=$('#personal-requests'),btn=$('#personal-generate');
+ try{
+  const res=await fetch(location.pathname+'?id='+D.job+'&personal_voice_jobs=1',{cache:'no-store'});
+  if(!res.ok)throw new Error('No se pudo consultar la cola de voz.');
+  const result=await res.json();box.replaceChildren();personalPending=false;
+  for(const j of result.jobs){
+   const item=el('div',{className:'personal-request'});
+   const labels={queued:'En cua',running:'Generant',done:'Preparada',failed:'Incidència'};
+   item.append(el('strong',{textContent:'#'+j.id+' · '+(labels[j.status]||j.status)}));
+   if(['queued','running'].includes(j.status))personalPending=true;
+   if(j.error)item.append(el('p',{className:'hint',textContent:j.error}));
+   if(j.status==='done'&&j.original_name&&j.resource_id){
+    const id=Number(j.resource_id);const url='resources.php?file='+id;
+    const player=el('audio',{controls:true,preload:'none',src:url});item.append(player);
+    if(D.canEdit){
+     const attach=el('button',{type:'button',className:'secondary',textContent:'Utilitzar aquesta locució'});
+     attach.onclick=()=>{if(exporting)return;pause();if(!(D.audioResources||[]).some(a=>+a.id===id)){D.audioResources.push({id,original_name:j.original_name});for(const kind of ['narration','music'])$('#library-'+kind).append(el('option',{value:id,textContent:j.original_name}));}
+      commit();doc.narration={source:'resource',id};loadAudio();status('Locución añadida. Revisa las duraciones antes de exportar.');};
+     item.append(attach);
+    }
+   }box.append(item);
+  }
+  if(!result.jobs.length)box.append(el('p',{className:'hint',textContent:'Encara no hi ha locucions per a aquest projecte.'}));
+ }catch(e){box.textContent=e.message;}finally{personalLoading=false;if(btn)btn.disabled=personalPending||personalSubmitting||!D.canEdit;}
+}
+$('#personal-refresh').onclick=refreshPersonalVoice;
+if($('#personal-generate')){
+ $('#personal-from-scenes').onclick=()=>{const text=doc.scenes.map(s=>s.text.trim()).filter(Boolean).join('\n\n');if(text.length>500){status('El guion supera los 500 caracteres. Acórtalo antes de generar.');return;}$('#personal-script').value=text;};
+ $('#personal-generate').onclick=async()=>{if(!D.canEdit||personalSubmitting||personalPending||exporting)return;const script=$('#personal-script').value.trim();if(script.length<3||script.length>500)return status('Escriu entre 3 i 500 caràcters.');personalSubmitting=true;$('#personal-generate').disabled=true;try{await post({action:'personal_voice',script,speed:$('#personal-speed').value});personalPending=true;status('Locución en cola. Puedes seguir editando o cerrar el proyecto.');await refreshPersonalVoice();}catch(e){status(e.message);}finally{personalSubmitting=false;$('#personal-generate').disabled=personalPending;}};
+}
+refreshPersonalVoice();setInterval(()=>{if(personalPending&&!exporting)refreshPersonalVoice();},10000);
+
 // ---------- wiring
 $('#play').onclick = play;
 $('#scrub').oninput = e => { pause(); seek(total() * e.target.value / 1000); };
