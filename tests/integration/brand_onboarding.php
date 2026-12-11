@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/BrandOnboarding.php';
+$db=test_db_fresh();$a=test_tenant($db,'Agency');$b=test_tenant($db,'Client');
+$db->prepare("INSERT INTO users(tenant_id,email,password) VALUES(?,?,?)")->execute([$a,'brand@example.test','x']);$actor=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'Brand','Business context']);$brand=(int)$db->lastInsertId();
+$info=['name'=>'Brand','context'=>'Business context'];
+$states=brand_network_statuses($db,[],$a,$brand);
+check(brand_setup_next(brand_setup_steps($info,brand_kit($db,$a,$brand),[],$states))==='visual','business first saved, visual pending');
+brand_profile_update_group($db,$a,$brand,'identity',['slogans'=>[['text'=>'Quality','language'=>'en']]],$actor);
+brand_profile_update_group($db,$a,$brand,'accounts',['accounts'=>[['platform'=>'instagram','name'=>'@brand'],['platform'=>'linkedin','name'=>'Brand page']]],$actor);
+$p=brand_profile($db,$a,$brand);
+check($p['slogans'][0]['text']==='Quality','social save preserves identity');
+check(brand_network_names($p)['instagram']===['@brand'],'name grouped correctly');
+brand_profile_update_group($db,$a,$brand,'identity',['slogans'=>[['text'=>'New slogan','language'=>'en']]],$actor);
+check(count(brand_profile($db,$a,$brand)['accounts'])===2,'identity save preserves profiles');
+expect(InvalidArgumentException::class,fn()=>brand_profile_update_group($db,$b,$brand,'accounts',['accounts'=>[]],$actor),'cross tenant edit blocked');
+brand_kit_save($db,$a,$brand,['colors'=>['#123456'],'handle'=>''], $actor);
+$steps=brand_setup_steps($info,brand_kit($db,$a,$brand),$p,$states);
+check($steps['networks']['done']&&!$steps['connections']['done'],'profile name is not an authorization');
+$states['instagram']=['state'=>'stored'];$states['linkedin']=['state'=>'stored'];
+check(brand_setup_next(brand_setup_steps($info,brand_kit($db,$a,$brand),$p,$states))===null,'all saved steps complete locally');
+echo 'Brand onboarding checks: '.test_checks().PHP_EOL;
