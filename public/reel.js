@@ -13,6 +13,7 @@ const ASPECT = { '9:16': [720, 1280], '4:5': [720, 900], '1:1': [720, 720], '16:
 const TRANSITION = 0.5; // seconds
 let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
 let exportSnapshot=null;
+const visualSnapshot=()=>JSON.stringify({...doc,caption:undefined,platform:undefined});
 let playing = false, t = 0, playStart = 0, raf = 0, exporting = false, lastExport = null;
 const media = new Map();
 const audio = { narration: new Audio(), music: new Audio() };
@@ -379,26 +380,29 @@ async function exportVideo() {
     rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());
     syncVideos(t, false);
     if (cancelled) return status('Exportación cancelada');
-    exportSnapshot=JSON.stringify(doc);
+    exportSnapshot=visualSnapshot();
     lastExport = new Blob(chunks, { type: mime.split(';')[0] });
     const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     $('#draft-export').disabled = !D.canEdit;
-    status(`Vídeo exportado (${(lastExport.size / 1048576).toFixed(1)} MB). Puedes crear el borrador para Instagram en «Proyecto».`);
+    status(`Vídeo exportado (${(lastExport.size / 1048576).toFixed(1)} MB). Puedes preparar el borrador para la red elegida en «Proyecto».`);
   } catch (e) { status('No se pudo exportar: ' + e.message); }
   finally { frozen.forEach(e=>e.disabled=false); $('#draft-export').disabled=!D.canEdit||!lastExport; exporting = false; $('#render').textContent = 'Exportar vídeo'; if (ac) ac.close(); draw(); }
 }
 async function draftExport() {
   if (!lastExport) return;
-  if(exportSnapshot!==JSON.stringify(doc))return status("El proyecto ha cambiado. Exporta de nuevo antes de adjuntar.");
+  if(exportSnapshot!==visualSnapshot())return status("El proyecto ha cambiado. Exporta de nuevo antes de adjuntar.");
   const caption = $('#export-caption').value.trim();
+  if(saving)return status('Espera a que termine el guardado del proyecto.');
+  if(dirty)await save();
+  if(dirty)return status('Guarda el proyecto antes de crear el borrador.');
   if (!caption) return status('Escribe el texto de la publicación');
   if (!D.conversion && !lastExport.type.includes('mp4')) return status('La conversión en el servidor está desactivada (allow_media_conversion). Descarga el vídeo y súbelo a la publicación.');
   const b = $('#draft-export'); b.disabled = true; status('Preparando MP4 en el servidor…');
   try {
-    const f = new FormData(); f.set('csrf', D.csrf); f.set('job', D.job); f.set('caption', caption); f.set('video', lastExport, lastExport.type.includes('mp4') ? 'reel.mp4' : 'reel.webm');
+    const f = new FormData(); f.set('csrf', D.csrf); f.set('job', D.job); f.set('caption', caption); f.set('platform',doc.platform||'instagram'); f.set('revision',rev); f.set('video', lastExport, lastExport.type.includes('mp4') ? 'reel.mp4' : 'reel.webm');
     const r = await fetch('reel-export.php', { method: 'POST', body: f }); const j = await r.json();
-    if (!r.ok) throw new Error(j.error); status(`Vídeo guardado en la publicación #${j.publication}.`); $('#draft-link').href = `journey.php?id=${j.publication}`; $('#draft-link').hidden = false;
+    if (!r.ok) throw new Error(j.error); status(`Vídeo guardado en la publicación #${j.publication}.`); $('#draft-link').href = `publish-review.php?id=${j.publication}`; $('#draft-link').hidden = false;
   } catch (e) { status(e.message); b.disabled = false; }
 }
 
@@ -417,6 +421,7 @@ $('#undo').onclick = () => { if (!undo.length) return; redo.push(JSON.stringify(
 $('#redo').onclick = () => { if (!redo.length) return; undo.push(JSON.stringify(doc)); doc = JSON.parse(redo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
 $('#save').onclick = save;
 $('#render').onclick = exportVideo;
+$('#go-publish').onclick=()=>{document.querySelector('[data-tab=project]').click();$('#export-platform').focus();if(!lastExport)status('Exporta el vídeo revisado y después guárdalo como borrador.');};
 $('#draft-export').onclick = draftExport;
 $('#title').onchange = () => { dirty = true; scheduleSave(); };
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
@@ -435,12 +440,14 @@ let lastRec = null;
 setInterval(() => { if (window.studioNarration && window.studioNarration !== lastRec) { lastRec = window.studioNarration; $('#save-recording').hidden = false; } }, 500);
 $('#save-recording').onclick = async () => { const blob = lastRec; if (!blob) return; await uploadAudio('narration', new File([blob], 'grabacion.' + (blob.type.includes('mp4') ? 'm4a' : 'webm'), { type: blob.type })); $('#save-recording').hidden = true; };
 function syncProject() {
+  $('#export-platform').value=doc.platform||'instagram';$('#export-caption').value=doc.caption??D.caption??'';$('#network-note').textContent=({instagram:'Reel: se recomienda 9:16.',facebook:'Reel: se recomienda 9:16.',tiktok:'Vídeo vertical; el envío requiere consentimiento en TikTok.',linkedin:'Vídeo: publicación asistida en Studio.'})[doc.platform||'instagram'];
   $('#aspect').value = doc.aspect; $('#subtitles').checked = doc.subtitles; $('#logo').checked = doc.logo; $('#logo').disabled = !KIT.logo || !D.canEdit;
 }
 $('#aspect').onchange = e => { commit(); doc.aspect = e.target.value; refresh(); };
 $('#subtitles').onchange = e => { commit(); doc.subtitles = e.target.checked; refresh(); };
 $('#logo').onchange = e => { commit(); doc.logo = e.target.checked; refresh(); };
-$('#export-caption').value = D.caption;
+$('#export-platform').onchange=e=>{if(!D.canEdit)return;commit();doc.platform=e.target.value;syncProject();};
+$('#export-caption').onchange=e=>{if(!D.canEdit)return;commit();doc.caption=e.target.value;};
 document.addEventListener('keydown', e => {
   if (exporting || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.code === 'Space') { e.preventDefault(); play(); }
@@ -450,7 +457,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') seek(t + 1); if (e.key === 'ArrowLeft') seek(t - 1);
 });
 window.addEventListener('beforeunload', e => { if (dirty && D.canEdit) { e.preventDefault(); e.returnValue = ''; } });
-if (!D.canEdit) { document.querySelectorAll('.video-panel input,.video-panel select,.video-panel textarea,.video-panel button:not([data-tab])').forEach(x=>x.disabled=true); ['#split-scene','#move-left','#move-right','#save', '#add-scene', '#dup-scene', '#del-scene', '#template', '#undo', '#redo', '#draft-export'].forEach(s => $(s).disabled = true); $('#save-state').textContent = 'Solo lectura'; }
+if (!D.canEdit) { document.querySelectorAll('.video-panel input,.video-panel select,.video-panel textarea,.video-panel button:not([data-tab])').forEach(x=>x.disabled=true); ['#split-scene','#move-left','#move-right','#save', '#add-scene', '#dup-scene', '#del-scene', '#template', '#undo', '#redo', '#draft-export','#go-publish'].forEach(s => $(s).disabled = true); $('#save-state').textContent = 'Solo lectura'; }
 $('#narration-volume').value=doc.narrationVolume??1; $('#narration-volume').disabled=!D.canEdit; $('#narration-volume').onchange=e=>{commit();doc.narrationVolume=+e.target.value;audio.narration.volume=doc.narrationVolume;};
 syncProject(); loadAudio(); refresh();
 })();
