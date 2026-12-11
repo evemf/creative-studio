@@ -41,6 +41,15 @@ $s = $db->prepare('SELECT b.id FROM brands b JOIN (SELECT id, id AS tenant_id FR
 $s->execute([auth_effective_tenant($db)]);
 check($s->fetchAll() === [], 'tenant B cannot see brands of tenant A');
 
+// First access is not a full session; admin keeps own identity in client workspace.
+$db->exec("UPDATE users SET must_change_password=1,temporary_password_expires_at=UTC_TIMESTAMP()+INTERVAL 48 HOUR WHERE id=$editor");
+auth_forget();$_SESSION=$sessionFor($editor);check(auth_context($db)===null,'temporary user cannot obtain full session even with password version');
+auth_forget();$_SESSION=['initial_access'=>['id'=>$editor,'expires'=>time()+900]];check(auth_effective_tenant($db)===0,'restricted session cannot access client data');
+auth_forget();$_SESSION=$sessionFor($admin);auth_switch_tenant($db,$b);
+check(auth_context($db)['user']['id']===$admin&&auth_effective_tenant($db)===$b,'admin uses own identity for pending client');
+auth_switch_tenant($db,0);check(auth_effective_tenant($db)===$a,'admin returns to own workspace');
+$db->exec("UPDATE users SET must_change_password=0,temporary_password_expires_at=NULL WHERE id=$editor");
+auth_forget();$_SESSION=$sessionFor($editor);check(auth_effective_tenant($db)===$b,'client can access only own workspace after change');
 // Persistent login throttling: 5 failures lock the email regardless of session.
 for ($i = 0; $i < 5; $i++) login_register_failure($db, 'victim@a.test', '10.0.0.'.$i);
 check(login_is_locked($db, 'victim@a.test', '10.9.9.9'), 'email locked after 5 failures');
