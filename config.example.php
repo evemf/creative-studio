@@ -34,6 +34,7 @@ return [
     'allow_metrics' => false,
     'allow_social_intelligence' => false,
     'instagram_app_id' => '', 'instagram_app_secret' => '', 'instagram_graph_version' => 'v23.0',
+    'meta_instagram_config_id' => '',
     'meta_app_id' => '', 'meta_app_secret' => '', 'meta_graph_version' => 'v23.0',
     'facebook_accounts' => [], 'instagram_accounts' => [],
     'tiktok_client_key' => '', 'tiktok_client_secret' => '',

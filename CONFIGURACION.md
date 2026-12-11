@@ -440,3 +440,17 @@ Callbacks exactos para el dominio de cada entorno: /instagram-connect.php, /meta
 STUDIO_ALLOW_PUBLISH=0 por defecto: permite preparar borradores y conectar cuentas, sin enviar contenido. Activa STUDIO_ALLOW_PUBLISH=1 y STUDIO_WORKER_ENABLED=1 solo tras revisar permisos, URL pública, cola de publicaciones, worker y destinatarios. El worker procesa cada publicación por su marca y plataforma; conectar Instagram no crea una conexión Facebook. Los tokens directos de Instagram se intentan renovar durante los ciclos del publicador antes de su caducidad; los revocados o caducados necesitan reconexión. Verifica una publicación autorizada en una cuenta de prueba antes del uso comercial.
 
 TikTok conserva el flujo de consentimiento del creador y privacidad exigido por su API; LinkedIn actualmente conecta perfiles personales. No se afirma que todas las funciones nativas estén disponibles por API.
+
+
+### Instagram Unified Login (aplicaciones nuevas)
+Usa App ID y App Secret de Meta (Configuración básica), y el Configuration ID compatible con Instagram. Registra el callback HTTPS exacto `https://studio.eveliax.com/instagram-connect.php`; para pruebas con túnel usa la URL HTTPS del túnel en public_url y registra su callback exacto. En local config.php: meta_app_id, meta_app_secret, meta_instagram_config_id, meta_graph_version (v27.0 si está disponible). En Coolify, web y worker:
+```dotenv
+STUDIO_META_APP_ID=
+STUDIO_META_APP_SECRET=
+STUDIO_META_INSTAGRAM_CONFIG_ID=
+STUDIO_META_GRAPH_VERSION=v27.0
+STUDIO_ALLOW_PUBLISH=0
+STUDIO_WORKER_ENABLED=1
+```
+Con config_id no se necesitan STUDIO_INSTAGRAM_APP_ID ni STUDIO_INSTAGRAM_APP_SECRET. Sin config_id se conserva el conector anterior. Configura los permisos requeridos por la plantilla, instagram_content_publish y opcionalmente instagram_manage_insights; no autorices activos de publicidad que no uses. Meta permite escoger Instagram o Facebook, pero Studio guarda únicamente Instagram. Elige la cuenta exacta en Conexiones y comprueba su identidad en Diagnóstico. Los tokens SUAT se guardan cifrados con business ID, config ID y versión; no usan ig_refresh_token. Si son revocados, reconectar; la rotación BISU no está implementada. Stories requieren tipo empresa confirmado; si Graph no expone ese dato quedan asistidas/bloqueadas. Los webhooks y la revisión avanzada para clientes externos requieren configuración y pruebas adicionales. Verificar OAuth, permisos y publicación real antes de habilitar envíos. No hace falta introducir el token de prueba en Coolify.
+Referencia: https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started

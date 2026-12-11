@@ -29,6 +29,7 @@ return array_replace(require '/app/config.example.php', [
     // Paid GPU stays blocked unless the owner sets STUDIO_GENERATION_FREE_ONLY=0 explicitly;
     // even then SpendGuard grants, the RunPod account ceiling and client budgets apply.
     'generation_free_only'=>getenv('STUDIO_GENERATION_FREE_ONLY') !== '0', 'allow_publish'=>getenv('STUDIO_ALLOW_PUBLISH') === '1',
+    'meta_instagram_config_id'=>(string)getenv('STUDIO_META_INSTAGRAM_CONFIG_ID'),
     'meta_app_id'=>(string)(getenv('STUDIO_META_APP_ID')),
     'meta_app_secret'=>(string)(getenv('STUDIO_META_APP_SECRET')),
     'instagram_app_id'=>(string)(getenv('STUDIO_INSTAGRAM_APP_ID')),

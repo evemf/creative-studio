@@ -5,7 +5,7 @@ function instagram_graph_host(array $account):string {return ($account['provider
 function instagram_plan(array $post,array $account,array $assets,callable $url):array {
  if(!preg_match('/^\d+$/D',$account['id']??'')||!preg_match('/^v\d+\.\d+$/D',$account['version']??'')||empty($account['token'])||!$assets||count($assets)>10)throw new InvalidArgumentException('Instagram: cuenta o recursos no válidos');
  $root=instagram_graph_host($account).'/'.$account['version'].'/'.$account['id'];$steps=[];$story=($post['format']??'feed')==='story';if($story&&count($assets)!==1)throw new InvalidArgumentException('Story: un único recurso');$multi=count($assets)>1;
- if(($account['provider']??'')==='instagram_login'){
+ if(in_array($account['provider']??'',['instagram_login','instagram_unified'],true)){
   if($story&&!in_array(strtoupper($account['account_type']??''),['BUSINESS'],true))throw new InvalidArgumentException('Las stories automáticas necesitan una cuenta de empresa de Instagram confirmada.');
   $options=social_saved($post);if($options['location_id']||$options['collaborators'])throw new InvalidArgumentException('Con Instagram Login, revisa ubicación y colaboradores mediante publicación asistida.');
  }

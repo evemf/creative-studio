@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/TikTok.php';
+require_once __DIR__.'/MetaConnection.php';
 const IG_DIRECT_SCOPES=['instagram_business_basic','instagram_business_content_publish'];
 function ig_direct_ready(array $c):void{
  tt_key($c);
@@ -43,4 +44,54 @@ function ig_direct_refresh_due(PDO $db,array $c):void{
    $db->prepare("UPDATE social_connections SET credential=? WHERE tenant_id=? AND brand_id=? AND platform='instagram' AND credential=?")->execute([tt_seal($a,$c),$row['tenant_id'],$row['brand_id'],$row['credential']]);
   }catch(Throwable $e){error_log('Instagram refresh not confirmed for brand '.(int)$row['brand_id']);}
  }
+}
+
+function ig_unified_enabled(array $c):bool{return trim((string)($c['meta_instagram_config_id']??''))!=='';}
+function ig_unified_ready(array $c):void{
+ meta_ready($c);
+ foreach(['meta_app_id','meta_instagram_config_id'] as $k)if(!preg_match('/^\d+$/D',(string)($c[$k]??'')))throw new InvalidArgumentException('Configura el ID Meta y el ID de configuración de Instagram.');
+ meta_version($c);
+}
+function ig_unified_authorize(array $c,string $redirect,string $state):string{
+ return 'https://www.facebook.com/dialog/oauth?'.http_build_query(['client_id'=>$c['meta_app_id'],'config_id'=>$c['meta_instagram_config_id'],'redirect_uri'=>$redirect,'response_type'=>'code','prompt'=>'login','state'=>$state]);
+}
+function ig_unified_exchange(array $c,string $redirect,string $code,?callable $http=null):array{
+ $http??='meta_get';$version=meta_version($c);
+ $r=$http($c,'oauth/access_token',['client_id'=>$c['meta_app_id'],'client_secret'=>$c['meta_app_secret'],'redirect_uri'=>$redirect,'code'=>$code]);
+ $token=$r['access_token']??null;
+ if(!is_string($token)||$token===''||preg_match('/[\r\n]/',$token))throw new RuntimeException('Token Meta no recibido.');
+ $business=$http($c,'me',['fields'=>'client_business_id'],$token);
+ $bid=(string)($business['client_business_id']??'');
+ if(!preg_match('/^\d+$/D',$bid))throw new InvalidArgumentException('Meta no confirmó el portfolio autorizado.');
+ $accounts=[];$after=null;$seen=[];$complete=false;
+ for($page=0;$page<100;$page++){
+  $params=['fields'=>'id,username','limit'=>100];if($after!==null)$params['after']=$after;
+  $list=$http($c,'me/assigned_instagram_accounts',$params,$token);
+  if(!is_array($list['data']??null))throw new RuntimeException('Respuesta de cuentas inválida.');
+  foreach($list['data'] as $row){
+   $id=(string)($row['id']??'');$name=(string)($row['username']??'');
+   if(!preg_match('/^\d+$/D',$id)||$name==='')throw new RuntimeException('Meta no confirmó una identidad Instagram.');
+   $accounts[$id]=['provider'=>'instagram_unified','version'=>$version,'id'=>$id,'name'=>$name,'username'=>$name,'token'=>$token,'client_business_id'=>$bid,'config_id'=>(string)$c['meta_instagram_config_id'],'expires_at'=>!empty($r['expires_in'])?time()+(int)$r['expires_in']:null,'account_type'=>''];
+  }
+  $next=$list['paging']['cursors']['after']??null;
+  if(!$list['data']||empty($list['paging']['next'])){$complete=true;break;}
+  if(!is_string($next)||$next===''||isset($seen[$next]))throw new RuntimeException('Paginación Meta inválida.');
+  $seen[$next]=true;$after=$next;
+ }
+ if(!$complete)throw new RuntimeException('No se pudo completar la lista de cuentas.');
+ if(!$accounts)throw new InvalidArgumentException('Meta no devolvió cuentas de Instagram autorizadas. Comprueba los activos y los permisos.');
+ return array_values($accounts);
+}
+function ig_unified_confirm(array $c,array $account,?callable $http=null):array{
+ $http??='meta_get';$c['meta_graph_version']=$account['version'];
+ $id=$account['id'];$token=$account['token'];
+ $profile=$http($c,$id,['fields'=>'id,username'],$token);
+ if((string)($profile['id']??'')!==$id||empty($profile['username']))throw new InvalidArgumentException('Meta no confirmó la identidad de la cuenta seleccionada.');
+ $account['name']=$account['username']=(string)$profile['username'];
+ try{$type=$http($c,$id,['fields'=>'account_type'],$token);$account['account_type']=(string)($type['account_type']??'');}catch(Throwable $e){}
+ return $account;
+}
+function ig_select_candidate(array $accounts,string $id):array{
+ foreach($accounts as $account)if((string)($account['id']??'')===$id)return $account;
+ throw new InvalidArgumentException('Cuenta no autorizada para esta conexión.');
 }
