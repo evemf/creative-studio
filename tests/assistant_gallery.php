@@ -53,3 +53,10 @@ if(delivery_frame('instagram','post',1080,1920)!==[1080,1350])throw new RuntimeE
 if(delivery_frame('instagram','story',1080,1920)!==null||delivery_frame('linkedin','post',1080,1080)!==null)throw new RuntimeException('Already compatible media should stay original');
 if(extension_loaded('gd')){$a=tempnam(sys_get_temp_dir(),'studio-source');$b=tempnam(sys_get_temp_dir(),'studio-target');try{$im=imagecreatetruecolor(400,500);imagefill($im,0,0,imagecolorallocate($im,40,80,120));imagepng($im,$a);imagedestroy($im);$before=hash_file('sha256',$a);if(!delivery_copy_asset($a,$b,'image/png','tiktok','post'))throw new RuntimeException('Reframe was not applied');$size=getimagesize($b);if($size[0]!==1080||$size[1]!==1920||hash_file('sha256',$a)!==$before)throw new RuntimeException('Reframed size or original changed');}finally{@unlink($a);@unlink($b);}}
 echo "Multichannel local image adaptation OK\n";
+
+require_once __DIR__.'/../src/CatalogueDraft.php';
+$pages=[['page'=>0,'mime'=>'image/jpeg'],['page'=>1,'mime'=>'image/jpeg']];
+if(catalogue_complete_pages($pages,'carousel')!==$pages)throw new RuntimeException('Carousel must preserve all pages');
+foreach([[[$pages[0]],'carousel'],[[$pages[1]],'post'],[[$pages[0],$pages[0]],'carousel'],[[$pages[0]],'reel'],[[],'post']] as [$rows,$kind]){try{catalogue_complete_pages($rows,$kind);throw new LogicException('Incomplete catalogue media accepted');}catch(InvalidArgumentException){}}
+if(count(catalogue_complete_pages([['page'=>0,'mime'=>'video/mp4']],'reel'))!==1)throw new RuntimeException('Ready video rejected');
+echo "Catalogue draft media validation OK\n";
