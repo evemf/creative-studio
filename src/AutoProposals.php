@@ -58,18 +58,13 @@ function auto_visual_hook(string $topic,string $platform):string {
 function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
- $request='Colección creativa · '.ucfirst($platform).' · '.$topic;
+ $request='Colección creativa multicanal · '.$topic;
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
  if(!empty($batch['shared']))$types=['post','story_image','reel_video'];
  foreach($types as $kind){
   $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
-  $subject=match($platform){
-   'instagram'=>'Una mirada creativa a '.$topic,
-   'facebook'=>'Un momento para compartir · '.$topic,
-   'tiktok'=>'Descubre el detalle · '.$topic,
-   'linkedin'=>'Una perspectiva profesional · '.$topic,
-  };
+  $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
   $direction=match($batch['topic']){
    'coffee'=>'macro still life of coffee beans and ceramic espresso cup, warm side light, tactile surface, authentic café editorial',
    'nature'=>'layered forest landscape, morning mist, atmospheric depth, sun filtering through trees',
@@ -82,7 +77,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
   $direction.=', one unmistakable focal point readable on a phone, uncluttered negative space for an editable headline, no invented text';
   $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
    'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
-   'auto_proposal'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
+   'auto_proposal'=>true,'editorial_multichannel'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
    'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
   if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
   $items[]=$i;
