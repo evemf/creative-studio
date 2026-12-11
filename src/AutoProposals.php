@@ -36,6 +36,25 @@ function auto_catalogue_operator_rows(PDO $db,int $operator):array {
  $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,s.item_id shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
 }
+/** Original, topic-specific opening lines. No invented numbers, claims or offers. */
+function auto_visual_hook(string $topic,string $platform):string {
+ $hooks=[
+  'nature'=>['Mira más allá del primer plano','La naturaleza, en detalle'],
+  'coffee'=>['Antes del primer sorbo','El café empieza aquí'],
+  'food'=>['El color también cuenta','De la tierra a la mesa'],
+  'work'=>['Así empieza una buena idea','Detrás de cada proyecto'],
+  'travel'=>['Otra forma de mirar el paisaje','El camino empieza aquí'],
+  'sport'=>['Todo empieza con un paso','El esfuerzo que no se ve'],
+  'education'=>['Una idea puede cambiar tu perspectiva','Aprender es mirar de nuevo'],
+  'craft'=>['Lo que hay detrás del acabado','El valor de cada detalle'],
+  'technology'=>['Más allá de la pantalla','El detalle detrás de la tecnología'],
+  'wellness'=>['Un momento para ti','Vuelve a lo esencial'],
+  'design'=>['El diseño empieza con una decisión','Una idea, muchas formas'],
+  'sea'=>['Detente y mira el movimiento','El ritmo del mar']
+ ];
+ $h=$hooks[$topic]??throw new InvalidArgumentException('Tema no válido');
+ return $h[in_array($platform,['linkedin','facebook'],true)?1:0];
+}
 function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
@@ -59,11 +78,12 @@ function auto_proposal_plan(array $batch,array $cfg):array {
    default=>'editorial photograph of '.$topic.', intentional lighting, realistic textures and a clear visual focal point',
   };
   if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
-  if($video)$direction.=', cinematic establishing shot, subject suitable for continuous natural motion';
+  if($video)$direction.=', immediate visually distinctive action, cinematic establishing shot, subject suitable for continuous natural motion';
+  $direction.=', one unmistakable focal point readable on a phone, uncluttered negative space for an editable headline, no invented text';
   $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
    'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
-   'shared_editorial'=>(bool)$batch['shared']];
+   'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
   if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
   $items[]=$i;
  }
@@ -93,7 +113,7 @@ function auto_proposals_tick(PDO $db,array $cfg):int {
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
       $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
-      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=$prompt;}unset($p);
+      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=mb_substr($prompt,0,1550).'. Clear visual focal point, mobile-first framing, uncluttered area for headline, no text or logos.';}unset($p);
      }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
     }
     $order=production_create($db,$t,$b,$u,$plan);
