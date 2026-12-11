@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Sesión caducada: recarga la página');
         $action = (string)($_POST['action'] ?? 'create');
         if ($action === 'create') {
-            $id = design_brief_create($db, $config, $tenant, (int)($_POST['brand'] ?? 0), $uid, $_POST);
+            $input=$_POST;$input['format']=studio_network_format((string)($input['platform']??'instagram'),(string)($input['format']??'portrait'));$id = design_brief_create($db, $config, $tenant, (int)($_POST['brand'] ?? 0), $uid, $input);
             header('Location: graphic-create.php?brief='.$id); exit;
         }
         if ($action === 'more') {
@@ -146,7 +146,7 @@ $v = (string)filemtime(__FILE__);
 <fieldset><legend>1. Formato y marca</legend>
  <label>Red de destino<select name="platform"><?php foreach(['instagram'=>'Instagram','facebook'=>'Facebook','tiktok'=>'TikTok','linkedin'=>'LinkedIn'] as $pk=>$pl):?><option value="<?=h($pk)?>" <?=($starterTarget??$seed['platforms'][0]??'instagram')===$pk?'selected':''?>><?=h($pl)?></option><?php endforeach;?></select></label><label>Marca<select name="brand" id="gx-brand" required><?php foreach ($brands as $br): ?><option value="<?= (int)$br['id'] ?>" <?= $seedBrand===(int)$br['id']?'selected':'' ?>><?= h($br['name']) ?></option><?php endforeach; ?></select></label>
  <div class="gx-chips" role="radiogroup" aria-label="Tipo de pieza"><?php foreach (CD_PIECES as $k => $label): ?><label><input type="radio" name="piece" value="<?= $k ?>" <?= $k === $seedPiece ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
- <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
+ <div class="gx-chips formats" role="radiogroup" aria-label="Formato"><?php foreach (CD_FORMATS as $k => $label): ?><label data-format-option="<?=h($k)?>"><input type="radio" name="format" value="<?= $k ?>" <?= $k === $seedFormat ? 'checked' : '' ?>><span><i class="shape <?= $k ?>"></i><?= h($label) ?></span></label><?php endforeach; ?></div>
 </fieldset>
 <fieldset><legend>2. Contenido</legend><label>Dirección artística<select name="pack_style"><option value="">Automática · varias propuestas</option><option value="whiteboard">Pizarra blanca · microformación</option><option value="promo_series">Promoción · gráfica bold</option></select><small>Los estilos de colección usan composición local, sin generación de imágenes adicional.</small></label>
  <label>Titular <small>lo que debe quedar claro en un segundo</small><input name="headline" value="<?= h(mb_substr($seed['title']??'',0,120)) ?>" maxlength="120" required placeholder="Ej. El café que madruga contigo"></label>
@@ -154,7 +154,7 @@ $v = (string)filemtime(__FILE__);
  <div class="gx-row"><label>Antetítulo <small>opcional</small><input name="kicker" maxlength="40" placeholder="Ej. Novedad"></label>
  <label>Llamada a la acción <small>opcional</small><input name="cta" maxlength="40" placeholder="Ej. Reserva mesa"></label>
  <label data-piece="promo product">Oferta o precio<input name="offer" maxlength="16" placeholder="Ej. -30%"></label></div>
- <label data-piece="infographic educational carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"><?= h(implode("\n",$seedPoints)) ?></textarea></label>
+ <label data-piece="infographic educational carousel vertical_carousel">Puntos o datos <small>uno por línea. Para cifras: «72% | piden café de especialidad»</small><textarea name="points" rows="4"><?= h(implode("\n",$seedPoints)) ?></textarea></label>
 </fieldset>
 <fieldset><legend>3. Imágenes</legend><p><a href="stock.php?return=graphic&amp;kind=image&amp;brand=<?= (int)($seedBrand?:($brands[0]['id']??0)) ?>">Buscar fotografías CC0 o de bancos gratuitos compatibles →</a> · <a href="resources.php?brand=<?=(int)$seedBrand?>">Subir recursos propios</a></p>
  <div class="gx-chips" role="radiogroup" aria-label="Imágenes"><?php foreach (['auto' => 'Que decida la dirección de arte', 'generate' => 'Generar imágenes nuevas', 'brand' => 'Solo recursos de mi biblioteca', 'none' => 'Sin imágenes'] as $k => $label): ?><label><input type="radio" name="image_mode" value="<?= $k ?>" <?= $k === 'auto' ? 'checked' : '' ?>><span><?= h($label) ?></span></label><?php endforeach; ?></div>
