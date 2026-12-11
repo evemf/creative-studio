@@ -37,14 +37,15 @@ function brand_setup_steps(array $brand,array $kit,array $profile,array $statuse
 function brand_setup_next(array $steps):?string {foreach($steps as $key=>$step)if(!$step['done'])return $key;return null;}
 /** Update one profile group without deleting accounts/logos saved in another section. */
 function brand_profile_update_group(PDO $db,int $tenant,int $brand,string $group,array $input,int $actor):void {
- if(!in_array($group,['accounts','identity'],true))throw new InvalidArgumentException('Sección inválida');
+ if(!in_array($group,['accounts','identity','sources'],true))throw new InvalidArgumentException('Sección inválida');
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
   $old=brand_profile($db,$tenant,$brand);
+  if($group==='sources'){require_once __DIR__.'/CreativeSources.php';if(!is_array($input['creative_sources']??null))throw new InvalidArgumentException('Selecciona al menos una fuente.');$old['creative_sources']=creative_source_validate($input['creative_sources']);}else{
   $fields=$group==='accounts'?['accounts']:['logos','slogans'];$patch=[];
   foreach($fields as $f)$patch[$f]=$input[$f]??[];
   $clean=brand_profile_validate($patch,array_map('intval',array_column(brand_images($db,$tenant,$brand),'id')));
-  foreach($fields as $f)$old[$f]=$clean[$f];
+  foreach($fields as $f)$old[$f]=$clean[$f];}
   $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($old,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   audit($db,$actor,$tenant,'brand.profile_saved','brand:'.$brand,['group'=>$group]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
