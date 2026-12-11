@@ -27,10 +27,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    }elseif($source==='item'){
     $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','image/png','video/mp4')");
     $s->execute([$id,$tenant]);$it=$s->fetch();if(!$it)throw new InvalidArgumentException('Contenido no disponible');
-    $spec=json_decode($it['spec'],true)?:[];$caption=trim((string)($spec['subject']??$spec['title']??''));
-    if($caption==='')$caption=''; // The calendar asks for the final copy before scheduling.
+    $spec=json_decode($it['spec'],true)?:[];$caption=is_string($spec['social_caption']??null)?trim($spec['social_caption']):'';
     if($it['status']==='review')production_approve($db,$tenant,$uid,$id);
-    $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption!==''?$caption:'Contenido para revisar',0,2200));
+    $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption,0,2200),true);
     if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: publish-review.php?id='.$pub.($op==='schedule'?'#schedule':''));exit;
@@ -190,7 +189,7 @@ if($it['status']==='review'&&!empty($it['selected_source']['review_required'])):
 <?php elseif($it['status']==='review'):echo $btn('approve','Aprobar','');endif;
 if(in_array($it['status'],['blocked','failed','authorization'],true)){echo $btn('retry','Reintentar');if($it['audio']&&in_array($it['kind'],['story_video','reel_video'],true))echo $btn('without_audio','Producir sin audio');if(in_array($it['motion'],['neural','neural_runpod'],true))echo $btn('camera','Usar movimiento de cámara');}
 if($it['status']==='authorization'):?><a class="button secondary" href="consumo.php">Autorizar coste</a><?php endif;
-if($it['status']==='approved'&&!$it['publication']&&in_array($it['mime'],['video/mp4','image/jpeg'],true)):?><form method="post" class="production-draft"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="<?=$it['id']?>"><?php if(!in_array($it['kind'],['story_video','story_image'],true)):?><label>Texto de la publicación<textarea name="caption" maxlength="2200" rows="2" required></textarea></label><?php endif;?><button name="op" value="draft">Preparar para <?=h(ucfirst($it['platform']??'instagram'))?></button></form><?php endif;
+if($it['status']==='approved'&&!$it['publication']&&in_array($it['mime'],['video/mp4','image/jpeg'],true)):?><form method="post" class="production-draft"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="<?=$it['id']?>"><?php if(!in_array($it['kind'],['story_video','story_image'],true)):?><label>Texto de la publicación<textarea name="caption" maxlength="2200" rows="2" required><?=h($it['social_caption']??'')?></textarea></label><?php endif;?><button name="op" value="draft">Preparar para <?=h(ucfirst($it['platform']??'instagram'))?></button></form><?php endif;
 if($it['publication']):?><a class="button secondary" href="publications.php#post-<?=$it['publication']?>">Ver borrador</a><?php endif;?>
 </div></article><?php endforeach;?></div></section>
 <?php endif;?>
