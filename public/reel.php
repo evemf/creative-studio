@@ -101,6 +101,25 @@ if(isset($_GET['scene_video_jobs'])){
  $q=$db->prepare("SELECT m.id,m.status,m.resource_id,m.reference_resource_id,r.original_name FROM media_generation m LEFT JOIN brand_resources r ON r.id=m.resource_id AND r.tenant_id=m.tenant_id AND r.brand_id=m.brand_id WHERE m.tenant_id=? AND m.brand_id=? AND m.kind='video' AND m.engine_route<>'runway-gen45' ORDER BY m.id DESC LIMIT 10");
  $q->execute([$tenant,$j['brand_id']]);reel_json(200,['jobs'=>$q->fetchAll(PDO::FETCH_ASSOC)]);
 }
+// Extract only the selected source segment for browser audio mixing, never a paid inference request.
+if(isset($_GET['clip_audio'])){
+    require_once __DIR__.'/../src/MediaTools.php';
+    $clip=(int)$_GET['clip_audio'];$start=filter_var($_GET['start']??0,FILTER_VALIDATE_FLOAT);$duration=filter_var($_GET['duration']??0,FILTER_VALIDATE_FLOAT);
+    if($start===false||$duration===false||!is_finite($start)||!is_finite($duration)||$start<0||$start>3600||$duration<0.1||$duration>120)reel_json(400,['error'=>'Segmento no válido']);
+    $q=$db->prepare("SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime='video/mp4'");$q->execute([$tenant,$j['brand_id'],$clip]);$name=$q->fetchColumn();
+    if(!$name||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file($source=asset_root().'/'.$name))reel_json(404,['error'=>'Clip no disponible']);
+    session_write_close();$cfg=studio_config();$tmp=null;$lock=null;
+    try{
+       $lock=fopen(asset_root().'/.clip-audio-'.(int)$tenant,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('Extracción ocupada');
+       $info=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',$source);
+       if(!$info['audio']||$start>=$info['duration']){http_response_code(204);}else{
+         $tmp=tempnam(asset_root(),'clip-audio-');if(!$tmp)throw new RuntimeException('Sin almacenamiento temporal');
+         media_ffmpeg($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg',['-ss',(string)$start,'-i',$source,'-t',(string)$duration,'-map','0:a:0','-vn','-ac','2','-ar','44100','-c:a','pcm_s16le','-f','wav',$tmp],60);
+         if(filesize($tmp)<=44){http_response_code(204);}else{header('Content-Type: audio/wav');header('Content-Length: '.filesize($tmp));header('Cache-Control: private, no-store');header('X-Content-Type-Options: nosniff');readfile($tmp);}
+       }
+    }catch(Throwable $e){http_response_code(503);header('Content-Type: application/json');echo json_encode(['error'=>'No se pudo extraer el audio. Comprueba FFmpeg y el clip.']);}
+    finally{if($tmp&&is_file($tmp))@unlink($tmp);if(is_resource($lock))fclose($lock);}exit;
+}
 // ---------- audio streaming
 if (isset($_GET['audio'])) {
     $kind = $_GET['audio'] === 'music' ? 'music' : 'narration';
