@@ -21,7 +21,7 @@ try{
  $seconds=filter_var($_POST['render_seconds']??null,FILTER_VALIDATE_FLOAT);if($seconds===false||!is_finite($seconds)||$seconds<4||$seconds>180)throw new InvalidArgumentException('Duración no válida.');
  $cfg=studio_config();$ffprobe=$cfg['ffprobe_binary']??'/usr/bin/ffprobe';$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible.');
  asset_require_space(2*52428800);$lock=fopen($root.'/.convert-'.$tenant,'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))throw new InvalidArgumentException('Hay otra conversión activa. Conserva el vídeo y vuelve a intentarlo.');
- $before=media_streams($ffprobe,$tmp);if(!$before['video']||!is_finite($before['duration'])||abs($before['duration']-$seconds)>max(1.5,$seconds*.08)||($expected&&!$before['audio'])||$before['video']['width']*$before['video']['height']>9000000)throw new InvalidArgumentException('La grabación está incompleta o no contiene el audio seleccionado.');
+ $before=media_streams($ffprobe,$tmp,false);if(!$before['video']||(is_finite($before['duration'])&&abs($before['duration']-$seconds)>max(1.5,$seconds*.08))||($expected&&!$before['audio'])||$before['video']['width']*$before['video']['height']>9000000)throw new InvalidArgumentException('La grabación está incompleta o no contiene el audio seleccionado.');
  $out=$root.'/'.bin2hex(random_bytes(24)).'.mp4';
  if(!($cfg['allow_media_conversion']??false))throw new InvalidArgumentException('Activa allow_media_conversion y comprueba FFmpeg para preparar MP4.');
  media_convert_mp4($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg',$tmp,$out,$aspect);$info=media_streams($ffprobe,$out);$size=filesize($out);

@@ -28,3 +28,6 @@ $in=['title'=>'Què és EveliaX?','steps'=>[$long,'Un guionista que improvisa.']
 $video=teaching_reel_document($in,'instagram');if(!str_contains($video['scenes'][1]['text'],$long)||!str_contains(teaching_delivery_caption($in,'instagram'),$long))throw new RuntimeException('Se ha perdido texto');
 try{teaching_board(array_replace($in,['steps'=>[str_repeat('à',241),'B']]));throw new LogicException('Límite no aplicado');}catch(InvalidArgumentException){}
 echo "OK teaching long Catalan text and delivery caption\n";
+
+foreach(teaching_sound_catalog() as $key=>$s){$wav=teaching_sound_wav($key);if(substr($wav,0,4)!=='RIFF'||substr($wav,8,4)!=='WAVE'||strlen($wav)!==44+2*(int)round(22050*$s['seconds']))throw new RuntimeException('Sonido inválido');}
+echo "OK original procedural sound pack\n";

@@ -382,6 +382,7 @@ function renderScenePanel() {
   renderOverlays(pane,s);
   pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
+  const presetColors={Original:[100,100,100],Calido:[105,105,115],Cine:[95,125,80],Monocromo:[100,115,0],Suave:[110,85,80],Vibrante:[105,115,150]};const looks=select(Object.keys(presetColors).map(k=>[k,k]),'',v=>{const p=presetColors[v];if(!p)return;commit();[s.brightness,s.contrast,s.saturation]=p;refresh();});pane.append(field('Estilo de color',looks));
   for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
   pane.append(field('Movimiento', select([['none', 'Sin movimiento'], ['zoom-in', 'Acercar'], ['zoom-out', 'Alejar'], ['pan-left', 'Desplazar ←'], ['pan-right', 'Desplazar →']], s.motion, v => update('motion', v))));
   pane.append(field('Entrada', select([['cut', 'Corte'], ['fade', 'Fundido'], ['slide', 'Deslizar'], ['zoom', 'Zoom']], s.transition, v => update('transition', v,true))));

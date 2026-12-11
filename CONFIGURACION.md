@@ -472,3 +472,5 @@ Reels de campaña: cada pieza nueva tiene storyboard de 3–8 planos distintos d
 
 ### Entrega de pizarras
 Formación visual permite descargar el vídeo o preparar un borrador MP4 directamente. Se mantienen composición, filtro y mezcla del lienzo. Biblioteca de audio por marca con revisión de licencia y efecto sonoro temporizado. No se integra automáticamente el catálogo musical oficial de las redes. La exportación a publicación requiere FFmpeg/ffprobe, allow_media_conversion=true (en Coolify ya está activado), límite PHP de subida de 50 MB y pestaña visible durante la grabación. No activa publicación automática.
+
+Pack inicial de sonidos originales de Studio: dos fondos procedurales y cuatro efectos, importados de forma explícita a la biblioteca de la marca. Sin samples externos ni llamadas de pago. CC0 declarado para estos recursos propios, no para el catálogo musical de las redes.
