@@ -10,13 +10,16 @@ try {
     $token = (string)($_GET['t'] ?? '');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         $version = voice_finetune_token_check($config, $token, 'get');
+        $q=$db->prepare("SELECT id FROM voice_models WHERE id=? AND kind='finetune' AND status IN ('training','uncertain') AND spend_operation_id IS NOT NULL");$q->execute([$version]);if(!$q->fetchColumn())throw new InvalidArgumentException('Versió no autoritzada');
         $file = voice_finetune_dir()."/v$version.tar.gz";
         if (!is_file($file)) { http_response_code(404); exit; }
         header('Content-Type: application/gzip'); header('Content-Length: '.filesize($file)); header('X-Content-SHA256: '.hash_file('sha256', $file));
         readfile($file); exit;
     }
     if ($_SERVER['REQUEST_METHOD'] === 'PUT') {
-        $tmp = tempnam(voice_root(), 'ft-up-'); $in = fopen('php://input', 'rb'); $out = fopen($tmp, 'wb'); $n = 0;
+        $version=voice_finetune_token_check($config,$token,'put');
+        $q=$db->prepare("SELECT id FROM voice_models WHERE id=? AND kind='finetune' AND status IN ('training','uncertain') AND spend_operation_id IS NOT NULL");$q->execute([$version]);if(!$q->fetchColumn())throw new InvalidArgumentException('Versió no autoritzada');
+        $tmp = tempnam(voice_root(), 'ft-up-');if($tmp===false)throw new RuntimeException('Temporal no disponible'); $in = fopen('php://input', 'rb'); $out = fopen($tmp, 'wb'); $n = 0;
         while (!feof($in)) { $chunk = fread($in, 1 << 20); $n += strlen((string)$chunk); if ($n > 3 * 1024 * 1024 * 1024) { fclose($out); @unlink($tmp); http_response_code(413); exit; } fwrite($out, (string)$chunk); }
         fclose($out);
         try { $r = voice_finetune_receive($db, $config, $token, $tmp, (string)($_SERVER['HTTP_X_CONTENT_SHA256'] ?? '')); }
