@@ -125,3 +125,52 @@ Colores, tipografía, textura, firma, guía segura orientativa y exportación/im
 
 ## Revisión local ligera — 06/12/2026
 Se conserva la arquitectura existente. La prueba neuronal acepta un endpoint HTTPS gratuito explícitamente confirmado, además del worker local opcional. La auditoría mantiene BLOCKED cuando falta inferencia real. Se evita heredar STUDIO_CONFIG en auditorías, y el health del worker devuelve 503 si faltan pesos. Véase LOCAL.md. No se ha ejecutado inferencia remota ni auditoría MySQL en el entorno de empaquetado.
+
+## Auditoría e iteración · 11 de diciembre de 2026
+
+### Estado real comprobado
+- Código: PHP 8.3 sin framework, ~17.300 líneas en `src/`, 106 páginas en `public/`, ~1.900 líneas de JS, 155 suites de prueba (unitarias, integración MySQL, HTTP, navegador), 57 migraciones.
+- Línea base ejecutada aquí (`sh bin/test.sh`, MariaDB de pruebas): todo pasa salvo **dos suites que ya fallaban antes de esta iteración** y las **BLOCKED** que necesitan servicios reales (Ollama, worker de imagen). Ver «Pruebas».
+- Servicios reales: voz personal (ZipVoice-CA), Whisper/Piper, SearXNG y Ollama están preparados para Contabo + Coolify, pero desde este entorno no hay acceso SSH no interactivo al servidor (la clave requiere el agente de la titular). En esta iteración no se ha ejecutado ninguna inferencia remota.
+- Gasto: **0 €**. No se ha tocado ninguna autorización de SpendGuard ni ningún endpoint de RunPod.
+
+### Investigación (diciembre de 2026): voz personal en catalán
+Objetivo: clonación y ajuste fino con licencia comercial, acento central, sin depender de servicios de suscripción.
+
+| Opción | Catalán | Clonación | Licencia de pesos | Veredicto |
+|---|---|---|---|---|
+| **ZipVoice-CA** (ebellob, sobre ZipVoice de k2-fsa) | Sí, entrenado con Common Voice catalán depurado | Zero-shot + ajuste fino con la receta oficial | Apache-2.0 | **Se mantiene**: única opción encontrada con catalán nativo, clonación y uso comercial |
+| Matxa-TTS multiaccent (BSC/Aina) | Sí, 4 acentos | No (voces fijas) | No comercial (voces de locutores) | Descartado |
+| Matxa-TTS multispeaker / StyleTTS2 catalán (BSC) | Sí | No | Apache-2.0 / ficha contradictoria (GPL-3.0 frente a Apache) | Solo como voz genérica; no clona |
+| X-Voice (F5-TTS multilingüe, 2026) | No (30 idiomas sin catalán) | Sí | CC BY-NC 4.0 | Descartado |
+| Chatterbox Multilingual, Qwen3-TTS, VoxCPM2, CosyVoice 3 | No consta el catalán | Sí | MIT / Apache-2.0 | Descartados para catalán; candidatos para castellano/inglés |
+| kNN-VC (conversión de voz) | Independiente del idioma | Conversión, no síntesis | Licencia por verificar | Reserva: Piper `ca` + conversión al timbre de la titular |
+
+Conclusión: el camino correcto sigue siendo ZipVoice-CA (referencia → ajuste fino con el corpus propio). Lo que faltaba era **medir de forma comparable** si cada versión mejora; eso es lo que se ha construido.
+
+### Hecho en esta iteración
+1. **Prueba de referencia de la voz** (`voice_model_benchmark` en `src/PersonalVoice.php`; botón «Prova de referència» en `catalan-voice.php`): seis frases nunca grabadas, una por registro (conversa, narració, formació, publicitat, entusiasme, serenitat), que cubren l·l, ny, ix, ç, apóstrofos, cifras, preguntas y exclamaciones. Una sola síntesis; cada frase se recorta por sus tiempos y se transcribe por separado con el Whisper propio → WER por frase, media, peor registro, RTF y **ritmo** (palabras/minuto frente a las tomas reales de la titular). Las cifras se normalizan igual en la referencia y en la transcripción (antes «10» frente a «deu» contaba como error). Historial por versión. El conjunto tiene un hash: nunca se comparan pruebas de conjuntos distintos.
+2. **Aviso antes de activar una versión peor** (`voice_benchmark_compare`): si se entiende peor que la activa (WER +0,05), si la titular la valora peor (−0,5/5) o si el ritmo se aleja del suyo (fuera de ×0,8–1,25), se muestra y se pide confirmación. No bloquea: la decisión es de la titular.
+3. **Autocrítica de los agentes** (opcional por versión, `self_review`): cuando una entrega supera los controles deterministas, el mismo modelo la revisa como revisor exigente (fidelidad al encargo, concreción, marca, afirmaciones inventadas, canal, ortografía). Si pide cambios, el agente corrige **una sola vez** con sus herramientas y límites; si el revisor falla o responde fuera de protocolo, no bloquea una entrega válida. Solo se activa si caben revisión y corrección dentro del límite de iteraciones. Coste: una llamada más al modelo asignado (trazada en `ai_calls`).
+4. **Evolución medible de los agentes** (`agent_scorecard`, sección «Evolución de la calidad» en `ai-agents.php`): por versión, entregas terminadas, entregas que superan los controles al primer intento, revisiones pedidas por la autocrítica, correcciones humanas, aprobaciones y rechazos, iteraciones. Puntuación = 60 % entregadas + 40 % primer intento; tendencia frente a la versión anterior solo con ≥ 5 encargos terminados por versión y ±10 puntos de diferencia. Indicador interno, explicado en pantalla.
+5. **Pruebas que ya fallaban en `develop`, corregidas** (todas reproducidas antes en un `worktree` limpio de `HEAD`):
+   - `open_image_routes.php`: el commit 34d6562 añadió tres formatos SDXL (cuadrado, horizontal, vertical) pero la prueba seguía esperando 2 rutas. Ahora verifica las 5.
+   - `creative_director.php`: un cliente con dos fotos dejó de recibir el collage porque un concepto posterior de la misma familia lo superaba por azar (0,07 puntos). Ahora los conceptos que usan todas las fotos aportadas tienen prioridad.
+   - `tests/http/starter_library.php`: el commit d1e5a51 dejó de llamar «vídeo real» a un montaje de imágenes IA (correcto y más honesto); la prueba esperaba la etiqueta antigua. Ahora exige «Montaje · imágenes IA» cuando no hay movimiento neuronal declarado.
+   - `tests/http/campaign_flow.php` y `tests/http/graphic_flow.php`: «Preparar y publicar» y «Publicar» llevan ahora a `publish-review.php` (commit a6805fd y siguientes); las pruebas esperaban las rutas antiguas. Se mantiene la comprobación de que no se duplica el borrador.
+
+### Observaciones pendientes
+- **Fallos que siguen abiertos (previos a esta iteración):**
+  - `tests/http/graphic_flow.php`, tras corregir la redirección: «autofix resolves it» — la corrección automática agranda un texto diminuto a 22 px y después lo reduce para que no se superponga, y el problema no queda resuelto. Es un fallo real de `design_autofix` (dos reglas que se anulan), no de la prueba.
+  - `tests/http/customer_workspace.php`: «proposal labels unfinished image slot» — una propuesta propia con hueco de imagen pendiente no aparece en `proposals.php?templates=1`. No es la paginación (también falla filtrando «mías»); falta localizar el filtro que la descarta.
+  - `tests/integration/knowledge_indexing.php`: aserción de tiempo («request returns at once», 2,6–3,1 s en este portátil con 3 GB de RAM y otras suites en marcha). Probablemente sensible a la carga; hay que medirla aislada antes de cambiar el umbral.
+- **Trabajo concurrente en `develop`:** durante esta sesión llegaron 26 commits de `origin/develop` y un proceso local ejecutó `git stash` + `git pull --ff-only` varias veces. Los cambios sin confirmar de esta iteración quedaron guardados en un `stash` y se reaplicaron sin conflictos. Si ese proceso es automático, conviene que no guarde cambios ajenos sin avisar, o que trabaje en un clon separado.
+- `creative_director.php` informa de que la peor puntuación de revisión en la matriz forzada concepto × formato × paleta es 58/100 (sin errores bloqueantes; el documento del 6/12 hablaba de 93). Hay que revisar qué conceptos nuevos la bajan.
+- En la raíz hay siete `AUDITORIA-*.txt` y muchos `RELEASE-*.md` casi idénticos. No se han borrado (ningún recurso se pierde sin decisión), pero conviene consolidarlos.
+
+### Prioridades siguientes
+1. **Desplegar y validar la voz en Contabo** (requiere a la titular: acceso al servidor o ejecutar `deployment/zipvoice/install.sh` desde Coolify) y pasar la «Prova de referència» a la versión de referencia actual → primera medida real.
+2. Corpus guiado hasta 30 min y ajuste fino con presupuesto explícito (el worker existe pero nunca se ha ejecutado).
+3. Oficina: zoom, movimiento natural y estados ligados a ejecuciones reales (los datos ya llegan a `office_snapshot`; falta la capa visual).
+4. Plantillas de agentes con autocrítica activada por defecto una vez medido el coste real con el modelo propio.
+5. Revisión de la puntuación de diseño y consolidación de documentos de auditoría.
