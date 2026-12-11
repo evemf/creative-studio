@@ -32,11 +32,11 @@ const STOCK_UA = 'EveliaxStudio/1.0 (licensed media search)';
 function stock_license_policy(string $code, string $restrictions = ''): array {
     $code = strtolower(trim($code));
     $p = ['code' => $code, 'auto' => false, 'obligations' => [], 'label' => $code, 'url' => ''];
-    if ($code === 'cc0' || str_starts_with($code, 'cc-zero')) $p = ['auto' => true, 'label' => 'CC0 (dominio público)', 'url' => 'https://creativecommons.org/publicdomain/zero/1.0/'] + $p;
-    elseif ($code === 'pd' || str_starts_with($code, 'pd-') || str_starts_with($code, 'public domain') || $code === 'pdm') $p = ['auto' => true, 'label' => 'Dominio público', 'url' => 'https://creativecommons.org/publicdomain/mark/1.0/'] + $p;
-    elseif (preg_match('/^cc-by-(\d\.\d)$/', $code, $m)) $p = ['auto' => true, 'label' => 'CC BY '.$m[1], 'url' => 'https://creativecommons.org/licenses/by/'.$m[1].'/', 'obligations' => ['Atribución obligatoria: autor, título, licencia y enlace', 'Indicar si se ha modificado']] + $p;
+    if ($code === 'cc0' || $code === 'cc-zero' || $code === 'cc-zero-1.0') $p = ['auto' => true, 'label' => 'CC0 (dominio público)', 'url' => 'https://creativecommons.org/publicdomain/zero/1.0/'] + $p;
+    elseif (in_array($code, ['pd','pdm','public domain'], true)) $p = ['auto' => true, 'label' => 'Dominio público', 'url' => 'https://creativecommons.org/publicdomain/mark/1.0/'] + $p;
+    elseif (preg_match('/^cc-by-(\d\.\d)$/', $code, $m)) $p = ['auto' => false, 'label' => 'CC BY '.$m[1], 'url' => 'https://creativecommons.org/licenses/by/'.$m[1].'/', 'obligations' => ['Atribución obligatoria: autor, título, licencia y enlace', 'Indicar si se ha modificado']] + $p;
     elseif (preg_match('/^cc-by-sa-(\d\.\d)/', $code, $m)) $p = ['label' => 'CC BY-SA '.$m[1], 'url' => 'https://creativecommons.org/licenses/by-sa/'.$m[1].'/', 'obligations' => ['Atribución obligatoria', 'Compartir igual: las adaptaciones deben publicarse con la misma licencia']] + $p;
-    elseif (in_array($code, ['pexels', 'pixabay'], true)) $p = ['auto' => true, 'label' => ucfirst($code).' License', 'url' => STOCK_LICENSES[$code], 'obligations' => ['No vender copias sin modificar', 'No sugerir respaldo de las personas o marcas que aparecen']] + $p;
+    elseif (in_array($code, ['pexels', 'pixabay'], true)) $p = ['auto' => false, 'label' => ucfirst($code).' License', 'url' => STOCK_LICENSES[$code], 'obligations' => ['No vender copias sin modificar', 'No sugerir respaldo de las personas o marcas que aparecen']] + $p;
     else $p['obligations'][] = 'Licencia no admitida para uso automático';
     $restrictions = trim(strip_tags($restrictions));
     if ($restrictions !== '') { $p['auto'] = false; $p['obligations'][] = 'Restricciones adicionales: '.mb_substr($restrictions, 0, 160); }
@@ -69,6 +69,7 @@ function stock_commons_candidates(string $query, string $kind, int $limit = 24, 
         $media = stock_clean_url((string)($ii['url'] ?? '')); $thumb = stock_clean_url((string)($ii['thumburl'] ?? '')); $source = stock_clean_url((string)($ii['descriptionurl'] ?? ''));
         if (!stock_url('commons', $media, 'media') || !stock_url('commons', $source, 'source') || !stock_url('commons', $thumb, 'thumb')) continue;
         $policy = stock_license_policy((string)($meta['License']['value'] ?? ''), (string)($meta['Restrictions']['value'] ?? ''));
+        if ($policy['auto'] && (rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim($policy['url'], '/') && rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim(str_replace('https:', 'http:', $policy['url']), '/'))) $policy['auto'] = false;
         $out[] = ['provider' => 'commons', 'id' => (string)$p['pageid'], 'kind' => $kind, 'title' => mb_substr(trim(html_entity_decode(strip_tags((string)($meta['ObjectName']['value'] ?? $p['title'])))) ?: (string)$p['title'], 0, 180),
             'author' => mb_substr(trim(html_entity_decode(strip_tags((string)($meta['Artist']['value'] ?? '')))), 0, 150), 'source' => $source, 'media' => $media, 'thumb' => $thumb,
             'width' => (int)($ii['width'] ?? 0), 'height' => (int)($ii['height'] ?? 0), 'duration' => (float)($ii['duration'] ?? 0), 'mime' => $mime, 'bytes' => (int)($ii['size'] ?? 0), 'license' => $policy];
@@ -102,14 +103,23 @@ function stock_keyed_candidates(PDO $db, array $config, string $provider, string
 
 /** Up to 3 short English queries for a Spanish/Catalan need (one cheap text call; falls back to the need itself). */
 function stock_keywords(PDO $db, array $config, string $need): string {
-    $need = trim(mb_substr($need, 0, 300));
-    try {
-        $v = vision_chat($db, $config, "Write 3 alternative short English search queries (1 to 3 common words each, concrete visible things, no proper nouns) to find a photo in Wikimedia Commons for this need. One query per line, nothing else.\nNeed: ".$need, [], 40);
-        $lines = array_slice(array_values(array_filter(array_map(fn($l) => trim(preg_replace('/[^\p{L}\p{N} ]+/u', ' ', $l) ?? ''), preg_split('/\R/u', $v['text']) ?: []))), 0, 3);
-        $lines = array_values(array_filter($lines, fn($l) => $l !== '' && mb_strlen($l) <= 40));
-        if ($lines) return implode(' | ', $lines);
-    } catch (Throwable) {}
-    return mb_substr($need, 0, 60);
+    // Never send the raw client brief or an LLM-generated search string to a public repository.
+    // Map to a fixed vocabulary of public subjects, with a conservative no-match result.
+    $topics=['forest landscape'=>['bosque','bosc','forest','naturaleza','natura','nature'],
+      'coffee beans'=>['cafe','café','cafè','coffee','cafeteria','espresso'],
+      'fresh vegetables'=>['verdura','vegetable','food','alimento','menjar','hortaliza'],
+      'desk workspace'=>['oficina','office','workspace','escritorio','escriptori'],
+      'mountain landscape'=>['montaña','muntanya','mountain','senderismo','excursion'],
+      'running track'=>['atletismo','running','esport','deporte'],
+      'books library'=>['libro','llibre','book','biblioteca','library','educacion','educació'],
+      'woodworking tools'=>['madera','fusta','wood','carpinter','artesania','craft'],
+      'computer keyboard'=>['teclado','keyboard','ordinador','computer','tecnologia','technology'],
+      'green leaves'=>['bienestar','wellness','benestar','hojas','fulles'],
+      'abstract texture'=>['textura','texture','abstract'],
+      'ocean waves'=>['oceano','océano','oceà','ocean','playa','platja','waves']];
+    $text=mb_strtolower($need); $selected=[];
+    foreach($topics as $query=>$terms) foreach($terms as $term) if(str_contains($text,$term)){$selected[]=$query;break;}
+    return implode(' | ',array_slice($selected,0,2));
 }
 
 /** Technical fit 0–10: resolution and orientation for the target format. */
@@ -128,13 +138,13 @@ function stock_technical_fit(array $c, string $orientation, int $minEdge): float
  */
 function stock_auto_candidates(PDO $db, array $config, string $need, array $opt = [], ?callable $http = null): array {
     $kind = $opt['kind'] ?? 'image'; $orientation = $opt['orientation'] ?? 'square'; $minEdge = (int)($opt['min_edge'] ?? 1080);
-    $keywords = $opt['keywords'] ?? stock_keywords($db, $config, $need);
+    $keywords = stock_keywords($db, $config, (string)($opt['keywords'] ?? $need));
     $pool = []; $rejected = []; $errors = [];
     // Several short queries pooled together: repositories match every word, so long queries return nothing.
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
-    foreach (['commons', 'openverse', 'pexels', 'pixabay'] as $src) {
+    foreach (['commons'] as $src) {
         if ($src === 'openverse' && $kind !== 'image') continue;
         try {
             $found = match ($src) { 'commons' => stock_commons_candidates($query, $kind, 15, $http), 'openverse' => stock_openverse_candidates($query, $http), default => $http ? [] : stock_keyed_candidates($db, $config, $src, $query, $kind) };
@@ -160,7 +170,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
         if ($c['provider'] === 'openverse') { $bytes = vision_thumb_bytes($bytes, 480); }
         $thumbs[] = $bytes; $ok[] = $c;
     }
-    $rank = vision_rank($db, $config, $need.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null);
+    $rank = $thumbs ? vision_rank($db, $config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : [];
     $units = 0;
     foreach ($ok as $i => &$c) {
         $c['visual'] = $rank[$i]['score'] ?? null; $c['reason'] = $rank[$i]['reason'] ?? ''; $units = max($units, (int)($rank[$i]['units'] ?? 0));
@@ -178,13 +188,15 @@ function vision_thumb_bytes(string $bytes, int $max): string {
 
 /** Download a candidate, transcode videos to H.264 MP4 and verify. Returns [path, mime]. */
 function stock_fetch_candidate(array $c, int $maxVideoSeconds = 60): array {
-    $tmp = tempnam(sys_get_temp_dir(), 'stk'); $f = fopen($tmp, 'wb');
-    try { stock_http($c['provider'], $c['media'], [], 'media', STOCK_MAX_BYTES * 4, $f); } finally { fclose($f); }
+    $tmp = tempnam(sys_get_temp_dir(), 'stk'); if($tmp===false)throw new RuntimeException('Temporal no disponible'); $f = fopen($tmp, 'wb');
+    if(!$f){@unlink($tmp);throw new RuntimeException('Temporal no disponible');}
+    try { stock_http($c['provider'], $c['media'], [], 'media', STOCK_MAX_BYTES, $f); } catch(Throwable $e){@unlink($tmp);throw $e;} finally { fclose($f); }
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
     if ($c['kind'] === 'image') {
         if (!in_array($mime, ['image/jpeg', 'image/png'], true)) { @unlink($tmp); throw new RuntimeException('El archivo descargado no es una imagen válida'); }
         $dim = @getimagesize($tmp);
-        if ($dim && max($dim[0], $dim[1]) > 2560) { // keep enough for print-quality social exports, not 20+ MP originals
+        if (!$dim || $dim[0]*$dim[1]>40000000 || min($dim[0],$dim[1])<480){@unlink($tmp);throw new RuntimeException('Dimensiones no admitidas');}
+        if (max($dim[0], $dim[1]) > 2560) { // keep enough for print-quality social exports, not 20+ MP originals
             file_put_contents($tmp, vision_thumb($tmp, 2560, 90)); $mime = 'image/jpeg';
         }
         return [$tmp, $mime];
@@ -211,25 +223,26 @@ function stock_store_candidate(PDO $db, int $tenant, int $brand, int $actor, arr
     if (!$q->fetchColumn()) throw new InvalidArgumentException('Marca no disponible');
     $ref = $c['kind'].':'.$c['id'];
     $d = $db->prepare('SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider=? AND source_ref=?'); $d->execute([$tenant, $brand, $c['provider'], $ref]);
-    if ($id = $d->fetchColumn()) return (int)$id;
+    if ($id = $d->fetchColumn()) { $q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$id]);$file=$q->fetchColumn();if(is_string($file)&&preg_match('/^[a-f0-9]{48}$/D',$file)&&is_file(asset_root().'/'.$file))return (int)$id;throw new RuntimeException('Recurso anterior no disponible'); }
     [$tmp, $mime] = stock_fetch_candidate($c);
     try {
         $metrics = $mime === 'video/mp4' ? null : vision_metrics($tmp);
         $bytes = (int)filesize($tmp);
         asset_require_space($bytes);
         $name = bin2hex(random_bytes(24));
+        if(!is_dir(asset_root())&&!mkdir(asset_root(),0700,true))throw new RuntimeException('Almacenamiento no disponible');
         if (!rename($tmp, asset_root().'/'.$name)) throw new RuntimeException('No se pudo guardar el recurso');
         chmod(asset_root().'/'.$name, 0600);
         $prov = ['acquired' => gmdate('c'), 'need' => mb_substr($need, 0, 300), 'license' => $c['license'], 'attribution' => stock_attribution($c), 'author' => $c['author'],
             'scores' => ['visual' => $c['visual'] ?? null, 'technical' => $c['tech'] ?? null, 'total' => $c['score'] ?? null, 'reason' => $c['reason'] ?? ''], 'metrics' => $metrics,
-            'selected_by' => 'Selección autónoma (Studio)', 'ai_generated' => false];
+            'selected_by' => 'Selección autónoma (Studio)', 'ai_generated' => false, 'rights_review_required'=>true];
         $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_ref,source_url,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')
             ->execute([$tenant, $brand, $name, mb_substr($c['title'], 0, 170).($mime === 'video/mp4' ? '.mp4' : ($mime === 'image/png' ? '.png' : '.jpg')), $mime, $bytes,
                 json_encode($prov, JSON_UNESCAPED_UNICODE), $c['provider'], $ref, $c['source'], $c['author'], mb_substr($c['license']['label'].' '.$c['license']['url'], 0, 255)]);
         $id = (int)$db->lastInsertId();
         audit($db, $actor, $tenant, 'stock.auto_selected', 'resource:'.$id, ['provider' => $c['provider'], 'ref' => $ref, 'score' => $c['score'] ?? null]);
         return $id;
-    } finally { if (is_file($tmp)) @unlink($tmp); }
+    } catch(Throwable $e){if(isset($name)&&!isset($id))@unlink(asset_root().'/'.$name);throw $e;} finally { if (is_file($tmp)) @unlink($tmp); }
 }
 
 /**
