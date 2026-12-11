@@ -182,14 +182,16 @@ final class BriefInterpreter {
     }
 
     /** Neutral English scaffolding for engines that only read English (no translation claimed). */
-    public static function imagePrompt(array $item, string $styleHint = ''): string {
-        $frame = match ($item['kind']) {
-            'story_video', 'reel_video', 'story_image' => 'Vertical 9:16 photorealistic scene, cinematic natural light, depth, lively details, no text, no logos, no watermark.',
-            'post' => 'Editorial photograph for a social media post, 4:5 framing, clean composition with space for a headline, no text.',
-            'meme' => 'Expressive, funny meme-style photograph, clear subject, exaggerated situation, plain areas at top and bottom for captions, no text.',
-            default => 'High quality image, coherent composition, no text, no watermark.',
-        };
-        return mb_substr($frame.' Subject: '.$item['subject'].'.'.($styleHint !== '' ? ' Style: '.$styleHint.'.' : ''), 0, 1900);
+    public static function imagePrompt(array $item, string $styleHint = '', string $request = ''): string {
+        require_once __DIR__.'/ArtDirection.php';
+        if ($item['kind'] === 'meme') {
+            return mb_substr('Expressive, funny meme-style photograph, clear subject, exaggerated situation in a real setting, plain areas at top and bottom for captions, no text. Subject: '.$item['subject'].'.', 0, 1900);
+        }
+        // Shot specification (camera, light, set, materials) instead of a bare subject on a generic frame.
+        $vertical = in_array($item['kind'], ['story_video', 'reel_video', 'story_image'], true) || (int)($item['height'] ?? 0) > (int)($item['width'] ?? 0);
+        $category = art_category($request.' '.$item['subject'], $item['kind']);
+        $prompt = art_direction_prompt($category, mb_substr($item['subject'], 0, 400), ['orientation' => $vertical || $item['kind'] === 'post' ? 'portrait' : 'landscape', 'copy_space' => $item['kind'] === 'post', 'variant' => (int)($item['position'] ?? 0)]);
+        return mb_substr($prompt.($styleHint !== '' ? ' Style: '.$styleHint.'.' : ''), 0, 1900);
     }
 
     public static function audioPrompt(array $audio): string {
