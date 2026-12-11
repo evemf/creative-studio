@@ -60,3 +60,11 @@ if(catalogue_complete_pages($pages,'carousel')!==$pages)throw new RuntimeExcepti
 foreach([[[$pages[0]],'carousel'],[[$pages[1]],'post'],[[$pages[0],$pages[0]],'carousel'],[[$pages[0]],'reel'],[[],'post']] as [$rows,$kind]){try{catalogue_complete_pages($rows,$kind);throw new LogicException('Incomplete catalogue media accepted');}catch(InvalidArgumentException){}}
 if(count(catalogue_complete_pages([['page'=>0,'mime'=>'video/mp4']],'reel'))!==1)throw new RuntimeException('Ready video rejected');
 echo "Catalogue draft media validation OK\n";
+
+require_once __DIR__.'/../src/AvatarDirection.php';
+$prompt=avatar_direction_prompt(['direction'=>'fantasy','eyes'=>'green','hair_color'=>'red','framing'=>'full'],'Personaje de fantasía');
+foreach(['Fantasy','Eye color: green','Hair color: red','full body portrait','Preserve the same adult person'] as $s)if(!str_contains($prompt,$s))throw new RuntimeException('Avatar direction missing: '.$s);
+if(avatar_direction_seed(['seed'=>'42'])!==['seed'=>42]||avatar_direction_seed([])!==[])throw new RuntimeException('Avatar seed invalid');
+foreach([['direction'=>'unknown'],['eyes'=>'unknown'],['hair_color'=>[]],['hair_style'=>str_repeat('a',81)]] as $input){try{avatar_direction_prompt($input,'Valid scene');throw new LogicException('Invalid avatar direction accepted');}catch(InvalidArgumentException){}}
+try{avatar_direction_seed(['seed'=>'-1']);throw new LogicException('Negative seed accepted');}catch(InvalidArgumentException){}
+echo "Avatar direction controls OK\n";
