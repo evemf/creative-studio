@@ -34,15 +34,19 @@ if (!$id) {
             if (mb_strlen($title) > 200) throw new InvalidArgumentException('Título demasiado largo');
             $brand = (int)($_POST['brand'] ?? 0);
             if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) throw new InvalidArgumentException('Elige una marca');
-            $resource=(int)($_POST['resource']??0);
-            if($resource){$q=$db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg','image/webp')");$q->execute([$resource,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Recurso no disponible');}
+            $resources=$_POST['resources']??[];if(!is_array($resources)||count($resources)>20)throw new InvalidArgumentException('Selecciona hasta 20 recursos');
+            if(isset($_POST['resource'])&&(int)$_POST['resource'])$resources[]=$_POST['resource'];
+            $resources=array_values(array_unique(array_filter(array_map('intval',$resources))));
+            if(count($resources)>20)throw new InvalidArgumentException('Selecciona hasta 20 recursos');
+            $q=$db->prepare("SELECT id,mime FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('video/mp4','image/png','image/jpeg','image/webp')");
+            $scenes=[];foreach($resources as $resource){$q->execute([$resource,$tenant,$brand]);$asset=$q->fetch();if(!$asset)throw new InvalidArgumentException('Recurso no disponible');$scenes[]=['asset'=>$resource,'duration'=>$asset['mime']==='video/mp4'?5:3,'text'=>'','motion'=>'none','transition'=>$scenes?'fade':'cut'];}
             $db->beginTransaction();
             // Manual projects never enter the AI pipeline (status 'manual', stage beyond the last).
             $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant, $brand, $title]);
             $new = (int)$db->lastInsertId();
             $aspect = in_array($_POST['aspect'] ?? '', REEL_ASPECTS, true) ? $_POST['aspect'] : '9:16';
             $doc = creative_project(['aspect' => $aspect, 'scenes' => [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle'], ['duration' => 4, 'text' => ''], ['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], []);
-            if($resource)$doc=creative_project(['aspect'=>$aspect,'scenes'=>[['asset'=>$resource,'duration'=>5,'text'=>'','motion'=>'none','transition'=>'cut']]],[$resource]);
+            if($scenes)$doc=creative_project(['aspect'=>$aspect,'scenes'=>$scenes],$resources);
             $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new, $tenant, json_encode($doc)]);
             audit($db, $uid, $tenant, 'reel.create', 'job:'.$new);
             $db->commit();
@@ -224,8 +228,8 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=7"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=23" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=8"><link rel="stylesheet" href="identity.css?v=10">
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=24" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
