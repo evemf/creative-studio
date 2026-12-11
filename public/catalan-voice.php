@@ -131,7 +131,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <?php if ($flash): ?><p role="alert" class="ca-alert"><?=h($flash)?></p><?php endif ?>
 <?php if ($ok !== ''): ?><p role="status" class="ca-ok"><?=h($ok)?></p><?php endif ?>
 <?php if ($brand): ?>
-<div class="ca-studio-grid">
+<section class="panel ca-voice-readiness" aria-label="Estat de la veu personal"><h2>Estat del teu model de veu</h2><p><strong>Servei ZipVoice-CA:</strong> <?=$configured?'Configurat (cal una prova de síntesi per verificar-lo).':'No configurat.'?> · <strong>Versió activa:</strong> <?=$activeId?'#'.$activeId:'Cap'?> · <strong>Preses:</strong> <?=count($samples)?>.</p><?php if($ready):?><p><strong>Corpus d’entrenament vàlid:</strong> <?=$fmt($ready['train_minutes'])?> / <?=VOICE_FINETUNE_MIN_MINUTES?> minuts mínims. <?=$ready['ready']?'Corpus preparat per sol·licitar ajust fi.':'Encara no està preparat per entrenar.'?></p><?php endif;?><p class="ca-hint">Primer grava i aprova les preses, després prova una referència i activa una versió. L’ajust fi és opcional i només es llança amb autorització expressa. <a href="#lexic">Correccions de pronúncia →</a></p></section><div class="ca-studio-grid">
 <section class="panel" id="estudi">
 <h2>1. Enregistrament</h2>
 <form method="post" enctype="multipart/form-data" id="ca-record"><?=$t()?><input type="hidden" name="action" value="save"><input type="hidden" name="replace" id="ca-replace" value="">
