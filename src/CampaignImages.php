@@ -15,6 +15,7 @@ function campaign_image_format(string $type):array {
  };
 }
 require_once __DIR__.'/MediaGeneration.php';
+require_once __DIR__.'/CampaignReels.php';
 /** A reference image is an intermediate asset, never a finished reel. */
 function campaign_video_type(string $type):bool{return in_array(strtolower(trim($type)),['reel','reels','tiktok','short','shorts'],true);}
 function campaign_media_pending(array $p):bool{
@@ -64,6 +65,13 @@ function campaign_images_tick(PDO $db,array $config,int $budget=4,?int $onlyTena
   $sources=creative_sources($db,$tenant,$brand);$items=campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[],false);
   $used=[];foreach($items as $item)foreach(['image_id','video_id'] as $key)if(!empty($item[$key]))$used[(int)$item[$key]]=true;
   foreach($items as $i=>$p){
+   if(campaign_video_type($p['type'])){
+    if(!empty($p['video_id'])||!empty($p['media_manual_none']))continue;
+    if($budget<=0)return;
+    $read=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');$read->execute([$tenant,$job,$i]);$raw=$read->fetchColumn();$doc=json_decode((string)$raw,true)?:[];
+    if(campaign_reel_tick_piece($db,$config,$tenant,$brand,(int)$j['uid'],$job,$i,$p,$sources,$raw,$doc))$budget--;
+    continue;
+   }
    if(!campaign_media_pending($p))continue;
    $subject=trim((string)(($p['visuals']??'')?:($p['title']??'')));$type=strtolower(trim((string)($p['type']??'feed')));
    if($subject===''||in_array($type,['podcast','debate','article'],true))continue;
@@ -80,7 +88,7 @@ function campaign_images_tick(PDO $db,array $config,int $budget=4,?int $onlyTena
     // Do not search stock for a requested brand identity.
     $reference=$auto?creative_brand_reference($db,$tenant,$brand,$p,$sources):null;
     $picked=null;
-    if(!$image&&!$reference)$picked=creative_pick_resource($db,$config,$tenant,$brand,(int)$j['uid'],$p,$video?'video':'image',$format['width'],$format['height'],$sources,$used);
+    if(!$image&&!$reference){try{$picked=creative_pick_resource($db,$config,$tenant,$brand,(int)$j['uid'],$p,$video?'video':'image',$format['width'],$format['height'],$sources,$used);}catch(Throwable $e){if(!$auto)throw $e;}}
     if($picked){
      $key=$video?'video_id':'image_id';$doc[$key]=(int)$picked['resource'];$doc['image_source']=$picked['source'];$doc['selected_source']=$picked;$doc['creative_state']='resource_ready';$used[(int)$picked['resource']]=true;
      campaign_media_write($db,$tenant,$job,$i,$raw,$doc);continue;
@@ -100,8 +108,8 @@ function campaign_images_tick(PDO $db,array $config,int $budget=4,?int $onlyTena
     $kit=brand_kit($db,$tenant,$brand);
     $prompt=art_direction_prompt($category,mb_substr($subject,0,400),['variant'=>$i,'orientation'=>'portrait','copy_space'=>true,'palette'=>implode(', ',array_slice($kit['colors']??[],0,5))]);
     $prompt=mb_substr($prompt.' '.$format['direction'].($reference?' Preserve the reference character identity, facial features, hair and illustration style. Create a distinct scene appropriate to this topic; keep lettering separate.':''),0,1900);
-    $owned=$reference?null:media_owned_image_route($config,$format['width'],$format['height']);
-    if($owned){campaign_owned_enqueue($db,$config,$tenant,$brand,$job,$i,$raw,$doc,'image',$owned,$prompt);continue;}
+    $owned=null;if($reference){try{$owned=substr(creative_route_select(media_generation_routes($config),'image',true,'quality','self_hosted'),6);}catch(RuntimeException){}}else $owned=media_owned_image_route($config,$format['width'],$format['height']);
+    if($owned){campaign_owned_enqueue($db,$config,$tenant,$brand,$job,$i,$raw,$doc,'image',$owned,$prompt,$reference);continue;}
     // Existing legacy image queue has deterministic idempotency. A deliberate retry changes the revision.
     $link=$db->prepare('SELECT image_job_id FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?');$link->execute([$tenant,$job,$i]);if($link->fetchColumn())continue;
     $id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>$reference?'reference':'generate','references'=>$reference?[$reference]:[],'prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i.(!empty($doc['media_retry'])?':'.(int)$doc['media_retry']:'')]);

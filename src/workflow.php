@@ -4,7 +4,7 @@ require_once __DIR__.'/Agents/Skills.php';
 require_once __DIR__.'/Agents/Academy.php';
 function stage_prompt(string $stage): string {
  return professional_instruction($stage)."\n".academy_instruction($stage)."\n".match($stage){
- 'strategy'=>'Return objectives, audience, pillars, calendar and platform strategy as JSON. Calendar entries must have title, type, ISO date, platforms and caption. Never invent statistics, customer cases or names.',
+ 'strategy'=>'Return objectives, audience, pillars, calendar and platform strategy as JSON. Calendar entries must have title, type, ISO date, platforms, caption, script and visuals. Each reel entry must additionally contain its own scenes array with 3–8 distinct moving shots, each having visual, shot, duration_seconds (2–10), narration and on_screen_text; total <=60 seconds. Each shot advances a coherent narrative, with a strong hook and payoff, not the same image animated repeatedly. Never invent statistics, customer cases or names.',
  'script'=>'Use the research evidence and remove unsupported claims. Return hook, scenes (each with duration_seconds between 1 and 30, narration, visual, shot, on_screen_text, transition), and CTA as JSON. Total duration at most 180 seconds. Match the requested language and dialect; separate spoken words from visual instructions.',
  'copy'=>'Avoid unsupported statistics and invented testimonials. Return caption, headline, CTA and hashtags as JSON.',
  'creative'=>'Return palette, typography, composition and scene visual instructions as JSON. Include a shot-by-shot visual plan, reference resource IDs only from the supplied inventory, character consistency notes, image prompts and negative prompts. Do not claim assets were generated.',

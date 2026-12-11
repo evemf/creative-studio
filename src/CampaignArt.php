@@ -26,6 +26,10 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
+        if(!empty($old['reel_scenes'])){
+            if($action==='save'){foreach(['reel_scenes','reel_qa','video_id','creative_state','creative_error','reel_next_at','media_retry'] as $k)if(array_key_exists($k,$old))$doc[$k]=$old[$k];}
+            else throw new InvalidArgumentException('Esta pieza tiene un montaje por escenas vinculado. Conserva el proyecto; no reinicies sus trabajos desde el selector de imagen.');
+        }
         $previousVideo=(int)($old['video_media_job_id']??0);
         if($previousVideo){$q=$db->prepare('SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind=\'video\'');$q->execute([$previousVideo,$tenant,$brand]);$videoStatus=$q->fetchColumn();if(in_array($videoStatus,['queued','submitting','running','uncertain'],true))throw new InvalidArgumentException('Hay un vídeo en producción o sin confirmar. Revisa su estado antes de modificar la pieza.');}
         if($action==='auto'){
@@ -67,7 +71,7 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
             $doc['image_id']=0;$doc['media_job_id']=$previous;
         }else{
             if($selection>0)image_resource_path_for_campaign($db,$tenant,$brand,$selection);
-            $doc['image_id']=$selection;$doc['media_manual_none']=$selection===0;
+            $doc['image_id']=$selection;$doc['media_manual_none']=$selection===0&&empty($old['reel_scenes']);
         }
         $db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')
             ->execute([$tenant,$job,$piece,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
