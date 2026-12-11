@@ -79,6 +79,7 @@ $s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenan
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
 $allowed = array_map('intval', array_column($assets, 'id'));
+$logoVariants=[];$imageIds=[];foreach($assets as $a)if(in_array($a['mime'],['image/png','image/jpeg'],true))$imageIds[]=(int)$a['id'];foreach(brand_profile($db,(int)$tenant,(int)$j['brand_id'])['logos']??[] as $l)if(in_array((int)($l['id']??0),$imageIds,true))$logoVariants[]=['id'=>(int)$l['id'],'usage'=>(string)($l['usage']??'Variante')];
 $s = $db->prepare("SELECT id,text,language,created_at FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND status='done' ORDER BY id DESC LIMIT 50");
 $s->execute([$tenant, $j['brand_id']]);
 $narrations = $s->fetchAll();
@@ -166,6 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (strlen((string)($_POST['document'] ?? '')) > 400000) throw new InvalidArgumentException('Proyecto demasiado grande');
         $doc = creative_project(json_decode((string)$_POST['document'], true, 512, JSON_THROW_ON_ERROR), $allowed, $voiceIds, $audioIds);
+        foreach($doc['scenes'] as $scene)if(!empty($scene['logoResource'])&&!in_array((int)$scene['logoResource'],$imageIds,true))throw new InvalidArgumentException('El logotipo de escena debe ser una imagen de la marca');
         $db->beginTransaction();
         $db->prepare('SELECT id FROM jobs WHERE id=? AND tenant_id=? FOR UPDATE')->execute([$id, $tenant]);
         $q = $db->prepare('SELECT revision FROM creative_projects WHERE job_id=? AND tenant_id=? FOR UPDATE');
@@ -218,12 +220,12 @@ $uploadedAudio = $q->fetchAll(PDO::FETCH_COLUMN);
 $kit = brand_kit($db, $tenant, (int)$j['brand_id']);
 if(!$saved||!array_key_exists('caption',json_decode($saved['document']??'{}',true)?:[]))$doc['caption']=(string)($r['copy']['caption']??'');
 $personalVoice=$canEdit?personal_voice_status($db,(int)$tenant,$uid):['ok'=>false,'reason'=>'Accés de lectura'];
-$payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
+$payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=6"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=20" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=21" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
