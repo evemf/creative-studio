@@ -1,3 +1,14 @@
 <?php
 require_once __DIR__.'/../src/TeachingBoard.php';
 foreach(DESIGN_FORMATS as $format=>[$w,$h])foreach(['chalk','paper','digital','white'] as $style){$d=teaching_board(['title'=>'¿Qué es una API?','steps'=>['Petición','Procesamiento','Respuesta'],'format'=>$format,'style'=>$style],['logo'=>12]);if(count($d['pages'])!==3)throw new RuntimeException('Páginas');foreach($d['pages'] as $p)foreach($p['layers'] as $l)if($l['x']<0||$l['y']<0||$l['x']+$l['w']>$w||$l['y']+$l['h']>$h)throw new RuntimeException('Fuera de lienzo');if(count($d['pages'][2]['layers'])<=count($d['pages'][0]['layers']))throw new RuntimeException('Progresión');}try{teaching_board(['title'=>'X','steps'=>['X']]);throw new RuntimeException('Aceptó un paso');}catch(InvalidArgumentException){}echo "OK teaching boards: 16 combinaciones, progresión, geometría y rechazo\n";
+
+$presets=teaching_presets();if(count($presets)<6||count(teaching_template_entries())!==count($presets))throw new RuntimeException('Faltan plantillas');
+foreach($presets as $key=>$p){
+ $input=['title'=>$p['title'],'steps'=>$p['steps'],'format'=>$p['format'],'style'=>$p['style'],'design'=>$p,'background_resource'=>$p['style']==='photo_chalk'?42:0];
+ $d=teaching_board($input);$video=teaching_reel_document($input,'instagram');
+ if(count($video['scenes'])!==count($p['steps'])+2||$video['scenes'][0]['text']!==$p['title']||$video['platform']!=='instagram')throw new RuntimeException('Secuencia formativa incorrecta');
+ if($p['style']==='photo_chalk'&&($d['pages'][0]['layers'][0]['resource']!==42||$video['scenes'][0]['asset']!==42||$video['scenes'][0]['motion']!=='none'))throw new RuntimeException('Fondo no conservado');
+ if(!str_contains(teaching_preset_svg($key),'<svg'))throw new RuntimeException('Vista previa no disponible');
+}
+try{teaching_board(['title'=>'X','steps'=>['A','B'],'style'=>'photo_chalk','format'=>'wide']);throw new LogicException('Pizarra deformada');}catch(InvalidArgumentException){}
+echo "OK teaching presets, editable reel and background\n";
