@@ -672,7 +672,7 @@ function production_publication_draft(PDO $db, int $tenant, int $item, string $c
         $row = $s->fetch();
         if (!$row || $row['status'] !== 'approved') throw new InvalidArgumentException('Aprueba la pieza antes de prepararla para publicar');
         if ($row['publication_id']) { $db->commit(); return (int)$row['publication_id']; }
-        if (!in_array($row['mime'], ['video/mp4', 'image/jpeg'], true)) throw new InvalidArgumentException('Instagram solo admite JPEG o MP4');
+        if (!in_array($row['mime'], ['video/mp4', 'image/jpeg', 'image/png'], true)) throw new InvalidArgumentException('Formato de archivo no compatible');
         $path = asset_root().'/'.$row['filename'];
         if (!preg_match('/^[a-f0-9]{48}$/D', $row['filename']) || !is_file($path) || !hash_equals((string)$row['result_sha256'], hash_file('sha256', $path))) throw new InvalidArgumentException('El archivo no coincide con la pieza aprobada');
         $story = in_array($row['kind'], ['story_video', 'story_image'], true);
