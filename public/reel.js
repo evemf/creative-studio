@@ -12,6 +12,7 @@ const FONTS = D.fonts, KIT = D.kit;
 const ASPECT = { '9:16': [720, 1280], '4:5': [720, 900], '1:1': [720, 720], '16:9': [1280, 720] };
 const TRANSITION = 0.5; // legacy default
 const effectPlayers=new Map();
+let assetSearch='',assetType='all',assetOrigin='all';
 let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
 let exportSnapshot=null;
 const visualSnapshot=()=>JSON.stringify({...doc,caption:undefined,platform:undefined});
@@ -274,13 +275,22 @@ function renderScenePanel() {
   pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
   pane.append(el('h3', { textContent: 'Imagen o vídeo' }));
   const grid = el('div', { className: 'asset-grid' });
+  const tools=el('div',{className:'reel-asset-filters'});
+  const search=el('input',{type:'search',placeholder:'Buscar recursos',value:assetSearch});search.setAttribute('aria-label','Buscar recursos de la marca');
+  const types=select([['all','Todos los formatos'],['image','Imágenes'],['video','Vídeos']],assetType,v=>{assetType=v;filterAssets();});
+  const origins=select([['all','Todas las procedencias'],['brand','Subidos por la marca'],['ai','IA'],['stock','Bancos de recursos'],['starter','Catálogo Studio'],['edited','Editados'],['unknown','Sin documentar']],assetOrigin,v=>{assetOrigin=v;filterAssets();});
+  const found=el('small',{className:'hint'});
+  function filterAssets(){let n=0;for(const b of grid.querySelectorAll('[data-asset-name]')){const name=b.dataset.assetName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();const term=assetSearch.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();b.hidden=!(name.includes(term)&&(assetType==='all'||b.dataset.assetType===assetType)&&(assetOrigin==='all'||b.dataset.assetOrigin===assetOrigin));if(!b.hidden)n++;}found.textContent=n+' recursos';}
+  search.oninput=()=>{assetSearch=search.value;filterAssets();};tools.append(search,types,origins,found);pane.append(tools);
+
   const none = el('button', { type: 'button', className: 'asset' + (!s.asset ? ' on' : ''), textContent: 'Color' }); none.style.background = s.color; none.onclick = () => update('asset', 0, true); grid.append(none);
   for (const a of D.assets) {
     const b = el('button', { type: 'button', className: 'asset' + (+s.asset === +a.id ? ' on' : ''), title: a.original_name });
+    b.dataset.assetName=a.original_name;b.dataset.assetType=a.mime.split('/')[0];b.dataset.assetOrigin=a.origin||'unknown';
     if (a.mime.startsWith('image/')) b.append(el('img', { src: 'resources.php?file=' + a.id, alt: a.original_name, loading: 'lazy' })); else b.append(el('span', { textContent: '▶ ' + a.original_name.slice(0, 14) }));
     b.onclick = () => update('asset', +a.id, true); b.draggable=!!D.canEdit&&!exporting;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('application/x-studio-reel-asset',String(a.id));e.dataTransfer.effectAllowed='copy';});grid.append(b);
   }
-  pane.append(grid);
+  pane.append(grid);filterAssets();
   if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));
   if(KIT.logo||(D.logoVariants||[]).length||s.logoResource){
     pane.append(el('h3',{textContent:'Logotipo en esta escena'}));
