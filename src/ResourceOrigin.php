@@ -8,7 +8,7 @@ function resource_origin(array $r):string {
  if($provider==='starter'||!empty($p['starter_asset']))return 'starter';
  if(in_array($provider,['pexels','pixabay','commons','openverse','unsplash','wikimedia','wikimedia-commons'],true))return 'stock';
  if(in_array($p['origin']??'',['manual_upload','brand_logo_upload'],true))return 'brand';
- if(($p['origin']??'')==='studio_edit')return 'edited';
+ if(($p['origin']??'')==='studio_edit'||!empty($p['composed_with']))return 'edited';
  if(!empty($p['ai_generated'])||!empty($p['generated'])||!empty($p['model'])||!empty($p['engine']))return 'ai';
  return 'unknown';
 }
@@ -18,7 +18,7 @@ function resource_origin_detail(array $r):string {
  if($origin==='starter')return !empty($p['ai_generated'])?'Importado de una propuesta de Studio · contiene IA':'Importado del catálogo de Studio';
  if($origin==='stock')return ucfirst((string)$r['source_provider']).' · '.((string)($r['source_author']??'')?:'Autor no registrado');
  if($origin==='ai')return trim((string)($p['engine']??'').' '.(string)($p['model']??''))?:'Motor no registrado';
- if($origin==='edited')return 'Revisar derechos del material original';
+ if($origin==='edited')return (!empty($p['generated'])||!empty($p['ai_generated'])?'Composición con material generado · ':'').'Revisar derechos del material original';
  if($origin==='unknown')return 'No se puede determinar por el nombre del archivo';
  return 'Archivo aportado al espacio de la marca';
 }
