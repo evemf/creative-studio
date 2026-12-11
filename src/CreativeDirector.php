@@ -113,13 +113,13 @@ function cd_brief(array $in): array {
     $b['points'] = $points;
     if(isset($in['pack_style'])&&$in['pack_style']!==''){
         if(!in_array($in['pack_style'],['whiteboard','promo_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
-        $b['pack_style']=$in['pack_style'];$b['image_mode']='none';
+        $b['pack_style']=$in['pack_style'];$b['image_mode']=$b['pack_style']==='whiteboard'?'none':'brand';
     }
     if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
     if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
     if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
-    $b['photos'] = isset($b['pack_style'])?[]:$refs;
+    $b['photos'] = ($b['pack_style']??'')==='whiteboard'?[]:$refs;
     $b['stats'] = cd_parse_stats($points);
     return $b;
 }
@@ -351,7 +351,8 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($aff === 0) continue;
         if ($k['needs'] === 'image' && !$imageOk) continue;
         if ($k['needs'] === 'photos' && (count($brief['photos']) < 2 || in_array($brief['image_mode'], ['none', 'generate'], true))) continue;
-        if (in_array($id,['whiteboard','promo_series'],true)) continue; // curated styles are selected explicitly in creative packs
+        if($id==='whiteboard'&&!preg_match('/sab[ií]as que|sabies que|microformaci|pizarra|pissarra|whiteboard|did you know/iu',$brief['headline'].' '.$brief['kicker'].' '.$brief['visual']))continue;
+        if($id==='promo_series'&&$brief['piece']!=='promo')continue;
         if ($id === 'chalkboard' && !in_array($brief['format'],['carousel','vertical_carousel'],true)) continue;
         if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
         if ($k['needs'] === 'stats' && !$brief['stats']) continue;
@@ -443,8 +444,11 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $hy=$top+110;$remaining=$bottom-$hy;
  $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
  $cta=$copy['cta'];$offer=(!$white&&$copy['role']!=='point'&&$copy['role']!=='close')?$copy['offer']:'';
- $headH=$remaining*($sub!==''||$offer!==''||$cta!==''?.51:.79);
- $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$w,$headH,$font,800,$ink,['lineHeight'=>1.06]),32,$white?118:106);
+ $headH=$remaining*($sub!==''||$offer!==''||$cta!==''?.47:.79);
+ $withPhoto=!$white&&isset($c['images']['hero']['resource'])&&$c['images']['hero']['resource']>0&&in_array($copy['role'],['cover','single'],true);
+ $headW=$withPhoto?$w*.54:$w;
+ if($withPhoto)$layers[]=cd_image($c,'hero',$m+$headW+28,$hy,$w-$headW-28,$headH,['radius'=>22]);
+ $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$headW,$headH,$font,800,$ink,['lineHeight'=>1.06]),32,$white?118:106);
  $y=$hy+$headH+24;
  if($offer!==''){
   $ow=min($w,350);$layers[]=cd_rect('offer-panel',$m,$y,$ow,76,$marker,['radius'=>12]);
@@ -786,7 +790,7 @@ function cd_proposals(array $brief, array $ctx): array {
         if($concept==='promo_series')$fonts=['head'=>'impact','body'=>'modern','accent'=>'modern'];
         if ($concept === 'chalkboard') {$pal['bg']='#18352f';$pal['ink']='#f6f2e7';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['muted']=cd_ensure_contrast('#c7d4ca',$pal['bg'],4.5);$pal['soft']='#29483d';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'expressive','body'=>'modern','accent'=>'modern'];}
         if ($concept === 'photo_collage') {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}
-        $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate')));
+        $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate'))) || ($concept==='promo_series'&&$brief['photos']&&$brief['image_mode']!=='none'&&$brief['image_mode']!=='generate');
         if ($wantsImage) {
             $photo = $brief['photos'][$idx % max(1, count($brief['photos']))] ?? 0;
             if ($photo && ($brief['image_mode'] === 'brand' || !$ctx['engine'] || $k['needs'] !== 'engine') && $brief['image_mode'] !== 'generate') $images['hero'] = ['mode' => 'resource', 'resource' => $photo];
