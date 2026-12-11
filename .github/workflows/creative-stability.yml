@@ -27,6 +27,9 @@ jobs:
       - name: Creative brief regression
         run: php tests/creative_brief.php
 
+      - name: Independent Instagram publishing regression
+        run: php tests/instagram_direct.php
+
       - name: Multimodal routing regression
         run: php tests/creative_routing.php
 
