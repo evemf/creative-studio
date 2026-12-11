@@ -27,7 +27,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  $rows=$q->fetchAll();
  foreach($rows as $j){$cursor=(int)$j['id'];if(!$j['uid'])continue;$tenant=(int)$j['tenant_id'];$job=(int)$j['id'];$brand=(int)$j['brand_id'];
  $profile=brand_profile($db,$tenant,$brand);$sources=creative_sources($db,$tenant,$brand);/* Defaults permit free stock and local media; AI remains subject to existing generation opt-in. */
- $items=campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[]);$used=[];foreach($items as $item)foreach(['image_id','video_id'] as $key)if(!empty($item[$key]))$used[(int)$item[$key]]=true;
+ $items=campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[],false);$used=[];foreach($items as $item)foreach(['image_id','video_id'] as $key)if(!empty($item[$key]))$used[(int)$item[$key]]=true;
  foreach($items as $i=>$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id']))continue;
  if(!empty($p['creative_attempt_at'])&&time()-(int)$p['creative_attempt_at']<3600&&!( !empty($config['campaign_auto_images'])&&in_array($p['creative_state']??'',['stock_no_match','ai_disabled'],true)))continue;
  $s=$db->prepare('SELECT image_job_id FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?');$s->execute([$tenant,$job,$i]);if($s->fetchColumn())continue;
@@ -40,9 +40,10 @@ function campaign_images_tick(PDO $db,array $config):void {
  $mediaKind=in_array($type,['reel','reels','tiktok','short','shorts'],true)?'video':'image';
  $budget--;
  $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');$q->execute([$tenant,$job,$i]);$raw=$q->fetchColumn();$old=json_decode((string)$raw,true)?:[];
- try{$picked=creative_pick_resource($db,$config,$tenant,$brand,(int)$j['uid'],$p,$mediaKind,$format['width'],$format['height'],$sources,$used);}catch(Throwable $e){$picked=null;error_log('Campaign resource selection: '.get_class($e));}
+ $reference=(!empty($config['campaign_auto_images'])&&in_array('ai',$sources,true))?creative_brand_reference($db,$tenant,$brand,$p,$sources):null;
+ try{$picked=$reference?null:creative_pick_resource($db,$config,$tenant,$brand,(int)$j['uid'],$p,$mediaKind,$format['width'],$format['height'],$sources,$used);}catch(Throwable $e){$picked=null;error_log('Campaign resource selection: '.get_class($e));}
  // If a real clip is unavailable, an existing relevant photograph can be a storyboard starting point, never a finished video.
- if(!$picked&&$mediaKind==='video'){$picked=creative_local_resource($db,$tenant,$brand,$p,'image',$sources,$used);if($picked)$picked['preview_only']=true;}
+ if(!$picked&&!$reference&&$mediaKind==='video'){$picked=creative_local_resource($db,$tenant,$brand,$p,'image',$sources,$used);if($picked)$picked['preview_only']=true;}
  // Preserve edits made during remote selection; do not overwrite a manual decision.
  $q->execute([$tenant,$job,$i]);if($q->fetchColumn()!==$raw)continue;
  $doc=$old;$doc['creative_attempt_at']=time();
@@ -57,8 +58,8 @@ function campaign_images_tick(PDO $db,array $config):void {
  $kit=brand_kit($db,$tenant,$brand);
  $category=in_array($p['art_style']??'editorial',['collage','minimal','poster'],true)?'illustration':art_category($subject);
  $prompt=art_direction_prompt($category,mb_substr($subject,0,400),['variant'=>$i,'orientation'=>'portrait','copy_space'=>true,'palette'=>implode(', ',array_slice($kit['colors']??[],0,5))]);
- $prompt=mb_substr($prompt.' '.$format['direction'],0,1900);
- try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());$q->execute([$tenant,$job,$i]);$latest=$q->fetchColumn();if(json_decode((string)$latest,true)!=$doc)continue;$doc['creative_state']='engine_blocked';$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND CAST(document AS CHAR)=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,$latest]);continue;}
+ $prompt=mb_substr($prompt.' '.$format['direction'].($reference?' Preserve the reference character identity, facial features, hair and illustration style. Create a distinct scene appropriate to this topic; keep lettering separate.':''),0,1900);
+ try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>$reference?'reference':'generate','references'=>$reference?[$reference]:[],'prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());$q->execute([$tenant,$job,$i]);$latest=$q->fetchColumn();if(json_decode((string)$latest,true)!=$doc)continue;$doc['creative_state']=$reference?'reference_engine_blocked':'engine_blocked';$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND CAST(document AS CHAR)=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,$latest]);continue;}
  }}
  } while(count($rows)===50 && $budget>0);
  } finally {$db->query("SELECT RELEASE_LOCK('studio_campaign_media')");}
