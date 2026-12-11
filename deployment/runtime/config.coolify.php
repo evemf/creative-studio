@@ -39,7 +39,7 @@ return array_replace(require '/app/config.example.php', [
     'linkedin_client_secret'=>(string)(getenv('STUDIO_LINKEDIN_CLIENT_SECRET')),
     'meta_graph_version'=>(string)(getenv('STUDIO_META_GRAPH_VERSION') ?: 'v23.0'),
     'instagram_graph_version'=>(string)(getenv('STUDIO_INSTAGRAM_GRAPH_VERSION') ?: 'v23.0'),
-    'linkedin_api_version'=>(string)(getenv('STUDIO_LINKEDIN_API_VERSION')),
+    'linkedin_api_version'=>(string)(getenv('STUDIO_LINKEDIN_API_VERSION') ?: '202610'),
     'campaign_auto_images'=>getenv('STUDIO_CAMPAIGN_AUTO_IMAGES') === '1',
     'welcome_mail_from'=>(string)getenv('STUDIO_WELCOME_MAIL_FROM'),
     'password_reset_from'=>(string)getenv('STUDIO_PASSWORD_RESET_FROM'),
