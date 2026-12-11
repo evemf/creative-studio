@@ -7,7 +7,7 @@ function resource_origin(array $r):string {
  $provider=strtolower((string)($r['source_provider']??''));
  if($provider==='starter'||!empty($p['starter_asset']))return 'starter';
  if(in_array($provider,['pexels','pixabay','commons','openverse','unsplash','wikimedia','wikimedia-commons'],true))return 'stock';
- if(($p['origin']??'')==='manual_upload')return 'brand';
+ if(in_array($p['origin']??'',['manual_upload','brand_logo_upload'],true))return 'brand';
  if(($p['origin']??'')==='studio_edit')return 'edited';
  if(!empty($p['ai_generated'])||!empty($p['generated'])||!empty($p['model'])||!empty($p['engine']))return 'ai';
  return 'unknown';
