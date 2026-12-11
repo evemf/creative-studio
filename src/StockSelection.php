@@ -144,7 +144,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
-    foreach (['commons'] as $src) {
+    foreach (['commons','openverse'] as $src) {
         if ($src === 'openverse' && $kind !== 'image') continue;
         try {
             $found = match ($src) { 'commons' => stock_commons_candidates($query, $kind, 15, $http), 'openverse' => stock_openverse_candidates($query, $http), default => $http ? [] : stock_keyed_candidates($db, $config, $src, $query, $kind) };
