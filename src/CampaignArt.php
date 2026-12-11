@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/MediaGeneration.php';
+require_once __DIR__.'/CreativeSources.php';
 
 function campaign_art_routes(array $config): array {
     return array_filter(media_generation_routes($config),static fn(array $r):bool=>$r['kind']==='image'&&empty($r['reference']));
@@ -26,6 +27,7 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
         if($action==='generate'){
+            if(!in_array('ai',creative_sources($db,$tenant,$brand),true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca.');
             $expected=filter_var($input['generation_revision']??0,FILTER_VALIDATE_INT);
             if($expected===false||$expected!==$previous){
                 if($previous){$db->commit();return;}
