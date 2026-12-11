@@ -5,6 +5,7 @@ require_once __DIR__.'/DesignQuality.php';
 require_once __DIR__.'/ImageEngine.php';
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Campaigns.php';
+require_once __DIR__.'/CreativeSources.php';
 
 /**
  * Graphic department workflow, end to end:
@@ -31,32 +32,18 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     $brief = cd_brief($input);
     $allowed = array_map('intval', array_column(brand_images($db, $tenant, $brand), 'id'));
     if (array_diff($brief['photos'], $allowed)) throw new InvalidArgumentException('Una de las fotografías no pertenece a esta marca');
-    // Auto mode reuses only photos matching the brief, not arbitrary recent resources.
-    if (!$brief['photos'] && $brief['image_mode'] === 'auto') {
-        $inventory = brand_images($db, $tenant, $brand);
-        $piece = ['title'=>$brief['headline'], 'visuals'=>$brief['visual'].' '.$brief['body']];
-        $used=[];
-        for ($i=0;$i<2;$i++) {
-            $candidates=array_values(array_filter($inventory,static fn($r)=>!isset($used[(int)$r['id']])));
-            $id=campaign_resource_match($piece,$candidates);
-            if($id===null)break;
-            $used[$id]=true;$brief['photos'][]=$id;
-        }
+    $sources=creative_sources($db,$tenant,$brand);
+    if(!$brief['photos']&&$brief['image_mode']==='auto'){
+        $piece=['title'=>$brief['headline'],'visuals'=>$brief['visual'].' '.$brief['body']];
+        $eligible=$sources;
+        if(!($config['stock_auto']??true)||!empty($config['image_engine_secrets'])||in_array($brief['piece'],['infographic','quote'],true))$eligible=array_values(array_diff($eligible,['stock']));
+        try{$pick=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,'image',1080,$brief['format']==='story'?1920:1350,$eligible);
+          if($pick){$brief['photos'][]=(int)$pick['resource'];$brief['selected_source']=$pick;}
+        }catch(Throwable $e){error_log('Design creative selection: '.get_class($e));}
     }
-    // Still no photograph: a real, openly licensed one is preferred to generating (no quota, authentic).
-    // Isolated tests (image_engine_secrets) never reach external repositories.
-    if (!$brief['photos'] && $brief['image_mode'] === 'auto' && ($config['stock_auto'] ?? true) && empty($config['image_engine_secrets'])
-        && !in_array($brief['piece'], ['infographic', 'quote'], true)) {
-        try {
-            require_once __DIR__.'/StockSelection.php';
-            $need = trim(($brief['visual'] !== '' ? $brief['visual'] : $brief['headline'].'. '.$brief['body']));
-            $orientation = $brief['format'] === 'story' ? 'vertical' : ($brief['format'] === 'square' ? 'square' : 'vertical');
-            $pick = stock_auto_select($db, $config, $tenant, $brand, $user, $need, ['orientation' => $orientation, 'min_edge' => 1080], 7.5);
-            if ($pick['resource']) { $brief['photos'][] = (int)$pick['resource']; $brief['stock'] = ['resource' => (int)$pick['resource'], 'attribution' => stock_attribution($pick['chosen']), 'required' => (bool)$pick['chosen']['license']['obligations']]; }
-        } catch (Throwable $e) { error_log('stock auto-select: '.$e->getMessage()); }
-    }
+    if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
-    $engine = design_engine_available($db, $config);
+    $engine = in_array('ai',$sources,true)&&design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();
