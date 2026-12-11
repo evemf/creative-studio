@@ -10,7 +10,8 @@ const $ = s => document.querySelector(s);
 const canvas = $('#reel'), ctx = canvas.getContext('2d');
 const FONTS = D.fonts, KIT = D.kit;
 const ASPECT = { '9:16': [720, 1280], '4:5': [720, 900], '1:1': [720, 720], '16:9': [1280, 720] };
-const TRANSITION = 0.5; // seconds
+const TRANSITION = 0.5; // legacy default
+const effectPlayers=new Map();
 let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
 let exportSnapshot=null;
 const visualSnapshot=()=>JSON.stringify({...doc,caption:undefined,platform:undefined});
@@ -138,8 +139,9 @@ function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcT
 function renderAt(c, W, H, time) {
   const [i, lt] = sceneAt(time), s = doc.scenes[i];
   c.clearRect(0, 0, W, H);
-  if (i > 0 && s.transition !== 'cut' && lt < TRANSITION) {
-    const prev = doc.scenes[i - 1], q = lt / TRANSITION;
+  const transition=Math.min(s.duration,s.transitionDuration??TRANSITION);
+  if (i > 0 && s.transition !== 'cut' && lt < transition) {
+    const prev = doc.scenes[i - 1], q = lt / transition;
     if (s.transition === 'fade') { drawScene(c, W, H, prev, prev.duration); drawScene(c, W, H, s, lt, q); }
     else if (s.transition === 'slide') { drawScene(c, W, H, prev, prev.duration, 1, -W * q); drawScene(c, W, H, s, lt, 1, W * (1 - q)); }
     else { drawScene(c, W, H, prev, prev.duration, 1 - q, 0, 1 + 0.2 * q); drawScene(c, W, H, s, lt, q, 0, 0.85 + 0.15 * q); }
@@ -168,21 +170,36 @@ function draw() {
 }
 
 // ---------- playback
+function effectUrl(id){return 'resources.php?file='+encodeURIComponent(id);}
+function syncEffects(time,active){
+ const effects=doc.effects||[];
+ for(const [i,p] of effectPlayers)if(!effects[i]||p.id!==effects[i].id){p.audio.pause();p.audio.removeAttribute('src');effectPlayers.delete(i);}
+ effects.forEach((effect,i)=>{
+   let p=effectPlayers.get(i);
+   if(!p){const a=new Audio(effectUrl(effect.id));a.preload='metadata';p={id:effect.id,audio:a};effectPlayers.set(i,p);}
+   const a=p.audio,elapsed=time-effect.start,target=effect.offset+elapsed;
+   a.volume=effect.volume;
+   if(!active||elapsed<0||elapsed>=effect.duration||(Number.isFinite(a.duration)&&target>=a.duration)){a.pause();return;}
+   if(a.readyState>=1&&Math.abs(a.currentTime-target)>.18)a.currentTime=Math.max(0,target);
+   if(a.paused)a.play().catch(()=>{});
+ });
+}
+function musicTime(a,time){return a.loop&&Number.isFinite(a.duration)&&a.duration>0?time%a.duration:Math.min(time,a.duration||time);}
 function play() {
   if (playing) return pause();
   if (t >= total() - 0.05) t = 0;
   playing = true; $('#play').textContent = '❚❚'; playStart = performance.now() - t * 1000;
-  for (const a of Object.values(audio)) if (a.src) { a.currentTime = Math.min(t, a.duration || t); a.play().catch(() => {}); }
+  for (const a of Object.values(audio)) if (a.src) { a.currentTime = musicTime(a,t); a.play().catch(() => {}); }
   audio.music.volume = doc.musicVolume; audio.narration.volume=doc.narrationVolume??1;
   const loop = () => {
     t = (performance.now() - playStart) / 1000;
     if (t >= total()) { t = total(); pause(); draw(); return; }
-    syncVideos(t, true); draw(); raf = requestAnimationFrame(loop);
+    syncVideos(t, true); syncEffects(t,true); draw(); raf = requestAnimationFrame(loop);
   };
   raf = requestAnimationFrame(loop);
 }
-function pause() { playing = false; cancelAnimationFrame(raf); $('#play').textContent = '▶'; Object.values(audio).forEach(a => a.pause()); syncVideos(t, false); }
-function seek(time) { t = Math.max(0, Math.min(total(), time)); if (playing) { playStart = performance.now() - t * 1000; Object.values(audio).forEach(a => { if (a.src) a.currentTime = Math.min(t, a.duration || t); }); } syncVideos(t, playing); draw(); }
+function pause() { playing = false; cancelAnimationFrame(raf); $('#play').textContent = '▶'; Object.values(audio).forEach(a => a.pause()); syncEffects(t,false); syncVideos(t, false); }
+function seek(time) { t = Math.max(0, Math.min(total(), time)); if (playing) { playStart = performance.now() - t * 1000; Object.values(audio).forEach(a => { if (a.src) a.currentTime = musicTime(a,t); }); } syncVideos(t, playing); syncEffects(t,playing); draw(); }
 
 // ---------- timeline
 function renderTimeline() {
@@ -195,6 +212,9 @@ function renderTimeline() {
   for(let n=0;n<=tot;n+=step){const tick=el("button",{type:"button",textContent:fmt(n)});tick.style.left=(n/tot*100)+"%";tick.onclick=()=>{pause();seek(n);};ruler.append(tick);}
   const lanes=$('#audio-lanes'); lanes.replaceChildren(); lanes.style.width=width+"px";
   for(const kind of ["narration","music"]){const lane=el("div",{className:"audio-lane "+kind});const bar=el("button",{type:"button",textContent:(kind==="music"?"Música":"Voz")+(doc[kind]?" · "+Math.round((kind==="music"?doc.musicVolume:doc.narrationVolume??1)*100)+"%":" · Sin pista")});bar.style.width=(doc[kind]&&kind==="narration"&&Number.isFinite(audio[kind].duration)?Math.min(100,audio[kind].duration/tot*100):100)+"%";bar.classList.toggle("empty",!doc[kind]);bar.onclick=()=>document.querySelector('[data-tab="audio"]').click();lane.append(bar);lanes.append(lane);}
+  const fxLane=el('div',{className:'audio-lane effects'});fxLane.setAttribute('aria-label','Efectos de sonido');
+  for(const [i,fx] of (doc.effects||[]).entries()){if(fx.start>=tot)continue;const name=(D.audioResources||[]).find(a=>+a.id===fx.id)?.original_name||'Efecto';const b=el('button',{type:'button',textContent:'♫ '+name,title:name+' · '+fx.start+' s'});b.style.left=(fx.start/tot*100)+'%';b.style.width=(Math.min(fx.duration,tot-fx.start)/tot*100)+'%';b.onclick=()=>{document.querySelector('[data-tab=audio]').click();$('#effect-'+i)?.focus();};fxLane.append(b);}
+  if(!(doc.effects||[]).length)fxLane.append(el('span',{className:'hint',textContent:'Efectos · sin clips'}));lanes.append(fxLane);
   doc.scenes.forEach((s, i) => {
     const thumb = el('canvas', { width: 72, height: Math.round(72 * ASPECT[doc.aspect][1] / ASPECT[doc.aspect][0]) });
     drawScene(thumb.getContext('2d'), thumb.width, thumb.height, s, Math.min(s.duration, 0.6));
@@ -273,7 +293,8 @@ function renderScenePanel() {
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
   for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
   pane.append(field('Movimiento', select([['none', 'Sin movimiento'], ['zoom-in', 'Acercar'], ['zoom-out', 'Alejar'], ['pan-left', 'Desplazar ←'], ['pan-right', 'Desplazar →']], s.motion, v => update('motion', v))));
-  pane.append(field('Entrada', select([['cut', 'Corte'], ['fade', 'Fundido'], ['slide', 'Deslizar'], ['zoom', 'Zoom']], s.transition, v => update('transition', v))));
+  pane.append(field('Entrada', select([['cut', 'Corte'], ['fade', 'Fundido'], ['slide', 'Deslizar'], ['zoom', 'Zoom']], s.transition, v => update('transition', v,true))));
+  if(s.transition!=='cut'){const transition=el('input',{type:'number',min:.1,max:Math.min(2,s.duration),step:.1,value:Math.min(s.duration,s.transitionDuration??.5)});transition.onchange=()=>update('transitionDuration',Math.max(.1,Math.min(2,s.duration,Number(transition.value)||.5)));pane.append(field('Duración de transición (s)',transition));}
   const dur = el('input', { type: 'number', min: 0.5, max: 30, step: 0.5, value: s.duration });
   dur.onchange = () => { const v = Math.round(Math.max(0.5, Math.min(30, +dur.value || 1)) * 2) / 2; if (total() - s.duration + v > 180) { status('El vídeo no puede superar 3 minutos'); dur.value = s.duration; return; } update('duration', v); };
   pane.append(field('Duración (segundos)', dur));
@@ -328,9 +349,28 @@ function loadAudio() {
   $('#voice-narration').value = doc.narration?.source === 'voice' ? String(doc.narration.id) : '';
   $('#music-volume').value = doc.musicVolume;
   $('#narration-volume').value=doc.narrationVolume??1;
-  renderTimeline();
+  renderEffects();renderTimeline();
   for (const kind of ['narration','music']) $('#library-'+kind).value=doc[kind]?.source==='resource'?String(doc[kind].id):'';
 }
+function renderEffects(){
+ const root=$('#effect-list');if(!root)return;root.replaceChildren();
+ const picker=$('#effect-resource');const selected=picker.value;picker.replaceChildren(el('option',{value:'',textContent:'Selecciona audio de biblioteca'}));
+ for(const a of D.audioResources||[])picker.append(el('option',{value:a.id,textContent:a.original_name}));picker.value=selected;
+ (doc.effects||[]).forEach((fx,i)=>{
+  const name=(D.audioResources||[]).find(a=>+a.id===fx.id)?.original_name||'Audio no disponible';
+  const row=el('div',{className:'effect-row'});row.append(el('strong',{textContent:name}));
+  const fields=el('div',{className:'effect-fields'});
+  for(const [key,label,min,max,step] of [['start','Inicio (s)',0,180,.1],['duration','Duración (s)',.1,180,.1],['offset','Recorte inicial (s)',0,3600,.1],['volume','Volumen',0,1,.05]]){
+   const input=el('input',{type:'number',min,max,step,value:fx[key],disabled:!D.canEdit});if(key==='start')input.id='effect-'+i;
+   input.onchange=()=>{if(exporting||!D.canEdit)return;pause();commit();fx[key]=Math.max(min,Math.min(max,Number(input.value)||0));renderEffects();renderTimeline();};
+   fields.append(field(label,input));
+  }row.append(fields);
+  if(fx.start>=total())row.append(el('small',{textContent:'Fuera de la duración actual del vídeo.'}));
+  const remove=el('button',{type:'button',className:'secondary',textContent:'Quitar efecto',disabled:!D.canEdit});remove.onclick=()=>{if(exporting||!D.canEdit)return;pause();commit();doc.effects.splice(i,1);renderEffects();renderTimeline();};row.append(remove);root.append(row);
+ });
+ $('#effect-add').disabled=!D.canEdit||(doc.effects||[]).length>=12;
+}
+$('#effect-add').onclick=()=>{if(!D.canEdit||exporting)return;const id=Number($('#effect-resource').value);if(!id)return status('Selecciona un sonido de la biblioteca');if((doc.effects||[]).length>=12)return status('Máximo 12 efectos');pause();commit();(doc.effects??=[]).push({id,start:Math.min(Math.round(t*10)/10,Math.max(0,total()-.1)),duration:2,offset:0,volume:.7});renderEffects();renderTimeline();};
 async function post(fields, file) {
   const f = new FormData(); f.set('csrf', D.csrf);
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
@@ -394,16 +434,17 @@ async function exportVideo() {
       const buf = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
       tracks.push({ kind, buf });
     }
+    for(const effect of doc.effects||[]){if(effect.start>=total())continue;ac??=new AudioContext();await ac.resume();const response=await fetch(effectUrl(effect.id));if(!response.ok)throw new Error('No se pudo cargar un efecto sonoro');const buf=await ac.decodeAudioData(await response.arrayBuffer());if(effect.offset>=buf.duration)throw new Error('El recorte de un efecto excede su audio original');tracks.push({kind:'effect',buf,effect});}
     let sources = [];
     if (tracks.length) {
       const dest = ac.createMediaStreamDestination();
-      sources = tracks.map(({ kind, buf }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.loop = kind === 'music'; g.gain.value = kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return src; });
+      sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
       dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     }
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     const done = new Promise(ok => rec.onstop = ok);
-    renderAt(oc, W, H, 0); rec.start(500); sources.forEach(s => s.start());
+    renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration,buf.duration-effect.offset,total()-effect.start));else src.start(audioStart);});
     const start = performance.now(), len = total();
     while (exporting) {
       const time = (performance.now() - start) / 1000;
@@ -413,7 +454,7 @@ async function exportVideo() {
       await new Promise(r => requestAnimationFrame(r));
     }
     const cancelled = !exporting;
-    sources.forEach(s => { try { s.stop(); } catch {} });
+    sources.forEach(({src}) => { try { src.stop(); } catch {} });
     rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());
     syncVideos(t, false);
     if (cancelled) return status('Exportación cancelada');
