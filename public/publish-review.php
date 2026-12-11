@@ -4,31 +4,13 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/Agents/Publisher.php';
 require_once __DIR__.'/../src/ManualPublishing.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
+require_once __DIR__.'/../src/PublishReadiness.php';
 session_boot();
 $db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$id=(int)($_GET['id']??0);
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 $q=$db->prepare('SELECT p.*,b.name brand FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=?');
 $q->execute([$id,$tenant]);$p=$q->fetch();if(!$p){http_response_code(404);exit('Publicación no disponible');}
 $c=studio_config();$assets=asset_list($db,$tenant,$id);$error='';$sources=studio_publication_sources($db,$tenant,$id);
-function review_blockers(PDO $db,array $c,array $p,array $assets):array {
- $r=[];if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
- if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
- try{studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id']));social_assert_auto($p);
-  if($p['platform']==='tiktok'){
-   if(count($assets)!==1||$assets[0]['mime']!=='video/mp4')throw new InvalidArgumentException('TikTok necesita un vídeo MP4.');
-   tt_key($c);if(empty($c['tiktok_client_key'])||empty($c['tiktok_client_secret']))throw new InvalidArgumentException('Configura TikTok.');
-   $s=$db->prepare("SELECT credential FROM social_connections WHERE tenant_id=? AND brand_id=? AND platform='tiktok'");$s->execute([$p['tenant_id'],$p['brand_id']]);$v=$s->fetchColumn();if(!$v)throw new InvalidArgumentException('Conecta TikTok.');
-   $token=tt_open($v,$c);if(empty($token['access_token'])||(($token['expires_at']??0)<=time()&&empty($token['refresh_token'])))throw new InvalidArgumentException('Reconecta TikTok.');
-   instagram_asset_url($assets[0],$c);
-  }elseif($p['platform']==='linkedin'){$a=li_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id']);if($assets)li_image_plan($p,$a,$assets,$c);else li_payload($p,$a,[]);}
-  elseif(in_array($p['platform'],['instagram','facebook'],true)){
-   $a=meta_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id'],$p['platform']);
-   if($p['platform']==='instagram')instagram_plan($p,$a,$assets,fn($asset)=>instagram_asset_url($asset,$c));
-   else facebook_media_plan($p,$a,$assets);
-  }else throw new InvalidArgumentException('Red no compatible.');
- }catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}
- return $r;
-}
 $previewPost=$p;if(trim((string)$previewPost['caption'])==='')$previewPost['caption']='Texto pendiente de revisión';
 $blockers=review_blockers($db,$c,$previewPost,$assets);
 if($_SERVER['REQUEST_METHOD']==='POST'){
