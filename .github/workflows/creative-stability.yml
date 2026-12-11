@@ -31,6 +31,8 @@ jobs:
         run: php tests/instagram_direct.php
       - name: Talking reel timeline
         run: php tests/talking_reel.php
+      - name: Campaign media admission regression
+        run: php tests/campaign_media.php
 
       - name: Multimodal routing regression
         run: php tests/creative_routing.php

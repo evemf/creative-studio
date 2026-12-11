@@ -26,9 +26,9 @@ require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
-if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['allow-local-worker'])) {
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
     exit(2);
 }
@@ -41,6 +41,17 @@ if (function_exists('pcntl_async_signals')) {
 }
 $db = db();
 $config = studio_config();
+// Explicit bounded development pass, no publishing, billing or paid GPU queues.
+if(isset($opt['campaign-media'])){
+    require_once __DIR__.'/../src/RuntimeHealth.php';
+    runtime_health_mark('worker','started');
+    campaign_images_tick($db,$config,4);
+    $done=image_jobs_work($db,$config,1,null,null,true);
+    media_generation_work($db,$config,true);
+    runtime_health_mark('worker','finished');
+    echo "Ciclo de medios de campaña completado; imágenes procesadas: $done\n";
+    exit(0);
+}
 // Isolated image queue: no social collection, publishing, voice or other providers.
 if (isset($opt['images-only'])) {
     $deadline = microtime(true) + $seconds;

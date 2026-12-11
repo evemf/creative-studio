@@ -311,10 +311,10 @@ function image_job_view(PDO $db, int $tenant, int $id): ?array {
  * Process due jobs. Several workers may run: a job is claimed with a conditional
  * update and a 5-minute lease; a crashed worker's job is picked up again.
  */
-function image_jobs_work(PDO $db, array $config, int $max = 3, ?int $tenant = null, ?callable $http = null): int {
+function image_jobs_work(PDO $db, array $config, int $max = 3, ?int $tenant = null, ?callable $http = null, bool $campaignOnly = false): int {
     $done = 0;
     for ($n = 0; $n < $max; $n++) {
-        $sql = "SELECT id FROM image_jobs WHERE ((status='queued' AND next_at<=UTC_TIMESTAMP()) OR (status='running' AND lease_until<UTC_TIMESTAMP()))".($tenant ? ' AND tenant_id='.(int)$tenant : '').' ORDER BY next_at,id LIMIT 5';
+        $sql = "SELECT id FROM image_jobs WHERE ((status='queued' AND next_at<=UTC_TIMESTAMP()) OR (status='running' AND lease_until<UTC_TIMESTAMP()))".($tenant ? ' AND tenant_id='.(int)$tenant : '').($campaignOnly?' AND EXISTS (SELECT 1 FROM campaign_image_links l WHERE l.image_job_id=image_jobs.id AND l.tenant_id=image_jobs.tenant_id)':'').' ORDER BY next_at,id LIMIT 5';
         $claimed = null;
         foreach ($db->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
             $u = $db->prepare("UPDATE image_jobs SET status='running', attempts=attempts+1, lease_until=UTC_TIMESTAMP()+INTERVAL 5 MINUTE WHERE id=? AND ((status='queued' AND next_at<=UTC_TIMESTAMP()) OR (status='running' AND lease_until<UTC_TIMESTAMP()))");

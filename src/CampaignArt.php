@@ -26,12 +26,14 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
+        $previousVideo=(int)($old['video_media_job_id']??0);
+        if($previousVideo){$q=$db->prepare('SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind=\'video\'');$q->execute([$previousVideo,$tenant,$brand]);$videoStatus=$q->fetchColumn();if(in_array($videoStatus,['queued','submitting','running','uncertain'],true))throw new InvalidArgumentException('Hay un vídeo en producción o sin confirmar. Revisa su estado antes de modificar la pieza.');}
         if($action==='auto'){
             if($previous){$q=$db->prepare("SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=?");$q->execute([$previous,$tenant,$brand]);if(in_array($q->fetchColumn(),['queued','submitting','running','uncertain'],true))throw new InvalidArgumentException('Ya hay una generación activa o pendiente de confirmar.');}
             $q=$db->prepare("SELECT i.status FROM campaign_image_links l JOIN image_jobs i ON i.id=l.image_job_id AND i.tenant_id=l.tenant_id WHERE l.tenant_id=? AND l.job_id=? AND l.piece=?");$q->execute([$tenant,$job,$piece]);$autoState=$q->fetchColumn();
             if($autoState&&!in_array($autoState,['failed','completed','cancelled'],true))throw new InvalidArgumentException('Ya hay una imagen en producción.');
             $db->prepare('DELETE FROM campaign_image_links WHERE tenant_id=? AND job_id=? AND piece=?')->execute([$tenant,$job,$piece]);
-            unset($doc['image_id']);$doc['creative_state']='awaiting_generation';$doc['creative_attempt_at']=0;
+            unset($doc['image_id']);$doc['creative_state']='awaiting_generation';$doc['creative_attempt_at']=0;$doc['media_retry']=(int)($old['media_retry']??0)+1;
         }elseif($action==='generate'){
             if(!in_array('ai',creative_sources($db,$tenant,$brand),true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca.');
             $expected=filter_var($input['generation_revision']??0,FILTER_VALIDATE_INT);
@@ -65,7 +67,7 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
             $doc['image_id']=0;$doc['media_job_id']=$previous;
         }else{
             if($selection>0)image_resource_path_for_campaign($db,$tenant,$brand,$selection);
-            $doc['image_id']=$selection;
+            $doc['image_id']=$selection;$doc['media_manual_none']=$selection===0;
         }
         $db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')
             ->execute([$tenant,$job,$piece,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
