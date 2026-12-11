@@ -19,7 +19,7 @@ try {
     $variant=(int)($_POST['variant']??0);
     $select=static fn(array $rows)=>array_values(array_filter($rows,fn($a)=>!$variant||(int)$a['variant']===$variant));
     if ($c['kind'] === 'reel') {
-        $network=$_POST['network']??$c['platform'];if(!is_string($network))throw new InvalidArgumentException('Red de destino inválida');studio_network($network);
+        $network=$_POST['network']??$c['platform'];if(!is_string($network))throw new InvalidArgumentException('Red de destino inválida');studio_proposal_target('reel',$network);
         $shots=[];
         foreach($select(starter_library_assets($db,$concept,'shot')) as $a){$page=(int)$a['page'];if(!isset($shots[$page])&&isset($c['shots'][$page]))$shots[$page]=$a;}
         if(count($shots)!==count($c['shots']))throw new InvalidArgumentException('No están disponibles todos los planos originales. No se puede editar el texto incrustado de la muestra.');
@@ -36,7 +36,7 @@ try {
         header('Location: reel.php?id='.$new);exit;
     }
     $network=$_POST['network']??$c['platform'];if(!is_string($network))throw new InvalidArgumentException('Red de destino inválida');
-    $format=studio_network_format($network,studio_network_default($network,$c['format']));
+    $kind=studio_proposal_kind($c['kind'],$c['platform']);studio_proposal_target($kind,$network);$format=studio_network_format($network,studio_proposal_format($kind,$network,$c['format']));
     $hero = $select(starter_library_assets($db, $concept, 'hero'))[0] ?? throw new InvalidArgumentException('Este concepto aún no tiene imágenes en la biblioteca');
     $photo = starter_library_import($db, $tenant, $brand, (int)$hero['id'], $uid);
     $kit = brand_kit($db, $tenant, $brand);
