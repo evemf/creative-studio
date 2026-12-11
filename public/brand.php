@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/BrandOnboarding.php';
-require_once __DIR__.'/../src/Assets.php';
+require_once __DIR__.'/../src/Assets.php';require_once __DIR__.'/../src/CreativeSources.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }elseif(isset($_POST['profile'])){brand_profile_save($db,$tenant,(int)$_POST['brand'],$_POST,(int)$ctx['user']['id']);}
         else {brand_save_visual($db,$tenant,(int)$_POST['brand'],$_POST,$_FILES['logo_upload']??[],(int)$ctx['user']['id']);}
         $flash = isset($_POST['business'])?'Información del negocio guardada.':(($_POST['profile_group']??'')==='accounts'?'Perfiles sociales guardados.':'Identidad de marca guardada.');
-        $savedSection=isset($_POST['business'])?'business':(isset($_POST['profile_group'])?(($_POST['profile_group']==='accounts')?'networks':'verbal'):(isset($_POST['profile'])?'verbal':'visual'));
+        $savedSection=isset($_POST['business'])?'business':(isset($_POST['profile_group'])?(($_POST['profile_group']==='accounts')?'networks':($_POST['profile_group']==='sources'?'library':'verbal')):(isset($_POST['profile'])?'verbal':'visual')));
         if(isset($_POST['continue']))$savedSection=match($savedSection){'business'=>'visual','visual'=>'networks','networks'=>'verbal',default=>'library'};
         $_SESSION['brand_flash']=$flash;header('Location: brand.php?'.http_build_query(['brand'=>(int)$_POST['brand'],'section'=>$savedSection]));exit;
     } catch (InvalidArgumentException $e) { $flash = $e->getMessage(); } catch(Throwable $e){error_log('Brand save failed: '.$e->getMessage());$flash='No se pudo guardar la configuración. Comprueba el almacenamiento y vuelve a intentarlo.';}
@@ -45,7 +45,7 @@ $selected=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));
 if(!in_array($selected,array_map('intval',array_column($brands,'id')),true))$selected=(int)($brands[0]['id']??0);
 $sections=['business'=>'1. Negocio','visual'=>'2. Identidad visual','networks'=>'3. Redes sociales','verbal'=>'Logos y eslóganes','library'=>'Recursos y conocimiento'];
 $section=is_string($_GET['section']??null)?$_GET['section']:'';
-if($_SERVER['REQUEST_METHOD']==='POST')$section=isset($_POST['business'])?'business':(($_POST['profile_group']??'')==='accounts'?'networks':(isset($_POST['profile_group'])||isset($_POST['profile'])?'verbal':'visual'));
+if($_SERVER['REQUEST_METHOD']==='POST')$section=isset($_POST['business'])?'business':(($_POST['profile_group']??'')==='sources'?'library':(($_POST['profile_group']??'')==='accounts'?'networks':(isset($_POST['profile_group'])||isset($_POST['profile'])?'verbal':'visual'));
 if(!isset($sections[$section]))$section='';
 $config=studio_config();
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi marca · Eveliax Studio</title>
@@ -81,6 +81,6 @@ $config=studio_config();
 <?php else:?><input aria-label="Eslogan" <?=$canManage?'':'readonly'?> name="slogans[<?=$i?>][text]" value="<?=h($a['text']??'')?>" placeholder="Eslogan"><input aria-label="Idioma" <?=$canManage?'':'readonly'?> name="slogans[<?=$i?>][language]" value="<?=h($a['language']??'')?>" placeholder="Idioma">
 <?php endif;?><?php if($canManage):?><button type="button" class="secondary" data-profile-remove>Quitar</button><?php endif;?></div><?php endforeach;?></div><?php if($canManage):?><button type="button" class="secondary" data-profile-add>+ Añadir</button><?php endif;?></fieldset><?php endforeach;?>
 <?php if($canManage):?><div class="brand-save-actions"><button>Guardar variantes</button><button name="continue" value="1">Guardar y continuar →</button></div><?php endif;?></form>
-</section><?php else:?><section id="library" class="brand-section"><header class="brand-section-head"><div><h3>Recursos y conocimiento</h3><p>Material que tus contenidos pueden reutilizar.</p></div></header><div class="brand-library-grid"><?php foreach(['resources.php'=>['Imágenes y vídeos','Logos, fotografías, vídeos y referencias visuales'],'voice.php'=>['Voces y grabaciones','Narración y recursos de audio'],'knowledge.php'=>['Conocimiento del negocio','Documentos, manuales y fuentes de referencia'],'learning.php'=>['Preferencias y aprendizaje','Criterios y ejemplos para mejorar propuestas']] as $url=>[$title,$description]):?><a href="<?=h($url)?>?brand=<?=$selected?>"><strong><?=h($title)?></strong><small><?=h($description)?></small><span>Abrir →</span></a><?php endforeach;?></div></section><?php endif;?>
+</section><?php else:?><section id="library" class="brand-section"><header class="brand-section-head"><div><h3>Recursos y conocimiento</h3><p>Material que tus contenidos pueden reutilizar.</p></div></header><form method="post" class="brand-profile"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="brand" value="<?=$selected?>"><input type="hidden" name="profile_group" value="sources"><fieldset class="creative-source-options"><legend>¿Qué recursos puede utilizar el estudio?</legend><p>Elige una o varias fuentes. Se priorizan recursos existentes y gratuitos; la IA respeta los límites y autorizaciones de la plataforma.</p><?php $chosen=creative_sources($db,$tenant,$selected);foreach(CREATIVE_SOURCE_LABELS as $key=>$label):?><label class="brand-check"><input type="checkbox" name="creative_sources[]" value="<?=h($key)?>" <?=in_array($key,$chosen,true)?'checked':''?> <?=$canManage?'':'disabled'?>><?=h($label)?></label><?php endforeach;?></fieldset><?php if($canManage):?><button>Guardar fuentes creativas</button><?php endif;?></form><div class="brand-library-grid"><?php foreach(['resources.php'=>['Imágenes y vídeos','Logos, fotografías, vídeos y referencias visuales'],'voice.php'=>['Voces y grabaciones','Narración y recursos de audio'],'knowledge.php'=>['Conocimiento del negocio','Documentos, manuales y fuentes de referencia'],'learning.php'=>['Preferencias y aprendizaje','Criterios y ejemplos para mejorar propuestas']] as $url=>[$title,$description]):?><a href="<?=h($url)?>?brand=<?=$selected?>"><strong><?=h($title)?></strong><small><?=h($description)?></small><span>Abrir →</span></a><?php endforeach;?></div></section><?php endif;?>
 </article><?php endforeach; ?>
 </main></body></html>
