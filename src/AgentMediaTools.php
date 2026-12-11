@@ -123,3 +123,9 @@ function agent_tool_review_image(array $ctx,array $in):array {
     $r=vision_review($ctx['db'],$ctx['config'],$path,$in['intent'],['min_edge'=>1080,'review_anyway'=>true]);
     return ['result'=>['accept'=>$r['accept'],'score'=>$r['score'],'issues'=>$r['issues'],'summary'=>$r['summary']??'','metrics'=>$r['metrics'],'reviewer'=>$r['model']['model']??null]];
 }
+function agent_tool_select_stock(array $ctx,array $in):array {
+ require_once __DIR__.'/AutoStock.php';
+ [$w,$h]=['portrait'=>[1080,1920],'landscape'=>[1920,1080],'square'=>[1080,1080]][$in['orientation']??'portrait'];
+ $picked=auto_stock_select($ctx['db'],$ctx['config'],$ctx['tenant'],agent_media_brand($ctx),(int)$ctx['user'],$in['topic'],$in['kind'],$w,$h);
+ return ['result'=>$picked?['status'=>'selected']+$picked:['status'=>'not_available','resource'=>null,'note'=>'No se encontró un recurso CC0 adecuado; genera uno original o solicita revisión.'],'untrusted'=>true];
+}

@@ -1,0 +1,128 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/DirectProduction.php';
+require_once __DIR__.'/AutoStock.php';
+
+const AUTO_PROPOSAL_CHANNELS=['instagram','facebook','tiktok','linkedin'];
+/** Queue an editorial batch, not a publication or paid GPU authorization. */
+function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $platform,string $topic,string $mode='auto',bool $shared=false):int {
+ if(!in_array($platform,AUTO_PROPOSAL_CHANNELS,true)||!isset(AUTO_STOCK_TOPICS[$topic])||!in_array($mode,['auto','neural'],true))throw new InvalidArgumentException('Canal, tema o modo no válido');
+ $q=$db->prepare('SELECT u.tenant_id,u.role,u.platform_admin FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND t.active=1');$q->execute([$user]);$actor=$q->fetch();
+ if(!$actor||($shared&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$tenant||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado');
+ $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
+ // Same channel and workspace: at most one batch per UTC day. Shared assets must be original generations.
+ if($shared)$mode='neural';
+ $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared) VALUES(?,?,?,UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
+ $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared]);return (int)$db->lastInsertId();
+}
+/** Internal generic catalogue workspace; never use a client's brand for shared media. */
+const AUTO_CATALOGUE_NAME='Studio · catálogo editorial interno';
+const AUTO_CATALOGUE_CONTEXT='studio_shared_editorial_v1: generic synthetic samples only; no client facts or assets';
+function auto_catalogue_bootstrap(PDO $db,int $operator):array {
+ $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
+ if(!$tenant)throw new InvalidArgumentException('Solo la administración puede iniciar el catálogo');
+ $db->beginTransaction();
+ try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio interno no disponible');
+  $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND name=? AND context=? LIMIT 1');$q->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$q->fetchColumn();
+  if(!$brand){$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$db->lastInsertId();}
+  $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+ $ids=[];$topics=['instagram'=>'coffee','facebook'=>'nature','tiktok'=>'craft','linkedin'=>'work'];
+ foreach($topics as $platform=>$topic)$ids[]=auto_proposal_enqueue($db,$tenant,$brand,$operator,$platform,$topic,'neural',true);
+ return $ids;
+}
+function auto_catalogue_operator_rows(PDO $db,int $operator):array {
+ $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,s.item_id shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
+ $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
+}
+function auto_proposal_plan(array $batch,array $cfg):array {
+ $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
+ // No brand data in the shared editorial workspace. The generated images have no text or logos.
+ $request='Colección creativa · '.ucfirst($platform).' · '.$topic;
+ $items=[];
+ $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
+ if(!empty($batch['shared']))$types=['post','story_image','reel_video'];
+ foreach($types as $kind){
+  $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
+  $subject=match($platform){
+   'instagram'=>'Una mirada creativa a '.$topic,
+   'facebook'=>'Un momento para compartir · '.$topic,
+   'tiktok'=>'Descubre el detalle · '.$topic,
+   'linkedin'=>'Una perspectiva profesional · '.$topic,
+  };
+  $direction=match($batch['topic']){
+   'coffee'=>'macro still life of coffee beans and ceramic espresso cup, warm side light, tactile surface, authentic café editorial',
+   'nature'=>'layered forest landscape, morning mist, atmospheric depth, sun filtering through trees',
+   'craft'=>'close-up of handmade ceramic objects on a workshop bench, natural material textures, editorial product photography',
+   'work'=>'minimal modern workspace with notebook and laptop, elegant architectural lighting, professional lifestyle photography',
+   default=>'editorial photograph of '.$topic.', intentional lighting, realistic textures and a clear visual focal point',
+  };
+  if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
+  if($video)$direction.=', cinematic establishing shot, subject suitable for continuous natural motion';
+  $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
+   'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
+   'auto_proposal'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
+   'shared_editorial'=>(bool)$batch['shared']];
+  if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
+  $items[]=$i;
+ }
+ return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
+}
+/** A single batch per tick. Recover a committed order after interruption; do not duplicate jobs. */
+function auto_proposals_tick(PDO $db,array $cfg):int {
+ if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
+ try{
+  // Optional daily shared catalogue refresh from a dedicated operator workspace, never from a client.
+  $tenant=(int)getenv('STUDIO_SHARED_PROPOSALS_TENANT');$brand=(int)getenv('STUDIO_SHARED_PROPOSALS_BRAND');$user=(int)getenv('STUDIO_SHARED_PROPOSALS_USER');
+  if($tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
+   $n=(int)floor(time()/86400);$topics=array_keys(AUTO_STOCK_TOPICS);
+   auto_proposal_enqueue($db,$tenant,$brand,$user,AUTO_PROPOSAL_CHANNELS[$n%4],$topics[$n%count($topics)],'neural',true);
+  }
+  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued' ORDER BY a.id LIMIT 1")->fetch();
+  if(!$row)return 0;
+  $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
+  try{
+   $q=$db->prepare("SELECT id FROM production_orders WHERE tenant_id=? AND brand_id=? AND JSON_UNQUOTE(JSON_EXTRACT(plan,'$.auto_batch_id'))=? ORDER BY id LIMIT 1");$q->execute([$t,$b,(string)$id]);$order=(int)$q->fetchColumn();
+   if(!$order){
+    $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$u]);$actor=$auth->fetch();
+    if(!$actor||($row['shared']&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$t||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitante ya no autorizado');
+    $plan=auto_proposal_plan($row,$cfg);
+    if(!$row['shared']){
+     // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
+     try{
+      $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
+      $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
+      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=$prompt;}unset($p);
+     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
+    }
+    $order=production_create($db,$t,$b,$u,$plan);
+   }
+   $db->prepare("UPDATE auto_proposal_batches SET status='dispatched',order_id=?,error=NULL WHERE id=?")->execute([$order,$id]);
+  }catch(Throwable $e){$db->prepare("UPDATE auto_proposal_batches SET status='failed',error=? WHERE id=?")->execute([mb_substr($e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Error interno de propuestas',0,300),$id]);}
+  return 1;
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
+}
+/** Publish to the internal shared inspiration catalogue only after operator review of actual bytes. */
+function auto_proposal_share(PDO $db,int $item,int $operator):void {
+ $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo el operador puede compartir muestras');
+ $q=$db->prepare("SELECT a.id batch_id,i.*,r.filename,r.mime,r.bytes FROM auto_proposal_batches a JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE a.shared=1 AND i.id=? AND i.status IN ('review','approved')");
+ $q->execute([$item]);$i=$q->fetch();if(!$i)throw new InvalidArgumentException('Solo muestras generadas en un lote compartido');
+ $spec=json_decode($i['spec'],true)?:[];
+ if(empty($spec['shared_editorial'])||(empty($i['image_job_id'])&&empty($i['owned_image_job_id']))||!empty($i['source_resource_id'])||!empty($i['audio_job_id']))throw new InvalidArgumentException('La muestra no es una generación original aislada');
+ if($i['kind']==='reel_video'&&empty($i['video_job_id'])&&empty($i['neural_job_id']))throw new InvalidArgumentException('El vídeo no es neuronal');
+ if(!in_array($i['mime'],['image/jpeg','video/mp4'],true)||!preg_match('/^[a-f0-9]{48}$/D',$i['filename'])||!is_file($path=asset_root().'/'.$i['filename'])||!hash_equals((string)$i['result_sha256'],hash_file('sha256',$path)))throw new InvalidArgumentException('Archivo no válido');
+ $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE approved_by=VALUES(approved_by),sha256=VALUES(sha256)')->execute([$item,$i['batch_id'],$operator,$i['result_sha256']]);
+ audit($db,$operator,(int)$i['tenant_id'],'proposal.share','item:'.$item);
+}
+function shared_proposal_rows(PDO $db,?int $id=null):array {
+ $q=$db->prepare("SELECT i.id,i.spec,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.status IN ('review','approved') AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC LIMIT ".($id!==null?1:24));
+ $q->execute($id!==null?[$id]:[]);return $q->fetchAll();
+}
+function shared_proposal_entries(PDO $db):array {
+ $out=[];foreach(shared_proposal_rows($db) as $r){
+  $spec=json_decode($r['spec'],true)?:[];$kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
+  $out[]=['source'=>'shared_neural','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
+ }
+ return $out;
+}

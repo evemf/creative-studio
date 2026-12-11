@@ -67,7 +67,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     header('Location: assistant.php?order='.$order.'#order');exit;
    }
    $item=(int)($_POST['item']??0);$op=(string)($_POST['op']??'');$s=$db->prepare('SELECT order_id FROM production_items WHERE id=? AND tenant_id=?');$s->execute([$item,$tenant]);$order=(int)$s->fetchColumn();if(!$order)throw new InvalidArgumentException('Pieza no encontrada');
-   if($op==='approve')production_approve($db,$tenant,(int)$ctx['user']['id'],$item);
+   if($op==='approve')production_approve($db,$tenant,(int)$ctx['user']['id'],$item,($_POST['rights_confirmed']??'')==='1');
    elseif($op==='retry')production_retry($db,$tenant,$item);
    elseif($op==='without_audio')production_retry($db,$tenant,$item,['without_audio'=>true]);
    elseif($op==='camera')production_retry($db,$tenant,$item,['camera'=>true]);
@@ -185,10 +185,12 @@ $galleryFull=false;$galleryCanEdit=true;require __DIR__.'/partials/editorial-gal
 <div class="assistant-actions">
 <?php if($it['resource']):?><a class="button secondary" href="resources.php?file=<?=$it['resource']?>&amp;download">Descargar</a><?php endif;?>
 <?php $btn=fn($op,$label,$cls='secondary')=>'<form method="post"><input type="hidden" name="csrf" value="'.h($_SESSION['csrf']).'"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="'.$it['id'].'"><button name="op" value="'.$op.'" class="'.$cls.'">'.$label.'</button></form>';
-if($it['status']==='review')echo $btn('approve','Aprobar','');
+if($it['status']==='review'&&!empty($it['selected_source']['review_required'])):?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="<?=$it['id']?>"><label class="check"><input type="checkbox" name="rights_confirmed" value="1" required> He revisado la procedencia, derechos de imagen, uso comercial y adecuación a la marca.</label><?php if(!empty($it['selected_source']['source_url'])):?><a href="<?=h($it['selected_source']['source_url'])?>" target="_blank" rel="noopener noreferrer">Ficha de procedencia</a><?php endif;?><button name="op" value="approve">Aprobar</button></form>
+<?php elseif($it['status']==='review'):echo $btn('approve','Aprobar','');endif;
 if(in_array($it['status'],['blocked','failed','authorization'],true)){echo $btn('retry','Reintentar');if($it['audio']&&in_array($it['kind'],['story_video','reel_video'],true))echo $btn('without_audio','Producir sin audio');if(in_array($it['motion'],['neural','neural_runpod'],true))echo $btn('camera','Usar movimiento de cámara');}
 if($it['status']==='authorization'):?><a class="button secondary" href="consumo.php">Autorizar coste</a><?php endif;
-if($it['status']==='approved'&&!$it['publication']&&in_array($it['mime'],['video/mp4','image/jpeg'],true)):?><form method="post" class="production-draft"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="<?=$it['id']?>"><?php if(!in_array($it['kind'],['story_video','story_image'],true)):?><label>Texto de la publicación<textarea name="caption" maxlength="2200" rows="2" required></textarea></label><?php endif;?><button name="op" value="draft">Preparar para Instagram</button></form><?php endif;
+if($it['status']==='approved'&&!$it['publication']&&in_array($it['mime'],['video/mp4','image/jpeg'],true)):?><form method="post" class="production-draft"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="action" value="item"><input type="hidden" name="item" value="<?=$it['id']?>"><?php if(!in_array($it['kind'],['story_video','story_image'],true)):?><label>Texto de la publicación<textarea name="caption" maxlength="2200" rows="2" required></textarea></label><?php endif;?><button name="op" value="draft">Preparar para <?=h(ucfirst($it['platform']??'instagram'))?></button></form><?php endif;
 if($it['publication']):?><a class="button secondary" href="publications.php#post-<?=$it['publication']?>">Ver borrador</a><?php endif;?>
 </div></article><?php endforeach;?></div></section>
 <?php endif;?>

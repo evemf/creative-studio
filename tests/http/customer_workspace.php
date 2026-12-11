@@ -21,7 +21,7 @@ foreach(['home.php','contents.php','proposals.php'] as $path){
  $r=$clientA->get($path);check($r['status']===200,"owner reads $path");check(str_contains($r['body'],$mark),"owner sees own records in $path");
 }
 $r=$clientA->get('contents.php?type=pending&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Sin archivo generado'),'gallery labels missing media');
-$r=$clientA->get('proposals.php');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');
+$r=$clientA->get('proposals.php?templates=1');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');
 $clientA->get('brand.php?brand='.$brandA);
 $r=$clientA->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Updated '.$mark,'business_context'=>'Business tone']);
 check($r['status']===200&&str_contains($r['body'],'Información del negocio guardada'),'owner updates own brand');

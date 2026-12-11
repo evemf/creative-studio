@@ -3,8 +3,8 @@ declare(strict_types=1);
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/Services.php';
 
-const STOCK_PROVIDERS=['openverse'=>'Openverse · CC0','pexels'=>'Pexels','pixabay'=>'Pixabay'];
-const STOCK_LICENSES=['openverse'=>'https://creativecommons.org/publicdomain/zero/1.0/','pexels'=>'https://www.pexels.com/license/','pixabay'=>'https://pixabay.com/service/license-summary/'];
+const STOCK_PROVIDERS=['commons'=>'Wikimedia Commons · CC0','openverse'=>'Openverse · CC0','pexels'=>'Pexels','pixabay'=>'Pixabay'];
+const STOCK_LICENSES=['commons'=>'https://creativecommons.org/publicdomain/zero/1.0/','openverse'=>'https://creativecommons.org/publicdomain/zero/1.0/','pexels'=>'https://www.pexels.com/license/','pixabay'=>'https://pixabay.com/service/license-summary/'];
 const STOCK_MAX_BYTES=50*1024*1024;
 
 function stock_url(string $provider,string $url,string $purpose):bool {
@@ -40,6 +40,19 @@ function stock_query(string $q):string {
 }
 function stock_results(string $provider,string $kind,array $data,string $query):array {
  $out=[];
+ if($provider==='commons'){
+  foreach(array_slice((array)($data['query']['pages']??[]),0,15) as $r){
+   $f=$r['imageinfo'][0]??[];$m=$f['extmetadata']??[];
+   // Only explicit CC0 from the original repository. Other rights still require editorial review.
+   if(($m['LicenseShortName']['value']??'')!=='CC0'||!in_array(rtrim((string)($m['LicenseUrl']['value']??''),'/'),['https://creativecommons.org/publicdomain/zero/1.0','http://creativecommons.org/publicdomain/zero/1.0'],true))continue;
+   $mime=$f['mime']??'';$id=(string)($r['pageid']??'');$src=(string)($f['descriptionurl']??'');$media=(string)($f['url']??'');
+   if(!preg_match('/^[0-9]{1,20}$/D',$id)||!stock_url($provider,$src,'source')||!stock_url($provider,$media,'media'))continue;
+   if($kind==='video'?$mime!=='video/mp4':!in_array($mime,['image/jpeg','image/png'],true))continue;
+   if((int)($f['size']??0)>STOCK_MAX_BYTES||min((int)($f['width']??0),(int)($f['height']??0))<480)continue;
+   $out[]=['id'=>$id,'kind'=>$kind,'title'=>mb_substr(str_replace('File:','',(string)($r['title']??$query)),0,180),'author'=>mb_substr(strip_tags((string)($m['Artist']['value']??'')),0,150),'source'=>$src,'media'=>$media,'preview'=>'','license'=>'cc0','width'=>(int)$f['width'],'height'=>(int)$f['height']];
+  }
+  return $out;
+ }
  if($provider==='openverse'){
   if($kind!=='image')return [];
   foreach(array_slice((array)($data['results']??[]),0,15) as $r){
@@ -77,10 +90,11 @@ function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $q
  if(!isset(STOCK_PROVIDERS[$provider])||!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Proveedor o formato inválido');
  $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode([$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
  if($provider==='openverse'&&$kind!=='image')throw new InvalidArgumentException('Openverse CC0 admite imágenes en esta integración');
- $key=$provider==='openverse'?'':service_key($db,$cfg,$provider);if($provider!=='openverse'&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
+ $key=in_array($provider,['commons','openverse'],true)?'':service_key($db,$cfg,$provider);if(!in_array($provider,['commons','openverse'],true)&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
  $q=$db->prepare('SELECT document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$hash]);$cached=$q->fetchColumn();
  if(is_string($cached))return ['cache'=>$hash,'items'=>json_decode($cached,true,512,JSON_THROW_ON_ERROR)];
- if($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia','page_size'=>15,'page'=>$page]);$headers=['Accept: application/json'];}
+ if($provider==='commons'){$url='https://commons.wikimedia.org/w/api.php?'.http_build_query(['action'=>'query','generator'=>'search','gsrnamespace'=>6,'gsrsearch'=>$query.' filetype:'.($kind==='video'?'video':'bitmap'),'gsrlimit'=>15,'gsroffset'=>($page-1)*15,'prop'=>'imageinfo','iiprop'=>'url|size|mime|extmetadata','format'=>'json','formatversion'=>2]);$headers=['Accept: application/json'];}
+ elseif($provider==='openverse'){$url='https://api.openverse.org/v1/images/?'.http_build_query(['q'=>$query,'license'=>'cc0','source'=>'wikimedia','page_size'=>15,'page'=>$page]);$headers=['Accept: application/json'];}
  elseif($provider==='pexels'){$url='https://api.pexels.com/'.($kind==='image'?'v1/search':'v1/videos/search').'?'.http_build_query(['query'=>$query,'per_page'=>15,'page'=>$page]);$headers=['Authorization: '.$key];}
  else{$url='https://pixabay.com/api/'.($kind==='video'?'videos/':'').'?'.http_build_query(['key'=>$key,'q'=>$query,'per_page'=>15,'page'=>$page,'safesearch'=>'true']+($kind==='image'?['image_type'=>'photo']:[]));$headers=[];}
  $raw=($http??'stock_http')($provider,$url,$headers,'api',2*1024*1024);$data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($data))throw new RuntimeException('Respuesta de búsqueda no válida');
@@ -96,7 +110,7 @@ function stock_import(PDO $db,int $tenant,int $brand,int $actor,string $cache,st
  $provider=$row['provider'];$item=null;foreach(json_decode($row['document'],true,512,JSON_THROW_ON_ERROR) as $x)if($x['id']===$id){$item=$x;break;}
  if(!$item||!isset(STOCK_PROVIDERS[$provider])||!stock_url($provider,$item['media'],'media')||!stock_url($provider,$item['source'],'source'))throw new InvalidArgumentException('Recurso no disponible');
  $dedup=$db->prepare('SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider=? AND source_ref=?');
- if($provider==='openverse'&&($item['license']??'')!=='cc0')throw new InvalidArgumentException('Solo se permite CC0 en Openverse');
+ if(in_array($provider,['commons','openverse'],true)&&($item['license']??'')!=='cc0')throw new InvalidArgumentException('Solo se permite CC0 en Openverse');
  $ref=$item['kind'].':'.$id;$args=[$tenant,$brand,$provider,$ref];$dedup->execute($args);if($existing=$dedup->fetchColumn())return (int)$existing;
  asset_require_space(STOCK_MAX_BYTES);$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
  $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$keep=false;

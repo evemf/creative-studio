@@ -67,4 +67,28 @@ check((imagecolorat($png,1200,1200)&0xffffff)===0x1278d2,'original logo color pr
 expect(InvalidArgumentException::class,fn()=>agent_tool_brand_artwork($c,['format'=>'story','background'=>'#ffffff']),'off-brand background rejected');
 expect(InvalidArgumentException::class,fn()=>agent_tool_create_brand_mockup(array_replace($c,['brand'=>$a2]),['prompt'=>'Product mockup','reference'=>$logoId]),'same tenant different brand logo refused');
 expect(InvalidArgumentException::class,fn()=>agent_tool_create_brand_mockup(array_replace($c,['tenant'=>$B,'brand'=>$b]),['prompt'=>'Product mockup','reference'=>$logoId]),'cross-tenant logo refused');
+
+require_once TEST_ROOT.'/src/AutoProposals.php';
+check(in_array('select_stock',$dv['tools'],true)&&in_array('select_stock',$dv['permissions']['approval_tools'],true),'designer can select stock only with configured approval');
+$db->prepare("UPDATE users SET role='editor',platform_admin=0 WHERE id=?")->execute([$user]);
+$batch=auto_proposal_enqueue($db,$A,$a,$user,'instagram','nature','auto');
+check($batch===auto_proposal_enqueue($db,$A,$a,$user,'instagram','coffee','neural'),'one batch per channel per day');
+expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$B,$b,$user,'instagram','nature','auto'),'cross tenant batch denied');
+expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$a,$user,'instagram','nature','auto',true),'non operator shared batch denied');
+$db->prepare("UPDATE auto_proposal_batches SET status='cancelled' WHERE id=?")->execute([$batch]);
+$db->prepare('UPDATE users SET platform_admin=1 WHERE id=?')->execute([$user]);
+$shared=auto_proposal_enqueue($db,$A,$a,$user,'tiktok','design','auto',true);
+putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
+check(auto_proposals_tick($db,['generation_free_only'=>true])===1,'shared batch dispatched to actual production queue');
+$q=$db->prepare('SELECT order_id,mode FROM auto_proposal_batches WHERE id=?');$q->execute([$shared]);$batchRow=$q->fetch();
+check($batchRow['mode']==='neural'&&(int)$batchRow['order_id']>0,'shared batch uses only original generation');
+$view=production_order_view($db,$A,(int)$batchRow['order_id']);
+check(count($view['items'])===3&&$view['items'][0]['platform']==='tiktok','structured channel-specific production items queued');
+check(auto_proposals_tick($db,[])===0,'no duplicate dispatch');
+expect(InvalidArgumentException::class,fn()=>auto_proposal_share($db,$view['items'][0]['id'],$user),'queued output cannot be shared');
+check(shared_proposal_entries($db)===[],'unreviewed neural outputs not visible to clients');
+$ids=auto_catalogue_bootstrap($db,$user);
+check(count($ids)===4&&$ids===auto_catalogue_bootstrap($db,$user),'catalogue bootstrap is idempotent and covers all channels');
+$internal=$db->prepare('SELECT COUNT(*) FROM brands WHERE tenant_id=? AND context=?');$internal->execute([$A,AUTO_CATALOGUE_CONTEXT]);check((int)$internal->fetchColumn()===1,'shared catalogue has a dedicated workspace');
+check(media_owned_image_route(['sdxl_owned_confirmed'=>true],1080,1920)==='sdxl-story','owned image workflow matches vertical framing');
 echo 'Agent media integration OK ('.test_checks()." checks; no paid or remote inference)\n";

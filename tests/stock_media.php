@@ -13,3 +13,16 @@ $r=stock_results('openverse','image',['results'=>[$cc,array_replace($cc,['licens
 if(count($r)!==1||$r[0]['license']!=='cc0')throw new RuntimeException('CC0 media filter failed');
 if(stock_url('openverse','https://upload.wikimedia.org.evil.test/wikipedia/commons/a.jpg','media')||stock_url('openverse','https://commons.wikimedia.org/wiki/Other','source'))throw new RuntimeException('Unsafe Openverse URL');
 echo "Openverse CC0 filtering OK\n";
+
+require_once __DIR__.'/../src/AutoStock.php';
+$meta=['LicenseShortName'=>['value'=>'CC0'],'LicenseUrl'=>['value'=>'https://creativecommons.org/publicdomain/zero/1.0/'],'Artist'=>['value'=>'Example']];
+$commons=['pageid'=>7,'title'=>'File:Forest landscape.jpg','imageinfo'=>[['mime'=>'image/jpeg','width'=>1080,'height'=>1920,'size'=>200000,'descriptionurl'=>'https://commons.wikimedia.org/wiki/File:Forest_landscape.jpg','url'=>'https://upload.wikimedia.org/wikipedia/commons/a/aa/Forest_landscape.jpg','extmetadata'=>$meta]]];
+$bad=$commons;$bad['pageid']=8;$bad['imageinfo'][0]['extmetadata']['LicenseShortName']['value']='CC BY-NC';
+$found=stock_results('commons','image',['query'=>['pages'=>[$commons,$bad]]],'forest landscape');
+if(count($found)!==1||$found[0]['license']!=='cc0')throw new RuntimeException('Commons license gate failed');
+$horizontal=array_replace($found[0],['id'=>'9','width'=>1920,'height'=>1080]);
+$rank=auto_stock_rank([$horizontal,$found[0]],'forest landscape',1080,1920);
+if(count($rank)!==2||$rank[0]['id']!=='7')throw new RuntimeException('Orientation rank failed');
+$clip=$commons;$clip['imageinfo'][0]['mime']='video/mp4';$clip['imageinfo'][0]['url']='https://upload.wikimedia.org/wikipedia/commons/a/aa/Forest.mp4';
+if(count(stock_results('commons','video',['query'=>['pages'=>[$clip]]],'forest landscape'))!==1)throw new RuntimeException('CC0 video route missing');
+echo "Autonomous CC0 selection regression OK\n";
