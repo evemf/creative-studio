@@ -6,6 +6,7 @@ require __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/MediaGeneration.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
+require_once __DIR__.'/../src/ResourceOrigin.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -79,9 +80,10 @@ $s = $db->prepare('SELECT j.* FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND
 $s->execute([$id, $tenant]);
 $j = $s->fetch();
 if (!$j) { http_response_code(404); exit('Proyecto no encontrado'); }
-$s = $db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4') ORDER BY id DESC");
+$s = $db->prepare("SELECT id,original_name,mime,source_provider,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4') ORDER BY id DESC");
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
+foreach($assets as &$asset){$asset['origin']=resource_origin($asset);$meta=json_decode((string)($asset['provenance']??''),true);if(is_string($meta['display_title']??null)&&$meta['display_title']!=='')$asset['original_name']=$meta['display_title'];unset($asset['provenance'],$asset['source_provider']);}unset($asset);
 $allowed = array_map('intval', array_column($assets, 'id'));
 $logoVariants=[];$imageIds=[];foreach($assets as $a)if(in_array($a['mime'],['image/png','image/jpeg'],true))$imageIds[]=(int)$a['id'];foreach(brand_profile($db,(int)$tenant,(int)$j['brand_id'])['logos']??[] as $l)if(in_array((int)($l['id']??0),$imageIds,true))$logoVariants[]=['id'=>(int)$l['id'],'usage'=>(string)($l['usage']??'Variante')];
 $s = $db->prepare("SELECT id,text,language,created_at FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND status='done' ORDER BY id DESC LIMIT 50");
@@ -228,8 +230,8 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=8"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=24" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=9"><link rel="stylesheet" href="identity.css?v=10">
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=25" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
