@@ -37,6 +37,8 @@ function whiteboard_document(array $input, array $images = []): array {
     if (count($steps) < 2 || count($steps) > 6) throw new InvalidArgumentException('Entre 2 y 6 pasos');
     foreach ($steps as $i => $s) if (!is_string($s) || trim($s) === '' || mb_strlen($s) > 110) throw new InvalidArgumentException('El paso '.($i + 1).' debe tener entre 1 y 110 caracteres');
     [$w, $h] = DESIGN_FORMATS[$format];
+    $kit=is_array($input['kit']??null)?$input['kit']:[];
+    if($kit&&$style['bg']==='#ffffff'){require_once __DIR__.'/CreativeDirector.php';$roles=cd_brand_roles($kit);$style['accent']=cd_ensure_contrast($roles['accent'],$style['bg'],4.5);$style['title']='script';}
     $n = count($steps);
     $m = $w * 0.08;
     $hasImages = (bool)array_filter($images);
@@ -55,6 +57,7 @@ function whiteboard_document(array $input, array $images = []): array {
         $L = [];
         if ($style['frame'] !== '') foreach ([[0, 0, $w, 14], [0, $h - 14, $w, 14], [0, 0, 14, $h], [$w - 14, 0, 14, $h]] as [$x, $y, $ww, $hh]) $L[] = $layer(['type' => 'rect', 'x' => $x, 'y' => $y, 'w' => $ww, 'h' => $hh, 'color' => $style['frame'], 'name' => 'frame']);
         $L[] = $layer(['type' => 'text', 'x' => $m, 'y' => $h * 0.07, 'w' => $w - 2 * $m, 'h' => $h * 0.1, 'text' => $title, 'size' => min($h * 0.055, $w * 0.075), 'color' => $style['fg'], 'font' => $style['title'], 'weight' => 800, 'align' => 'center', 'lineHeight' => 1.05, 'name' => 'title']);
+        if(!empty($kit['logo']))$L[]=$layer(['type'=>'image','x'=>$w*.08,'y'=>$h*.012,'w'=>$w*.13,'h'=>$h*.045,'resource'=>(int)$kit['logo'],'fit'=>'contain','name'=>'logo']);
         $L[] = $layer(['type' => 'rect', 'x' => $w * 0.3, 'y' => $h * 0.165, 'w' => $w * 0.4, 'h' => 5, 'color' => $style['accent'], 'name' => 'rule']);
         $img = null;
         for ($i = $p; $i >= 0; $i--) if (!empty($images[$i])) { $img = (int)$images[$i]; break; }
@@ -80,7 +83,7 @@ function whiteboard_video_render(array $input, array $config, string $out, ?call
     $lang = (string)($input['language'] ?? '');
     if (!in_array($lang, ['ca', 'es', 'en'], true)) throw new InvalidArgumentException('Idioma de narración no válido');
     $images = array_values((array)($input['images'] ?? []));
-    if ($images && !$resolveImage) throw new InvalidArgumentException('Las ilustraciones necesitan la biblioteca de la marca');
+    if (($images||!empty($input['kit']['logo'])) && !$resolveImage) throw new InvalidArgumentException('Las ilustraciones necesitan la biblioteca de la marca');
     $doc = whiteboard_document($input, $images);
     $format = $doc['format'];
     $steps = array_values($input['steps']);
@@ -100,7 +103,7 @@ function whiteboard_video_render(array $input, array $config, string $out, ?call
     try {
         // Board before step 1: background, frame, title and rule only.
         $blank = $doc; $blank['pages'] = [['background' => $doc['pages'][0]['background'], 'background2' => $doc['pages'][0]['background2'],
-            'layers' => array_values(array_filter($doc['pages'][0]['layers'], fn($l) => in_array($l['name'], ['frame', 'title', 'rule'], true)))]];
+            'layers' => array_values(array_filter($doc['pages'][0]['layers'], fn($l) => in_array($l['name'], ['frame', 'title', 'rule','logo'], true)))]];
         file_put_contents("$dir/p-1.png", $renderer->encode($renderer->page($blank, 0, $w, 2)));
         $cues = []; $t = 0.0; $clips = [];
         $lead = WHITEBOARD_REVEAL_SECONDS * 0.5;
