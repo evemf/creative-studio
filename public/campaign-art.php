@@ -38,7 +38,7 @@ $q->execute([$tenant,$brand,$state['resource']]);$photos=$q->fetchAll();
 <label>Concepto visual<textarea name="visuals" rows="3" maxlength="1000"><?=h($p['visuals'])?></textarea></label>
 <label>Estilo<select name="art_style"><?php foreach(['editorial'=>'Editorial','collage'=>'Collage','minimal'=>'Minimalista','poster'=>'Cartel'] as $k=>$v):?><option value="<?=$k?>" <?=($p['art_style']??'editorial')===$k?'selected':''?>><?=h($v)?></option><?php endforeach;?></select></label>
 <button name="action" value="save">Guardar propuesta</button></section>
-<section class="ca-visual"><h2>Imagen</h2>
+<section class="ca-visual"><h2>Recurso visual</h2><p class="ca-muted">La selección automática utiliza las fuentes permitidas de tu marca. <a href="brand.php?brand=<?=$brand?>&amp;section=library">Configurar fuentes</a>.</p><button name="action" value="auto" class="secondary">Buscar recurso automáticamente</button><small>La búsqueda se procesará en el siguiente ciclo del servicio de producción.</small>
 <div class="ca-preview" data-image-preview><img data-result-image alt="Imagen de la propuesta" <?php if($state['resource']):?>src="resources.php?file=<?=$state['resource']?>"<?php else:?>hidden<?php endif;?>><div class="ca-empty" data-image-empty <?=$state['resource']?'hidden':''?>><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M16 8h.01"/></svg><span>Sin imagen disponible</span></div></div>
 <p role="status" data-image-state data-pending="<?=$state['pending']?'1':'0'?>"><?=h($state['label'])?></p>
 <?php if($linked&&$state['pending']):?><a href="campaign-art.php?id=<?=$id?>&amp;piece=<?=$i?>">Actualizar estado</a><?php endif;?>
