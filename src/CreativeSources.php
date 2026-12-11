@@ -49,7 +49,7 @@ function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $a
  * for a person/avatar, never use a logo as a face or another client's asset. */
 function creative_identity_requested(array $piece):bool {
  $text=implode(' ',array_map(static fn($v)=>is_string($v)?$v:'',[$piece['title']??'', $piece['visuals']??'', $piece['script']??'']));
- return preg_match('/\\b(?:avatar(?:es|s)?|retrat(?:o|a)?s?|mascota|personaje|personatge|presentador[ae]?|presentadora|portrait|character|mascot|host)\\b/iu',$text)===1;
+ return preg_match('/(?<![\p{L}])(?:avatar(?:es|s)?|retrat(?:o|a)?s?|mascota|personaje|personatge|presentador[ae]?|presentadora|portrait|character|mascot|host)(?![\p{L}])/iu',$text)===1;
 }
 function creative_brand_reference(PDO $db,int $tenant,int $brand,array $piece,array $sources):?int {
  if(!in_array('brand',$sources,true)||!creative_identity_requested($piece))return null;
@@ -59,8 +59,8 @@ function creative_brand_reference(PDO $db,int $tenant,int $brand,array $piece,ar
  foreach($q->fetchAll() as $r){
   $id=(int)$r['id'];if(in_array($id,$logos,true)||resource_origin($r)!=='brand'||studio_license_resource($r)['state']==='blocked'||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file(asset_root().'/'.$r['filename']))continue;
   $p=json_decode((string)$r['provenance'],true)?:[];$name=$r['original_name'].' '.(is_string($p['description']??null)?$p['description']:'');
-  if(preg_match('/\\b(?:logo|logotipo|logotip|icono|sprite)\\b/iu',$name))continue;
-  if(preg_match('/\\b(?:avatar(?:es|s)?|retrat(?:o|a)?s?|portrait|personaje|personatge|mascota|face|cara)\\b/iu',$name))return $id;
+  if(preg_match('/(?<![\p{L}])(?:logo|logotipo|logotip|icono|sprite)(?![\p{L}])/iu',$name))continue;
+  if(preg_match('/(?<![\p{L}])(?:avatar(?:es|s)?|retrat(?:o|a)?s?|portrait|personaje|personatge|mascota|face|cara)(?![\p{L}])/iu',$name))return $id;
  }
  return null;
 }
