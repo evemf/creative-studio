@@ -30,6 +30,7 @@ function design_engine_available(PDO $db, array $config): bool {
 function design_brief_create(PDO $db, array $config, int $tenant, int $brand, int $user, array $input, int $variation = 0): int {
     $row = design_brand_row($db, $tenant, $brand);
     $brief = cd_brief($input);
+    if(!empty($input['campaign_origin'])){if(!is_array($input['campaign_origin']))throw new InvalidArgumentException('Origen inválido');$origin=$input['campaign_origin'];$p=campaign_origin($db,$tenant,$brand,(int)($origin['job']??0),(int)($origin['piece']??-1));$brief['campaign_origin']=['job'=>(int)$origin['job'],'piece'=>(int)$origin['piece']];$brief['social_caption']=mb_substr(trim($p['caption']),0,2200);}
     $allowed = array_map('intval', array_column(brand_images($db, $tenant, $brand), 'id'));
     if (array_diff($brief['photos'], $allowed)) throw new InvalidArgumentException('Una de las fotografías no pertenece a esta marca');
     $sources=creative_sources($db,$tenant,$brand);
@@ -123,6 +124,7 @@ function design_proposal_row(PDO $db, int $tenant, int $id): array {
 
 /** Caption for the draft: headline, body and CTA in the client's words. */
 function design_caption(array $brief): string {
+    if(isset($brief['social_caption'])&&is_string($brief['social_caption'])&&trim($brief['social_caption'])!=='')return mb_substr($brief['social_caption'],0,2200);
     $parts = array_filter([$brief['headline'], $brief['body'], $brief['points'] ? '· '.implode("\n· ", $brief['points']) : '', $brief['cta'],
         !empty($brief['stock']['required']) ? 'Foto: '.$brief['stock']['attribution'] : '']); // licence obligation (CC BY)
     return mb_substr(implode("\n\n", $parts), 0, 2200);
@@ -146,6 +148,7 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
         $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
+        if(isset($brief['campaign_origin']))campaign_bind_publication($db,$tenant,(int)$p['brand_id'],(int)$brief['campaign_origin']['job'],(int)$brief['campaign_origin']['piece'],$pub);
         if ($format === null || $format === json_decode($p['brief'], true)['format']) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
