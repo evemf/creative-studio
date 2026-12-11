@@ -20,7 +20,8 @@ function ig_direct_http(string $route,array $fields,string $token='',string $ver
  $raw=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);curl_close($ch);$data=json_decode((string)$raw,true);
  if($status<200||$status>=300||!is_array($data)||isset($data['error']))throw new RuntimeException('Instagram no confirmó la solicitud (HTTP '.$status.').');return $data;
 }
-function ig_direct_exchange(array $c,string $redirect,string $code,callable $http='ig_direct_http'):array{
+function ig_direct_exchange(array $c,string $redirect,string $code,?callable $http=null):array{
+ $http??='ig_direct_http';
  $version=ig_direct_version($c);
  $short=$http('exchange',['client_id'=>$c['instagram_app_id'],'client_secret'=>$c['instagram_app_secret'],'grant_type'=>'authorization_code','redirect_uri'=>$redirect,'code'=>$code]);
  $short=$short['data'][0]??$short;$permissions=$short['permissions']??null;
