@@ -8,12 +8,15 @@ $db=db();$s=$db->prepare('SELECT j.id,j.tenant_id,j.brand_id,j.results FROM jobs
 $f=$_FILES['video']??[];$tmp=$f['tmp_name']??'';if(($f['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($tmp)||filesize($tmp)>52428800)export_reply(400,['error'=>'Vídeo inválido o superior a 50 MB']);
 $caption=trim((string)($_POST['caption']??''));if($caption===''||mb_strlen($caption)>2200)export_reply(400,['error'=>'Introduce un texto de publicación válido']);
 $platform=$_POST['platform']??'instagram';if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))export_reply(400,['error'=>'Red de destino inválida']);
+$q=$db->prepare('SELECT document,revision FROM creative_projects WHERE job_id=? AND tenant_id=?');$q->execute([$job['id'],$job['tenant_id']]);$snapshot=$q->fetch();
+if(!$snapshot||(int)$snapshot['revision']!==(int)($_POST['revision']??-1))export_reply(409,['error'=>'Guarda el proyecto y vuelve a exportar.']);
+$aspect=json_decode($snapshot['document'],true)['aspect']??'9:16';
 $c=studio_config();
 $root=asset_root();$path=null;$out=null;$lock=null;try{
  if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
  $lock=fopen($root.'/.convert-'.(int)$job['tenant_id'],'c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('Ya hay una conversión activa para este cliente');
  $mime=(new finfo(FILEINFO_MIME_TYPE))->file($tmp);if(!in_array($mime,['video/mp4','video/webm'],true))throw new RuntimeException('Formato no admitido');
- $out=$root.'/'.bin2hex(random_bytes(24)).'.mp4';if($c['allow_media_conversion']??false){media_convert_mp4($c['ffmpeg_binary']??'/usr/bin/ffmpeg',$tmp,$out);}elseif($mime==='video/mp4'){if(!move_uploaded_file($tmp,$out))throw new RuntimeException('No se pudo guardar MP4');}else{export_reply(503,['error'=>'WebM necesita conversión FFmpeg. Descarga el vídeo o activa la conversión.']);}$size=filesize($out);if(!$size||$size>52428800||asset_type($out)!=='video/mp4')throw new RuntimeException('MP4 final inválido o superior a 50 MB');
+ $out=$root.'/'.bin2hex(random_bytes(24)).'.mp4';if($c['allow_media_conversion']??false){media_convert_mp4($c['ffmpeg_binary']??'/usr/bin/ffmpeg',$tmp,$out,$aspect);}elseif($mime==='video/mp4'){if(!move_uploaded_file($tmp,$out))throw new RuntimeException('No se pudo guardar MP4');}else{export_reply(503,['error'=>'WebM necesita conversión FFmpeg. Descarga el vídeo o activa la conversión.']);}$size=filesize($out);if(!$size||$size>52428800||asset_type($out)!=='video/mp4')throw new RuntimeException('MP4 final inválido o superior a 50 MB');
  $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;if(!rename($out,$path))throw new RuntimeException('No se pudo guardar');
  $db->beginTransaction();$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$job['tenant_id']]);if(!$s->fetchColumn())throw new RuntimeException('Cliente no disponible');
  $s=$db->prepare('SELECT document,revision FROM creative_projects WHERE job_id=? AND tenant_id=? FOR UPDATE');$s->execute([$job['id'],$job['tenant_id']]);$project=$s->fetch();
