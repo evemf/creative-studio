@@ -146,8 +146,8 @@ function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text
     if (count($chunks) > 120) throw new InvalidArgumentException('Text massa llarg per a una sola locució');
     $ffmpeg = '/usr/bin/ffmpeg'; $ffprobe = '/usr/bin/ffprobe';
     $dir = sys_get_temp_dir().'/studio-pv-'.bin2hex(random_bytes(8));
-    if (!mkdir($dir, 0700)) throw new RuntimeException('Temporal no disponible');
-    if (!$db->query("SELECT GET_LOCK('studio_zipvoice',120)")->fetchColumn()) throw new RuntimeException('Motor de veu personal ocupat');
+    if (!$db->query("SELECT GET_LOCK('studio_zipvoice',0)")->fetchColumn()) throw new RuntimeException('Motor de veu personal ocupat');
+    if (!mkdir($dir, 0700)){$db->query("SELECT RELEASE_LOCK('studio_zipvoice')");throw new RuntimeException('Temporal no disponible');}
     $t0 = hrtime(true);
     try {
         $inputs = []; $filters = []; $segments = []; $t = 0.0;
@@ -169,6 +169,7 @@ function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text
         $result = ['wav' => (string)file_get_contents("$dir/out.wav"), 'duration' => (float)media_streams($ffprobe, "$dir/out.wav")['duration'], 'segments' => $segments,
             'voice' => PERSONAL_VOICE_ID, 'model' => 'ebellob/ZipVoice-CA', 'version' => (int)$model['id'], 'version_kind' => $model['kind'], 'chunks' => $n, 'speed' => $speed];
         if (!empty($opt['mp3'])) { media_ffmpeg($ffmpeg, ['-i', "$dir/out.wav", '-c:a', 'libmp3lame', '-b:a', '160k', "$dir/out.mp3"], 120); $result['mp3'] = (string)file_get_contents("$dir/out.mp3"); }
+        $current=personal_voice_active($db,$version);if(!$current||(int)$current['id']!==(int)$model['id']||!catalan_voice_job_allowed($db,$tenant,$user))throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
         $result['srt'] = speech_segments_srt($segments);
         $result['seconds'] = round((hrtime(true) - $t0) / 1e9, 1);
         audit($db, $user, $tenant, 'voice.ca_personal_used', 'voice_model:'.$model['id'], ['chars' => mb_strlen($text), 'chunks' => $n, 'duration' => $result['duration']]);
