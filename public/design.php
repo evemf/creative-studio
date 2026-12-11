@@ -4,6 +4,8 @@ require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/Assets.php';
 require __DIR__.'/../src/DesignStudio.php';
 require_once __DIR__.'/../src/DesignProposals.php';
+require_once __DIR__.'/../src/EditorialPresets.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -23,6 +25,7 @@ function design_json(int $status, array $body): never { http_response_code($stat
 if (!$id) {
     $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
     $error = '';
+    $templateId=$_POST['template']??$_GET['template']??'';if(!is_string($templateId))$templateId='';$preset=editorial_presets()[$templateId]??null;$targetBrand=(int)($_GET['brand']??$_POST['brand']??0);$targetNetwork=$_GET['network']??$_POST['platform']??'instagram';if(!is_string($targetNetwork))$targetNetwork='instagram';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Solicitud no válida');
@@ -35,15 +38,17 @@ if (!$id) {
             $platform = in_array($_POST['platform'] ?? '', ['instagram', 'facebook', 'tiktok', 'linkedin'], true) ? $_POST['platform'] : 'instagram';
             if ($pubFormat === 'carousel') $pubFormat = 'feed';
             $kit = brand_kit($db, $tenant, $brand);
+            if($templateId!==''&&!$preset)throw new InvalidArgumentException('Plantilla no disponible');
+            if($preset){studio_proposal_target($preset['kind'],$platform);$format=$platform==='tiktok'?'story':$preset['format'];$pubFormat=$preset['kind']==='story'?'story':'feed';}
             $db->beginTransaction();
-            $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,'',?,?,'draft')")->execute([$tenant, $brand, $platform, $pubFormat]);
+            $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $brand, $preset['title']??'', $platform, $pubFormat]);
             $new = (int)$db->lastInsertId();
             $bg = $kit['colors'][2] ?? '#f4efe5';
-            $doc = studio_document(['format' => $format, 'pages' => array_fill(0, $pages, ['background' => $bg, 'layers' => []])]);
+            $doc = $preset?editorial_preset_document($templateId,$kit,$format):studio_document(['format' => $format, 'pages' => array_fill(0, $pages, ['background' => $bg, 'layers' => []])]);
             $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new, $tenant, json_encode($doc)]);
             $db->commit();
             audit($db, $uid, $tenant, 'design.create', 'publication:'.$new, ['kind' => $kind]);
-            header('Location: design.php?id='.$new.'&start=1'); exit;
+            header('Location: design.php?id='.$new.($preset?'':'&start=1')); exit;
         } catch (InvalidArgumentException $e) { if ($db->inTransaction()) $db->rollBack(); $error = $e->getMessage(); }
     }
     $s = $db->prepare("SELECT p.id,p.caption,p.platform,p.updated_at,b.name brand,d.revision FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id LEFT JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status='draft' ORDER BY p.id DESC LIMIT 200");
@@ -54,9 +59,9 @@ if (!$id) {
 <?php if ($error): ?><p class="notice"><?= h($error) ?></p><?php endif; ?>
 <?php if ($canEdit): ?><section class="panel"><h2>Nuevo diseño</h2><p><a href="graphic-create.php">Crear tres propuestas con dirección artística</a></p><?php if (!$brands): ?><p>Crea primero una <a href="index.php?view=brands">marca</a>.</p><?php else: ?>
 <form method="post" class="design-new"><input type="hidden" name="csrf" value="<?= h($csrf) ?>">
-<div class="format-picker" role="radiogroup" aria-label="Formato"><?php foreach (NEW_FORMATS as $k => [$label, $fmt]): ?><label class="format-option"><input type="radio" name="kind" value="<?= $k ?>" <?= $k === 'post' ? 'checked' : '' ?>><span class="shape <?= $fmt ?>"></span><?= h($label) ?></label><?php endforeach; ?></div>
-<label>Marca<select name="brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
-<label>Red social<select name="platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="linkedin">LinkedIn</option><option value="tiktok">TikTok</option></select></label>
+<?php if($preset):?><input type="hidden" name="template" value="<?=h($templateId)?>"><input type="hidden" name="kind" value="post"><div class="ops-line"><img src="editorial-preview.php?id=<?=h($templateId)?>" alt="Vista previa de plantilla" width="100"><div><strong><?=h($preset['name'])?></strong><small>Capas y textos editables. Se adapta a los colores de la marca.</small></div></div><?php else:?><div class="format-picker" role="radiogroup" aria-label="Formato"><?php foreach (NEW_FORMATS as $k => [$label, $fmt]): ?><label class="format-option"><input type="radio" name="kind" value="<?= $k ?>" <?= $k === 'post' ? 'checked' : '' ?>><span class="shape <?= $fmt ?>"></span><?= h($label) ?></label><?php endforeach; ?></div><?php endif;?>
+<label>Marca<select name="brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>" <?=$targetBrand===(int)$b['id']?'selected':''?>><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
+<label>Red social<select name="platform"><?php foreach($preset?studio_proposal_networks($preset['kind']):['instagram','facebook','linkedin','tiktok'] as $network):?><option value="<?=h($network)?>" <?=$network===$targetNetwork?'selected':''?>><?=h(studio_network($network)['name'])?></option><?php endforeach;?></select></label>
 <button>Crear y diseñar</button></form><?php endif; ?></section><?php endif; ?>
 <section class="panel"><h2>Borradores</h2><?php if (!$posts): ?><p>No hay borradores todavía.</p><?php endif; ?>
 <?php foreach ($posts as $p): ?><div class="ops-line"><a href="design.php?id=<?= (int)$p['id'] ?>"><strong>#<?= (int)$p['id'] ?> · <?= h(mb_strimwidth($p['caption'] ?: 'Diseño sin texto', 0, 90, '…')) ?></strong></a><small><?= h($p['brand']) ?> · <?= h($p['platform']) ?> · <?= $p['revision'] ? 'versión '.(int)$p['revision'] : 'sin diseño' ?></small></div><?php endforeach; ?>
