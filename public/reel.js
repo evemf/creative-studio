@@ -76,7 +76,7 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.filter = "none";
   }
   if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) drawText(c, W, H, s, k, playing || exporting ? Math.min(1, lt / 0.3) : 1);
-  if (doc.logo && KIT.logo && s.logoPlacement!=='hidden') { const lg = mediaFor(KIT.logo); if (ready(lg)) {
+  if (doc.logo && (s.logoResource||KIT.logo) && s.logoPlacement!=='hidden') { const lg = mediaFor(s.logoResource||KIT.logo); if (ready(lg)) {
     const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
     const lw=Math.min(W*(custom?(s.logoWidth??20)/100:.14),H*.8/ratio),lh=lw*ratio;
     const x=custom?W*(s.logoX??50)/100:W-lw/2-28*k,y=custom?H*(s.logoY??50)/100:lh/2+28*k;
@@ -238,8 +238,9 @@ function renderScenePanel() {
   }
   pane.append(grid);
   if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));
-  if(KIT.logo){
+  if(KIT.logo||(D.logoVariants||[]).length||s.logoResource){
     pane.append(el('h3',{textContent:'Logotipo en esta escena'}));
+    const variants=[['0',KIT.logo?'Principal':'Sin logotipo principal'],...(D.logoVariants||[]).map(l=>[String(l.id),l.usage])];if(s.logoResource&&!variants.some(v=>+v[0]===+s.logoResource))variants.push([String(s.logoResource),'Variante guardada']);pane.append(field('Versión del logotipo',select(variants,String(s.logoResource||0),v=>{commit();s.logoResource=+v;if(+v)doc.logo=true;syncProject();refresh();})));
     pane.append(field('Colocación',select([['default','Esquina del proyecto'],['hidden','Ocultar en esta escena'],['custom','Posición manual']],s.logoPlacement||'default',v=>{commit();s.logoPlacement=v;if(v!=='hidden')doc.logo=true;syncProject();refresh();})));
     if(s.logoPlacement==='custom')for(const [key,label,min,max,def] of [['logoX','Horizontal (%)',0,100,50],['logoY','Vertical (%)',0,100,50],['logoWidth','Anchura (%)',5,80,20],['logoAngle','Giro (°)',-45,45,0]]){const slider=el('input',{type:'range',min,max,step:1,value:s[key]??def});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider));}
     pane.append(el('p',{className:'hint',textContent:'Se usa el logotipo original, no uno inventado por IA. La posición es fija en el encuadre; no sigue objetos en movimiento.'}));
