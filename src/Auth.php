@@ -22,10 +22,10 @@ function auth_context(PDO $db): ?array {
     if ($uid < 1) return null;
     $key = $uid.':'.($_SESSION['acting_tenant'] ?? 0);
     if (array_key_exists($key, $cache)) return $cache[$key];
-    $s = $db->prepare('SELECT u.id,u.tenant_id,u.email,u.role,u.platform_admin,u.password FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND (t.active=1 OR u.platform_admin=1)');
+    $s = $db->prepare('SELECT u.id,u.tenant_id,u.email,u.role,u.platform_admin,u.password,u.must_change_password FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND (t.active=1 OR u.platform_admin=1)');
     $s->execute([$uid]);
     $u = $s->fetch();
-    if (!$u || !hash_equals(hash('sha256',$u['password']), (string)($_SESSION['password_version']??''))) { unset($_SESSION['uid']); return $cache[$key] = null; }
+    if (!$u || !empty($u['must_change_password']) || !hash_equals(hash('sha256',$u['password']), (string)($_SESSION['password_version']??''))) { unset($_SESSION['uid']); return $cache[$key] = null; }
     unset($u['password']);
     $tenant = (int)$u['tenant_id'];
     $acting = false;
@@ -74,6 +74,8 @@ function auth_require_platform_admin(PDO $db): array {
 
 function auth_switch_tenant(PDO $db, int $tenant): void {
     $ctx = auth_require_platform_admin($db);
+    if($tenant>0){$q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');}
+    session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
     $_SESSION['acting_tenant'] = $tenant > 0 ? $tenant : null;
     auth_forget();
     audit($db, (int)$ctx['user']['id'], $tenant ?: null, $tenant > 0 ? 'admin.enter_tenant' : 'admin.leave_tenant', 'tenant:'.$tenant);
