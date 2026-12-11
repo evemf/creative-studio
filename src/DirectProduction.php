@@ -140,8 +140,10 @@ function production_brand_context(PDO $db, int $tenant, int $brand, string $requ
     $s->execute([$brand,$tenant]);$b=$s->fetch();
     if(!$b)throw new InvalidArgumentException('Marca no autorizada');
     $kit=brand_kit($db,$tenant,$brand);
+    $profile=brand_profile($db,$tenant,$brand);
+    $social=array_values(array_filter($profile['accounts']??[],fn($a)=>in_array($a['platform']??'', ['instagram','facebook','tiktok','linkedin'],true)));
     $r=knowledge_search($db,$tenant,$request,['brand'=>$brand,'limit'=>6,'exclude_suspicious'=>true],$embedder);
-    return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle']],
+    return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[]],
         'documents'=>knowledge_context($r['hits'],6000),'mode'=>$r['mode'],'citations'=>array_column($r['hits'],'citation')];
 }
 /** Quality first: an owned workflow is used only when it is at least as good as the best available external free-quota engine. */
