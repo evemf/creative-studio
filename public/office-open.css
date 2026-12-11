@@ -143,3 +143,17 @@ body.app-layout main.office>.office-head h1,.office>.office-head h1{font-size:21
 }
 @media(max-width:820px){.office .office-workspace:has(.compact-feed){grid-template-columns:minmax(0,1fr)}.office .office-viewport:has(#team-floor.scene-map){max-height:none}.office #zoom-fit{display:none}.office .office-feed.compact-feed{height:45dvh;max-height:45dvh}}
 @media(max-height:579px){.office .office-feed.compact-feed{height:calc(100dvh - 40px);max-height:calc(100dvh - 40px)}}
+
+/* Map navigation: scrolling is local to the office, never the activity sidebar. */
+.office .office-viewport:has(#team-floor.scene-map){cursor:grab;scroll-behavior:auto;overflow-anchor:none;scrollbar-gutter:stable;touch-action:pan-x pan-y pinch-zoom}
+.office .office-viewport.map-panning,.office .office-viewport.map-panning *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.office #team-floor.scene-map{user-select:none;-webkit-user-select:none}
+.office #team-floor.scene-map img{-webkit-user-drag:none;user-select:none}
+.office #team-floor.scene-map button.scene-person{cursor:pointer;touch-action:manipulation}
+.office .office-viewport:focus-visible{outline:2px solid #80601e;outline-offset:2px}
+.office .office-tools #scene-locate{width:auto;min-width:0;max-width:126px;margin:0;padding:4px 5px;min-height:28px;font-size:11px;line-height:1.2;border-radius:5px}
+.office .office-tools #scene-locate[hidden]{display:none!important}
+.office .office-tools button:disabled{opacity:.45;cursor:default}
+.office .office-legend #map-navigation-help{font-size:10px;color:#625f56}
+@media(min-width:821px) and (max-height:579px){.office .office-viewport:has(#team-floor.scene-map){max-height:calc(100dvh - 175px);min-height:180px}}
+@media(max-width:820px){.office .office-viewport:has(#team-floor.scene-map){height:clamp(240px,55dvh,520px);max-height:55dvh;min-height:200px}.office .office-tools #scene-locate{max-width:110px}.office #zoom-fit:not([hidden]){display:inline-block}}
