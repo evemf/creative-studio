@@ -209,6 +209,7 @@ function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; 
 function renderScenePanel() {
   const pane = document.querySelector('[data-pane=scene]'); pane.replaceChildren();
   const s = doc.scenes[sel]; if (!s) return;
+  updateSceneVideoSource();
   pane.append(el('h3', { textContent: `Escena ${sel + 1} de ${doc.scenes.length}` }));
   const text = el('textarea', { rows: 4, maxLength: 2000, value: s.text, placeholder: 'Texto en pantalla o subtítulo' });
   let before = null;
@@ -454,6 +455,28 @@ if($('#personal-generate')){
 }
 refreshPersonalVoice();setInterval(()=>{if(personalPending&&!exporting)refreshPersonalVoice();},10000);
 
+// ---------- owned neural video generation
+let videoSubmitting=false,videoLoading=false,videoPending=false;
+function sceneImage(){const a=D.assets.find(a=>+a.id===+doc.scenes[sel]?.asset);return a&&['image/jpeg','image/png'].includes(a.mime)?a:null;}
+function updateSceneVideoSource(){const a=sceneImage(),label=$('#scene-video-source');if(!label)return;label.textContent='Escena '+(sel+1)+' · '+(a?a.original_name:'Selecciona una imagen JPG o PNG en la escena.');$('#scene-video-generate').disabled=!D.canEdit||!a||videoSubmitting||exporting;}
+async function refreshSceneVideo(){
+ if(videoLoading||document.hidden)return;videoLoading=true;
+ const box=$('#scene-video-jobs');
+ try{const res=await fetch(location.pathname+'?id='+D.job+'&scene_video_jobs=1',{cache:'no-store'});if(!res.ok)throw new Error('No se pudo consultar la generación.');const result=await res.json();box.replaceChildren();videoPending=false;
+ for(const j of result.jobs){
+   const item=el('div',{className:'personal-request'});item.append(el('strong',{textContent:'Clip #'+j.id+' · '+({queued:'En cola',submitting:'Enviando',running:'Generando',completed:'Listo',failed:'Error',uncertain:'Revisar resultado'}[j.status]||j.status)}));
+   if(['queued','submitting','running'].includes(j.status))videoPending=true;
+   if(j.status==='completed'&&j.resource_id&&j.original_name){
+     const id=Number(j.resource_id);item.append(el('video',{src:'resources.php?file='+id,controls:true,playsInline:true,preload:'none'}));
+     if(D.canEdit){const b=el('button',{type:'button',className:'secondary',textContent:'Usar en la escena seleccionada'});b.onclick=()=>{if(exporting)return;pause();if(!D.assets.some(a=>+a.id===id))D.assets.push({id,mime:'video/mp4',original_name:j.original_name});commit();doc.scenes[sel].asset=id;doc.scenes[sel].motion='none';doc.scenes[sel].sourceStart=0;doc.scenes[sel].speed=1;refresh();status('Clip añadido. Revisa duración y encuadre.');};item.append(b);}
+   }box.append(item);
+ }if(!result.jobs.length)box.append(el('p',{className:'hint',textContent:'No hay clips neuronales de esta marca.'}));
+ }catch(e){box.textContent=e.message;}finally{videoLoading=false;}
+}
+$('#scene-video-generate').onclick=async()=>{const a=sceneImage(),prompt=$('#scene-motion-prompt').value.trim();if(!D.canEdit||!a||videoSubmitting||exporting)return;if(!$('#scene-video-consent').checked||prompt.length<3)return status('Describe el movimiento y confirma los derechos de uso.');videoSubmitting=true;updateSceneVideoSource();try{await post({action:'scene_video',reference:a.id,prompt,consent:'yes'});videoPending=true;status('Clip en cola. El original se conserva.');await refreshSceneVideo();}catch(e){status(e.message);}finally{videoSubmitting=false;updateSceneVideoSource();}};
+$('#scene-video-refresh').onclick=refreshSceneVideo;
+setInterval(()=>{if(videoPending&&!exporting)refreshSceneVideo();},15000);
+
 // ---------- wiring
 $('#play').onclick = play;
 $('#scrub').oninput = e => { pause(); seek(total() * e.target.value / 1000); };
@@ -475,6 +498,7 @@ $('#title').onchange = () => { dirty = true; scheduleSave(); };
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+  if(b.dataset.tab==='generation'){updateSceneVideoSource();refreshSceneVideo();}
 });
 $('#narration-file').onchange = e => uploadAudio('narration', e.target.files[0]);
 $('#music-file').onchange = e => uploadAudio('music', e.target.files[0]);
