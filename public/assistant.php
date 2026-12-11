@@ -18,18 +18,19 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if(($_POST['action']??'')==='gallery'){
   try{
    $id=(int)($_POST['id']??0);$op=(string)($_POST['op']??'');$source=(string)($_POST['source']??'');$uid=(int)$ctx['user']['id'];
+   require_once __DIR__.'/../src/NetworkProfiles.php';require_once __DIR__.'/../src/DeliveryStudio.php';$network=$_POST['network']??null;if($network!==null&&!is_string($network))throw new InvalidArgumentException('Destino no válido');
    if(!in_array($op,['schedule','edit','publish','distribute'],true))throw new InvalidArgumentException('Acción no válida');
    if($source==='design'){
     require_once __DIR__.'/../src/DesignProposals.php';
-    $pub=design_proposal_choose($db,studio_config(),$tenant,$uid,$id);
+    $row=design_proposal_row($db,$tenant,$id);$brief=json_decode($row['brief'],true,512,JSON_THROW_ON_ERROR);$document=json_decode($row['document'],true,512,JSON_THROW_ON_ERROR);$origin=(string)($brief['platform']??'instagram');$kind=count($document['pages']??[])>1?'carousel':(($brief['format']??'')==='story'?'story':'post');$kind=studio_proposal_kind($kind,$origin);$network??=$origin;studio_proposal_target($kind,$network);$format=studio_proposal_format($kind,$network,(string)($brief['format']??'portrait'));$pub=$network===$origin?design_proposal_choose($db,studio_config(),$tenant,$uid,$id):design_proposal_choose($db,studio_config(),$tenant,$uid,$id,$format,$network);
     if($op==='edit'){header('Location: design.php?id='.$pub);exit;}
     design_publication_export($db,$tenant,$uid,$pub);
    }elseif($source==='item'){
     $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','image/png','video/mp4')");
     $s->execute([$id,$tenant]);$it=$s->fetch();if(!$it)throw new InvalidArgumentException('Contenido no disponible');
-    $spec=json_decode($it['spec'],true)?:[];$caption=is_string($spec['social_caption']??null)?trim($spec['social_caption']):'';
+    $spec=json_decode($it['spec'],true)?:[];$caption=is_string($spec['social_caption']??null)?trim($spec['social_caption']):'';$origin=(string)($spec['platform']??'instagram');$kind=studio_proposal_kind(in_array($it['kind'],['story_image','story_video'],true)?'story':($it['mime']==='video/mp4'?'reel':'post'),$origin,$it['mime']);$network??=$origin;studio_proposal_target($kind,$network);
     if($it['status']==='review')production_approve($db,$tenant,$uid,$id,($_POST['rights_confirmed']??'')==='1');
-    $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption,0,2200),true);
+    $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption,0,studio_network_caption_limit($origin)),true);$q=$db->prepare('SELECT platform,caption FROM publications WHERE id=? AND tenant_id=?');$q->execute([$pub,$tenant]);$original=$q->fetch();if(!$original)throw new InvalidArgumentException('Publicación no disponible');if($network!==$original['platform']){$copies=delivery_prepare($db,$tenant,$pub,$uid,[$network],(string)$original['caption']);$pub=$copies[$network];}
     if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
@@ -132,7 +133,7 @@ $start=is_string($_GET['start']??null)?$_GET['start']:'';
 $initialPrompt=$error&&is_string($_POST['question']??null)?$_POST['question']:($starts[$start]??'');
 if(!$error&&is_string($_GET['starter']??null)){
  require_once __DIR__.'/../src/StarterProposals.php';
- try{$p=starter_proposal($_GET['starter']);$initialPrompt='Crea un vídeo de 15 segundos para '.ucfirst($p['platform']).': '.$p['title'].'. '.$p['caption'].' Adapta el contenido al contexto real de la marca, sin inventar datos.';}catch(InvalidArgumentException $e){}
+ try{$p=starter_proposal($_GET['starter']);require_once __DIR__.'/../src/NetworkProfiles.php';$n=is_string($_GET['network']??null)?$_GET['network']:$p['platform'];studio_proposal_target('reel',$n);$initialPrompt='Crea un vídeo de 15 segundos para '.studio_network($n)['name'].': '.$p['title'].'. '.$p['caption'].' '.studio_network_copy_hint($n).' Adapta el contenido al contexto real de la marca, sin inventar datos.';}catch(InvalidArgumentException $e){}
 }
 if(!$error&&isset($_GET['campaign'],$_GET['piece'])&&$_SERVER['REQUEST_METHOD']==='GET'){
  require_once __DIR__.'/../src/Campaigns.php';
@@ -142,6 +143,7 @@ if(!$error&&isset($_GET['campaign'],$_GET['piece'])&&$_SERVER['REQUEST_METHOD']=
  $_GET['brand']=(int)$j['brand_id'];$platform=$p['platforms'][0]??'instagram';if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))$platform='instagram';
  $initialPrompt=mb_substr('Crea un reel vertical de 15 segundos para '.$platform.'. Titular: '.$p['title'].'. Guion: '.$p['script'].'. Dirección visual: '.$p['visuals'].'. Texto de publicación: '.$p['caption'].'. No inventes datos; respeta el material y la identidad de la marca.',0,2000);
 }
+if(!$error&&isset($_GET['shared'])&&$_SERVER['REQUEST_METHOD']==='GET'){require_once __DIR__.'/../src/AutoProposals.php';require_once __DIR__.'/../src/NetworkProfiles.php';$sharedId=(int)$_GET['shared'];foreach(shared_proposal_entries($db) as $entry){if($entry['id']!==$sharedId)continue;$kind=studio_proposal_kind($entry['kind'],$entry['platform'],$entry['mime']);$network=is_string($_GET['network']??null)?$_GET['network']:$entry['platform'];if(!in_array($network,studio_proposal_networks($kind),true))$network=studio_proposal_networks($kind)[0];$initialPrompt=mb_substr('Crea '.($kind==='reel'?'un vídeo':'una publicación visual').' para '.studio_network($network)['name'].' inspirada en esta idea: '.$entry['title'].'. '.studio_network_copy_hint($network).' Adapta al contexto de la marca sin inventar datos.',0,2000);break;}}
 $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=5"><link rel="stylesheet" href="assistant-landing.css?v=20261211f"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
 <header class="cw-header"><div><p class="landing-kicker">TU ESTUDIO CREATIVO</p><h1>¿Qué publicamos hoy?</h1><p class="landing-subtitle">Ideas, contenidos y publicaciones para tu marca, en un solo lugar.</p></div><a class="cw-secondary" href="contents.php">Mis contenidos <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
