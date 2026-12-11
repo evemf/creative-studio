@@ -27,7 +27,7 @@ $union="SELECT 'order' origin,i.id item_id,i.order_id parent_id,i.brand_id,b.nam
  (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id)
  FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id
  LEFT JOIN publication_assets a ON a.id=(SELECT pa.id FROM publication_assets pa WHERE pa.publication_id=p.id AND pa.tenant_id=p.tenant_id ORDER BY pa.position,pa.id LIMIT 1) AND a.tenant_id=p.tenant_id
- WHERE p.tenant_id=?";
+ WHERE p.tenant_id=? AND p.status NOT IN ('trashed','purged')";
 $where=[];$params=[$tenant,$tenant];
 if($brand){$where[]='c.brand_id=?';$params[]=$brand;}
 if($search!==''){$where[]='(LOCATE(?,c.caption)>0 OR LOCATE(?,c.brand_name)>0 OR LOCATE(?,c.format)>0)';array_push($params,$search,$search,$search);}
@@ -47,7 +47,7 @@ function gallery_page(int $page,int $brand,string $search,string $type): string{
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mis contenidos · Eveliax Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=1"><script src="studio.js?v=26" defer></script></head><body>
 <main class="content-library" id="workspace-main"><?=auth_banner($db)?>
-<header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><p>Encuentra tus encargos y publicaciones, revisa los archivos y continúa donde lo dejaste.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
+<header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Encuentra tus encargos y publicaciones, revisa los archivos y continúa donde lo dejaste.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
 <nav class="content-links" aria-label="Otras colecciones"><a href="index.php">Propuestas y proyectos</a><a href="resources.php">Biblioteca de recursos</a><a href="publications.php">Publicaciones</a></nav>
 <form method="get" class="content-filters" role="search"><label>Marca<select name="brand"><option value="0">Todas las marcas</option><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
 <label>Buscar<input type="search" name="q" value="<?=h($search)?>" placeholder="Texto, formato o marca"></label>
