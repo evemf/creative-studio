@@ -17,14 +17,14 @@ $type=is_string($_GET['type']??null)?$_GET['type']:'';
 if(!in_array($type,['','image','video','audio','pending'],true))$type='';
 $page=max(1,min(100000,(int)($_GET['page']??1)));$size=24;
 // No generation, publication or provider calls: only existing tenant-owned records.
-$union="SELECT 'order' origin,i.id item_id,i.order_id parent_id,i.brand_id,b.name brand_name,i.kind format,i.status,o.request caption,i.updated_at,r.id asset_id,r.mime,0 asset_count
+$union="SELECT 'order' origin,i.id item_id,i.order_id parent_id,i.brand_id,b.name brand_name,i.kind format,i.status,o.request caption,i.updated_at,r.id asset_id,r.mime,0 asset_count,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.platform')) platform
  FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id
  JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id
  LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id
  WHERE i.tenant_id=?
  UNION ALL
  SELECT 'publication',p.id,p.id,p.brand_id,b.name,p.format,p.status,p.caption,p.updated_at,a.id,a.mime,
- (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id)
+ (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id),p.platform
  FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id
  LEFT JOIN publication_assets a ON a.id=(SELECT pa.id FROM publication_assets pa WHERE pa.publication_id=p.id AND pa.tenant_id=p.tenant_id ORDER BY pa.position,pa.id LIMIT 1) AND a.tenant_id=p.tenant_id
  WHERE p.tenant_id=? AND p.status NOT IN ('trashed','purged')";
@@ -45,7 +45,7 @@ $statuses=['pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','a
 $formats=['feed'=>'Post','carousel'=>'Carrusel','story'=>'Story','reel'=>'Reel','story_video'=>'Story en vídeo','story_image'=>'Story','reel_video'=>'Reel','meme'=>'Meme','image'=>'Imagen','video'=>'Vídeo','audio'=>'Audio'];
 function gallery_page(int $page,int $brand,string $search,string $type): string{return 'contents.php?'.http_build_query(['page'=>$page,'brand'=>$brand,'q'=>$search,'type'=>$type]);}
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mis contenidos · Eveliax Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=1"><script src="studio.js?v=26" defer></script></head><body>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=1"><script src="studio.js?v=26" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body>
 <main class="content-library" id="workspace-main"><?=auth_banner($db)?>
 <header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Encuentra tus encargos y publicaciones, revisa los archivos y continúa donde lo dejaste.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
 <nav class="content-links" aria-label="Otras colecciones"><a href="index.php">Propuestas y proyectos</a><a href="resources.php">Biblioteca de recursos</a><a href="publications.php">Publicaciones</a></nav>
@@ -66,7 +66,7 @@ $format=$formats[$r['format']]??$r['format'];$status=$statuses[$r['status']]??$r
 <?php elseif($asset&&str_starts_with($mime,'audio/')):?><audio controls preload="none" src="<?=h($url)?>"></audio>
 <?php else:?><div class="content-no-preview"><?=$asset?'Archivo disponible para descargar':'Sin archivo generado'?></div><?php endif;?>
 <?php if((int)$r['asset_count']>1):?><span class="content-multiple"><?=(int)$r['asset_count']?> archivos</span><?php endif;?></div>
-<div class="content-body"><div class="content-meta"><span><?=h($format)?></span><span class="content-status"><?=h($status)?></span></div>
+<div class="content-body"><div class="content-meta"><?php if(!empty($r['platform'])):?><?=platform_badge($r['platform'])?><?php endif;?><span><?=h($format)?></span><span class="content-status"><?=h($status)?></span></div>
 <h2><?=h($r['brand_name'])?></h2><p><?=h(mb_strimwidth((string)$r['caption'],0,180,'…'))?></p>
 <small><?=h((string)$r['updated_at'])?> UTC · <?=$direct?'Encargo':'Publicación'?> #<?=(int)$r['parent_id']?></small>
 <div class="content-actions"><?php if(!$direct||$canEdit):?><a href="<?=h($detail)?>">Abrir <?=$direct?'encargo':'publicación'?></a><?php endif;?><?php if($asset):?><a href="<?=h($url.'&download=1')?>">Descargar<?=$r['asset_count']>1?' portada':''?></a><?php endif;?></div></div></article><?php endforeach;?></section>
