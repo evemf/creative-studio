@@ -6,6 +6,9 @@ return [
     'user' => '',
     'password' => '',
     'public_url' => 'https://studio.eveliax.com',
+    // Use a real mailbox authorized by your hosting mail transport; PHP mail() must be enabled.
+    'welcome_mail_from' => '', // falls back to password_reset_from if omitted
+    'password_reset_from' => '',
 
     // Claves locales: generar con los comandos de CONFIGURACION.md §2 y guardar copia segura
     'media_signing_key' => '',      // hex de 32 bytes: URLs firmadas de medios
