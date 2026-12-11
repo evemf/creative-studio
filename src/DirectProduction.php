@@ -269,22 +269,27 @@ function production_step(PDO $db, array $config, array $row): bool {
     $kind = (string)$row['kind'];
     if ($row['status'] === 'pending') {
         $set = [];
-        if(!empty($spec['auto_proposal'])&&!empty($spec['stock_topic'])&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
-            require_once __DIR__.'/AutoStock.php';
+        require_once __DIR__.'/CreativeSources.php';
+        $sources=creative_sources($db,$tenant,$brand);
+        if(!empty($spec['shared_editorial'])||(!empty($spec['auto_proposal'])&&empty($spec['stock_topic'])))$sources=array_values(array_intersect($sources,['ai']));
+        if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
+            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??'')];
+            if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
+            $kindMedia=in_array($kind,PRODUCTION_VIDEO,true)?'video':'image';
+            // Explicit direct requests retain their normal engine unless brand sources were saved.
+            $configured=brand_profile($db,$tenant,$brand);
+            $pickSources=(!empty($spec['auto_proposal'])||isset($configured['creative_sources']))?$sources:array_values(array_diff($sources,['stock']));
             try{
-                $picked=auto_stock_select($db,$config,$tenant,$brand,$user,(string)$spec['stock_topic'],in_array($kind,PRODUCTION_VIDEO,true)?'video':'image',(int)$spec['width'],(int)$spec['height']);
-                if($picked){
-                    $rid=(int)$picked['resource'];
-                    [, $mime]=production_resource_file($db,$tenant,$brand,$rid,in_array($kind,PRODUCTION_VIDEO,true)?['video/mp4']:['image/jpeg','image/png']);
-                    $row['source_resource_id']=$rid;
-                    $spec['selected_source']=$picked;
-                    if($mime==='video/mp4')$spec['motion']='library_clip';
-                    $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
-                }
-            }catch(RuntimeException|InvalidArgumentException $e){error_log('Auto proposal stock: '.get_class($e));}
+                $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources);
+                if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
+                $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
+            }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}
+            if(!$row['source_resource_id']&&!in_array('ai',$sources,true))return production_item_block($db,$id,'No hay un recurso adecuado entre las fuentes permitidas. Añade material o modifica las preferencias de tu marca.');
         }
+        if(in_array($kind,PRODUCTION_VIDEO,true)&&in_array($spec['motion']??'',['neural','neural_runpod'],true)&&!in_array('ai',$sources,true)&&($spec['motion']??'')!=='library_clip')return production_item_block($db,$id,'La generación neuronal de vídeo está desactivada para esta marca.');
         // Never use a paid route or pretend camera movement is neural in automatic batches.
         if(!empty($spec['auto_proposal'])&&in_array($kind,PRODUCTION_VIDEO,true)&&($spec['motion']??'')!=='library_clip'){
+            if(!in_array('ai',$sources,true))return production_item_block($db,$id,'La generación de vídeo con IA no está autorizada para esta marca.');
             $route=production_video_route($config);
             if(!$route)return production_item_block($db,$id,'Sin vídeo CC0 adecuado ni motor neuronal propio autorizado. No se ha generado ni facturado ningún vídeo.');
             $spec['motion']='neural';$spec['video_route']=$route;
@@ -302,7 +307,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                 return production_item_block($db, $id, 'Imagen: '.$e->getMessage());
             }
         }
-        if ($kind === 'whiteboard_video' && !empty($spec['illustrate']) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
+        if ($kind === 'whiteboard_video' && in_array('ai',$sources,true) && !empty($spec['illustrate']) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
             // The illustration is optional: an unavailable engine produces the board without it.
             try { $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => 1024, 'height' => 768, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]); }
             catch (RuntimeException) {}
