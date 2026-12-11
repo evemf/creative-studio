@@ -142,7 +142,7 @@ function shared_proposal_rows(PDO $db,?int $id=null):array {
 function shared_proposal_entries(PDO $db):array {
  $out=[];foreach(shared_proposal_rows($db) as $r){
   $spec=json_decode($r['spec'],true)?:[];$kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
-  $out[]=['source'=>'shared_neural','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
+  $out[]=['source'=>'shared_neural','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
  }
  return $out;
 }
