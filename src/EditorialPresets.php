@@ -15,7 +15,7 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  $p=editorial_presets()[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  $format??=$p['format'];if(!isset(DESIGN_FORMATS[$format]))throw new InvalidArgumentException('Formato no disponible');
  [$w,$h]=DESIGN_FORMATS[$format];$unit=min($w,$h);
- $roles=cd_brand_roles($kit?:['colors'=>match($id){'magazine'=>['#263e3a','#a45136','#f6efe0'],'menu'=>['#543529','#bf8154','#f8edda'],'comparison'=>['#264c4e','#db9d56','#f3eee4'],'launch'=>['#29234d','#d5ed73','#f7f5e9'],default=>['#29384e','#c78656','#f3efe8']}});$pal=cd_palette($roles,'paper');$dark=cd_palette($roles,'deep');$bg=$pal['bg'];$ink=$pal['ink'];$accent=$pal['accent'];$soft=$pal['soft'];
+ $roles=cd_brand_roles($kit?:['colors'=>match($id){'magazine'=>['#263e3a','#a45136','#f6efe0'],'menu'=>['#543529','#bf8154','#f8edda'],'comparison'=>['#264c4e','#db9d56','#f3eee4'],'launch'=>['#29234d','#d5ed73','#f7f5e9'],default=>['#29384e','#c78656','#f3efe8']}]);$pal=cd_palette($roles,'paper');$dark=cd_palette($roles,'deep');$bg=$pal['bg'];$ink=$pal['ink'];$accent=$pal['accent'];$soft=$pal['soft'];
  $r=static fn($x,$y,$ww,$hh,$color,$extra=[])=>array_replace(['type'=>'rect','x'=>$x*$w,'y'=>$y*$h,'w'=>$ww*$w,'h'=>$hh*$h,'color'=>$color],$extra);
  $t=static fn($value,$x,$y,$ww,$hh,$size,$color,$extra=[])=>array_replace(['type'=>'text','text'=>$value,'x'=>$x*$w,'y'=>$y*$h,'w'=>$ww*$w,'h'=>$hh*$h,'size'=>$size*$unit,'color'=>$color,'font'=>'modern','weight'=>600,'lineHeight'=>1.12],$extra);
  $circle=static fn($x,$y,$d,$color)=>['type'=>'circle','x'=>$x*$w,'y'=>$y*$h,'w'=>$d*$unit,'h'=>$d*$unit,'color'=>$color];
