@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/ClientOnboarding.php';
+require_once __DIR__.'/../src/SocialConnections.php';
 session_boot();
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -16,7 +17,7 @@ $secretOnce = '';
 $gpuFeedback = null;
 $gpuFeedbackId = 0;
 $gpuFeedbackOk = false;
-$adminTabs = ['overview'=>'Resumen','services'=>'Servicios','gpu'=>'GPU','clients'=>'Clientes','users'=>'Usuarios','models'=>'Modelos','budget'=>'Presupuesto','activity'=>'Actividad'];
+$adminTabs = ['overview'=>'Resumen','services'=>'Servicios','integrations'=>'Integraciones','gpu'=>'GPU','clients'=>'Clientes','users'=>'Usuarios','models'=>'Modelos','budget'=>'Presupuesto','activity'=>'Actividad'];
 $actionTabs = ['service_key'=>'services','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','client_reinvite'=>'users','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
 $tab = is_string($_GET['tab']??null)&&isset($adminTabs[$_GET['tab']])?$_GET['tab']:'overview';
 
@@ -238,6 +239,12 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <a href="spend.php"><strong>Control de gasto</strong><small>Autorizaciones y límites del proveedor</small></a>
 <a href="billing.php"><strong>Planes y facturación</strong><small>Suscripciones y facturas</small></a>
 </div></section><section class="panel"><h2>Colas de trabajo</h2><div class="ac-queue"><?php foreach($tasks as $t):?><span><?=h($t['status'])?> <strong><?=(int)$t['n']?></strong></span><?php endforeach;?><?php if(!$tasks):?><p>Sin tareas registradas.</p><?php endif;?></div></section>
+<?php endif;?>
+<?php if($tab==='integrations'): $sc=studio_config();?>
+<section class="panel"><h2>Integraciones sociales de Creative Studio</h2><p>Configuración global del operador. Cada cliente autoriza sus cuentas desde su espacio; nunca introduce claves de desarrollador ni tokens.</p><p><strong>Publicador:</strong> <?=empty($sc['allow_publish'])?'Desactivado · pruebas sin envíos':'Habilitado por configuración'?> · <strong>Entorno:</strong> <?=h($sc['public_url']??'Sin URL')?></p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Proveedor</th><th>Configuración del servidor</th><th>Callback y revisión</th></tr></thead><tbody>
+<?php foreach(social_provider_catalog($sc) as $network=>$provider): $status=social_provider_status($sc,$network);?>
+<tr><td><strong><?=h($provider['name'])?></strong><br><?=h($provider['flow'])?><br><a href="<?=h($provider['portal'])?>" target="_blank" rel="noopener noreferrer">Portal de desarrolladores</a></td><td><strong><?= $status['ready']?'Configurado · sin certificar':'Pendiente de configuración'?></strong><br><?php foreach($status['missing'] as $missing):?><code><?=h($missing)?></code><br><?php endforeach;?><small>Claves en config.php local o variables privadas de Coolify. No se muestran valores.</small></td><td><label>URL de retorno<input readonly value="<?=h($status['callback'])?>"></label><p><?=h($provider['review'])?></p><small>Revisión externa y publicación real no verificadas desde este panel.</small></td></tr>
+<?php endforeach;?></tbody></table></div><p>Para producción, revisa políticas de privacidad, eliminación de datos, permisos, dominio y pruebas reales antes de habilitar envíos.</p><a href="connections.php">Mis conexiones (espacio actual)</a></section>
 <?php endif;?>
 <?php if($tab==='services'):?>
 <section class="panel" id="service_key"><div class="ac-section-head"><div><h2>Servicios y credenciales</h2><p>Configura solo los proveedores que utilices.</p></div><a href="models.php">Centro de modelos →</a></div>
