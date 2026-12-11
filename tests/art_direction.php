@@ -21,3 +21,5 @@ try { art_direction_prompt('meme', 'x'); $ok(false, 'unknown category refused');
 echo "Art direction OK ($n checks)\n";
 
 require __DIR__.'/creative_packs.php';
+
+require __DIR__.'/reel_sound_effects.php';
