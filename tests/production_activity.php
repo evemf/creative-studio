@@ -12,3 +12,11 @@ if (count($a['items']) !== 2 || array_filter($a['items'], fn($i) => $i['brand'] 
 if ($a['spent_micros'] !== 61237 || $a['reserved_micros'] !== 90915) throw new RuntimeException('cost totals');
 if ($a['items'][0]['id'] !== 'aud3' || $a['items'][0]['role'] !== 'media' || $a['items'][1]['model'] !== 'ACE-Step/ACE-Step-v1-3.5B') throw new RuntimeException('mapping');
 echo "Production activity OK\n";
+
+$db->exec("INSERT INTO brands VALUES (3,1,'C')");
+$db->exec("INSERT INTO audio_jobs VALUES (4,1,3,'music',15,'running',NULL,1000,NULL,NULL,'2026-12-10 13:00:00')");
+$scoped=production_activity($db,1,20,1);
+if(count($scoped['items'])!==2||array_filter($scoped['items'],fn($i)=>$i['brand_id']!==1))throw new RuntimeException('brand isolation');
+if(production_activity($db,1,20,2)['items'])throw new RuntimeException('cross tenant brand isolation');
+if(count(production_activity($db,1,20,3)['items'])!==1)throw new RuntimeException('second brand visibility');
+echo "Production brand isolation OK\n";
