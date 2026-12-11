@@ -10,27 +10,27 @@ require_once __DIR__.'/ImageEngine.php';
  * settled amount reported by the provider; engines are the ones that ran.
  * Each item names the team role that owns that kind of work.
  */
-function production_activity(PDO $db, int $tenant, int $limit = 20): array {
+function production_activity(PDO $db, int $tenant, int $limit = 20, int $brand = 0): array {
     $items = [];
     $add = static function (array $rows, callable $map) use (&$items) { foreach ($rows as $r) $items[] = $map($r); };
-    $q = static function (string $sql) use ($db, $tenant, $limit): array {
-        try { $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute([$tenant]); return $s->fetchAll(); } catch (PDOException) { return []; }
+    $q = static function (string $sql) use ($db, $tenant, $limit, $brand): array {
+        try { if($brand){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=? AND j.brand_id=?',$sql);} $args=$brand?[$tenant,$brand]:[$tenant]; $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute($args); return $s->fetchAll(); } catch (PDOException) { return []; }
     };
     $label = ['queued' => 'En cola', 'running' => 'En curso', 'completed' => 'Terminado', 'done' => 'Terminado', 'failed' => 'Error', 'authorization' => 'Por aprobar', 'uncertain' => 'Pendiente de conciliar', 'cancelled' => 'Cancelado'];
-    $add($q("SELECT j.id,j.operation,j.engine,j.model,j.status,j.error,j.units_est,j.result_resource_id,j.updated_at,b.name brand FROM image_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
+    $add($q("SELECT j.id,j.operation,j.engine,j.model,j.status,j.error,j.units_est,j.result_resource_id,j.updated_at,b.name brand,j.brand_id FROM image_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
         fn($r) => ['kind' => 'image', 'role' => 'creative', 'id' => 'img'.$r['id'], 'title' => (IMAGE_OPERATIONS[$r['operation']] ?? $r['operation']), 'engine' => $r['engine'], 'model' => $r['model'], 'status' => $r['status'], 'status_label' => $label[$r['status']] ?? $r['status'],
-            'error' => $r['error'] ?: null, 'units' => (int)$r['units_est'], 'unit' => $r['engine'] === 'cloudflare' ? 'neuronas (cuota gratuita)' : null, 'cost_micros' => 0, 'estimated_micros' => 0, 'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'updated_at' => $r['updated_at']]);
-    $add($q("SELECT j.id,j.engine,j.seconds,j.status,j.error,j.estimated_micros,j.cost_micros,j.result_resource_id,j.updated_at,b.name brand FROM audio_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
+            'error' => $r['error'] ?: null, 'units' => (int)$r['units_est'], 'unit' => $r['engine'] === 'cloudflare' ? 'neuronas (cuota gratuita)' : null, 'cost_micros' => 0, 'estimated_micros' => 0, 'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'brand_id'=>(int)$r['brand_id'], 'updated_at' => $r['updated_at']]);
+    $add($q("SELECT j.id,j.engine,j.seconds,j.status,j.error,j.estimated_micros,j.cost_micros,j.result_resource_id,j.updated_at,b.name brand,j.brand_id FROM audio_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
         fn($r) => ['kind' => $r['engine'] === 'music' ? 'music' : 'sfx', 'role' => 'media', 'id' => 'aud'.$r['id'], 'title' => ($r['engine'] === 'music' ? 'Música original ' : 'Efecto de sonido ').rtrim(rtrim((string)$r['seconds'], '0'), '.').' s', 'engine' => 'RunPod', 'model' => AUDIO_ENGINES[$r['engine']]['model'] ?? $r['engine'],
             'status' => $r['status'], 'status_label' => $label[$r['status']] ?? $r['status'], 'error' => $r['error'] ?: null, 'estimated_micros' => $r['estimated_micros'] === null ? null : (int)$r['estimated_micros'], 'cost_micros' => $r['cost_micros'] === null ? null : (int)$r['cost_micros'],
-            'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'updated_at' => $r['updated_at']]);
-    $add($q("SELECT j.id,j.preset,j.status,j.error,j.estimated_micros,j.cost_micros,j.result_resource_id,j.updated_at,b.name brand FROM neural_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
+            'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'brand_id'=>(int)$r['brand_id'], 'updated_at' => $r['updated_at']]);
+    $add($q("SELECT j.id,j.preset,j.status,j.error,j.estimated_micros,j.cost_micros,j.result_resource_id,j.updated_at,b.name brand,j.brand_id FROM neural_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
         fn($r) => ['kind' => 'video', 'role' => 'media', 'id' => 'vid'.$r['id'], 'title' => 'Vídeo neuronal ('.$r['preset'].')', 'engine' => 'RunPod · ComfyUI', 'model' => 'Wan 2.2 TI2V 5B', 'status' => $r['status'], 'status_label' => $label[$r['status']] ?? $r['status'],
-            'error' => $r['error'] ?: null, 'estimated_micros' => $r['estimated_micros'] === null ? null : (int)$r['estimated_micros'], 'cost_micros' => $r['cost_micros'] === null ? null : (int)$r['cost_micros'], 'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'updated_at' => $r['updated_at']]);
-    $add($q("SELECT j.id,j.engine,j.voice,j.language,j.status,j.error,j.estimated_micros,j.cost_micros,j.updated_at,b.name brand FROM voice_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
+            'error' => $r['error'] ?: null, 'estimated_micros' => $r['estimated_micros'] === null ? null : (int)$r['estimated_micros'], 'cost_micros' => $r['cost_micros'] === null ? null : (int)$r['cost_micros'], 'resource' => $r['result_resource_id'] ? (int)$r['result_resource_id'] : null, 'brand' => $r['brand'], 'brand_id'=>(int)$r['brand_id'], 'updated_at' => $r['updated_at']]);
+    $add($q("SELECT j.id,j.engine,j.voice,j.language,j.status,j.error,j.estimated_micros,j.cost_micros,j.updated_at,b.name brand,j.brand_id FROM voice_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),
         fn($r) => ['kind' => 'voice', 'role' => 'voice', 'id' => 'voz'.$r['id'], 'title' => 'Locución '.$r['language'].($r['voice'] ? ' · '.$r['voice'] : ''), 'engine' => 'RunPod', 'model' => $r['engine'] === 'kokoro' ? 'Kokoro-82M' : 'Chatterbox Multilingual',
             'status' => $r['status'], 'status_label' => $label[$r['status']] ?? $r['status'], 'error' => $r['error'] ?: null, 'estimated_micros' => $r['estimated_micros'] === null ? null : (int)$r['estimated_micros'], 'cost_micros' => $r['cost_micros'] === null ? null : (int)$r['cost_micros'],
-            'resource' => null, 'brand' => $r['brand'], 'updated_at' => $r['updated_at']]);
+            'resource' => null, 'brand' => $r['brand'], 'brand_id'=>(int)$r['brand_id'], 'updated_at' => $r['updated_at']]);
     $add($q("SELECT id,action,target,detail,created_at FROM audit_log WHERE tenant_id=? AND action IN ('stock.auto_selected','starter.adapted','starter.imported') ORDER BY id DESC"),
         function ($r) {
             $d = json_decode((string)$r['detail'], true) ?: [];
