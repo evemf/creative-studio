@@ -22,8 +22,8 @@ foreach ($cat as $id => $c) {
 if (starter_library_seed('a', 1, 0) !== starter_library_seed('a', 1, 0) || starter_library_seed('a', 1, 0) === starter_library_seed('a', 2, 0)) $fail('seed');
 echo "Starter catalogue OK (".count($cat)." concepts)\n";
 
-// Licence policy: only licences without share-alike/NC/ND or extra restrictions are automatic.
-$cases = ['cc0' => true, 'pd-old-100' => true, 'cc-by-4.0' => true, 'cc-by-sa-4.0' => false, 'cc-by-nc-2.0' => false, 'gfdl' => false, 'pexels' => true];
+// Automatic publishing preparation permits only verified CC0/public-domain resources; others require manual review.
+$cases = ['cc0' => true, 'pd-old-100' => false, 'pd' => true, 'cc-by-4.0' => false, 'cc-by-sa-4.0' => false, 'cc-by-nc-2.0' => false, 'gfdl' => false, 'pexels' => false];
 foreach ($cases as $code => $auto) if (stock_license_policy($code)['auto'] !== $auto) $fail("licence $code");
 if (stock_license_policy('cc0', 'personality rights')['auto']) $fail('restrictions must block automatic use');
 if (!stock_license_policy('cc-by-4.0')['obligations']) $fail('CC BY must carry attribution obligation');
