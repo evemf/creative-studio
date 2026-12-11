@@ -75,7 +75,15 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.drawImage(m, (W - mw * sc) / 2 + ox, (H - mh * sc) / 2, mw * sc, mh * sc);
     c.filter = "none";
   }
-  if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) drawText(c, W, H, s, k, playing || exporting ? Math.min(1, lt / 0.3) : 1);
+  if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset)drawBoardDecor(c,W,H,s);
+  if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) {
+    const active=playing||exporting,mode=s.textAnimation||'fade';
+    const reveal=active?Math.min(1,lt/Math.min(1.6,s.duration*.35)):1;
+    const appear=active&&mode==='fade'?Math.min(1,lt/.3):1;
+    c.save();
+    if(mode==='pop'&&active){const scale=.94+.06*Math.min(1,lt/.35);c.translate(W/2,H/2);c.scale(scale,scale);c.translate(-W/2,-H/2);}
+    drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
+  }
   if (doc.logo && (s.logoResource||KIT.logo) && s.logoPlacement!=='hidden') { const lg = mediaFor(s.logoResource||KIT.logo); if (ready(lg)) {
     const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
     const lw=Math.min(W*(custom?(s.logoWidth??20)/100:.14),H*.8/ratio),lh=lw*ratio;
@@ -96,21 +104,34 @@ function wrap(c, text, max) {
   }
   return lines;
 }
-function drawText(c, W, H, s, k, appear) {
+function drawBoardDecor(c,W,H,s){
+ const accent=s.boardAccent||'#227b78';c.save();
+ if(s.boardStyle==='whiteboard'){
+  c.strokeStyle='#d5dce0';c.lineWidth=W*.018;roundRect(c,W*.04,H*.04,W*.92,H*.92,W*.025);c.stroke();
+  c.fillStyle=accent;roundRect(c,W*.10,H*.28,W*.30,H*.005,W*.002);c.fill();
+  c.fillStyle='#b9c3c9';roundRect(c,W*.1,H*.91,W*.8,H*.006,W*.003);c.fill();
+  c.fillStyle=accent;roundRect(c,W*.73,H*.899,W*.14,H*.008,W*.004);c.fill();
+ }else{
+  c.fillStyle=accent;c.fillRect(0,0,W,H*.018);c.fillRect(0,H*.36,W*.025,H*.32);
+  c.fillRect(W*.1,H*.27,W*.8,H*.006);
+  c.globalAlpha*=.16;c.beginPath();c.arc(W*.84,H*.84,W*.22,0,Math.PI*2);c.fill();
+ }c.restore();
+}
+function drawText(c, W, H, s, k, appear, reveal=1) {
   const base = { subtitle: 40, title: 76, caption: 30 }[s.textStyle] || 40;
-  const size = (s.textSize || base) * k, weight = s.textStyle === 'caption' ? 600 : 800;
+  let size = (s.textSize || base) * k;const weight = s.textStyle === 'caption' ? 600 : 800;
   const font = s.textStyle === 'title' ? (s.font || KIT.heading_font) : s.font;
   c.font = `${weight} ${size}px ${fontStack(font)}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  const lines = wrap(c, s.text, W * 0.84), lh = size * 1.22, block = lines.length * lh;
+  let lines=wrap(c,s.text,W*.84);if(s.boardStyle&&s.boardStyle!=='none'){while(size>24*k&&(lines.length*size*1.22>H*.36||lines.some(l=>c.measureText(l).width>W*.84))){size-=2*k;c.font=weight+' '+size+'px '+fontStack(font);lines=wrap(c,s.text,W*.84);}}const lh=size*1.22,block=lines.length*lh;
   const cy = s.textPos === 'top' ? H * 0.17 + block / 2 : s.textPos === 'middle' ? H / 2 : H * 0.8 - block / 2;
   c.globalAlpha *= appear;
   if (s.textStyle !== 'title') {
     const pad = 18 * k, wmax = Math.max(...lines.map(l => c.measureText(l).width));
     c.fillStyle = s.textBg + (s.textStyle === 'caption' ? 'ee' : 'b3');
     roundRect(c, W / 2 - wmax / 2 - pad, cy - block / 2 - pad * 0.7, wmax + pad * 2, block + pad * 1.4, 16 * k); c.fill();
-  } else { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 18 * k; }
+  } else if(!s.boardStyle||s.boardStyle==='none'){ c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 18 * k; }
   c.fillStyle = s.textColor;
-  lines.forEach((l, i) => c.fillText(l, W / 2, cy - block / 2 + lh * (i + 0.5)));
+  let budget=Math.ceil(lines.reduce((n,l)=>n+Array.from(l).length,0)*reveal);lines.forEach((l,i)=>{const chars=Array.from(l);const shown=chars.slice(0,Math.max(0,budget)).join('');budget-=chars.length;c.textAlign='left';c.fillText(shown,W/2-c.measureText(l).width/2,cy-block/2+lh*(i+.5));});
   c.shadowBlur = 0;
 }
 function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
@@ -218,6 +239,9 @@ function renderScenePanel() {
   text.onchange = () => { commit('', before); before = JSON.stringify(doc); refresh(false); };
   pane.append(field('Texto en pantalla', text, 'wide'));
   pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
+  pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
+  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
+  if(s.boardStyle&&s.boardStyle!=='none')pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
   pane.append(field('Posición', select([['top', 'Arriba'], ['middle', 'Centro'], ['bottom', 'Abajo']], s.textPos, v => update('textPos', v))));
   pane.append(field('Tipografía', select(Object.entries(FONTS).map(([k, f]) => [k, f.label]), s.font, v => update('font', v))));
   const size = el('input', { type: 'range', min: 0, max: 140, step: 2, value: s.textSize });
