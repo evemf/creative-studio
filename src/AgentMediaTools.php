@@ -64,9 +64,8 @@ function agent_tool_create_narration(array $ctx,array $in):array {
 }
 function agent_tool_media_library(array $ctx,array $in):array {
     $brand=agent_media_brand($ctx);
-    $s=$ctx['db']->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND (mime LIKE 'image/%' OR mime LIKE 'video/%' OR mime LIKE 'audio/%') ORDER BY id DESC LIMIT ".min(20,(int)($in['limit']??12)));
-    $s->execute([$ctx['tenant'],$brand]);
-    return ['result'=>['resources'=>$s->fetchAll()],'untrusted'=>true];
+    require_once __DIR__.'/CreativeMaterialManifest.php';
+    return ['result'=>['resources'=>creative_material_manifest($ctx['db'],(int)$ctx['tenant'],$brand,min(20,(int)($in['limit']??12))),'note'=>'Metadatos, no análisis visual. Verifica los archivos y derechos antes de usarlos.'],'untrusted'=>true];
 }
 
 /** Return only stored results from the same run and brand; never claim an unfinished export is ready. */
