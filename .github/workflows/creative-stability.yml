@@ -61,6 +61,8 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Real talking reel media conversion
+        run: php tests/talking_reel.php --media
       - name: Render actual initial video sample
         run: php bin/starter-media.php --only=04
       - name: Real video export regression

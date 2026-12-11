@@ -30,7 +30,7 @@ function talking_reel_document(string $script,int $resource=0,float $duration=0)
 function talking_reel_convert(string $input,string $output,array $cfg):array {
  if(!is_file($input)||!filesize($input)||filesize($input)>TALKING_REEL_MAX_BYTES)throw new InvalidArgumentException('Vídeo vacío o superior a 50 MB.');
  $mime=(new finfo(FILEINFO_MIME_TYPE))->file($input);
- if(!in_array($mime,['video/webm','video/mp4','video/quicktime','application/octet-stream'],true))throw new InvalidArgumentException('Usa un vídeo WebM, MP4 o MOV.');
+ if(!in_array($mime,['video/webm','video/mp4','video/quicktime'],true))throw new InvalidArgumentException('Usa un vídeo WebM, MP4 o MOV.');
  $probe=$cfg['ffprobe_binary']??'/usr/bin/ffprobe';$ffmpeg=$cfg['ffmpeg_binary']??'/usr/bin/ffmpeg';
  $info=media_streams($probe,$input);$v=$info['video'];
  if(!$v||!$info['audio']||!is_finite($info['duration'])||$info['duration']<0.5||$info['duration']>TALKING_REEL_MAX_SECONDS+0.1||$v['width']<1||$v['height']<1||$v['width']*$v['height']>9000000)throw new InvalidArgumentException('Se requiere vídeo con voz, de hasta 90 s y resolución máxima 4K.');

@@ -11,3 +11,13 @@ $d=talking_reel_document($text);tr_check(count($d['scenes'])===2&&$d['scenes'][0
 try{talking_reel_document($text,42,91);throw new RuntimeException('Expected rejection');}catch(InvalidArgumentException){}
 try{talking_reel_document('');throw new RuntimeException('Expected rejection');}catch(InvalidArgumentException){}
 echo "Talking reel script, vertical timeline and source audio OK\n";
+
+if(in_array('--media',$argv,true)){
+ $in=tempnam(sys_get_temp_dir(),'tr-in-');$out=tempnam(sys_get_temp_dir(),'tr-out-');
+ try{
+  media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','color=c=blue:s=320x240:r=15','-f','lavfi','-i','sine=frequency=440:sample_rate=44100','-t','1','-c:v','libvpx','-c:a','libopus','-f','webm',$in],30);
+  $info=talking_reel_convert($in,$out,[]);
+  tr_check($info['video']['width']===720&&$info['video']['height']===1280&&$info['audio']['codec']==='aac'&&$info['duration']>=0.5);
+  echo "Real WebM camera-style clip converted to vertical H.264/AAC MP4\n";
+ }finally{@unlink($in);@unlink($out);}
+}
