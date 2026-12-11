@@ -134,9 +134,12 @@ function voice_finetune_dir(): string { $d = voice_root().'/finetune'; if (!is_d
  */
 function voice_finetune_launch(PDO $db, array $config, int $tenant, int $brand, int $version, int $actor, bool $consentTransfer, ?RunPod $client = null): array {
     if (!$consentTransfer) throw new InvalidArgumentException('Cal el teu consentiment explícit per enviar el corpus al proveïdor de GPU');
+    if($actor!==catalan_voice_owner_id($db))throw new InvalidArgumentException('Només la titular pot iniciar l’ajust fi');
     $m = voice_model_get($db, $tenant, $brand, $version);
     if ($m['kind'] !== 'finetune' || $m['status'] !== 'draft') throw new InvalidArgumentException('Només es pot llançar una sol·licitud en esborrany');
     $ep = gpu_endpoints($db, 'voice_finetune')[0] ?? throw new InvalidArgumentException('No hi ha cap endpoint de GPU per a l’ajust fi de veu');
+    if(($config['voice_finetune_runtime_confirmed']??false)!==true)throw new InvalidArgumentException('L’ajust fi està pendent de verificar el worker i el límit real de consum');
+    if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::443)?(?:/[^?#]*)?$~D',(string)($config['public_url']??'')))throw new InvalidArgumentException('Cal una adreça HTTPS privada i autoritzada per intercanviar el corpus');
     $params = json_decode((string)$m['params'], true);
     $corpus = json_decode((string)$m['corpus'], true)['samples'];
     $byId = []; foreach (catalan_samples($db, $tenant, $brand) as $s) $byId[(int)$s['id']] = $s;
@@ -145,12 +148,11 @@ function voice_finetune_launch(PDO $db, array $config, int $tenant, int $brand, 
     $pkg = voice_finetune_dir()."/v$version.tar.gz";
     $p = voice_finetune_package($split, $pkg, $params);
     $guard = new SpendGuard($db);
-    $ticket = $guard->begin($tenant, 'platform', 'runpod', (string)$ep['model'], 'voice_finetune', (int)$params['gpu_seconds'], 'voice-ft:'.$version);
+    try{$ticket = $guard->begin($tenant, 'platform', 'runpod', (string)$ep['model'], 'voice_finetune', (int)$params['gpu_seconds'], 'voice-ft:'.$version);}catch(Throwable $e){@unlink($pkg);throw $e;}
     $base = rtrim((string)($config['public_url'] ?? ''), '/');
     $input = ['version' => $version, 'corpus_url' => $base.'/voice-finetune-io.php?t='.voice_finetune_token($config, $version, 'get'), 'corpus_sha256' => $p['sha256'],
         'upload_url' => $base.'/voice-finetune-io.php?t='.voice_finetune_token($config, $version, 'put', 6 * 3600), 'params' => $params];
-    $client ??= new RunPod(service_key($db, $config, 'runpod'));
-    try { $remote = $client->submit((string)$ep['endpoint_ref'], $input, $db, $ticket, 6 * 3600 * 1000); }
+    try { $client ??= new RunPod(service_key($db, $config, 'runpod')); $remote = $client->submit((string)$ep['endpoint_ref'], $input, $db, $ticket, 6 * 3600 * 1000); }
     catch (RemoteOutcomeUncertain $e) { $guard->markUncertain($ticket->id, $e->getMessage()); $remote = null; }
     catch (Throwable $e) { $guard->markRejected($ticket, mb_substr($e->getMessage(), 0, 200)); @unlink($pkg); throw $e; }
     if ($remote) $guard->markSubmitted($ticket, $remote);
@@ -172,11 +174,14 @@ function voice_finetune_receive(PDO $db, array $config, string $token, string $t
     $size = (int)filesize($tmpFile);
     $head = (string)file_get_contents($tmpFile, false, null, 0, 4);
     if ($size < 50 * 1024 * 1024 || $size > 3 * 1024 * 1024 * 1024 || $head !== "PK\x03\x04" || !hash_equals(hash_file('sha256', $tmpFile), strtolower($declaredSha))) throw new InvalidArgumentException('Pesos invàlids');
+    // A PK magic header is not a valid checkpoint. Require a readable ZIP structure.
+    $zip=new ZipArchive();if($zip->open($tmpFile,ZipArchive::CHECKCONS)!==true)throw new InvalidArgumentException('Contenidor de pesos invàlid');
+    try{ $data=false;$tensor=false;for($i=0;$i<$zip->numFiles;$i++){ $n=$zip->getNameIndex($i);if(is_string($n)){if(str_ends_with($n,'/data.pkl'))$data=true;if(preg_match('~/data/[0-9]+$~D',$n))$tensor=true;}}if(!$data||!$tensor)throw new InvalidArgumentException('No hi ha tensors PyTorch verificables'); }finally{$zip->close();}
     if (!is_dir($dir = voice_root().'/models') && !mkdir($dir, 0700, true)) throw new RuntimeException('Emmagatzematge no disponible');
     $name = 'v'.$version.'-'.substr($declaredSha, 0, 12).'.pt';
     if (!rename($tmpFile, "$dir/$name")) throw new RuntimeException('No s’han pogut desar els pesos');
     chmod("$dir/$name", 0600);
-    $db->prepare("UPDATE voice_models SET status='ready',artifact=?,artifact_sha256=? WHERE id=?")->execute([$name, strtolower($declaredSha), $version]);
+    $u=$db->prepare("UPDATE voice_models SET status='received',artifact=?,artifact_sha256=? WHERE id=? AND status IN ('training','uncertain')");$u->execute([$name,strtolower($declaredSha),$version]);if($u->rowCount()!==1){@unlink("$dir/$name");throw new InvalidArgumentException('Versió retirada durant la recepció');}
     @unlink(voice_finetune_dir()."/v$version.tar.gz");   // the corpus copy is no longer needed
     audit($db, null, (int)$m['tenant_id'], 'voice.finetune_received', 'voice_model:'.$version, ['bytes' => $size, 'sha256' => $declaredSha]);
     return ['version' => $version, 'artifact' => $name, 'bytes' => $size];
@@ -184,7 +189,7 @@ function voice_finetune_receive(PDO $db, array $config, string $token, string $t
 
 /** Worker: follow running fine-tunes, settle the real GPU time, fail honestly when no weights arrived. */
 function voice_finetune_work(PDO $db, array $config, ?RunPod $client = null): void {
-    $rows = $db->query("SELECT * FROM voice_models WHERE kind='finetune' AND status IN ('training','ready') AND spend_operation_id IS NOT NULL AND JSON_EXTRACT(COALESCE(metrics,'{}'),'$.settled') IS NULL LIMIT 3")->fetchAll();
+    $rows = $db->query("SELECT * FROM voice_models WHERE kind='finetune' AND status IN ('training','received','ready','retired') AND spend_operation_id IS NOT NULL AND JSON_EXTRACT(COALESCE(metrics,'{}'),'$.settled') IS NULL LIMIT 3")->fetchAll();
     if (!$rows) return;
     $client ??= new RunPod(service_key($db, $config, 'runpod'));
     $guard = new SpendGuard($db);
@@ -200,7 +205,7 @@ function voice_finetune_work(PDO $db, array $config, ?RunPod $client = null): vo
         $guard->settle((int)$m['spend_operation_id'], $actual);
         $metrics = json_decode((string)$m['metrics'], true) ?: [];
         $metrics['settled'] = ['state' => $state, 'gpu_seconds' => $seconds, 'cost_micros' => $actual, 'worker' => $r['body']['output'] ?? null];
-        $status = $m['status'] === 'ready' ? 'ready' : 'failed';   // weights must have been uploaded before completion
+        $status = in_array($m['status'],['ready','received','retired'],true)?$m['status']:'failed';   // weights must have been uploaded before completion
         $db->prepare('UPDATE voice_models SET status=?,metrics=? WHERE id=?')->execute([$status, json_encode($metrics, JSON_UNESCAPED_UNICODE), $m['id']]);
         if ($status === 'failed') @unlink(voice_finetune_dir().'/v'.$m['id'].'.tar.gz');
     }
