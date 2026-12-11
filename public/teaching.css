@@ -7,3 +7,17 @@
 
 /* Compact editing controls stay beside the larger live preview. */
 .teaching-page .teaching-grid{grid-template-columns:minmax(320px,.9fr) minmax(0,1.1fr);align-items:start;gap:14px}.teaching-page .teaching-editor{padding:14px}.teaching-page .board-personal{margin-top:12px;padding:12px;gap:8px}.teaching-page .board-settings{gap:7px 10px}.teaching-page .board-settings input,.teaching-page .board-settings select{margin:3px 0;padding:7px 8px;min-height:34px}.teaching-page .board-settings label{font-size:12px}.teaching-page .board-stage{padding:14px;background:#e6e2d9}.teaching-page #board-preview{max-height:clamp(340px,65vh,720px);border-radius:4px}.teaching-page #board-fit-note{margin:0;color:#855a21;font-size:12px}.teaching-page #board-fit-note:empty{display:none}.teaching-page .board-primary{gap:6px}.teaching-page .board-primary button{margin:0;padding:9px}.teaching-page .board-personal .board-controls{margin-top:8px}@media(min-width:1051px){.teaching-page .teaching-preview{position:sticky;top:12px}}@media(max-width:1050px){.teaching-page .teaching-grid{grid-template-columns:1fr}.teaching-page .teaching-preview{position:static}}@media(max-width:480px){.teaching-page .board-settings{grid-template-columns:1fr}.teaching-page #board-preview{max-height:60vh}}
+
+/* Compact, viewport-first teaching workspace. */
+.teaching-page .teaching-grid{gap:10px;grid-template-columns:minmax(290px,.85fr) minmax(0,1.15fr)}
+.teaching-page .teaching-editor,.teaching-page .teaching-preview{padding:10px;border-radius:7px;gap:6px}
+.teaching-page .teaching-editor form{gap:7px}.teaching-page .teaching-fields,.teaching-page .teaching-ai{gap:6px}
+.teaching-page label{font-size:12px}.teaching-page label select,.teaching-page label input:not([type=checkbox]),.teaching-page label textarea{font-size:12px;padding:5px 7px;margin:2px 0 0;min-height:30px}
+.teaching-page .teaching-editor textarea{min-height:76px}.teaching-page .teaching-preset-select{display:block;margin-bottom:8px}
+.teaching-page .board-stage{padding:5px;background:#e8e5de;border-radius:5px;min-height:0}
+.teaching-page #board-preview{max-height:min(65dvh,680px);border-radius:3px}
+.teaching-page .board-settings{gap:6px}.teaching-page details{padding:7px;border-radius:5px}.teaching-page details[open] summary{margin-bottom:6px}
+.teaching-page .board-primary{gap:4px}.teaching-page .board-primary button,.teaching-page form button{min-height:31px;padding:5px 8px;font-size:12px;margin:0}
+.teaching-page #board-status,.teaching-page #board-fit-note{font-size:11px;line-height:1.35;margin:0}.teaching-page #board-fit-note:empty{display:none}
+@media(min-width:801px){.teaching-page .teaching-preview{position:sticky;top:8px}}
+@media(max-width:800px){.teaching-page .teaching-grid{grid-template-columns:minmax(0,1fr)}.teaching-page .teaching-preview{position:static}}
