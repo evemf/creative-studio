@@ -33,6 +33,9 @@ function studio_publication_sources(PDO $db,int $tenant,int $id):array {
  $out=[];foreach($rows as $r)$out[(int)$r['id']]=studio_license_resource($r);
  $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND action='publication.delivery_origin' AND target=? ORDER BY id DESC LIMIT 1");$q->execute([$tenant,'publication:'.$id]);$origin=json_decode((string)$q->fetchColumn(),true);
  foreach(($origin['sources']??[]) as $r)if(is_array($r)&&isset($r['id'],$r['name'],$r['license'],$r['state']))$out[(int)$r['id']]??=$r;
+ // A later restriction on a source must also reach derivative drafts.
+ $originIds=array_slice(array_values(array_unique(array_filter(array_map(fn($r)=>(int)($r['id']??0),$origin['sources']??[])))),0,200);
+ if($originIds){$q=$db->prepare('SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id IN ('.implode(',',array_fill(0,count($originIds),'?')).')');$q->execute([$tenant,$brand,...$originIds]);foreach($q->fetchAll() as $r){$current=studio_license_resource($r);if(($out[(int)$r['id']]['state']??'review')!=='blocked')$out[(int)$r['id']]=$current;}}
  return array_values($out);
 }
 function studio_license_assert_sources(array $sources):void {
