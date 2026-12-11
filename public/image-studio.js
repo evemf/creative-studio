@@ -39,7 +39,7 @@
     e.preventDefault();
     const o = op(), fd = new FormData();
     fd.append('csrf', D.csrf); fd.append('brand', brand.value); fd.append('operation', o);
-    fd.append('prompt', form.prompt.value); fd.append('format', form.format.value); fd.append('scale', form.scale.value); fd.append('nonce', String(Date.now()));
+    fd.append('prompt', form.prompt.value); if(o==='generate')fd.append('brand_scene',form.brand_scene.value); fd.append('format', form.format.value); fd.append('scale', form.scale.value); fd.append('nonce', String(Date.now()));
     const ids = picked();
     if (o === 'reference') ids.forEach(i => fd.append('references[]', i)); else if (ids[0]) fd.append('source', ids[0]);
     if (o === 'inpaint') { if (!painted) { out.textContent = 'Pinta primero la zona que quieres cambiar.'; return; } fd.append('mask', mask.toDataURL('image/png')); }
