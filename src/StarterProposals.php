@@ -26,7 +26,11 @@ function starter_proposal(string $id):array {
 /** Library entries (real neural assets) when built; the vector catalogue is only the fallback of an empty install. */
 function starter_entries(?PDO $db=null,int $tenant=0):array {
  if($db){require_once __DIR__.'/StarterLibrary.php';$lib=starter_library_entries($db,$tenant);if($lib)return $lib;}
- $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial')];}
+ return starter_template_entries();
+}
+/** Independent concepts remain available even after real catalogue media has been built. */
+function starter_template_entries():array {
+ $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'),'has_media'=>$video,'style'=>$p['kind']==='reel'?'video':match($p['theme']){'steps'=>'data','choice'=>'typography',default=>'illustration'},'goal'=>match($p['theme']){'steps'=>'educativo','choice'=>'entretenimiento',default=>'branding'}];}
  return $out;
 }
 /** Original vector illustration, not a photograph or a claimed neural output. Fixed catalogue only. */
