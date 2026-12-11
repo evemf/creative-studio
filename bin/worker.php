@@ -53,6 +53,8 @@ if (isset($opt['images-only'])) {
     exit(0);
 }
 require_once __DIR__."/../src/ContentSeries.php";
+require_once __DIR__."/../src/RuntimeHealth.php";
+runtime_health_mark("worker","started");
 try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("series: ".$e->getMessage()); }
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
@@ -74,3 +76,5 @@ do {
     usleep(500000);
 } while (!$stop && $done < $maxTasks && microtime(true) < $deadline);
 if (!isset($opt['quiet'])) echo "Tareas de campaña procesadas: $done\n";
+
+runtime_health_mark("worker","finished");
