@@ -45,3 +45,16 @@ function validate_design(array $d):array {
  foreach(['background','foreground'] as $k)if(!preg_match('/^#[0-9a-fA-F]{6}$/D',$out[$k]))throw new InvalidArgumentException('Invalid color');
  if(!in_array($out['format'],['square','story','portrait'],true))throw new InvalidArgumentException('Invalid format');return $out;
 }
+
+/** Compact, accessible social identity. Keep text labels in forms and instructions. */
+function platform_badge(string $platform): string {
+ $key=strtolower(trim($platform));
+ $names=['instagram'=>'Instagram','facebook'=>'Facebook','linkedin'=>'LinkedIn','tiktok'=>'TikTok'];
+ if(!isset($names[$key]))return '<span class="platform-unknown">'.h($platform).'</span>';
+ $name=h($names[$key]);
+ return '<img class="platform-logo" src="visual/platform-'.$key.'.svg" width="24" height="24" alt="'.$name.'" title="'.$name.'">';
+}
+function platform_badges(array $platforms): string {
+ $out=[];foreach($platforms as $p){if(!is_string($p)||trim($p)==='')continue;$key=strtolower(trim($p));$out[$key]=platform_badge($key);}
+ return $out?'<span class="platform-badges">'.implode('', $out).'</span>':'';
+}
