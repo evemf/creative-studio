@@ -185,7 +185,7 @@ function renderTimeline() {
     card.draggable = D.canEdit && !exporting;
     card.addEventListener('dragstart', e => e.dataTransfer.setData('text/scene', String(i)));
     card.addEventListener('dragover', e => e.preventDefault());
-    card.addEventListener('drop', e => { e.preventDefault(); const raw=e.dataTransfer.getData('text/scene'); const from=Number(raw); if (!exporting && D.canEdit && raw!=='' && Number.isInteger(from) && from>=0 && from<doc.scenes.length && from !== i) { commit(); const [m] = doc.scenes.splice(from, 1); doc.scenes.splice(i, 0, m); sel = i; refresh(); } });
+    card.addEventListener('drop', e => { e.preventDefault(); if(acceptSceneAsset(e,i))return;const raw=e.dataTransfer.getData('text/scene'); const from=Number(raw); if (!exporting && D.canEdit && raw!=='' && Number.isInteger(from) && from>=0 && from<doc.scenes.length && from !== i) { commit(); const [m] = doc.scenes.splice(from, 1); doc.scenes.splice(i, 0, m); sel = i; refresh(); } });
     tl.append(card);
   });
   $('#scrub').title = `Duración total ${fmt(tot)} (máximo 3:00)`;
@@ -234,7 +234,7 @@ function renderScenePanel() {
   for (const a of D.assets) {
     const b = el('button', { type: 'button', className: 'asset' + (+s.asset === +a.id ? ' on' : ''), title: a.original_name });
     if (a.mime.startsWith('image/')) b.append(el('img', { src: 'resources.php?file=' + a.id, alt: a.original_name, loading: 'lazy' })); else b.append(el('span', { textContent: '▶ ' + a.original_name.slice(0, 14) }));
-    b.onclick = () => update('asset', +a.id, true); grid.append(b);
+    b.onclick = () => update('asset', +a.id, true); b.draggable=!!D.canEdit&&!exporting;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('application/x-studio-reel-asset',String(a.id));e.dataTransfer.effectAllowed='copy';});grid.append(b);
   }
   pane.append(grid);
   if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));
@@ -477,7 +477,11 @@ $('#scene-video-generate').onclick=async()=>{const a=sceneImage(),prompt=$('#sce
 $('#scene-video-refresh').onclick=refreshSceneVideo;
 setInterval(()=>{if(videoPending&&!exporting)refreshSceneVideo();},15000);
 
-// ---------- wiring
+// Drag library assets onto the preview or any scene; click selection remains available.
+function acceptSceneAsset(e,index){const raw=e.dataTransfer.getData('application/x-studio-reel-asset');if(!raw)return false;if(!D.canEdit||exporting)return true;const id=Number(raw);if(!D.assets.some(a=>+a.id===id)||!doc.scenes[index])return true;pause();commit();sel=index;Object.assign(doc.scenes[index],{asset:id,sourceStart:0,speed:1});refresh();status('Recurso colocado en la escena.');return true;}
+canvas.addEventListener('dragover',e=>{if(D.canEdit&&!exporting&&e.dataTransfer.types.includes('application/x-studio-reel-asset')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
+canvas.addEventListener('drop',e=>{if(e.dataTransfer.types.includes('application/x-studio-reel-asset')){e.preventDefault();acceptSceneAsset(e,sel);}});
+ // ---------- wiring
 $('#play').onclick = play;
 $('#scrub').oninput = e => { pause(); seek(total() * e.target.value / 1000); };
 $('#timeline-zoom').oninput = renderTimeline;
