@@ -4,6 +4,8 @@ require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/CreativeProject.php';
 require __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/ReelVoice.php';
+require_once __DIR__.'/../src/MediaGeneration.php';
+require_once __DIR__.'/../src/LicenseRegistry.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -87,6 +89,11 @@ $voiceIds = array_map('intval', array_column($narrations, 'id'));
 // ---------- private narration job status
 if(isset($_GET['personal_voice_jobs'])){header('Cache-Control: no-store');reel_json(200,['jobs'=>reel_voice_list($db,(int)$tenant,(int)$j['brand_id'],$id)]);}
 
+if(isset($_GET['scene_video_jobs'])){
+ header('Cache-Control: no-store');
+ $q=$db->prepare("SELECT m.id,m.status,m.resource_id,m.reference_resource_id,r.original_name FROM media_generation m LEFT JOIN brand_resources r ON r.id=m.resource_id AND r.tenant_id=m.tenant_id AND r.brand_id=m.brand_id WHERE m.tenant_id=? AND m.brand_id=? AND m.kind='video' AND m.engine_route<>'runway-gen45' ORDER BY m.id DESC LIMIT 10");
+ $q->execute([$tenant,$j['brand_id']]);reel_json(200,['jobs'=>$q->fetchAll(PDO::FETCH_ASSOC)]);
+}
 // ---------- audio streaming
 if (isset($_GET['audio'])) {
     $kind = $_GET['audio'] === 'music' ? 'music' : 'narration';
@@ -112,6 +119,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string)($_POST['action'] ?? 'save');
     try {
         if($action==='personal_voice'){if(!is_string($_POST['script']??null))throw new InvalidArgumentException('Text no vàlid');$speed=filter_var($_POST['speed']??1,FILTER_VALIDATE_FLOAT);if($speed===false)throw new InvalidArgumentException('Velocitat no vàlida');$request=reel_voice_enqueue($db,(int)$tenant,(int)$j['brand_id'],$id,$uid,$_POST['script'],(float)$speed);reel_json(202,['request'=>$request]);}
+        if($action==='scene_video'){
+            if(($_POST['consent']??'')!=='yes'||!is_string($_POST['prompt']??null))throw new InvalidArgumentException('Confirma los derechos y describe el movimiento.');
+            $reference=(int)($_POST['reference']??0);
+            $q=$db->prepare("SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime IN ('image/jpeg','image/png')");
+            $q->execute([$tenant,$j['brand_id'],$reference]);$source=$q->fetch();if(!$source)throw new InvalidArgumentException('Selecciona una imagen de esta marca.');
+            studio_license_assert_sources([studio_license_resource($source)]);
+            $c=studio_config();$routes=array_filter(media_generation_routes($c),fn($r)=>$r['kind']==='video'&&!empty($r['reference']));
+            if(!$routes)throw new InvalidArgumentException('No hay motor propio de imagen a vídeo configurado. No se utilizará un proveedor de pago.');
+            $choice=creative_route_select($routes,'video',true,'quality');if(!isset($routes[$choice]))throw new InvalidArgumentException('Ruta de vídeo no disponible.');
+            $prompt=trim($_POST['prompt']);if(mb_strlen($prompt)<3||mb_strlen($prompt)>1000)throw new InvalidArgumentException('Describe el movimiento (3–1000 caracteres).');
+            $prompt.=' Preserve the subject, original scene composition and appearance. Natural coherent motion, stable camera, no invented text or logos.';
+            $request=media_generation_enqueue($db,(int)$tenant,(int)$j['brand_id'],'video',$prompt,$c,substr($choice,6),$reference);
+            audit($db,$uid,(int)$tenant,'reel.scene_video','media_generation:'.$request,['project'=>$id,'reference'=>$reference]);reel_json(202,['request'=>$request]);
+        }
         if ($action === 'audio') {
             $kind = ($_POST['kind'] ?? '') === 'music' ? 'music' : 'narration';
             $f = $_FILES['audio'] ?? [];
@@ -202,7 +223,7 @@ $payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revi
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=5"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=17" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=18" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -223,7 +244,7 @@ $payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revi
   <p id="status" role="status"></p>
  </section>
  <aside class="video-panel">
-  <nav class="tabs" role="tablist"><button data-tab="scene" class="active">Escena</button><button data-tab="audio">Audio</button><button data-tab="project">Proyecto</button></nav>
+  <nav class="tabs" role="tablist"><button data-tab="scene" class="active">Escena</button><button data-tab="audio">Audio</button><button data-tab="generation">Animar</button><button data-tab="project">Proyecto</button></nav>
   <section data-pane="scene" class="pane"></section>
   <section data-pane="audio" class="pane" hidden>
    <h3>Narración</h3>
@@ -243,6 +264,12 @@ $payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revi
    <label>Subir música<input type="file" id="music-file" accept="audio/*"></label>
    <label>Música de biblioteca<select id="library-music"><option value="">—</option></select></label><div id="music-current" class="hint"></div>
    <label>Volumen de la música <input id="music-volume" type="range" min="0" max="1" step="0.05"></label>
+  </section>
+  <section data-pane="generation" class="pane" hidden>
+   <h3>Animar una imagen</h3><p class="hint">Convierte la imagen de la escena seleccionada en un clip neuronal mediante un motor propio configurado. No activa proveedores facturables.</p>
+   <p id="scene-video-source" class="hint"></p><label>Movimiento de la escena<textarea id="scene-motion-prompt" rows="4" maxlength="1000" placeholder="La persona camina de forma natural; la cámara acompaña el movimiento…"></textarea></label>
+   <label class="check"><input type="checkbox" id="scene-video-consent"> Tengo autorización para procesar esta imagen.</label>
+   <button id="scene-video-generate" type="button">Generar clip</button><button id="scene-video-refresh" type="button" class="secondary">Consultar resultados</button><div id="scene-video-jobs" aria-live="polite"></div>
   </section>
   <section data-pane="project" class="pane" hidden>
    <label>Formato<select id="aspect"><option value="9:16">Reel / Story (9:16)</option><option value="4:5">Feed vertical (4:5)</option><option value="16:9">Horizontal (16:9)</option><option value="1:1">Cuadrado (1:1)</option></select></label>
