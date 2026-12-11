@@ -1,10 +1,12 @@
 """Private CPU ZipVoice-CA inference service; never uses a paid API."""
-import base64, hmac, os, pathlib, subprocess, sys, tempfile, threading, wave
+import base64, hmac, os, re, pathlib, subprocess, sys, tempfile, threading, wave
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 TOKEN=os.environ.get("ZIPVOICE_TOKEN","")
 ROOT=pathlib.Path("/models")
+# Owner fine-tuned checkpoints, mounted read-only from the app's private voice storage.
+PERSONAL=pathlib.Path("/personal")
 CODE=pathlib.Path("/opt/zipvoice")
 LOCK=threading.BoundedSemaphore(1)
 
@@ -22,8 +24,12 @@ def health(authorization:str|None=Header(default=None)):
     return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","inference_verified":False}
 
 @app.post("/clone")
-def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),authorization:str|None=Header(default=None)):
+def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),checkpoint:str|None=Form(default=None),authorization:str|None=Header(default=None)):
     authorized(authorization)
+    model_dir,ckpt=ROOT,"zipvoice_ca.pt"
+    if checkpoint:
+        if not re.fullmatch(r"[a-z0-9_.-]{1,80}\.pt",checkpoint) or not (PERSONAL/checkpoint).is_file(): raise HTTPException(404,"checkpoint not available")
+        model_dir,ckpt=PERSONAL,checkpoint
     text,prompt_text=text.strip(),prompt_text.strip()
     if not 3<=len(text)<=500 or not 1<=len(prompt_text)<=500 or any(ord(c)<32 and c not in "\n\t" for c in text+prompt_text):
         raise HTTPException(422,"invalid text")
@@ -43,7 +49,7 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 with wave.open(str(ref)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
-                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(ROOT),"--checkpoint-name","zipvoice_ca.pt","--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","25"]
+                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","25"]
                 subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 with wave.open(str(out)) as w:
                     duration=w.getnframes()/w.getframerate()

@@ -23,7 +23,16 @@ function podcast_create(PDO $db, int $tenant, ?int $brand, int $user, string $to
     if ($minutes < 1 || $minutes > 15) throw new InvalidArgumentException('Duración de 1 a 15 minutos');
     $voices = array_values($voices ?: PODCAST_DEFAULT_VOICES[$language]);
     if (count($voices) !== 2) throw new InvalidArgumentException('Elige dos voces');
-    foreach ($voices as $v) if ((SPEECH_VOICES[$v][0] ?? null) !== $language) throw new InvalidArgumentException('Voz no disponible en este idioma');
+    foreach ($voices as $v) {
+        if ($v === 'ca-personal') {   // owner's personal voice: Catalan only, explicit authorisation, never replaced by another voice
+            require_once __DIR__.'/PersonalVoice.php';
+            if ($language !== 'ca') throw new InvalidArgumentException('La veu personal només parla català');
+            $st = personal_voice_status($db, $tenant, $user);
+            if (!$st['ok']) throw new InvalidArgumentException('Veu personal no disponible: '.$st['reason']);
+            continue;
+        }
+        if ((SPEECH_VOICES[$v][0] ?? null) !== $language) throw new InvalidArgumentException('Voz no disponible en este idioma');
+    }
     if ($brand) { $s = $db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?'); $s->execute([$brand, $tenant]); if (!$s->fetchColumn()) throw new InvalidArgumentException('Marca no disponible'); }
     if ($idem !== null) { $s = $db->prepare('SELECT id FROM podcasts WHERE tenant_id=? AND idempotency_key=?'); $s->execute([$tenant, $idem]); if ($id = $s->fetchColumn()) return (int)$id; }
     $db->prepare('INSERT INTO podcasts(tenant_id,brand_id,user_id,topic,language,minutes,voices,grounded,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)')
@@ -122,14 +131,25 @@ function podcast_tick(PDO $db, array $config, int $max = 1, ?IntelligenceEngine 
                 $db->prepare("UPDATE podcasts SET status='rendering',script=?,sources=?,error=NULL WHERE id=?")->execute([json_encode($script, JSON_UNESCAPED_UNICODE), json_encode($sources, JSON_UNESCAPED_UNICODE), $id]);
                 $p['script'] = json_encode($script);
             }
-            [$mp3, $transcript, $secs] = podcast_render_audio($config, json_decode((string)$p['script'], true), $p['language'], json_decode((string)$p['voices'], true), $tts);
+            $voices = json_decode((string)$p['voices'], true);
+            $podTts = $tts;
+            if (!$podTts && in_array('ca-personal', $voices, true)) {
+                require_once __DIR__.'/PersonalVoice.php';
+                $svc = speech_service($config);
+                $podTts = function (string $text, string $lang, string $voice) use ($db, $p, $svc): array {
+                    if ($voice === 'ca-personal') return personal_voice_synthesize($db, (int)$p['tenant_id'], (int)$p['user_id'], $text);
+                    if (!$svc) throw new RuntimeException('Servicio de voz propio no configurado para la segunda voz');
+                    return speech_tts($svc, $text, $lang, 1.0, null, $voice);
+                };
+            }
+            [$mp3, $transcript, $secs] = podcast_render_audio($config, json_decode((string)$p['script'], true), $p['language'], $voices, $podTts);
             try {
                 $bytes = (string)file_get_contents($mp3);
                 asset_require_space(strlen($bytes));
                 $root = asset_root(); if (!is_dir($root)) mkdir($root, 0700, true);
                 $name = bin2hex(random_bytes(24));
                 file_put_contents("$root/$name", $bytes);
-                $prov = ['origin' => 'podcast:'.$id, 'engine' => 'piper', 'voices' => json_decode((string)$p['voices'], true), 'generated' => true, 'grounded' => (bool)$p['grounded']];
+                $prov = ['origin' => 'podcast:'.$id, 'engine' => in_array('ca-personal', $voices, true) ? (count(array_unique($voices)) > 1 ? 'piper + ZipVoice-CA (veu personal)' : 'ZipVoice-CA (veu personal)') : 'piper', 'voices' => json_decode((string)$p['voices'], true), 'generated' => true, 'grounded' => (bool)$p['grounded']];
                 $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'audio/mpeg',?,?)")
                     ->execute([$p['tenant_id'], $p['brand_id'] ?: podcast_default_brand($db, (int)$p['tenant_id']), $name, 'podcast-'.$id.'.mp3', strlen($bytes), json_encode($prov)]);
                 $rid = (int)$db->lastInsertId();

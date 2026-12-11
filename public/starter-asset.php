@@ -1,0 +1,33 @@
+<?php
+declare(strict_types=1);
+// Shared starter library files: platform-owned, identical for every client, only for signed-in users.
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/StarterLibrary.php';
+session_boot();
+$db = db();
+if (!auth_context($db)) { http_response_code(403); exit; }
+session_write_close();
+$s = $db->prepare("SELECT * FROM starter_assets WHERE id=? AND status='accepted'");
+$s->execute([(int)($_GET['id'] ?? 0)]);
+$a = $s->fetch();
+try { $path = $a ? starter_library_path($a) : ''; } catch (RuntimeException) { $path = ''; }
+if (!$a || !is_file($path)) { http_response_code(404); exit; }
+$etag = '"'.$a['sha256'].'"';
+header('Content-Type: '.$a['mime']);
+header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: default-src 'none'; sandbox");
+header('Cache-Control: private, max-age=604800, immutable');
+header('ETag: '.$etag);
+header('Accept-Ranges: bytes');
+if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) { http_response_code(304); exit; }
+$size = (int)filesize($path); $start = 0; $end = $size - 1;
+if (preg_match('/^bytes=(\d*)-(\d*)$/D', (string)($_SERVER['HTTP_RANGE'] ?? ''), $m) && ($m[1] !== '' || $m[2] !== '')) {
+    if ($m[1] === '') { $start = max(0, $size - (int)$m[2]); } else { $start = (int)$m[1]; if ($m[2] !== '') $end = min($end, (int)$m[2]); }
+    if ($start > $end || $start >= $size) { http_response_code(416); header('Content-Range: bytes */'.$size); exit; }
+    http_response_code(206);
+    header("Content-Range: bytes $start-$end/$size");
+}
+header('Content-Length: '.($end - $start + 1));
+$f = fopen($path, 'rb'); fseek($f, $start); $left = $end - $start + 1;
+while ($left > 0 && !feof($f)) { $chunk = fread($f, min(262144, $left)); echo $chunk; $left -= strlen($chunk); }
+fclose($f);

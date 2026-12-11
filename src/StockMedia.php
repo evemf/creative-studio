@@ -11,16 +11,18 @@ function stock_url(string $provider,string $url,string $purpose):bool {
  $p=parse_url($url);
  if(!is_array($p)||($p['scheme']??'')!=='https'||isset($p['user'])||isset($p['pass'])||isset($p['port'])||isset($p['fragment']))return false;
  $host=strtolower($p['host']??'');$path=$p['path']??'';
- if($provider==='commons')return match($purpose){
- 'api'=>$host==='commons.wikimedia.org'&&$path==='/w/api.php',
- 'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
- 'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
- default=>false};
  if($provider==='openverse')return match($purpose){
  'api'=>$host==='api.openverse.org'&&$path==='/v1/images/',
  'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
  'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
  default=>false};
+ if($provider==='commons')return match($purpose){
+ 'api'=>$host==='commons.wikimedia.org'&&$path==='/w/api.php',
+ 'source'=>$host==='commons.wikimedia.org'&&str_starts_with($path,'/wiki/File:'),
+ 'media'=>$host==='upload.wikimedia.org'&&str_starts_with($path,'/wikipedia/commons/'),
+ 'thumb'=>in_array($host,['upload.wikimedia.org','thumb.wikimedia.org'],true)&&str_starts_with($path,'/wikipedia/commons/thumb/'),
+ default=>false};
+ if($purpose==='thumb')return stock_url($provider,$url,'media');
  if($purpose==='api')return $provider==='pexels'?$host==='api.pexels.com':($provider==='pixabay'&&$host==='pixabay.com'&&str_starts_with($path,'/api/'));
  if($purpose==='source')return $provider==='pexels'?in_array($host,['www.pexels.com','pexels.com'],true):($provider==='pixabay'&&in_array($host,['pixabay.com','www.pixabay.com'],true));
  if($purpose!=='media')return false;

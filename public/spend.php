@@ -153,6 +153,18 @@ $accountCaps = [];
 if ($isRoot) foreach ($db->query('SELECT provider,currency FROM provider_account_caps ORDER BY provider')->fetchAll() as $c) $accountCaps[] = $c + $guard->accountUsage($c['provider'], $c['currency']);
 $tenants = $isRoot ? $db->query('SELECT id,name FROM tenants ORDER BY name')->fetchAll() : [];
 $today = gmdate('Y-m-d');
+require_once __DIR__.'/../src/SpendOverview.php';
+$overview = $isRoot ? spend_overview_runpod($db, $guard, studio_config()) : null;
+// Pre-filled request for the next validation step; it only becomes a grant after explicit approval below.
+$pre = [];
+if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
+    $ep = gpu_endpoints($db, 'video')[0] ?? null;
+    $q = $overview['next'][0]['quote'] ?? null;
+    if ($ep && $q) $pre = ['payer' => 'client', 'tenant' => 1, 'provider' => 'runpod', 'model' => (string)$ep['model'], 'operation' => 'video', 'sample_units' => (int)$q['units'],
+        'max_total' => money_input(2 * (int)$q['max_total'] + 10_000), 'max_request' => money_input((int)$q['max_total']), 'basis' => 'prepaid_no_autoreload',
+        'ceiling' => money_input((int)($overview['balance'] ?? 0)), 'evidence' => 'Saldo prepago RunPod leído por API: '.money((int)($overview['balance'] ?? 0), 'USD').', recarga automática desactivada'];
+}
+function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="campaign-workspace spend">
@@ -160,6 +172,7 @@ $today = gmdate('Y-m-d');
 <header class="workspace-heading"><div><small><?= $isRoot ? 'PLATAFORMA' : 'CLIENTE' ?></small><h1>Autorizaciones de gasto</h1>
 <p>Nada facturable se ejecuta sin una autorización aprobada con máximo, caducidad y un techo garantizado por el proveedor. Usar tu propia clave no equivale a autorizar gasto.</p></div>
 <div><a class="button secondary" href="consumo.php">Consumo</a><?php if ($isRoot): ?> <a class="button secondary" href="admin.php">Superadministración</a><?php endif ?></div></header>
+<?php if ($overview) include __DIR__.'/partials/spend-overview.php'; ?>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
 <?php if ($switches): ?><section class="card danger"><h2>Parada de emergencia activa</h2><ul><?php foreach ($switches as $s): ?><li><strong><?=h($s['provider'] === '*' ? 'Todos los proveedores' : $s['provider'])?></strong>: <?=h($s['reason'])?>
@@ -184,21 +197,21 @@ $today = gmdate('Y-m-d');
 </div></article>
 <?php endforeach ?></div></section>
 
-<section class="card"><h2>Solicitar autorización</h2>
+<section class="card" id="solicitar"><h2>Solicitar autorización</h2><?php if ($pre): ?><p class="spend-pre">Formulario preparado para los 2 clips de vídeo pendientes. Revisa los importes y pulsa «Solicitar»; después tendrás que aprobar el presupuesto desglosado. Nada se ejecuta hasta entonces.</p><?php endif ?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="request">
-<?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>
-<label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod"></label>
-<label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos"></label>
-<label>Operación<input name="operation" placeholder="tts, text_to_video, chat o *"></label>
+<?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client"<?= ($pre['payer'] ?? '') === 'client' ? ' selected' : '' ?>>Cliente (su propia cuenta)</option></select></label>
+<label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"<?= (int)($pre['tenant'] ?? 0) === (int)$t['id'] ? ' selected' : '' ?>><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod" value="<?=h((string)($pre['provider'] ?? ''))?>"></label>
+<label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos" value="<?=h((string)($pre['model'] ?? ''))?>"></label>
+<label>Operación<input name="operation" placeholder="tts, text_to_video, chat o *" value="<?=h((string)($pre['operation'] ?? ''))?>"></label>
 <label>Modelo de ejemplo (si usas *)<input name="sample_model"></label>
 <label>Operación de ejemplo (si usas *)<input name="sample_operation"></label>
-<label>Unidades de la solicitud tipo<input name="sample_units" type="number" min="1" required value="60"></label>
-<label>Máximo total<input name="max_total" inputmode="decimal" required placeholder="5,00"></label>
-<label>Máximo por solicitud<input name="max_request" inputmode="decimal" required placeholder="0,10"></label>
-<label>Techo garantizado<select name="basis" required><option value="">Elige…</option><?php foreach (SPEND_CEILING_BASES as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
-<label>Importe del techo<input name="ceiling" inputmode="decimal" required placeholder="Saldo prepago o límite"></label>
-<label class="wide">Evidencia del techo<input name="evidence" required minlength="10" maxlength="500" placeholder="Panel de facturación: saldo 10 USD, recarga automática desactivada"></label>
+<label>Unidades de la solicitud tipo<input name="sample_units" type="number" min="1" required value="<?= (int)($pre['sample_units'] ?? 60) ?>"></label>
+<label>Máximo total<input name="max_total" inputmode="decimal" required placeholder="5,00" value="<?=h((string)($pre['max_total'] ?? ''))?>"></label>
+<label>Máximo por solicitud<input name="max_request" inputmode="decimal" required placeholder="0,10" value="<?=h((string)($pre['max_request'] ?? ''))?>"></label>
+<label>Techo garantizado<select name="basis" required><option value="">Elige…</option><?php foreach (SPEND_CEILING_BASES as $k => $l): ?><option value="<?=h($k)?>"<?= ($pre['basis'] ?? '') === $k ? ' selected' : '' ?>><?=h($l)?></option><?php endforeach ?></select></label>
+<label>Importe del techo<input name="ceiling" inputmode="decimal" required placeholder="Saldo prepago o límite" value="<?=h((string)($pre['ceiling'] ?? ''))?>"></label>
+<label class="wide">Evidencia del techo<input name="evidence" required minlength="10" maxlength="500" placeholder="Panel de facturación: saldo 10 USD, recarga automática desactivada" value="<?=h((string)($pre['evidence'] ?? ''))?>"></label>
 <label>Comprobado el<input name="attested_at" type="date" required max="<?=h($today)?>" value="<?=h($today)?>"></label>
 <label>Caduca el<input name="expires_at" type="date" required value="<?=h(gmdate('Y-m-d', time() + 30 * 86400))?>"></label>
 <button>Calcular y solicitar</button></form>

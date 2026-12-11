@@ -4,8 +4,8 @@ function media_ffmpeg(string $binary,array $args,int $timeout=120):void {
  if(!is_file($binary)||!is_executable($binary)||!function_exists('proc_open'))throw new RuntimeException('FFmpeg no disponible');
  $p=proc_open(array_merge([$binary,'-nostdin','-hide_banner','-loglevel','error','-y'],$args),[0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']],$pipes);
  if(!is_resource($p))throw new RuntimeException('Error de conversión multimedia');
- $deadline=microtime(true)+max(10,min(900,$timeout));
- do{$status=proc_get_status($p);if(!$status['running'])break;if(microtime(true)>$deadline){proc_terminate($p,9);proc_close($p);throw new RuntimeException('Tiempo máximo de conversión superado');}usleep(100000);}while(true);
+ $deadline=hrtime(true)/1e9+max(10,min(900,$timeout)); // monotonic: wall-clock jumps (NTP, WSL) must not kill a render
+ do{$status=proc_get_status($p);if(!$status['running'])break;if(hrtime(true)/1e9>$deadline){proc_terminate($p,9);proc_close($p);throw new RuntimeException('Tiempo máximo de conversión superado');}usleep(100000);}while(true);
  $exit=$status['exitcode'];$closed=proc_close($p);if(($exit>=0?$exit:$closed)!==0)throw new RuntimeException('Error de conversión multimedia');
 }
 /** Bundled OFL font for drawtext: avoids fontconfig scans and keeps renders identical across hosts. */

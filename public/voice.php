@@ -62,9 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $a = (string)($_POST['action'] ?? '');
         if ($a === 'guided') {
             if (!$canManageCatalan) { http_response_code(403); header('Content-Type: application/json'); echo json_encode(['error'=>'Corpus català privat de la titular.']); exit; }
-            if (empty($_POST['consent'])) throw new InvalidArgumentException('Confirma que la voz es tuya o que tienes autorización');
-            voice_guided_save($db, $tenant, $brand, (int)($_POST['prompt'] ?? -1), $_FILES['sample'] ?? []);
-            header('Content-Type: application/json'); echo json_encode(['ok' => true, 'done' => voice_guided_done($db, $tenant, $brand)]); exit;
+            http_response_code(409);header('Content-Type: application/json');echo json_encode(['error'=>'Fes servir el nou estudi La meva veu en català per validar i desar les preses.','url'=>'catalan-voice.php?brand='.$brand]);exit;
         }
         if (in_array($a, ['sample', 'sample_delete', 'profile', 'revoke', 'character'], true) && !$canManage) throw new InvalidArgumentException('Tu rol no permite gestionar voces');
         if (in_array($a, ['generate', 'local_generate', 'cancel', 'retry'], true) && !$canCreate) throw new InvalidArgumentException('Tu rol no permite generar audio');
@@ -96,6 +94,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = 'Muestra guardada.';
                 break;
             case 'sample_delete':
+                $ca=$db->prepare("SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language='ca'");$ca->execute([(int)$_POST['id'],$tenant,$brand]);
+                if($ca->fetchColumn()){if(!$canManageCatalan)throw new InvalidArgumentException('Corpus privat');require_once __DIR__.'/../src/CatalanVoiceStudio.php';catalan_sample_delete($db,$tenant,$brand,(int)$_POST['id'],$uid);$flash='Muestra eliminada.';break;}
                 $q = $db->prepare("SELECT s.filename FROM voice_samples s WHERE s.tenant_id=? AND s.brand_id=? AND s.id=? AND ".($canManageCatalan?'1=1':"s.language<>'ca'")." AND NOT EXISTS (SELECT 1 FROM voice_profiles p WHERE p.sample_id=s.id AND p.status='active')");
                 $q->execute([$tenant, $brand, (int)$_POST['id']]);
                 $file = $q->fetchColumn();
@@ -116,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if(!is_string($_POST['text']??null)||!is_string($_POST['language']??null)||!is_string($_POST['local_engine']??null))throw new InvalidArgumentException('Datos inválidos');
                 $speed=filter_var($_POST['speed']??1,FILTER_VALIDATE_FLOAT);
                 if($speed===false)throw new InvalidArgumentException('Velocidad no válida');
-                $resource=local_narration_resource($db,$tenant,$brand,$_POST['language'],$_POST['text'],$_POST['local_engine'],(float)$speed);
+                $resource=local_narration_resource($db,$tenant,$brand,$_POST['language'],$_POST['text'],$_POST['local_engine'],(float)$speed,$uid);
                 header('Location: voice.php?'.http_build_query(['brand'=>$brand,'section'=>'generate','resource'=>$resource]).'#local-result');exit;
             case 'generate':
                 $id = voice_job_create($db, $tenant, $brand, $uid, $_POST);
@@ -162,6 +162,7 @@ $mode=($_GET['mode']??'')==='gpu'||($_POST['action']??'')==='generate'?'gpu':'lo
 $localEngines=[];
 try{if(speech_service($config)!==null)$localEngines['piper']='Piper · voz neuronal propia';}catch(RuntimeException $e){}
 try{local_narration_binary(studio_setting('local_narration_binary'),false);$localEngines['espeak']='eSpeak · voz básica sin API';}catch(RuntimeException $e){}
+require_once __DIR__.'/../src/PersonalVoice.php';$personalVoice=personal_voice_status($db,$tenant,$uid);if($personalVoice['ok'])$localEngines['personal']='Veu personal en català (ZipVoice-CA)';
 $localResult=null;$localHistory=[];
 if($brand){
  $q=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('audio/wav','audio/x-wav') AND original_name LIKE 'Locución %' ORDER BY id DESC LIMIT 12");$q->execute([$tenant,$brand]);$localHistory=$q->fetchAll();
@@ -235,10 +236,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 <?php elseif($canManageCatalan && $section==='guided'):?><section class="panel" id="guided"><h2>Tu voz en catalán · grabación guiada</h2>
 <p class="voice-state"><strong>Preparación del corpus, no entrenamiento activo.</strong> Graba frases en catalán y revisa cada toma. Se guardarán junto a su transcripción. La clonación por referencia está disponible en el nuevo estudio cuando el servicio privado se haya desplegado; no equivale a entrenamiento de pesos.</p>
 <p><a href="catalan-voice.php?brand=<?=$brand?>">Obrir l’estudi d’enregistrament i clonació catalana →</a></p><p class="hint">Consejos: habitación silenciosa, el móvil o el micrófono a un palmo, ritmo natural. Puedes repetir cualquier frase.</p>
-<label class="check"><input type="checkbox" id="guided-consent"> Esta voz es mía o tengo autorización de la persona titular para grabarla y usarla.</label>
-<p><strong id="guided-progress"><?= count($guidedDone) ?> / <?= count(CATALAN_PROMPTS) ?></strong> frases grabadas</p>
-<p id="guided-status" role="status" aria-live="polite"></p><ol class="guided-list" data-done="<?= h(json_encode($guidedDone)) ?>"><?php foreach (CATALAN_PROMPTS as $i => $p): ?><li data-prompt="<?= $i ?>" class="<?= in_array($i, $guidedDone, true) ? 'done' : '' ?>"><span lang="ca"><?= h($p) ?></span> <button type="button" class="secondary" data-guided="<?= $i ?>">● Grabar</button></li><?php endforeach; ?></ol>
-<form method="post" action="voice-corpus.php"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="brand" value="<?= (int)$brand ?>"><label><input type="checkbox" name="consent" required> Autoritzo l’exportació privada del corpus per entrenar la meva veu.</label><button>Descarrega el corpus català (.tar)</button></form><input type="hidden" id="guided-csrf" value="<?= h($csrf) ?>">
+<p class="hint">La grabación, revisión y exportación del corpus se gestionan ahora en el estudio dedicado.</p>
 </section>
 <?php elseif($canManage && $section==='samples'):?><section class="panel"><h2>Muestras de voz</h2>
 <form method="post" enctype="multipart/form-data" class="voice-form"><?= $t() ?><input type="hidden" name="action" value="sample">

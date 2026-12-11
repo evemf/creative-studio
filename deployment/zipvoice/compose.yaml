@@ -7,6 +7,8 @@ services:
       HF_HOME: /tmp/hf
     volumes:
       - zipvoice-models:/models:ro
+      # Owner fine-tuned checkpoints (+ model.json, tokens.txt), read-only. Defaults to an empty dir.
+      - ${PERSONAL_MODELS_DIR:-./personal-empty}:/personal:ro
     networks:
       - eveliax-ai
     restart: unless-stopped

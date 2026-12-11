@@ -43,16 +43,13 @@ function auto_stock_select(PDO $db,array $cfg,int $tenant,int $brand,int $user,s
   $s->execute([$tenant,$brand]);$rows=$s->fetchAll();
   $rid=campaign_resource_match(['title'=>$query,'visuals'=>''],$rows);
   if($rid)foreach($rows as $r)if((int)$r['id']===$rid&&preg_match('/^[a-f0-9]{48}$/D',$r['filename'])&&is_file(asset_root().'/'.$r['filename'])&&auto_stock_usable(asset_root().'/'.$r['filename'],$kind))return ['resource'=>$rid,'source'=>'library','review_required'=>true];
-  $found=stock_search($db,$cfg,'commons',$kind,$query);
-  foreach(array_slice(auto_stock_rank($found['items'],$query,$w,$h),0,2) as $item){
-   try{
-    $rid=stock_import($db,$tenant,$brand,$user,$found['cache'],(string)$item['id']);
-    $q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$rid]);$file=$q->fetchColumn();
-    if(!is_string($file)||!preg_match('/^[a-f0-9]{48}$/D',$file)||!auto_stock_usable(asset_root().'/'.$file,$kind))continue;
-    $db->prepare("UPDATE brand_resources SET provenance=JSON_SET(COALESCE(provenance,JSON_OBJECT()),'$.origin','stock_auto','$.source_url',?,'$.license','CC0','$.rights_review_required',true) WHERE id=? AND tenant_id=? AND brand_id=?")->execute([$item['source'],$rid,$tenant,$brand]);
-    return ['resource'=>$rid,'source'=>'commons','license'=>'CC0','source_url'=>$item['source'],'review_required'=>true];
-   }catch(InvalidArgumentException|RuntimeException $e){error_log('Auto stock candidate refused: '.get_class($e));}
-  }
-  return null;
+  require_once __DIR__.'/StockSelection.php';
+  $picked=stock_auto_select($db,$cfg,$tenant,$brand,$user,$query,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720],7.0);
+  if(!$picked['resource']||!$picked['chosen'])return null;
+  $rid=(int)$picked['resource'];$item=$picked['chosen'];
+  $q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$rid]);$file=$q->fetchColumn();
+  if(!is_string($file)||!preg_match('/^[a-f0-9]{48}$/D',$file)||!auto_stock_usable(asset_root().'/'.$file,$kind))return null;
+  return ['resource'=>$rid,'source'=>$item['provider'],'license'=>$item['license']['label'],'source_url'=>$item['source'],'review_required'=>true,'visual_score'=>$item['score']??null];
+
  }finally{$db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);}
 }

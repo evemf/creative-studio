@@ -43,6 +43,18 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
             $used[$id]=true;$brief['photos'][]=$id;
         }
     }
+    // Still no photograph: a real, openly licensed one is preferred to generating (no quota, authentic).
+    // Isolated tests (image_engine_secrets) never reach external repositories.
+    if (!$brief['photos'] && $brief['image_mode'] === 'auto' && ($config['stock_auto'] ?? true) && empty($config['image_engine_secrets'])
+        && !in_array($brief['piece'], ['infographic', 'quote'], true)) {
+        try {
+            require_once __DIR__.'/StockSelection.php';
+            $need = trim(($brief['visual'] !== '' ? $brief['visual'] : $brief['headline'].'. '.$brief['body']));
+            $orientation = $brief['format'] === 'story' ? 'vertical' : ($brief['format'] === 'square' ? 'square' : 'vertical');
+            $pick = stock_auto_select($db, $config, $tenant, $brand, $user, $need, ['orientation' => $orientation, 'min_edge' => 1080], 7.5);
+            if ($pick['resource']) { $brief['photos'][] = (int)$pick['resource']; $brief['stock'] = ['resource' => (int)$pick['resource'], 'attribution' => stock_attribution($pick['chosen']), 'required' => (bool)$pick['chosen']['license']['obligations']]; }
+        } catch (Throwable $e) { error_log('stock auto-select: '.$e->getMessage()); }
+    }
     $kit = brand_kit($db, $tenant, $brand);
     $engine = design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
@@ -124,7 +136,8 @@ function design_proposal_row(PDO $db, int $tenant, int $id): array {
 
 /** Caption for the draft: headline, body and CTA in the client's words. */
 function design_caption(array $brief): string {
-    $parts = array_filter([$brief['headline'], $brief['body'], $brief['points'] ? '· '.implode("\n· ", $brief['points']) : '', $brief['cta']]);
+    $parts = array_filter([$brief['headline'], $brief['body'], $brief['points'] ? '· '.implode("\n· ", $brief['points']) : '', $brief['cta'],
+        !empty($brief['stock']['required']) ? 'Foto: '.$brief['stock']['attribution'] : '']); // licence obligation (CC BY)
     return mb_substr(implode("\n\n", $parts), 0, 2200);
 }
 

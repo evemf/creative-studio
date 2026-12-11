@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+// Money overview: operator sees ledger, grants, rates and next-job maxima; clients do not;
+// the pre-filled request only fills a form (no grant is created by viewing it).
+require __DIR__.'/lib.php';
+require_once TEST_ROOT.'/src/SpendGuard.php';
+$db = test_db_fresh();
+$A = test_tenant($db, 'Cliente A');
+$pwR = http_user($db, $A, 'root@example.test', 'owner', true);
+$pwO = http_user($db, $A, 'owner@example.test', 'owner');
+$env = new HttpEnv($db);
+$g = new SpendGuard($db);
+$g->setProfile('runpod', 'gpu:vid123', 'video', ['currency' => 'USD', 'unit' => 'second', 'micros_per_munit' => 209_000_000, 'startup_max_seconds' => 300, 'idle_seconds' => 5,
+    'overhead_micros_per_second' => 209, 'provider_retries' => 0, 'storage_micros_per_request' => 0, 'transfer_micros_per_request' => 0, 'tax_rate_bp' => 0, 'max_units' => 1200], 'https://www.runpod.io/pricing', gmdate('Y-m-d'), 1);
+$db->exec("INSERT INTO ai_models(provider,kind,capability,model,endpoint_ref,enabled,priority) VALUES('runpod','gpu','video','gpu:vid123','vid123',1,1)");
+$r = new HttpClient($env); $r->login('root@example.test', $pwR);
+$page = $r->get('spend.php');
+check($page['status'] === 200 && str_contains($page['body'], 'RunPod · dinero real'), 'operator sees the money overview');
+check(str_contains($page['body'], 'Siguientes generaciones pendientes') && str_contains($page['body'], 'Clip de vídeo Wan 2.2'), 'next job maximum listed');
+check(str_contains($page['body'], 'Ninguna autorización aprobada'), 'no grant means nothing billable');
+$pre = $r->get('spend.php?pre=video');
+check(str_contains($pre['body'], 'value="gpu:vid123"') && str_contains($pre['body'], 'Formulario preparado'), 'request form pre-filled for video');
+check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn() === 0, 'viewing the form creates no grant');
+$o = new HttpClient($env); $o->login('owner@example.test', $pwO);
+$c = $o->get('spend.php');
+check(!str_contains($c['body'], 'RunPod · dinero real'), 'clients do not see the platform account');
+echo 'HTTP spend overview OK ('.test_checks()." checks)\n";

@@ -21,7 +21,7 @@ function db_index_exists(PDO $db, string $table, string $index): bool {
 }
 
 function db_add_column(PDO $db, string $table, string $column, string $definition): void {
-    if (!preg_match('/^[a-z_]+$/D', $table) || !preg_match('/^[a-z_]+$/D', $column)) throw new InvalidArgumentException('Bad identifier');
+    if (!preg_match('/^[a-z_]+$/D', $table) || !preg_match('/^[a-z_][a-z0-9_]*$/D', $column)) throw new InvalidArgumentException('Bad identifier');
     if (!db_column_exists($db, $table, $column)) $db->exec("ALTER TABLE `$table` ADD COLUMN `$column` $definition");
 }
 
