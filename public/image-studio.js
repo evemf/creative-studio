@@ -37,7 +37,7 @@
   form.addEventListener('change', e => { if (e.target.name === 'operation') sync(); if (e.target === brand) filter(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const o = op(), fd = new FormData();
+    const o = op(), fd = new FormData(), selectedBrand=brand.value;
     fd.append('csrf', D.csrf); fd.append('brand', brand.value); fd.append('operation', o);
     fd.append('prompt', form.prompt.value); if(o==='generate')fd.append('brand_scene',form.brand_scene.value); fd.append('format', form.format.value); fd.append('scale', form.scale.value); fd.append('nonce', String(Date.now()));
     const ids = picked();
@@ -47,10 +47,10 @@
     try {
       const r = await fetch('image-job.php', { method: 'POST', body: fd, credentials: 'same-origin' }); const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      follow(d.job, ids[0]);
+      follow(d.job, ids[0],selectedBrand);
     } catch (err) { out.textContent = err.message; btn.disabled = false; }
   });
-  async function follow(job, source) {
+  async function follow(job, source,selectedBrand) {
     const btn = document.getElementById('lab-run');
     out.textContent = `${job.label} · ${job.engine} · ${{ queued: 'en cola', running: 'procesando', completed: 'lista', failed: 'error' }[job.status] || job.status}${job.error ? ' — ' + job.error : ''}`;
     if (job.status === 'completed') {
@@ -59,10 +59,10 @@
       if (source) pair.append(fig('resources.php?file=' + source, 'Original'));
       pair.append(fig('resources.php?file=' + job.resource, `Resultado · ${job.model} (guardado en la biblioteca)`));
       const dl = document.createElement('a'); dl.href = 'resources.php?download=1&file=' + job.resource; dl.className = 'gx-btn ghost'; dl.textContent = 'Descargar';
-      out.replaceChildren(pair, dl); btn.disabled = false; return;
+      const reelForm=document.createElement('form');reelForm.method='post';reelForm.action='reel.php';for(const [name,value] of Object.entries({csrf:D.csrf,brand:selectedBrand,resource:job.resource,title:'Escena IA #'+job.id,aspect:'9:16'})){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;reelForm.append(input);}const edit=document.createElement('button');edit.textContent='Abrir en vídeo y animar';reelForm.append(edit);out.replaceChildren(pair, dl,reelForm); btn.disabled = false; return;
     }
     if (job.status === 'failed') { btn.disabled = false; return; }
-    setTimeout(async () => { try { const r = await fetch(`image-job.php?id=${job.id}&advance=1`, { credentials: 'same-origin' }); const d = await r.json(); follow(d.job || job, source); } catch { follow(job, source); } }, 2000);
+    setTimeout(async () => { try { const r = await fetch(`image-job.php?id=${job.id}&advance=1`, { credentials: 'same-origin' }); const d = await r.json(); follow(d.job || job, source,selectedBrand); } catch { follow(job, source,selectedBrand); } }, 2000);
   }
   filter(); sync();
 })();
