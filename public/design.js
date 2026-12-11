@@ -468,12 +468,12 @@ async function upload(files) {
 let saveTimer = 0;
 function scheduleSave() { if (!D.editable) return; clearTimeout(saveTimer); saveTimer = setTimeout(save, 3000); }
 async function save() {
-  if (!D.editable || saving) return; clearTimeout(saveTimer); saving = true; $('save').disabled = true; status('Guardando…');
+  if (!D.editable || saving) return false; clearTimeout(saveTimer); saving = true; $('save').disabled = true; status('Guardando…');
   try {
-    const f = new FormData(); f.set('csrf', D.csrf); f.set('revision', rev); f.set('document', JSON.stringify(doc));
+    const f = new FormData(); f.set('csrf', D.csrf); f.set('revision', rev); const snapshot=JSON.stringify(doc); f.set('document', snapshot);
     const r = await fetch(location.pathname + '?id=' + D.id, { method: 'POST', body: f }); const j = await r.json();
-    if (!r.ok) throw new Error(j.error); rev = j.revision; dirty = false; status('Guardado ✓');
-  } catch (e) { status(e.message || 'No se pudo guardar'); } finally { saving = false; $('save').disabled = false; }
+    if (!r.ok) throw new Error(j.error); rev = j.revision; dirty = snapshot!==JSON.stringify(doc); status(dirty?'Cambios sin guardar':'Guardado ✓');if(dirty)scheduleSave();return !dirty;
+  } catch (e) { dirty=true;status(e.message || 'No se pudo guardar');return false; } finally { saving = false; $('save').disabled = false; }
 }
 async function whenImagesReady(pages) {
   await fontsReady;
@@ -489,16 +489,9 @@ async function exportPages(all, png) {
 }
 async function attach() {
   if (!D.editable) return;
-  if (doc.pages.length > 10) return status('Instagram admite hasta 10 imágenes por carrusel: reduce el número de páginas');
-  if (!confirm(`¿Añadir ${doc.pages.length} página(s) como imágenes JPG al borrador?`)) return;
-  const b = $('attach'); b.disabled = true;
-  try {
-    await save(); if (dirty || saving) throw new Error('Guarda el diseño correctamente antes de exportar'); await whenImagesReady(doc.pages);
-    const f = new FormData(); f.set('csrf', D.csrf); f.set('action', 'attach');
-    for (const [i, pg] of doc.pages.entries()) f.append('assets[]', await blobOf(pg, 'image/jpeg'), `pagina-${i + 1}.jpg`);
-    const r = await fetch(location.pathname + '?id=' + D.id, { method: 'POST', body: f }); const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'No se pudieron adjuntar'); D.assets = j.assets; renderMedia(); status('Páginas añadidas al borrador.'); location.href='journey.php?id='+D.id;
-  } catch (e) { status(/Límite/.test(e.message) ? 'El borrador ya tiene demasiados archivos (máximo 10)' : e.message); } finally { b.disabled = false; }
+  if (doc.pages.length > 10) return status('La publicación admite hasta 10 imágenes: reduce el número de páginas.');
+  if (!confirm('¿Preparar las '+doc.pages.length+' páginas para revisión? Se conservarán los originales. No se publicará nada.')) return;
+  return prepareDesign();
 }
 
 // ---------- phone frame & view toggles
@@ -554,20 +547,24 @@ function showQuality(q, extra = []) {
 }
 $('server-review').onclick = async () => { try { showQuality((await reviewCall('review')).quality); } catch (e) { status(e.message); } };
 $('server-autofix').onclick = async () => { if (!D.editable) return; try { const j = await reviewCall('autofix'); remember(); doc = normalize(j.document); page = Math.min(page, doc.pages.length - 1); sel = -1; refresh(); showQuality(j.quality, j.changes); } catch (e) { status(e.message); } };
-$('server-export').onclick = async () => {
-  if (!D.editable) return; await save(); const out = $('server-export-out');
-  out.textContent = 'Exportando en el servidor…';
-  const f = new FormData(); f.set('csrf', D.csrf); f.set('action', 'server_export'); f.set('document', '{}');
-  const send = async force => { if (force) f.set('force', '1'); const r = await fetch(location.pathname + '?id=' + D.id, { method: 'POST', body: f }); return [r, await r.json()]; };
-  try {
-    let [r, j] = await send(false);
-    if (r.status === 409) { showQuality(j.quality); if (!confirm('La revisión encontró problemas. ¿Exportar igualmente?')) { out.textContent = 'Exportación cancelada.'; return; } [r, j] = await send(true); }
-    if (!r.ok) throw new Error(j.error);
-    D.assets = j.assets; renderMedia();
-    out.replaceChildren(...j.ready.checks.map(c => { const p = document.createElement('p'); p.textContent = (c.ok ? '✓ ' : '✕ ') + c.label; return p; }));
-    const a = document.createElement('a'); a.href = 'journey.php?id=' + D.id; a.textContent = 'Revisar texto y programar →'; out.append(a);
-  } catch (e) { out.textContent = e.message; }
-};
+let preparingDesign=false;
+async function prepareDesign(){
+  if(!D.editable||preparingDesign)return;
+  preparingDesign=true;const b=$('attach'),other=$('server-export'),out=$('server-export-out');b.disabled=true;other.disabled=true;
+  const say=message=>{status(message);out.textContent=message;};
+  try{
+    if(!await save())throw Error('No se pudo guardar la última versión. Revisa el aviso de guardado y vuelve a intentarlo.');
+    say('Preparando las páginas…');
+    const data=new FormData();data.set('csrf',D.csrf);data.set('action','server_export');data.set('revision',String(rev));data.set('document','{}');
+    const send=async force=>{if(force)data.set('force','1');const r=await fetch(location.pathname+'?id='+D.id,{method:'POST',body:data});return [r,await r.json()];};
+    let [r,result]=await send(false);
+    if(r.status===409&&result.quality){showQuality(result.quality);if(!confirm('El diseño tiene avisos de calidad. ¿Preparar igualmente para revisar, sin publicar?')){say('Exportación cancelada. Corrige los avisos o prueba otra composición.');return;}[r,result]=await send(true);}
+    if(!r.ok)throw Error(result.error||'No se pudo preparar el diseño.');
+    if(dirty){say('Se preparó la versión guardada. Tienes cambios posteriores; guárdalos antes de continuar.');return;}
+    location.assign('publish-review.php?id='+D.id);
+  }catch(e){say(e.message||'No se pudo preparar el diseño.');}finally{preparingDesign=false;b.disabled=false;other.disabled=false;}
+}
+$('server-export').onclick=prepareDesign;
 document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => { document.querySelectorAll('.library .panel').forEach(p => p.hidden = p.id !== b.dataset.panel); document.querySelectorAll('[data-panel]').forEach(x => x.classList.toggle('active', x === b)); });
 for (const [id, kind] of [['add-text', 'headline'], ['add-subtitle', 'subtitle'], ['add-body', 'body'], ['add-label', 'label'], ['add-list', 'list']]) { on(id, () => add(textPreset(kind))); $(id).draggable = true; $(id).addEventListener('dragstart', e => e.dataTransfer.setData('application/x-studio', 'text:' + kind)); }
 on('add-rect', () => add(make('rect', { h: 300, color: C(1) })));

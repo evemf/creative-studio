@@ -22,4 +22,15 @@ $res=$c->post("journey.php?id=$pub");check($res['status']===302,'editor abre ví
 $doc=json_decode((string)$db->query("SELECT d.document FROM creative_projects d JOIN publication_video_projects p ON p.job_id=d.job_id WHERE p.publication_id=$pub")->fetchColumn(),true);
 check($doc['scenes'][0]['asset']===$resource&&$doc['scenes'][0]['clipVolume']==1&&$doc['scenes'][0]['duration']==3,'vídeo y audio originales en timeline');
 $foreign=new HttpClient($env);$foreign->login('other-recovery@test.invalid',$pwOther);check($foreign->get("quick.php?campaign=$job&piece=0")['status']===404,'aislamiento de campañas');
+// An existing image opens as editable artwork; repeated exports keep the source.
+$pic=bin2hex(random_bytes(24));$im=imagecreatetruecolor(400,500);imagefilledrectangle($im,0,0,399,499,0x775533);imagejpeg($im,$env->dir.'/assets/'.$pic,90);imagedestroy($im);
+$db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,status,format) VALUES(?,?,?,'instagram','draft','feed')")->execute([$t,$brand,'Diseño']);$photoPub=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,'image/jpeg',?,1)")->execute([$photoPub,$t,$pic,filesize($env->dir.'/assets/'.$pic)]);$photoAsset=(int)$db->lastInsertId();
+$html=$c->get("design.php?id=$photoPub")['body'];preg_match('~<script type="application/json" id="design-data">(.*?)</script>~s',$html,$m);$data=json_decode($m[1]??'',true);check(($data['document']['pages'][0]['layers'][0]['asset']??0)===$photoAsset,'original en el diseño');
+$save=$c->post("design.php?id=$photoPub",['action'=>'save','revision'=>0,'document'=>json_encode($data['document'])]);check($save['status']===200,'guardar diseño: '.$save['body']);
+$export=$c->post("design.php?id=$photoPub",['action'=>'server_export','force'=>1]);check($export['status']===200,'exportación de diseño: '.$export['body']);
+$export=$c->post("design.php?id=$photoPub",['action'=>'server_export','force'=>1]);check($export['status']===200,'reexportación de diseño: '.$export['body']);
+check(is_file($env->dir.'/assets/'.$pic),'archivo original conservado');
+check((int)$db->query("SELECT COUNT(*) FROM publication_assets WHERE publication_id=$photoPub")->fetchColumn()===1,'reexportar no duplica adjuntos');
+$d=json_decode((string)$db->query("SELECT document FROM studio_documents WHERE publication_id=$photoPub")->fetchColumn(),true);check(!empty($d['pages'][0]['layers'][0]['resource'])&&empty($d['pages'][0]['layers'][0]['asset']),'diseño conserva referencia a original');
 echo "HTTP proposal recovery OK (".test_checks()." checks)\n";
