@@ -24,6 +24,9 @@ foreach(creative_pack_examples() as $style=>$example){
   $assert($quality['errors']===0,'Graphic review: '.$style.'/'.$network.' '.json_encode($quality['issues']));
  }
 }
+$autoInput=creative_pack_examples()['airport_board'];$autoInput['format']='story';$autoInput['visual']='airport_board · terminal de aeropuerto';$autoInput['image_mode']='none';
+$autoBrief=cd_brief($autoInput);$chosen=cd_choose($autoBrief,$kit,'Servicios profesionales',false);
+$assert($chosen['choices'][0]['concept']==='airport_board','Automatic art direction selects terminal when explicitly relevant');
 $shortInput=creative_pack_examples()['airport_board'];$shortInput['points']=['Primera pantalla','Segunda pantalla'];
 $short=creative_pack_reel(creative_pack_brief($shortInput,'airport_board','instagram','story'),$kit,10);
 $assert(array_column($short['scenes'],'duration')===[5,5]&&array_column($short['scenes'],'text')===$shortInput['points'],'Two exact five-second scenes');
