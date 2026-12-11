@@ -52,3 +52,20 @@ function campaign_resource_match(array $piece,array $resources,array $used=[]): 
  }
  return $best;
 }
+
+/** Verify the exact campaign piece and brand; never trust a form's origin fields. */
+function campaign_origin(PDO $db,int $tenant,int $brand,int $job,int $piece):array {
+ $q=$db->prepare("SELECT results FROM jobs WHERE id=? AND tenant_id=? AND brand_id=? AND status<>'cancelled'");$q->execute([$job,$tenant,$brand]);$raw=$q->fetchColumn();
+ if($raw===false||$piece<0)throw new InvalidArgumentException('Campaña no disponible para esta marca');
+ $p=campaign_edit_items($db,$tenant,$job,json_decode((string)$raw,true)?:[])[$piece]??null;
+ if(!$p)throw new InvalidArgumentException('Pieza de campaña no disponible');
+ return $p;
+}
+function campaign_bind_publication(PDO $db,int $tenant,int $brand,int $job,int $piece,int $pub):void {
+ campaign_origin($db,$tenant,$brand,$job,$piece);
+ $q=$db->prepare("SELECT m.publication_id,p.status FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND m.piece=? FOR UPDATE");$q->execute([$tenant,$job,$piece]);$old=$q->fetch();
+ if($old&&(int)$old['publication_id']===$pub)return;
+ if($old&&!in_array($old['status'],['purged','cancelled'],true))throw new InvalidArgumentException('Esta pieza ya tiene una publicación. Revísala o recupera el borrador desde la campaña.');
+ if($old)$db->prepare('DELETE FROM campaign_piece_publications WHERE tenant_id=? AND job_id=? AND piece=?')->execute([$tenant,$job,$piece]);
+ $db->prepare('INSERT INTO campaign_piece_publications(job_id,piece,tenant_id,publication_id) VALUES(?,?,?,?)')->execute([$job,$piece,$tenant,$pub]);
+}
