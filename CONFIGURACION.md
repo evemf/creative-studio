@@ -412,3 +412,31 @@ Pizarras: abre teaching.php, elige formato, estilo y pasos. Ajusta duración y z
 
 ### Audio de pizarras
 Importa una locución o graba con el micrófono (HTTPS o localhost), añade música y ajusta volúmenes. La exportación mezcla pistas mediante Web Audio API y MediaRecorder. La clonación vocal sigue dependiendo del motor configurado en Voz; descarga su resultado e impórtalo. La duración se puede ajustar al audio completo, no a cada frase. Exportación en primer plano; MP4 o WebM según navegador.
+
+
+## Redes sociales independientes (Instagram Login, Facebook Login, TikTok y LinkedIn)
+
+Cada conexión se guarda cifrada por cliente, marca y red. No es obligatorio vincular todas las redes. Las aplicaciones OAuth pertenecen al operador de Studio; el cliente solo concede acceso a su cuenta en el proveedor. En Conexiones se confirma la identidad, se reconecta o se desconecta cada red. La desconexión local bloquea los envíos programados de esa red; no revoca los permisos en el proveedor. Las cuentas antiguas definidas en config.php deben retirarse allí antes de desconectarlas.
+
+### Instagram sin Facebook
+
+En https://developers.facebook.com/apps/ configura el producto Instagram con Instagram Business Login. Usa el ID y secreto específicos de Instagram, no los de Facebook Login. Registra como callback exacto:
+`https://studio.eveliax.com/instagram-connect.php`
+
+Solicita `instagram_business_basic` y `instagram_business_content_publish`. Para cuentas de clientes externos al equipo de la app necesitas los accesos avanzados y revisiones que exija Meta. El cliente debe usar una cuenta profesional; la publicación de stories requiere tipo empresa confirmado. El inicio de sesión independiente no solicita permisos de anuncios, mensajes ni insights.
+
+En local, configura `instagram_app_id`, `instagram_app_secret` e `instagram_graph_version` en config.php, sin incorporarlos a Git. El OAuth real necesita el dominio HTTPS autorizado. Una cuenta conectada no implica permisos de publicación verificados. Los medios se entregan mediante URLs firmadas accesibles públicamente por Meta.
+
+### Coolify (web y worker)
+
+Variables opcionales, vacías por defecto:
+- STUDIO_INSTAGRAM_APP_ID, STUDIO_INSTAGRAM_APP_SECRET, STUDIO_INSTAGRAM_GRAPH_VERSION
+- STUDIO_META_APP_ID, STUDIO_META_APP_SECRET, STUDIO_META_GRAPH_VERSION (Facebook o Meta conjunto)
+- STUDIO_TIKTOK_CLIENT_KEY, STUDIO_TIKTOK_CLIENT_SECRET
+- STUDIO_LINKEDIN_CLIENT_ID, STUDIO_LINKEDIN_CLIENT_SECRET, STUDIO_LINKEDIN_API_VERSION
+
+Callbacks exactos para el dominio de cada entorno: /instagram-connect.php, /meta-connect.php, /connections.php (TikTok) y /linkedin-connect.php. Configura únicamente los proveedores que uses. No copies secretos en documentación ni commits.
+
+STUDIO_ALLOW_PUBLISH=0 por defecto: permite preparar borradores y conectar cuentas, sin enviar contenido. Activa STUDIO_ALLOW_PUBLISH=1 y STUDIO_WORKER_ENABLED=1 solo tras revisar permisos, URL pública, cola de publicaciones, worker y destinatarios. El worker procesa cada publicación por su marca y plataforma; conectar Instagram no crea una conexión Facebook. Los tokens directos de Instagram se intentan renovar durante los ciclos del publicador antes de su caducidad; los revocados o caducados necesitan reconexión. Verifica una publicación autorizada en una cuenta de prueba antes del uso comercial.
+
+TikTok conserva el flujo de consentimiento del creador y privacidad exigido por su API; LinkedIn actualmente conecta perfiles personales. No se afirma que todas las funciones nativas estén disponibles por API.
