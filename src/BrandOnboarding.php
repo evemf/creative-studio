@@ -71,3 +71,24 @@ function brand_save_visual(PDO $db,int $tenant,int $brand,array $input,array $fi
   audit($db,$actor,$tenant,'brand.logo_uploaded','brand:'.$brand,['resource'=>$input['logo'],'rights_confirmed'=>true]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($written)@unlink($path);throw $e;}
 }
+
+/** Add a logo variant directly without replacing the primary logo or other profile fields. */
+function brand_add_logo_variant(PDO $db,int $tenant,int $brand,array $file,string $usage,int $actor):void {
+ require_once __DIR__.'/Assets.php';
+ $usage=trim($usage);if($usage===''||mb_strlen($usage)>100)throw new InvalidArgumentException('Indica el uso de esta variante (máx. 100 caracteres).');
+ if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']??''))throw new InvalidArgumentException('Selecciona el archivo del logotipo.');
+ $tmp=$file['tmp_name'];$size=filesize($tmp);if(!$size||$size>10*1024*1024)throw new InvalidArgumentException('Máximo 10 MB por logotipo.');
+ $mime=asset_type($tmp);if(!in_array($mime,['image/png','image/jpeg'],true))throw new InvalidArgumentException('Utiliza PNG o JPEG.');
+ asset_require_space($size);$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true)&&!is_dir($root))throw new RuntimeException('Almacenamiento no disponible.');
+ $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$written=false;$db->beginTransaction();
+ try{
+  $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+  $profile=brand_profile($db,$tenant,$brand);if(count($profile['logos']??[])>=100)throw new InvalidArgumentException('Máximo 100 variantes.');
+  if(!move_uploaded_file($tmp,$path))throw new RuntimeException('No se pudo guardar');$written=true;if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el archivo.');
+  $original=mb_substr(basename((string)($file['name']??'logo')),0,240);if(!preg_match('//u',$original))$original='logo';
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,$original,$mime,$size,json_encode(['origin'=>'brand_logo_upload','rights_confirmed'=>true],JSON_THROW_ON_ERROR)]);
+  $id=(int)$db->lastInsertId();$profile['logos'][]=['id'=>$id,'usage'=>$usage];
+  $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($profile,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+  audit($db,$actor,$tenant,'brand.logo_variant_uploaded','brand:'.$brand,['resource'=>$id]);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($written)@unlink($path);throw $e;}
+}
