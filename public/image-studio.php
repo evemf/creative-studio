@@ -17,7 +17,7 @@ foreach (IMAGE_OPERATIONS as $op => $label) { try { $r = image_engine_route($db,
 $payload = ['csrf' => $csrf, 'routes' => $routes, 'ops' => IMAGE_OPERATIONS];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Laboratorio de imagen</title>
 <link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css?v=2"><link rel="stylesheet" href="image-studio.css?v=1">
-<script src="studio.js?v=24" defer></script><script src="image-studio.js?v=25" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
+<script src="studio.js?v=24" defer></script><script src="image-studio.js?v=26" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
 <body><main class="gx">
 <script type="application/json" id="lab-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
 <?= auth_banner($db) ?>
