@@ -37,7 +37,7 @@ function campaign_edit_items(PDO $db,int $tenant,int $job,array $results,bool $s
  return $items;
 }
 function campaign_edit_validate(array $p):array {
- $d=[];foreach(['title'=>240,'caption'=>4000,'visuals'=>1000,'script'=>10000] as $k=>$max){$v=$p[$k]??'';if(!is_string($v)||strlen($v)>$max||!preg_match('//u',$v))throw new InvalidArgumentException('Campo inválido: '.$k);$d[$k]=trim($v);}if($d['title']==='')throw new InvalidArgumentException('Introduce un titular');$d['art_style']=in_array($p['art_style']??'', ['editorial','collage','minimal','poster'],true)?$p['art_style']:'editorial';$d['image_id']=max(0,(int)($p['image_id']??0));return $d;
+ $d=[];foreach(['title'=>240,'caption'=>4000,'visuals'=>1000,'script'=>10000] as $k=>$max){$v=$p[$k]??'';if(!is_string($v)||!preg_match('//u',$v)||mb_strlen($v)>$max)throw new InvalidArgumentException('Campo inválido: '.$k);$d[$k]=trim($v);}if($d['title']==='')throw new InvalidArgumentException('Introduce un titular');$d['art_style']=in_array($p['art_style']??'', ['editorial','collage','minimal','poster'],true)?$p['art_style']:'editorial';$d['image_id']=max(0,(int)($p['image_id']??0));return $d;
 }
 
 /** Conservative local matching: no network, inference, or cross-brand reuse. */

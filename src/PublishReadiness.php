@@ -5,6 +5,7 @@ require_once __DIR__.'/LicenseRegistry.php';
 /** Local preflight only; never posts or calls external providers. */
 function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  $r=[];if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
+ if(!$assets&&(in_array($p['platform'],['instagram','tiktok'],true)||$p['format']==='story'))$r[]='Falta exportar o adjuntar el archivo final.';
  if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
  try{foreach($assets as $a){if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename']??'')||!is_file(asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo adjunto.');}studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id']));social_assert_auto($p);
   if($p['platform']==='tiktok'){
@@ -21,4 +22,14 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
   }else throw new InvalidArgumentException('Red no compatible.');
  }catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}
  return $r;
+}
+
+function review_blocker_help(string $reason,int $id,int $brand):array {
+ $s=mb_strtolower($reason);
+ if(str_contains($s,'licencia')||str_contains($s,'derechos'))return ['label'=>'Revisar derechos','url'=>'licenses.php?brand='.$brand];
+ if(str_contains($s,'desactivada por administración')||str_contains($s,'curl'))return ['label'=>'Ver configuración','url'=>'account.php#setup'];
+ if(str_contains($s,'asistida'))return ['label'=>'Preparar publicación manual','url'=>'social-assist.php?id='.$id];
+ if(preg_match('/conecta|reconecta|token|cuenta|permis|configura tiktok/u',$s))return ['label'=>'Revisar conexión','url'=>'connections.php?brand='.$brand];
+ if(str_contains($s,'https')||str_contains($s,'url'))return ['label'=>'Comprobar acceso HTTPS','url'=>'account.php#setup'];
+ return ['label'=>'Editar contenido y archivos','url'=>'journey.php?id='.$id];
 }

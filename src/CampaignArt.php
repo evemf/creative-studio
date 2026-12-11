@@ -26,6 +26,12 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
+        // Text edits do not change the production graph or cancel pending assets.
+        if($action==='save'&&(!array_key_exists('image_id',$input)||$selection===-1)){
+            $doc=array_replace($old,array_intersect_key($doc,array_flip(['title','caption','visuals','script','art_style'])));
+            $db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$job,$piece,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+            $db->commit();return;
+        }
         if(!empty($old['reel_scenes'])){
             // Editorial edits preserve the actual production graph.
             if($action==='save'){$doc=array_replace($old,array_intersect_key($doc,array_flip(['title','caption','visuals','script','art_style'])));}

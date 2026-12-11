@@ -142,7 +142,7 @@ $payload = ['id' => $id, 'brand' => $brand, 'csrf' => $csrf, 'revision' => (int)
 <button id="save">Guardar</button><button id="attach" class="primary" title="Añade todas las páginas como imágenes al borrador">Enviar al borrador</button>
 <div class="menu"><button id="export-menu" aria-haspopup="true" class="primary">Descargar ↓</button><div class="menu-list" hidden><button id="export">Esta página · JPG</button><button id="export-png">Esta página · PNG</button><button id="export-all">Todas las páginas · JPG</button></div></div>
 <a href="journey.php?id=<?= $id ?>">Volver a mi publicación</a></header>
-<?= auth_banner($db) ?><main class="workspace">
+<?= auth_banner($db) ?><main class="workspace"><?php if(isset($_SESSION['proposal_editor_notice'])):?><p role="alert" class="notice"><?=h($_SESSION['proposal_editor_notice'])?></p><?php unset($_SESSION['proposal_editor_notice']);endif;?>
 <nav class="rail" aria-label="Herramientas">
  <button data-panel="templates" class="active">▦<span>Plantillas</span></button><button data-panel="typography">T<span>Texto</span></button>
  <button data-panel="elements">◇<span>Elementos</span></button><button data-panel="stickers">☺<span>Stickers</span></button>

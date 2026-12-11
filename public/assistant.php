@@ -24,7 +24,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     require_once __DIR__.'/../src/DesignProposals.php';
     $row=design_proposal_row($db,$tenant,$id);$brief=json_decode($row['brief'],true,512,JSON_THROW_ON_ERROR);$document=json_decode($row['document'],true,512,JSON_THROW_ON_ERROR);$origin=(string)($brief['platform']??'instagram');$kind=count($document['pages']??[])>1?'carousel':(($brief['format']??'')==='story'?'story':'post');$kind=studio_proposal_kind($kind,$origin);$network??=$origin;studio_proposal_target($kind,$network);$format=studio_proposal_format($kind,$network,(string)($brief['format']??'portrait'));$pub=$network===$origin?design_proposal_choose($db,studio_config(),$tenant,$uid,$id):design_proposal_choose($db,studio_config(),$tenant,$uid,$id,$format,$network);
     if($op==='edit'){header('Location: design.php?id='.$pub);exit;}
-    design_publication_export($db,$tenant,$uid,$pub);
+    try{design_publication_export($db,$tenant,$uid,$pub);}catch(InvalidArgumentException|DomainException $e){$_SESSION['proposal_editor_notice']='El borrador está guardado. Completa las imágenes y corrige los avisos de calidad antes de exportar y publicar.';header('Location: design.php?id='.$pub);exit;}
    }elseif($source==='item'){
     $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','image/png','video/mp4')");
     $s->execute([$id,$tenant]);$it=$s->fetch();if(!$it)throw new InvalidArgumentException('Contenido no disponible');
@@ -35,8 +35,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
   }catch(DomainException $e){$error='El diseño necesita revisión antes de publicar. Ábrelo en el editor para corregirlo.';}
-  catch(InvalidArgumentException|RuntimeException $e){$error=$e->getMessage();}
-  catch(Throwable $e){error_log('Assistant gallery action failed: '.$e->getMessage());$error='No se pudo preparar la publicación.';}
+  catch(InvalidArgumentException|RuntimeException $e){$_SESSION['proposal_gallery_notice']=$e instanceof PDOException?'No se pudo preparar la propuesta. Revisa los recursos y vuelve a intentarlo.':$e->getMessage();header('Location: proposals.php#gallery-title');exit;}
+  catch(Throwable $e){error_log('Assistant gallery action failed: '.get_class($e));$_SESSION['proposal_gallery_notice']='No se pudo preparar la publicación. No se ha enviado nada.';header('Location: proposals.php#gallery-title');exit;}
  }
  // Direct production: confirm a shown plan, or act on a deliverable. Plans are never trusted from the form.
  if(in_array($_POST['action']??'',['produce','item'],true)){
