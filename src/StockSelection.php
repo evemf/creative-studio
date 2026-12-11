@@ -170,7 +170,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
         if ($c['provider'] === 'openverse') { $bytes = vision_thumb_bytes($bytes, 480); }
         $thumbs[] = $bytes; $ok[] = $c;
     }
-    $rank = $thumbs ? vision_rank($db, $config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : [];
+    $rank = $thumbs ? vision_rank($db, ['_public_visual_review'=>true]+$config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : [];
     $units = 0;
     foreach ($ok as $i => &$c) {
         $c['visual'] = $rank[$i]['score'] ?? null; $c['reason'] = $rank[$i]['reason'] ?? ''; $units = max($units, (int)($rank[$i]['units'] ?? 0));
