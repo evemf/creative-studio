@@ -174,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (strlen((string)($_POST['document'] ?? '')) > 400000) throw new InvalidArgumentException('Proyecto demasiado grande');
         $doc = creative_project(json_decode((string)$_POST['document'], true, 512, JSON_THROW_ON_ERROR), $allowed, $voiceIds, $audioIds);
         foreach($doc['scenes'] as $scene)if(!empty($scene['logoResource'])&&!in_array((int)$scene['logoResource'],$imageIds,true))throw new InvalidArgumentException('El logotipo de escena debe ser una imagen de la marca');
+        foreach($doc['scenes'] as $scene)foreach($scene['overlays'] as $layer)if(!in_array((int)$layer['asset'],$imageIds,true))throw new InvalidArgumentException('Las capas deben ser imágenes JPG o PNG de esta marca');
         $db->beginTransaction();
         $db->prepare('SELECT id FROM jobs WHERE id=? AND tenant_id=? FOR UPDATE')->execute([$id, $tenant]);
         $q = $db->prepare('SELECT revision FROM creative_projects WHERE job_id=? AND tenant_id=? FOR UPDATE');
@@ -230,8 +231,8 @@ $payload = ['logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' 
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=9"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=25" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=10"><link rel="stylesheet" href="identity.css?v=10">
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=26" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
