@@ -38,6 +38,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
         if ($asset && !in_array($asset, $allowed, true)) throw new InvalidArgumentException('Recurso no disponible');
         $text = (string)($s['text'] ?? ''); $visual = (string)($s['visual'] ?? '');
         if (studio_text_length($text) > 2000 || studio_text_length($visual) > 2000) throw new InvalidArgumentException('Texto demasiado largo');
+        $logoResource=(int)($s['logoResource']??0);if($logoResource<0||($logoResource&&!in_array($logoResource,$allowed,true)))throw new InvalidArgumentException('Logotipo de escena no disponible');
         $size = (int)($s['textSize'] ?? 0);
         $out[] = [
             'speed' => max(0.25,min(4.0,is_numeric($s['speed'] ?? null)?(float)$s['speed']:1.0)),
@@ -45,6 +46,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
             'brightness' => max(50,min(150,(int)($s['brightness']??100))),
             'contrast' => max(50,min(150,(int)($s['contrast']??100))),
             'saturation' => max(0,min(200,(int)($s['saturation']??100))),
+            'logoResource' => $logoResource,
             'logoPlacement' => $pick($s['logoPlacement']??null,['default','hidden','custom'],'default'),
             'logoX' => max(0,min(100,(float)($s['logoX']??50))),
             'logoY' => max(0,min(100,(float)($s['logoY']??50))),
