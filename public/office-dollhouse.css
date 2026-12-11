@@ -1,0 +1,44 @@
+
+/* Architectural dollhouse view: real cast artwork on a continuous furnished floor.
+   The room geometry is separate from sprites and never changes their proportions. */
+.office .office-workspace,.office .office-workspace:has(.office-feed details:not([open])){grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+.office .team-board{padding:10px;min-width:0}.office .team-board>header{gap:7px}.office .office-tools{gap:5px}
+.office .office-viewport{container-type:inline-size;overflow:auto;max-height:none;min-width:0;background:#d7e0d7;border:1px solid #c5cec2;border-radius:10px;padding:12px;box-sizing:border-box}
+.office #team-floor:not(.arranging){position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch;gap:12px;padding:12px 12px 17px;min-width:0;width:100%;box-sizing:border-box;background:repeating-linear-gradient(90deg,#c1b19b 0 34px,#b6a48c 35px 36px);border:0;border-bottom:7px solid #95816c;border-right:6px solid #aa947c;border-radius:2px;box-shadow:4px 7px 0 #46513b30}
+.office #team-floor:not(.arranging) .office-room{position:relative;grid-column:span 2;display:flex;flex-direction:column;min-width:0;min-height:0;gap:0;overflow:visible;padding:0 6px 7px;border:0;border-left:5px solid #b1aa9c;border-bottom:5px solid #aa957b;border-radius:1px;box-shadow:3px 4px 0 #64503a35,inset 1px 0 #fff8;background:repeating-linear-gradient(90deg,#eee2cf 0 35px,#e0d0b6 36px 37px)}
+.office #team-floor:not(.arranging) .room-strategy{grid-column:span 4}
+.office #team-floor:not(.arranging) .room-creative{grid-column:span 2;background:repeating-linear-gradient(90deg,#e5ddd3 0 35px,#d8cbbd 36px 37px)}
+.office #team-floor:not(.arranging) .room-media{background:repeating-linear-gradient(90deg,#deded8 0 35px,#cfcec4 36px 37px)}
+.office #team-floor:not(.arranging) .room-quality{background:repeating-linear-gradient(90deg,#e7e5d5 0 35px,#d7d4be 36px 37px)}
+.office #team-floor:not(.arranging) .room-social{background:repeating-linear-gradient(90deg,#e0e6df 0 35px,#d0d9ce 36px 37px)}
+.office #team-floor:not(.arranging) .room-other{grid-column:1/-1}
+.office #team-floor:not(.arranging) .office-room h3{margin:0 -6px;padding:5px 8px;position:relative;z-index:3;min-height:0;line-height:1.3;font-size:11px;letter-spacing:0;font-weight:650;color:#3b4038;background:#f8f6ec;border:0;border-bottom:1px solid #d5c9b8;text-align:left;overflow-wrap:anywhere}
+.office #team-floor:not(.arranging) .office-wall{position:relative;display:flex;align-items:center;justify-content:space-around;gap:7px;height:44px;min-height:44px;margin:0 -6px 2px;padding:4px 12px;background:linear-gradient(180deg,#f7f5eb 0 7%,#dfdfd3 8% 84%,#a7a79a 85% 91%,#c7b9a2 92%);border:0;box-shadow:0 3px 0 #8e80602a;box-sizing:border-box}
+.office #team-floor:not(.arranging) .office-wall i{position:relative;display:block;width:28%;height:28px;max-width:95px;border:3px solid #f4f3e8;border-bottom-color:#b3b0a1;border-radius:0;background:linear-gradient(135deg,#89b7b9 0 40%,#cde3da 41% 47%,#a8c9c4 48% 100%);box-shadow:0 2px 0 #8b8e80,inset 1px 1px #749a9b;box-sizing:border-box}
+.office #team-floor:not(.arranging) .office-wall i:after{content:"";position:absolute;inset:0 auto 0 50%;width:2px;background:#e8e8d9}
+.office #team-floor:not(.arranging) .office-wall i:nth-child(2){width:21%;max-width:70px;background:linear-gradient(150deg,#c4d2bf 0 32%,#728b73 33% 55%,#a79572 56% 68%,#dcd0b8 69%);border-color:#9c8060;box-shadow:0 2px 0 #7f705e}
+.office #team-floor:not(.arranging) .room-plant{position:absolute;z-index:2;right:4px;top:43px;width:18px;height:27px;background:linear-gradient(90deg,#7d9a64,#3f654a 60%,#77965c);clip-path:polygon(15% 50%,0 10%,35% 20%,50% 0,65% 20%,100% 10%,85% 50%,75% 100%,25% 100%);pointer-events:none}
+.office #team-floor:not(.arranging) .room-cabinet{position:absolute;z-index:1;left:8px;top:50px;width:30px;height:18px;background:repeating-linear-gradient(0deg,#ad8a63 0 5px,#725b45 6px 7px);border-top:5px solid #d0af81;box-shadow:2px 3px 0 #6c513848;pointer-events:none}
+.office #team-floor:not(.arranging) .room-seats{position:relative;z-index:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;align-content:start;flex:1;gap:4px;padding:5px 0 1px;min-width:0}
+.office #team-floor:not(.arranging) .room-strategy .room-seats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.office #team-floor:not(.arranging) .room-other .room-seats{grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
+.office #team-floor:not(.arranging) .room-seats[data-seats="1"]{grid-template-columns:minmax(0,1fr)}
+.office #team-floor:not(.arranging) .team-desk.occupied{position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;min-height:0;min-width:0;width:100%;padding:2px!important;gap:1px;background:transparent;border:1px solid transparent;border-radius:5px;box-shadow:none;white-space:normal}
+.office #team-floor:not(.arranging) .team-desk.occupied:hover,.office #team-floor:not(.arranging) .team-desk.occupied:focus-visible{background:#ffffff55;border-color:#967950;box-shadow:0 0 0 2px #c5a46f66}
+.office #team-floor:not(.arranging) .team-desk.working{background:#e2f0d95c}
+.office #team-floor:not(.arranging) .cast-station{width:100%;height:auto;max-width:155px;aspect-ratio:1.2;min-height:0;overflow:visible;margin:0 auto 1px}
+.office #team-floor:not(.arranging) .cast-station .station-person{inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(2px 3px 1px #5a483324)}
+.office #team-floor:not(.arranging) .team-desk strong{font-size:12px;line-height:1.25;color:#2d2b24;padding:1px 5px;background:#fff9;border-radius:3px;margin:0;max-width:100%;overflow-wrap:anywhere}
+.office #team-floor:not(.arranging) .team-desk>span:not(.cast-desk-legs){font-size:10px;line-height:1.25;padding:0 2px;color:#49473b;background:transparent;overflow-wrap:anywhere}
+.office #team-floor:not(.arranging) .team-desk small{font-size:10px;line-height:1.25;color:#465c43;padding:1px 3px;white-space:normal}
+.office #team-floor:not(.arranging) .office-hub,.office #team-floor:not(.arranging) .office-lounge{grid-column:span 3;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px;background:repeating-linear-gradient(90deg,#e6d9c4 0 35px,#d9c8ac 36px 37px);border:0;border-left:5px solid #b1aa9c;border-bottom:5px solid #aa957b;border-radius:1px;box-shadow:3px 4px 0 #64503a35;font-size:11px}
+.office #team-floor:not(.arranging) .office-hub .handoff-list{flex-basis:100%;max-height:100px;overflow:auto;font-size:10px}.office #team-floor:not(.arranging) .office-hub .handoff-list p{margin:0}
+.office #team-floor:not(.arranging) .office-lounge strong{flex:1;min-width:65px;font-size:11px}
+.office #team-floor:not(.arranging) .office-lounge .office-pool{width:75px;height:38px;transform:skewY(-7deg);box-shadow:3px 5px 0 #594333}
+.office #team-floor:not(.arranging) .office-sofa{position:relative;flex:0 0 65px;height:35px;border:4px solid #6b796e;border-top:11px solid #53675c;border-radius:6px;background:linear-gradient(90deg,#a5b2a1 0 48%,#899b89 49% 51%,#a5b2a1 52%);box-shadow:2px 4px 0 #6b70574a}
+.office #team-floor:not(.arranging) .office-bookshelf{margin-left:0;width:48px;height:30px;flex:none}
+.office .office-feed{max-height:none;padding:10px 12px}.office .office-feed details>summary{cursor:pointer;font-weight:650}.office .office-feed #office-activity{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.office #team-floor:not(.arranging)[data-zoom='113'],.office #team-floor:not(.arranging)[data-zoom='125'],.office #team-floor:not(.arranging)[data-zoom='138'],.office #team-floor:not(.arranging)[data-zoom='150']{min-width:0}
+@container(max-width:700px){.office #team-floor:not(.arranging){grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:8px}.office #team-floor:not(.arranging) .room-strategy{grid-column:1/-1}.office #team-floor:not(.arranging) .office-hub,.office #team-floor:not(.arranging) .office-lounge{grid-column:span 2}}
+@container(max-width:420px){.office #team-floor:not(.arranging){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.office #team-floor:not(.arranging) .office-room,.office #team-floor:not(.arranging) .office-hub,.office #team-floor:not(.arranging) .office-lounge{grid-column:1/-1}.office #team-floor:not(.arranging) .room-strategy .room-seats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.office .office-viewport{padding:6px}.office .team-board{padding:6px}}
