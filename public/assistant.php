@@ -18,14 +18,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if(($_POST['action']??'')==='gallery'){
   try{
    $id=(int)($_POST['id']??0);$op=(string)($_POST['op']??'');$source=(string)($_POST['source']??'');$uid=(int)$ctx['user']['id'];
-   if(!in_array($op,['schedule','edit'],true))throw new InvalidArgumentException('Acción no válida');
+   if(!in_array($op,['schedule','edit','publish'],true))throw new InvalidArgumentException('Acción no válida');
    if($source==='design'){
     require_once __DIR__.'/../src/DesignProposals.php';
     $pub=design_proposal_choose($db,studio_config(),$tenant,$uid,$id);
     if($op==='edit'){header('Location: design.php?id='.$pub);exit;}
     design_publication_export($db,$tenant,$uid,$pub);
    }elseif($source==='item'){
-    $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','video/mp4')");
+    $s=$db->prepare("SELECT i.*,r.mime FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? AND i.status IN ('review','approved') AND r.mime IN ('image/jpeg','image/png','video/mp4')");
     $s->execute([$id,$tenant]);$it=$s->fetch();if(!$it)throw new InvalidArgumentException('Contenido no disponible');
     $spec=json_decode($it['spec'],true)?:[];$caption=trim((string)($spec['subject']??$spec['title']??''));
     if($caption==='')$caption=''; // The calendar asks for the final copy before scheduling.
@@ -33,7 +33,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $pub=production_publication_draft($db,$tenant,$id,mb_substr($caption!==''?$caption:'Contenido para revisar',0,2200));
     if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
    }else throw new InvalidArgumentException('Origen no válido');
-   header('Location: calendar.php?publication='.$pub.'#prepare-publication');exit;
+   header('Location: publish-review.php?id='.$pub.($op==='schedule'?'#schedule':''));exit;
   }catch(DomainException $e){$error='El diseño necesita revisión antes de publicar. Ábrelo en el editor para corregirlo.';}
   catch(InvalidArgumentException|RuntimeException $e){$error=$e->getMessage();}
   catch(Throwable $e){error_log('Assistant gallery action failed: '.$e->getMessage());$error='No se pudo preparar la publicación.';}
