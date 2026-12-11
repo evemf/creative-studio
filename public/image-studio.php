@@ -17,7 +17,7 @@ foreach (IMAGE_OPERATIONS as $op => $label) { try { $r = image_engine_route($db,
 $payload = ['csrf' => $csrf, 'routes' => $routes, 'ops' => IMAGE_OPERATIONS];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Laboratorio de imagen</title>
 <link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css?v=2"><link rel="stylesheet" href="image-studio.css?v=1">
-<script src="studio.js?v=24" defer></script><script src="image-studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
+<script src="studio.js?v=24" defer></script><script src="image-studio.js?v=25" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
 <body><main class="gx">
 <script type="application/json" id="lab-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
 <?= auth_banner($db) ?>
@@ -29,6 +29,7 @@ $payload = ['csrf' => $csrf, 'routes' => $routes, 'ops' => IMAGE_OPERATIONS];
  <label>Marca<select name="brand" id="lab-brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
  <div class="gx-chips" role="radiogroup" aria-label="Operación"><?php foreach (IMAGE_OPERATIONS as $op => $label): ?><label><input type="radio" name="operation" value="<?= $op ?>" <?= $op === 'retouch' ? 'checked' : '' ?>><span><?= h($label) ?><?= $routes[$op]['ok'] ? '' : ' ·  no disponible' ?></span></label><?php endforeach; ?></div>
  <p class="gx-job" id="lab-route" role="status"></p>
+ <label data-ops="generate">Escena publicitaria de marca<select name="brand_scene"><option value="">Generación libre</option><option value="street">Marquesina urbana y persona con café</option><option value="coffee">Vaso de café en contexto</option><option value="packaging">Packaging de producto</option><option value="retail">Escaparate y rótulo</option><option value="screen">Pantalla o móvil</option><option value="event">Evento y cartel</option></select><small>La escena se genera con colores de marca y superficie libre para aplicar después tu logotipo original.</small></label>
  <label data-ops="generate reference edit inpaint outpaint">Descripción o instrucción<textarea name="prompt" rows="3" maxlength="2000" placeholder="Ej. cambia el fondo por una cocina luminosa de madera clara"></textarea></label>
  <label data-ops="generate reference outpaint">Formato de destino<select name="format"><option value="portrait">Post 4:5</option><option value="square">Post 1:1</option><option value="story">Story 9:16</option><option value="wide">Horizontal 16:9</option></select></label>
  <label data-ops="upscale">Factor<select name="scale"><option value="2">×2</option><option value="4">×4 (solo worker neuronal)</option></select></label>
