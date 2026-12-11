@@ -12,6 +12,26 @@ function delivery_targets(array $input,string $origin):array {
  return $out;
 }
 function delivery_kind(array $post,array $assets):string {return studio_proposal_kind(($post['format']??'feed')==='story'?'story':(count($assets)>1?'carousel':(($assets[0]['mime']??'')==='video/mp4'?'reel':'post')),(string)$post['platform'],(string)($assets[0]['mime']??''));}
+/** Only reframe where a different target aspect is necessary. Never crop text or logos. */
+function delivery_frame(string $network,string $kind,int $width,int $height):?array {
+ if($width<1||$height<1)throw new InvalidArgumentException('Dimensiones inválidas');
+ $ratio=$width/$height;
+ if($kind==='story'||$network==='tiktok')return abs($ratio-9/16)<.005?null:[1080,1920];
+ if($network==='instagram'&&($ratio<.8-.005||$ratio>1.91+.005))return [1080,1350];
+ return null;
+}
+function delivery_copy_asset(string $from,string $to,string $mime,string $network,string $kind):bool {
+ if(!str_starts_with($mime,'image/')){if(!copy($from,$to))throw new RuntimeException('No se pudo copiar el vídeo');return false;}
+ $d=getimagesize($from);$frame=delivery_frame($network,$kind,$d[0],$d[1]);
+ if(!$frame){if(!copy($from,$to))throw new RuntimeException('No se pudo copiar la imagen');return false;}
+ if(!extension_loaded('gd')||$d[0]*$d[1]>16000000)throw new InvalidArgumentException('La imagen necesita adaptar sus dimensiones. Usa el editor gráfico para exportarla al formato de destino.');
+ $im=$mime==='image/png'?@imagecreatefrompng($from):@imagecreatefromjpeg($from);if(!$im)throw new InvalidArgumentException('No se pudo leer la imagen de origen');
+ // Photos with an EXIF orientation must be reviewed in the editor rather than rotated incorrectly.
+ if($mime==='image/jpeg'&&function_exists('exif_read_data')){$exif=@exif_read_data($from);if((int)($exif['Orientation']??1)!==1){imagedestroy($im);throw new InvalidArgumentException('La foto tiene orientación EXIF. Exporta una versión orientada desde el editor gráfico.');}}
+ [$w,$h]=$frame;$canvas=imagecreatetruecolor($w,$h);if(!$canvas){imagedestroy($im);throw new RuntimeException('No se pudo crear el marco');}
+ try{$bg=imagecolorallocate($canvas,245,243,239);imagefill($canvas,0,0,$bg);$scale=min($w/$d[0],$h/$d[1]);$dw=max(1,(int)round($d[0]*$scale));$dh=max(1,(int)round($d[1]*$scale));if(!imagecopyresampled($canvas,$im,(int)(($w-$dw)/2),(int)(($h-$dh)/2),0,0,$dw,$dh,$d[0],$d[1]))throw new RuntimeException('No se pudo adaptar la imagen');$ok=$mime==='image/png'?imagepng($canvas,$to,6):imagejpeg($canvas,$to,92);if(!$ok)throw new RuntimeException('No se pudo exportar la adaptación');}
+ finally{imagedestroy($canvas);imagedestroy($im);}return true;
+}
 /** Prepare independent drafts, never schedule or silently discard assets. Audit links preserve the origin. */
 function delivery_prepare(PDO $db,int $tenant,int $id,int $actor,array $targets,string $caption,array $targetCaptions=[]):array {
  if(mb_strlen($caption)>3000)throw new InvalidArgumentException('Texto demasiado largo');
@@ -28,14 +48,14 @@ function delivery_prepare(PDO $db,int $tenant,int $id,int $actor,array $targets,
    if(isset($existing[$platform])){$q=$db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND brand_id=? AND platform=? AND status<>'cancelled'");$q->execute([$existing[$platform],$tenant,$p['brand_id'],$platform]);if($copy=$q->fetchColumn()){$out[$platform]=(int)$copy;continue;}}
    $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status,social_options) VALUES(?,?,?,?,?,'draft','{}')")->execute([$tenant,$p['brand_id'],trim($targetCaptions[$platform]??studio_network_caption_suggestion($platform,$caption)),$platform,$kind==='story'?'story':'feed']);
    $copy=(int)$db->lastInsertId();
-   foreach($assets as $a){
+   $reframed=0;foreach($assets as $a){
     if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename'])||!is_file($from=asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo original');
     $size=filesize($from);if(!$size||$size>50*1024*1024||asset_type($from)!==$a['mime'])throw new InvalidArgumentException('Archivo original inválido');
     asset_require_space($size);$name=bin2hex(random_bytes(24));$to=asset_root().'/'.$name;$written[]=$to;
-    if(!copy($from,$to)||filesize($to)!==$size||!chmod($to,0600))throw new RuntimeException('No se pudo copiar el archivo');
+    $adapted=delivery_copy_asset($from,$to,$a['mime'],$platform,$kind);if($adapted)$reframed++;$outputSize=filesize($to);if(!$outputSize||$outputSize>50*1024*1024||(!$adapted&&$outputSize!==$size)||asset_type($to)!==$a['mime']||!chmod($to,0600))throw new RuntimeException('No se pudo preparar el archivo');$size=$outputSize;
     $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$copy,$tenant,$name,$a['mime'],$size,$a['position']]);
    }
-   audit($db,$actor,$tenant,'publication.delivery_copy','publication:'.$id,['copy'=>$copy,'platform'=>$platform,'source'=>$id,'assets'=>count($assets)]);
+   audit($db,$actor,$tenant,'publication.delivery_copy','publication:'.$id,['copy'=>$copy,'platform'=>$platform,'source'=>$id,'assets'=>count($assets),'reframed'=>$reframed]);
    audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$copy,['source'=>$id,'platform'=>$p['platform'],'sources'=>array_slice($sources,0,200)]);
    $out[$platform]=$copy;
   }
