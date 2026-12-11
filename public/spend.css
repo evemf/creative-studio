@@ -35,3 +35,4 @@
 .spend .card { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .spend .table-scroll { max-width: 100%; }
 .spend .table-scroll table { min-width: 32rem; }
+.spend-overview .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin:.5rem 0 1rem}.spend-overview .ov-kpis article{border:1px solid var(--line,#ddd);border-radius:8px;padding:.6rem .7rem;display:grid;gap:.15rem}.spend-overview .ov-kpis small{opacity:.75}.spend-overview .ov-kpis strong{font-size:1.25rem}.spend-overview .ov-kpis span{font-size:.78rem;opacity:.75}.ov-diff,.ov-note,.spend-pre{font-size:.88rem}.ov-warn td{color:#8a4b00;font-size:.85rem}.spend-overview table{width:100%;overflow-x:auto;display:block}
