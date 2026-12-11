@@ -18,7 +18,7 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
    $s=$db->prepare("SELECT credential FROM social_connections WHERE tenant_id=? AND brand_id=? AND platform='tiktok'");$s->execute([$p['tenant_id'],$p['brand_id']]);$v=$s->fetchColumn();if(!$v)throw new InvalidArgumentException('Conecta TikTok.');
    $token=tt_open($v,$c);if(empty($token['access_token'])||(($token['expires_at']??0)<=time()&&empty($token['refresh_token'])))throw new InvalidArgumentException('Reconecta TikTok.');
    instagram_asset_url($assets[0],$c);
-  }elseif($p['platform']==='linkedin'){li_payload($p,li_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id']),$assets);}
+  }elseif($p['platform']==='linkedin'){$a=li_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id']);if($assets)li_image_plan($p,$a,$assets,$c);else li_payload($p,$a,[]);}
   elseif(in_array($p['platform'],['instagram','facebook'],true)){
    $a=meta_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id'],$p['platform']);
    if($p['platform']==='instagram')instagram_plan($p,$a,$assets,fn($asset)=>instagram_asset_url($asset,$c));
