@@ -23,3 +23,5 @@ echo "Art direction OK ($n checks)\n";
 require __DIR__.'/creative_packs.php';
 
 require __DIR__.'/reel_sound_effects.php';
+
+require __DIR__.'/reel_layers.php';
