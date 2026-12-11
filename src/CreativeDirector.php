@@ -362,6 +362,8 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if (in_array($brief['format'],['carousel','vertical_carousel'],true) && in_array($id, ['offer_burst', 'product_stage', 'type_poster'], true) && count($brief['points']) > 0) $aff -= 1;
         if ($brief['image_mode'] === 'generate' && in_array($k['family'], ['photo', 'illustration'], true) && $k['needs'] !== '') $aff += 1;
         if (in_array($brief['image_mode'], ['brand', 'auto'], true) && $hasPhoto && $k['family'] === 'photo') $aff += 1;
+        // Several client photos: the concept that shows all of them beats one that discards some.
+        if ($k['needs'] === 'photos') $aff += 1;
         $jitter = (crc32($id.'|'.$variation.'|'.$brief['headline']) % 100) / 100 * ($variation > 0 ? 2.4 : 0.6);
         $scored[$id] = $aff * 2 + (in_array($personality, $k['mood'], true) ? 1.5 : 0) + $jitter;
     }
