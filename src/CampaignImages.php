@@ -41,11 +41,13 @@ function campaign_images_tick(PDO $db,array $config):void {
  $budget--;
  $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');$q->execute([$tenant,$job,$i]);$raw=$q->fetchColumn();$old=json_decode((string)$raw,true)?:[];
  try{$picked=creative_pick_resource($db,$config,$tenant,$brand,(int)$j['uid'],$p,$mediaKind,$format['width'],$format['height'],$sources,$used);}catch(Throwable $e){$picked=null;error_log('Campaign resource selection: '.get_class($e));}
+ // If a real clip is unavailable, an existing relevant photograph can be a storyboard starting point, never a finished video.
+ if(!$picked&&$mediaKind==='video'){$picked=creative_local_resource($db,$tenant,$brand,$p,'image',$sources,$used);if($picked)$picked['preview_only']=true;}
  // Preserve edits made during remote selection; do not overwrite a manual decision.
  $q->execute([$tenant,$job,$i]);if($q->fetchColumn()!==$raw)continue;
  $doc=$old;$doc['creative_attempt_at']=time();
- $doc['creative_state']=$picked?'resource_ready':(!in_array('ai',$sources,true)?'no_match':(empty($config['campaign_auto_images'])?(!empty($config['_campaign_stock_pass'])?'stock_no_match':'ai_disabled'):'awaiting_generation'));
- if($picked){$key=$mediaKind==='video'?'video_id':'image_id';$doc[$key]=$picked['resource'];$doc['image_source']=$picked['source'];$doc['selected_source']=$picked;$used[$picked['resource']]=true;}
+ $doc['creative_state']=$picked?(!empty($picked['preview_only'])?'storyboard_ready':'resource_ready'):(!in_array('ai',$sources,true)?'no_match':(empty($config['campaign_auto_images'])?(!empty($config['_campaign_stock_pass'])?'stock_no_match':'ai_disabled'):'awaiting_generation'));
+ if($picked){$key=$mediaKind==='video'&&empty($picked['preview_only'])?'video_id':'image_id';$doc[$key]=$picked['resource'];$doc['image_source']=$picked['source'];$doc['selected_source']=$picked;$used[$picked['resource']]=true;}
  if($raw===false){$stmt=$db->prepare('INSERT IGNORE INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?)');$stmt->execute([$tenant,$job,$i,json_encode($doc,JSON_THROW_ON_ERROR)]);}
  else{$stmt=$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND CAST(document AS CHAR)=?');$stmt->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,$raw]);}
  if(!$stmt->rowCount()||$picked)continue;
