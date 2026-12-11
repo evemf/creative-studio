@@ -65,6 +65,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
             'font' => isset(STUDIO_FONTS[$s['font'] ?? '']) ? $s['font'] : 'modern',
             'motion' => $pick($s['motion'] ?? null, REEL_MOTION, 'none'),
             'transition' => $pick($s['transition'] ?? null, REEL_TRANSITION, 'cut'),
+            'transitionDuration' => max(0.1,min(2,(float)($s['transitionDuration']??0.5),$d)),
             'fit' => ($s['fit'] ?? '') === 'contain' ? 'contain' : 'cover',
         ];
     }
@@ -79,6 +80,17 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
         if ($a['source'] === 'resource' && !in_array($id, $audioResources, true)) throw new InvalidArgumentException('Audio de biblioteca no disponible');
         return ['source' => $a['source'], 'id' => $id];
     };
+    $effects=$input['effects']??[];
+    if(!is_array($effects)||count($effects)>12)throw new InvalidArgumentException('Máximo 12 efectos de sonido');
+    $effectList=[];
+    foreach($effects as $effect){
+        if(!is_array($effect)||!is_numeric($effect['start']??null)||!is_numeric($effect['duration']??null)||!is_numeric($effect['offset']??0)||!is_numeric($effect['volume']??1))throw new InvalidArgumentException('Efecto no válido');
+        $id=(int)($effect['id']??0);if(!$id||!in_array($id,$audioResources,true))throw new InvalidArgumentException('Efecto de biblioteca no disponible');
+        $start=(float)$effect['start'];$duration=(float)$effect['duration'];$offset=(float)($effect['offset']??0);$volume=(float)($effect['volume']??1);
+        if(!is_finite($start)||!is_finite($duration)||!is_finite($offset)||!is_finite($volume)||$start<0||$start>180||$duration<0.1||$duration>180||$offset<0||$offset>3600||$volume<0||$volume>1)throw new InvalidArgumentException('Parámetros de audio fuera de rango');
+        // Keep cues when the timeline is shortened; out-of-range cues are silent until extended.
+        $effectList[]=['id'=>$id,'start'=>round($start,2),'duration'=>round($duration,2),'offset'=>round($offset,2),'volume'=>round($volume,2)];
+    }
     $vol = (float)($input['musicVolume'] ?? 0.2);
     return [
         'version' => 2,
@@ -88,6 +100,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
         'subtitles' => (bool)($input['subtitles'] ?? true),
         'narrationVolume' => max(0,min(1,(float)($input['narrationVolume']??1))),
         'musicVolume' => max(0, min(1, $vol)),
+        'effects' => $effectList,
         'narration' => $audio($input['narration'] ?? null),
         'music' => ($input['music']['source'] ?? '') === 'voice' ? null : $audio($input['music'] ?? null),
         'logo' => (bool)($input['logo'] ?? false),
