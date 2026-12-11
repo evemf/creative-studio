@@ -36,6 +36,7 @@ function catalan_voice_can_use(PDO $db,?array $ctx):bool {
     if(catalan_voice_can_manage($db,$ctx))return true;
     if((ROLES[$ctx['user']['role']]??0)<ROLES['editor']&&empty($ctx['user']['platform_admin']))return false;
     require_once __DIR__.'/CatalanVoiceStudio.php';
+    if(voice_owner_get($db,'allow_all_clients','0')==='1')return true;
     $list=voice_owner_get($db,'allowed_tenants',(string)getenv('STUDIO_CATALAN_SHARED_TENANT_IDS'));
     $allowed=array_filter(array_map('trim',explode(',',$list)),static fn($v)=>ctype_digit($v)&&(int)$v>0);
     return in_array((string)(int)$ctx['tenant'],$allowed,true);
