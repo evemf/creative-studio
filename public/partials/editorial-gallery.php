@@ -1,6 +1,7 @@
 <?php
 // Shared editorial gallery. The creation landing and the full collection use the same source and cards.
 require_once __DIR__.'/../../src/AssistantGallery.php';
+require_once __DIR__.'/../../src/CreativeDirector.php';
 require_once __DIR__.'/../../src/StarterProposals.php';
 require_once __DIR__.'/../../src/AutoProposals.php';
 $galleryBrand=(int)($_GET['brand']??0);
