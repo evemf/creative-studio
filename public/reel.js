@@ -207,6 +207,7 @@ function draw() {
   const i = renderAt(ctx, W, H, t);
   $('#clock').textContent = `${fmt(t)} / ${fmt(total())}`;
   $('#scrub').value = total() ? Math.round(t / total() * 1000) : 0;
+  const cursor=$('#timeline-cursor');if(cursor)cursor.style.left=(total()?t/total()*100:0)+'%';
   if (playing && i !== sel) { sel = i; renderTimeline(); renderScenePanel(); }
 }
 
@@ -249,13 +250,19 @@ function renderTimeline() {
   const width = Math.max(tl.parentElement.clientWidth - 16, tot * 32) * Number($('#timeline-zoom').value);
   tl.style.width = width + "px";
   const ruler = $('#timeline-ruler'); ruler.replaceChildren(); ruler.style.width = width + "px";
+  const cursor=el('span',{id:'timeline-cursor'});cursor.setAttribute('aria-hidden','true');cursor.style.left=(t/tot*100)+'%';ruler.append(cursor);
+  ruler.onclick=e=>{if(e.target!==ruler||exporting)return;pause();const r=ruler.getBoundingClientRect();seek((e.clientX-r.left)/r.width*tot);};
   const step = tot > 60 ? 10 : tot > 20 ? 5 : 2;
   for(let n=0;n<=tot;n+=step){const tick=el("button",{type:"button",textContent:fmt(n)});tick.style.left=(n/tot*100)+"%";tick.onclick=()=>{pause();seek(n);};ruler.append(tick);}
   const lanes=$('#audio-lanes'); lanes.replaceChildren(); lanes.style.width=width+"px";
   for(const kind of ["narration","music"]){const lane=el("div",{className:"audio-lane "+kind});const bar=el("button",{type:"button",textContent:(kind==="music"?"Música":"Voz")+(doc[kind]?" · "+Math.round((kind==="music"?doc.musicVolume:doc.narrationVolume??1)*100)+"%":" · Sin pista")});bar.style.width=(doc[kind]&&kind==="narration"&&Number.isFinite(audio[kind].duration)?Math.min(100,audio[kind].duration/tot*100):100)+"%";bar.classList.toggle("empty",!doc[kind]);if(doc[kind])drawWave(bar,audioUrl(kind),0,kind==='music'?tot:Math.min(tot,Number.isFinite(audio[kind].duration)?audio[kind].duration:tot),kind==='music');bar.onclick=()=>document.querySelector('[data-tab="audio"]').click();lane.append(bar);lanes.append(lane);}
   const fxLane=el('div',{className:'audio-lane effects'});fxLane.setAttribute('aria-label','Efectos de sonido');
-  for(const [i,fx] of (doc.effects||[]).entries()){if(fx.start>=tot)continue;const name=(D.audioResources||[]).find(a=>+a.id===fx.id)?.original_name||'Efecto';const b=el('button',{type:'button',textContent:'♫ '+name,title:name+' · '+fx.start+' s'});b.style.left=(fx.start/tot*100)+'%';b.style.width=(Math.min(fx.duration,tot-fx.start)/tot*100)+'%';b.onclick=()=>{document.querySelector('[data-tab=audio]').click();$('#effect-'+i)?.focus();};drawWave(b,effectUrl(fx.id),fx.offset,Math.min(fx.duration,tot-fx.start));fxLane.append(b);}
+  for(const [i,fx] of (doc.effects||[]).entries()){if(fx.start>=tot)continue;const name=(D.audioResources||[]).find(a=>+a.id===fx.id)?.original_name||'Efecto';const b=el('button',{type:'button',textContent:'♫ '+name,title:name+' · '+fx.start+' s'});b.style.left=(fx.start/tot*100)+'%';b.style.width=(Math.min(fx.duration,tot-fx.start)/tot*100)+'%';b.onclick=()=>{document.querySelector('[data-tab=audio]').click();$('#effect-'+i)?.focus();};drawWave(b,effectUrl(fx.id),fx.offset,Math.min(fx.duration,tot-fx.start));
+    if(D.canEdit&&!exporting){b.draggable=true;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('application/x-studio-sound-cue',String(i));e.dataTransfer.effectAllowed='move';});}
+    fxLane.append(b);}
   if(!(doc.effects||[]).length)fxLane.append(el('span',{className:'hint',textContent:'Efectos · sin clips'}));lanes.append(fxLane);
+  fxLane.addEventListener('dragover',e=>{if(D.canEdit&&!exporting&&e.dataTransfer.types.includes('application/x-studio-sound-cue')){e.preventDefault();e.dataTransfer.dropEffect='move';}});
+  fxLane.addEventListener('drop',e=>{const raw=e.dataTransfer.getData('application/x-studio-sound-cue');if(raw===''||!D.canEdit||exporting)return;e.preventDefault();const cue=doc.effects?.[Number(raw)];if(!cue)return;const rect=fxLane.getBoundingClientRect();pause();commit();cue.start=Math.max(0,Math.min(tot-.1,Math.round((e.clientX-rect.left)/rect.width*tot*10)/10));renderEffects();renderTimeline();});
   doc.scenes.forEach((s, i) => {
     const thumb = el('canvas', { width: 72, height: Math.round(72 * ASPECT[doc.aspect][1] / ASPECT[doc.aspect][0]) });
     drawScene(thumb.getContext('2d'), thumb.width, thumb.height, s, Math.min(s.duration, 0.6));
