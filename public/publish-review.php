@@ -27,7 +27,8 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  }catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}
  return $r;
 }
-$blockers=review_blockers($db,$c,$p,$assets);
+$previewPost=$p;if(trim((string)$previewPost['caption'])==='')$previewPost['caption']='Texto pendiente de revisión';
+$blockers=review_blockers($db,$c,$previewPost,$assets);
 if($_SERVER['REQUEST_METHOD']==='POST'){
  try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);exit('Sesión caducada');}
@@ -41,11 +42,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    if(!$local||$local->format('Y-m-d\TH:i')!==$raw||$local<=new DateTimeImmutable('now',$tz))throw new InvalidArgumentException('Selecciona una fecha futura válida.');
    $when=$local->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
   }
+  if($p['platform']==='tiktok')auth_require_role($db,'admin');
   $db->beginTransaction();
   $q=$db->prepare("SELECT status,updated_at FROM publications WHERE id=? AND tenant_id=? FOR UPDATE");$q->execute([$id,$tenant]);$current=$q->fetch();
   if(!$current||$current['status']!=='draft'||$current['updated_at']!==$p['updated_at'])throw new InvalidArgumentException('El borrador ha cambiado; recarga la página.');
   if($p['platform']==='tiktok'){
-   auth_require_role($db,'admin');
    // TikTok requires creator-specific privacy and explicit consent in its own form.
    $q=$db->prepare("UPDATE publications SET caption=?,scheduled_at=COALESCE(?,UTC_TIMESTAMP()+INTERVAL 5 MINUTE) WHERE id=? AND tenant_id=? AND status='draft'");
    $q->execute([$caption,$when,$id,$tenant]);$db->commit();header('Location: tiktok.php?id='.$id.($op==='now'?'&now=1':''));exit;
@@ -63,5 +64,5 @@ $labels=['draft'=>'Borrador','scheduled'=>'En cola / programada','sending'=>'Env
 <?php if($error):?><p role="alert" class="ph-warning"><?=h($error)?></p><?php endif;?>
 <div class="ph-grid"><section class="ph-panel"><h2>Vista previa</h2><div class="ph-media"><?php foreach($assets as $a):?><?php if(str_starts_with($a['mime'],'image/')):?><img src="assets.php?id=<?=(int)$a['id']?>" alt="Pieza de publicación"><?php else:?><video controls playsinline preload="metadata" src="assets.php?id=<?=(int)$a['id']?>"></video><?php endif;?><?php endforeach;?></div><?php if(!$assets):?><p>Sin archivos adjuntos.</p><?php endif;?><p><?=h($p['caption'])?></p><a href="journey.php?id=<?=$id?>">Editar contenido y recursos</a></section>
 <section class="ph-panel"><h2>Destino y envío</h2><?php if($p['status']==='draft'):?><?php if($blockers):?><div class="ph-warning"><strong>Antes de publicar por API</strong><ul><?php foreach($blockers as $reason):?><li><?=h($reason)?></li><?php endforeach;?></ul><a href="account.php#setup">Resolver configuración</a></div><?php endif;?>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><label>Texto final<textarea name="caption" rows="5" maxlength="2200"><?=h($p['caption'])?></textarea></label><label><input type="checkbox" name="confirm" value="yes" required> He revisado el contenido, destino y derechos de uso.</label><button name="action" value="now" <?=$blockers||($p['platform']==='tiktok'&&!$admin)?'disabled':''?>>Publicar ahora</button><p class="ph-note">Se encola para el próximo ciclo del publicador; no se marca como publicada hasta recibir confirmación de la API.</p><label>Fecha y hora (Europe/Madrid)<input type="datetime-local" name="when" min="<?=h((new DateTimeImmutable('+1 minute',new DateTimeZone('Europe/Madrid')))->format('Y-m-d\TH:i'))?>"></label><button name="action" value="schedule" <?=$blockers||($p['platform']==='tiktok'&&!$admin)?'disabled':''?>>Programar</button></form>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><label>Texto final<textarea name="caption" rows="5" maxlength="2200"><?=h($p['caption'])?></textarea></label><label><input type="checkbox" name="confirm" value="yes" required> He revisado el contenido, destino y derechos de uso.</label><button name="action" value="now" <?=$blockers||($p['platform']==='tiktok'&&!$admin)?'disabled':''?>>Publicar ahora</button><p class="ph-note">Se encola para el próximo ciclo del publicador; no se marca como publicada hasta recibir confirmación de la API.</p><label id="schedule">Fecha y hora (Europe/Madrid)<input type="datetime-local" name="when" min="<?=h((new DateTimeImmutable('+1 minute',new DateTimeZone('Europe/Madrid')))->format('Y-m-d\TH:i'))?>"></label><button name="action" value="schedule" <?=$blockers||($p['platform']==='tiktok'&&!$admin)?'disabled':''?>>Programar</button></form>
 <?php if($p['platform']==='tiktok'):?><p>El siguiente paso solicita privacidad y consentimiento específico de TikTok. Requiere administración.</p><?php endif;?><hr><h3>Publicación manual</h3><p>Descarga las piezas y copia el texto para completar el envío en la red oficial, incluso sin API configurada.</p><a class="ph-link" href="social-assist.php?id=<?=$id?>">Preparar publicación manual</a><?php else:?><p>Estado real del envío: <?=h($labels[$p['status']]??$p['status'])?>. No vuelvas a enviar un resultado incierto sin comprobar primero la red.</p><a href="publications.php?post=<?=$id?>#post-<?=$id?>">Consultar historial</a> · <a href="publish-review.php?id=<?=$id?>">Actualizar estado</a><?php endif;?></section></div></main></body></html>
