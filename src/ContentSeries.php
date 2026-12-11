@@ -15,7 +15,7 @@ final class ContentSeries {
   return [$title,$brief,$lang,$style,json_encode(array_values(array_unique($platforms)),JSON_THROW_ON_ERROR),$frequency,$date];
  }
  public static function brief(array $s): string {
-  return $s['brief']."\nSerie: ".$s['title'].". Idioma: ".$s['language'].". Estilo: ".$s['style'].". Redes: ".$s['platforms'].". Planifica ".self::FREQUENCIES[$s['frequency']]." piezas distintas para la semana que comienza el ".$s['next_date'].". No inventes fuentes ni resultados. Prioriza recursos propios y composición sin GPU. Entrega para revisión humana; no publiques automáticamente.";
+  return $s['brief']."\nSerie: ".$s['title'].". Idioma: ".$s['language'].". Estilo: ".$s['style'].". Redes autorizadas para esta serie (lista exclusiva; no propongas otras redes): ".$s['platforms'].". Planifica ".self::FREQUENCIES[$s['frequency']]." piezas distintas para la semana que comienza el ".$s['next_date'].". No inventes fuentes ni resultados. Prioriza recursos propios y composición sin GPU. Entrega para revisión humana; no publiques automáticamente.";
  }
  public static function slots(string $frequency,string $date): array {
   if(!isset(self::FREQUENCIES[$frequency]))throw new InvalidArgumentException('Frecuencia no válida');
@@ -30,7 +30,7 @@ final class ContentSeries {
  }
  public static function pieceBrief(array $s,array $slot): string {
   $angles=['concepto fundamental','ejemplo práctico','error frecuente','pregunta y respuesta','demostración','comparación','ejercicio guiado','caso hipotético identificado','lista de comprobación','resumen aplicado'];
-  return $s['brief']."\nSerie: ".$s['title'].". Idioma: ".$s['language'].". Estilo: ".$s['style'].". Redes: ".$s['platforms'].". Produce UNA sola pieza independiente para revisión, número ".$slot['position']." de ".self::FREQUENCIES[$s['frequency']]."; fecha editorial ".$slot['date'].". Enfoque: ".$angles[($slot['position']-1)%count($angles)].". Variante temática ".(1+intdiv($slot['position']-1,count($angles)))."; evita repetir ejemplos, titulares y llamadas a la acción de otras piezas. Guion, diseño y recursos propios de esta pieza. Si el estilo es motion, cada escena debe contener una explicación autónoma en on_screen_text (máximo 160 caracteres, palabras de máximo 18 caracteres), comprensible sin audio. No inventes fuentes ni resultados. No publiques automáticamente.";
+  return $s['brief']."\nSerie: ".$s['title'].". Idioma: ".$s['language'].". Estilo: ".$s['style'].". Redes autorizadas para esta serie (lista exclusiva; no propongas otras redes): ".$s['platforms'].". Produce UNA sola pieza independiente para revisión, número ".$slot['position']." de ".self::FREQUENCIES[$s['frequency']]."; fecha editorial ".$slot['date'].". Enfoque: ".$angles[($slot['position']-1)%count($angles)].". Variante temática ".(1+intdiv($slot['position']-1,count($angles)))."; evita repetir ejemplos, titulares y llamadas a la acción de otras piezas. Guion, diseño y recursos propios de esta pieza. Si el estilo es motion, cada escena debe contener una explicación autónoma en on_screen_text (máximo 160 caracteres, palabras de máximo 18 caracteres), comprensible sin audio. No inventes fuentes ni resultados. No publiques automáticamente.";
  }
  /** Bounded retry delay, persisted in the database, independent of worker restarts. */
  public static function retryDelay(int $failures): int {
