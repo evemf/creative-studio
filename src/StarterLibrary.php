@@ -228,38 +228,49 @@ function starter_library_kit(array $c): array {
  * Compose the finished social piece with the art director, using the
  * library image in the hero slot. Returns [document, quality].
  */
-function starter_library_compose(PDO $db, array $c, ?array $hero, ?string $piece = null): array {
-    $brief = cd_brief(['platform' => $c['platform'], 'piece' => $piece ?? $c['piece'], 'format' => $c['format'], 'headline' => $c['headline'], 'body' => $c['body'] ?? '', 'cta' => $c['cta'] ?? '',
-        'offer' => $c['offer'] ?? '', 'kicker' => mb_strtoupper(['comercial' => 'Novedad', 'educativo' => 'Guía práctica', 'informativo' => 'Información', 'entretenimiento' => 'Comunidad', 'branding' => 'Marca', 'merchandising' => 'Merchandising', 'packaging' => 'Packaging'][$c['goal']] ?? ''),
-        'points' => $c['points'] ?? [], 'image_mode' => $hero ? 'generate' : 'none']);
-    $kit = starter_library_kit($c);
-    // Full-bleed layouts first so a good photograph is not reduced to a thumbnail;
-    // rotated per concept for variety across the collection.
-    $want = match ($c['style']) {
-        'illustration' => ['neural_illustration', 'split_block'],
-        'mockup' => ['split_block', 'framed_gallery'], // a scrim over a mockup would hide the product
-        default => ['editorial_cover', 'split_block', 'framed_gallery'],
+/** Curated direction per idea: source type is independent of visual composition. */
+function starter_library_direction(array $c):array {
+    $map=[
+      'El ritual de cada mañana'=>['editorial_cover','deep'],
+      'Los pequeños detalles'=>['visual_column','tonal'],
+      'Tres hábitos para empezar mejor el día'=>['headline_first','deep'],
+      '¿Dulce o salado?'=>['split_block','pop'],
+      'Cuidado esencial'=>['framed_gallery','tonal'],
+      'Merchandising: bolsa de tela'=>['image_stage','deep'],
+      'Packaging: bolsa de café'=>['visual_column','pop'],
+      'Un momento para compartir'=>['editorial_cover','deep'],
+      'Jornada de puertas abiertas'=>['headline_first','pop'],
+      'Ahorra energía en casa'=>['headline_first','tonal'],
+      'Merchandising: taza'=>['image_stage','pop'],
+      'De la idea a la acción'=>['editorial_cover','deep'],
+      'Datos que importan'=>['headline_first','pop'],
+      'Merchandising: tarjetas'=>['image_stage','tonal'],
+    ];
+    $choice=$map[$c['title']]??match($c['style']){
+      'mockup'=>['image_stage','tonal'],
+      'illustration'=>['headline_first','deep'],
+      default=>($c['kind']==='carousel'?['visual_column','deep']:['split_block','pop'])
     };
-    if ($c['style'] !== 'illustration') { $rot = crc32($c['title']) % count($want); $want = array_merge(array_slice($want, $rot), array_slice($want, 0, $rot)); }
-    if (($c['offer'] ?? '') !== '') array_unshift($want, 'offer_burst');
-    $pick = null; $rank = PHP_INT_MAX;
-    for ($v = 0; $v < 6 && $rank > 0; $v++) {
-        foreach (cd_proposals($brief, ['kit' => $kit, 'brand' => ['name' => '', 'context' => ''], 'engine' => (bool)$hero, 'variation' => $v]) as $p) {
-            if (!$hero) { $pick = $p; $rank = 0; break; }
-            $r = array_search($p['concept'], $want, true);
-            if ($r !== false && $p['slots'] && $r < $rank) { $pick = $p; $rank = $r; }
-        }
+    return ['concept'=>$choice[0],'strategy'=>$choice[1]];
+}
+function starter_library_compose(PDO $db, array $c, ?array $hero, ?string $piece = null): array {
+    $format=$c['platform']==='tiktok'&&$c['format']==='carousel'?'vertical_carousel':$c['format'];
+    $brief=cd_brief(['platform'=>$c['platform'],'piece'=>$piece??$c['piece'],'format'=>$format,'headline'=>$c['headline'],'body'=>$c['body']??'','cta'=>$c['cta']??'','offer'=>$c['offer']??'',
+      'kicker'=>mb_strtoupper(['comercial'=>'Novedad','educativo'=>'Guía práctica','informativo'=>'Información','entretenimiento'=>'Comunidad','branding'=>'Marca','merchandising'=>'Merchandising','packaging'=>'Packaging'][$c['goal']]??''),
+      'points'=>$c['points']??[],'photos'=>$hero?[(int)$hero['id']]:[],'image_mode'=>$hero?'brand':'none']);
+    $ctx=['kit'=>starter_library_kit($c),'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0];
+    $resolve=starter_library_resolver($db);
+    $directions=$hero?[starter_library_direction($c),['concept'=>'editorial_cover','strategy'=>'deep'],['concept'=>'split_block','strategy'=>'deep']]:[null];
+    $best=null;
+    foreach($directions as $direction){
+        if($direction)$ctx['art_direction']=$direction;else unset($ctx['art_direction']);
+        $pick=cd_proposals($brief,$ctx)[0];
+        [$doc,$changes]=design_autofix(studio_document($pick['document']),$resolve);
+        $quality=design_quality($doc,$resolve)+['autofix'=>$changes,'concept'=>$pick['concept'],'strategy'=>$pick['strategy'],'rationale'=>$pick['rationale'],'art_revision'=>2];
+        if(!$best||$quality['score']>$best[1]['score'])$best=[$doc,$quality];
+        if($quality['errors']===0)return [$doc,$quality];
     }
-    // Educational carousels: data layouts rarely carry a photograph; recompose as a photo-led sequence.
-    if (!$pick && $piece === null && $c['piece'] !== 'post') return starter_library_compose($db, $c, $hero, 'post');
-    if (!$pick) throw new RuntimeException('El director de arte no encontró una composición con imagen para '.$c['title']);
-    $doc = $pick['document'];
-    if ($hero) foreach ($doc['pages'] as &$pg) foreach ($pg['layers'] as &$l)
-        if ($l['type'] === 'rect' && str_starts_with((string)$l['name'], 'slot:')) $l = array_merge($l, ['type' => 'image', 'name' => 'image:'.substr($l['name'], 5), 'resource' => (int)$hero['id'], 'asset' => 0, 'color' => '#ffffff']);
-    unset($pg, $l);
-    $resolve = starter_library_resolver($db);
-    [$doc, $changes] = design_autofix(studio_document($doc), $resolve);
-    return [$doc, design_quality($doc, $resolve) + ['autofix' => $changes, 'concept' => $pick['concept'], 'rationale' => $pick['rationale']]];
+    return $best;
 }
 
 /** Resolver for documents whose image layers point at starter_assets ids. */
@@ -275,16 +286,25 @@ function starter_library_resolver(PDO $db): callable {
 /** Render every page of a composed document and store it as composite JPEGs. */
 function starter_library_render(PDO $db, string $concept, int $variant, array $doc, array $quality, int $source): array {
     $r = new DesignRenderer(starter_library_resolver($db));
-    // A recomposition supersedes the previous pieces of the same variant (files stay for audit).
-    $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND variant=? AND role='composite' AND status='accepted'")->execute([$concept, $variant]);
-    $ids = [];
-    foreach (array_keys($doc['pages']) as $i) {
-        $t0 = (hrtime(true) / 1e9);
-        $jpg = $r->encode($r->page($doc, $i, null, 2), 'jpeg', 90);
-        $ids[] = starter_library_store($db, $concept, 'composite', $variant, $jpg, ['page' => $i, 'engine' => 'Studio · director de arte y renderizador propio', 'model' => 'DesignRenderer (GD)',
-            'license' => 'Composición propia de Studio sobre recurso de la biblioteca', 'units' => 0, 'elapsed_ms' => (int)round(((hrtime(true) / 1e9) - $t0) * 1000), 'quality' => $quality, 'ai_generated' => true,
-            'provenance' => ['source_asset' => $source, 'document' => $doc]]);
-    }
+    if(!empty($quality['errors']))throw new RuntimeException('La composición tiene errores de calidad; se conserva la versión anterior.');
+    $ids=[];$db->beginTransaction();
+    try{
+      $q=$db->prepare("SELECT id FROM starter_assets WHERE concept=? AND variant=? AND role='composite' FOR UPDATE");$q->execute([$concept,$variant]);$q->fetchAll();
+      foreach(array_keys($doc['pages']) as $i){
+        $t0=hrtime(true)/1e9;
+        $jpg=$r->encode($r->page($doc,$i,null,2),'jpeg',90);
+        $id=starter_library_store($db,$concept,'composite',$variant,$jpg,['page'=>$i,'engine'=>'Studio · director de arte y renderizador propio','model'=>'DesignRenderer (GD)',
+          'license'=>'Composición propia de Studio sobre recurso de la biblioteca','units'=>0,'elapsed_ms'=>(int)round((hrtime(true)/1e9-$t0)*1000),'quality'=>$quality,'ai_generated'=>true,'provenance'=>['source_asset'=>$source,'document'=>$doc]]);
+        $check=$db->prepare("SELECT concept,role,variant,page,filename FROM starter_assets WHERE id=?");$check->execute([$id]);$row=$check->fetch();
+        if(!$row||$row['concept']!==$concept||$row['role']!=='composite'||(int)$row['variant']!==$variant||(int)$row['page']!==$i||!is_file(starter_library_path($row)))throw new RuntimeException('Conflicto de archivo compartido; se conserva la versión anterior.');
+        $ids[]=$id;
+      }
+      $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND variant=? AND role='composite' AND status='accepted'")->execute([$concept,$variant]);
+      $q=$db->prepare("UPDATE starter_assets SET status='accepted',quality=?,provenance=? WHERE id=?");
+      foreach($ids as $id)$q->execute([json_encode($quality,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode(['source_asset'=>$source,'document'=>$doc,'ai_generated'=>true],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
+      $db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+
     return $ids;
 }
 
@@ -415,7 +435,7 @@ function starter_library_build(PDO $db, array $config, array $opt = [], ?callabl
  */
 function starter_library_entries(PDO $db, int $tenant = 0): array {
     try {
-        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
+        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height,quality FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
     } catch (PDOException) { return []; }
     $by = [];
     foreach ($rows as $r) $by[$r['concept']][(int)$r['variant']][$r['role']][] = $r;
@@ -432,7 +452,7 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         $out[] = ['source' => 'starter', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
             'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => '2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
             'mime' => $main['mime'], 'pages' => count($variants[$v][$final]), 'pending' => 0, 'publication' => 0, 'edit' => 'starter.php?id='.$concept,
-            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? 'Vídeo real · IA' : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'tags' => $c['tags']];
+            'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? 'Vídeo real · IA' : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'art_concept'=>(json_decode((string)($main['quality']??''),true)['concept']??null), 'tags' => $c['tags']];
     }
     return $out;
 }
@@ -498,4 +518,30 @@ function starter_library_mockup_with_logo(string $mockupPath, array $box, string
     $dw = (int)round($lw * $s); $dh = (int)round($lh * $s);
     imagecopyresampled($m, $logo, (int)round($bx + ($bw - $dw) / 2), (int)round($by + ($bh - $dh) / 2), 0, 0, $dw, $dh, $lw, $lh);
     ob_start(); imagejpeg($m, null, 92); return (string)ob_get_clean();
+}
+
+/** Recompose existing images only. No external calls, no new model jobs or publishing. */
+function starter_library_recompose(PDO $db,array $opt=[],?callable $log=null):array {
+ $log??=static fn($m)=>print($m.PHP_EOL);
+ $out=['updated'=>0,'skipped'=>0,'errors'=>[]];
+ if(!$db->query("SELECT GET_LOCK('studio_starter_recompose',0)")->fetchColumn())throw new RuntimeException('Ya hay una renovación del catálogo activa.');
+ try{
+  foreach(starter_library_catalog() as $id=>$c){
+   if($c['kind']==='reel'||(!empty($opt['only'])&&!in_array($id,$opt['only'],true)))continue;
+   $heroes=starter_library_assets($db,$id,'hero');
+   foreach($heroes as $hero){
+    $variant=(int)$hero['variant'];if(isset($opt['variant'])&&(int)$opt['variant']!==$variant)continue;
+    try{
+     if(!is_file(starter_library_path($hero)))throw new RuntimeException('Falta el recurso original');
+     $q=$db->prepare("SELECT quality FROM starter_assets WHERE concept=? AND variant=? AND role='composite' AND status='accepted'");$q->execute([$id,$variant]);$old=$q->fetchAll(PDO::FETCH_COLUMN);
+     if(empty($opt['force'])&&$old&&count(array_filter($old,fn($v)=>(json_decode((string)$v,true)['art_revision']??0)===2))===count($old)){$out['skipped']++;continue;}
+     [$doc,$quality]=starter_library_compose($db,$c,$hero);
+     $ids=starter_library_render($db,$id,$variant,$doc,$quality,(int)$hero['id']);
+     $out['updated']++;$log($id.' · '.$quality['concept'].' · '.count($ids).' páginas · '.$quality['score'].'/100');
+    }catch(Throwable $e){$out['errors'][]=$id.' #'.$variant.': '.$e->getMessage();$log(end($out['errors']));}
+   }
+   if(!$heroes){$out['skipped']++;$log($id.' · sin imagen original disponible');}
+  }
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_starter_recompose')");}
+ return $out;
 }
