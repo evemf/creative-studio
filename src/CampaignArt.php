@@ -27,8 +27,23 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
         $previous=(int)($old['media_job_id']??0);
         if(!empty($old['reel_scenes'])){
-            if($action==='save'){foreach(['reel_scenes','reel_qa','video_id','creative_state','creative_error','reel_next_at','media_retry'] as $k)if(array_key_exists($k,$old))$doc[$k]=$old[$k];}
-            else throw new InvalidArgumentException('Esta pieza tiene un montaje por escenas vinculado. Conserva el proyecto; no reinicies sus trabajos desde el selector de imagen.');
+            // Editorial edits preserve the actual production graph.
+            if($action==='save'){$doc=array_replace($old,array_intersect_key($doc,array_flip(['title','caption','visuals','script','art_style'])));}
+            elseif($action==='auto'){
+                if(!empty($old['video_id']))throw new InvalidArgumentException('El montaje ya está disponible. Edítalo sin perder los clips existentes.');
+                $doc=array_replace($old,array_intersect_key($doc,array_flip(['title','caption','visuals','script','art_style'])));
+                foreach($doc['reel_scenes'] as &$scene){
+                    foreach(['owned_image_job_id'=>'image','video_job_id'=>'video','image_job_id'=>'legacy'] as $key=>$kind){
+                        if(empty($scene[$key])||!empty($scene['resource']))continue;
+                        $q=$db->prepare($kind==='legacy'?'SELECT status FROM image_jobs WHERE id=? AND tenant_id=? AND brand_id=?':'SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind=?');
+                        $q->execute($kind==='legacy'?[$scene[$key],$tenant,$brand]:[$scene[$key],$tenant,$brand,$kind]);$status=$q->fetchColumn();
+                        if($status==='uncertain')throw new InvalidArgumentException('Un plano tiene resultado incierto. Reconcílialo antes de reintentar.');
+                        if($status===false||in_array($status,['failed','cancelled'],true))unset($scene[$key]);
+                    }
+                }unset($scene);
+                $doc['reel_next_at']=0;$doc['media_retry']=(int)($old['media_retry']??0)+1;$doc['creative_state']='reel_producing';unset($doc['creative_error']);
+            }else throw new InvalidArgumentException('El reel tiene un montaje por escenas vinculado. Edita el montaje en lugar de sustituirlo por una imagen.');
+            $db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant,$job,$piece]);$db->commit();return;
         }
         $previousVideo=(int)($old['video_media_job_id']??0);
         if($previousVideo){$q=$db->prepare('SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind=\'video\'');$q->execute([$previousVideo,$tenant,$brand]);$videoStatus=$q->fetchColumn();if(in_array($videoStatus,['queued','submitting','running','uncertain'],true))throw new InvalidArgumentException('Hay un vídeo en producción o sin confirmar. Revisa su estado antes de modificar la pieza.');}

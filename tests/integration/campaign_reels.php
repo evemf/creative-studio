@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/CampaignImages.php';
+$db=test_db_fresh();$tenant=test_tenant($db,'Campaign reel test');
+$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'owner')")->execute([$tenant,'media-owner@test','x']);
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,'Test brand','Test']);$brand=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?)')->execute([$tenant,$brand,'{"creative_sources":["ai"]}']);
+$results=['strategy'=>['calendar'=>[['title'=>'Vertical reel','type'=>'reel','visuals'=>'A neutral landscape','scenes'=>[['visual'=>'Sunrise over rolling hills','duration_seconds'=>5],['visual'=>'Stream flowing among rocks','duration_seconds'=>5],['visual'=>'Birds flying across the sky','duration_seconds'=>5]]],['title'=>'Manual exclusion','type'=>'story']]]];
+$db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,stage,status,results) VALUES(?,?,?,1,'review',?)")->execute([$tenant,$brand,'Test',json_encode($results)]);$job=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?)')->execute([$tenant,$job,1,'{"image_id":0,"media_manual_none":true}']);
+$base=['enabled'=>true,'operator_confirmed'=>true,'commercial_license_confirmed'=>true,'cost_class'=>'self_hosted','billing_mode'=>'owned_hardware','no_external_billing_confirmed'=>true,'url'=>'http://127.0.0.1:8188'];
+$cfg=['campaign_auto_images'=>true,'media_routes'=>['test-video'=>$base+['kind'=>'video','workflow'=>['1'=>['class_type'=>'CLIPTextEncode','inputs'=>['text'=>'__PROMPT__']]]]]];
+campaign_images_tick($db,$cfg,4,$tenant);$pieces=campaign_edit_items($db,$tenant,$job,$results,false);
+check(count($pieces[0]['reel_scenes']??[])===3,'storyboard persisted');check(empty($pieces[0]['video_id']),'no pretend video');
+for($i=0;$i<4;$i++)campaign_images_tick($db,$cfg,4,$tenant);
+$pieces=campaign_edit_items($db,$tenant,$job,$results,false);check(count(array_filter($pieces[0]['reel_scenes'],fn($s)=>!empty($s['video_job_id'])))===3,'three separately queued shots');
+check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'no duplicate jobs on repeat tick');
+check(empty($pieces[1]['media_job_id']),'intentional omission preserved');
+$db->exec("UPDATE media_generation SET status='uncertain' WHERE id=(SELECT MIN(id) FROM (SELECT id FROM media_generation) q)");
+campaign_images_tick($db,$cfg,4,$tenant);
+$pieces=campaign_edit_items($db,$tenant,$job,$results,false);check($pieces[0]['creative_state']==='reel_blocked'&&empty($pieces[0]['video_id']),'uncertain shot blocks final output');
+check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'uncertain submission not repeated');
+echo 'Campaign storyboard admission and dependency regression: '.test_checks()." checks\n";

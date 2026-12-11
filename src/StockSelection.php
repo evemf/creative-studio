@@ -107,6 +107,9 @@ function stock_keywords(PDO $db, array $config, string $need): string {
     // Map to a fixed vocabulary of public subjects, with a conservative no-match result.
     $topics=['forest landscape'=>['bosque','bosc','forest','naturaleza','natura','nature'],
       'coffee beans'=>['cafe','café','cafè','coffee','cafeteria','espresso'],
+      'chef cooking'=>['chef','cocinero','cocinera','cuiner','cuinera','plating','cooking'],
+      'chopping onion'=>['cebolla','ceba','onion'],
+      'restaurant dining'=>['restaurant','restaurante','dining','camarero','waiter','brindando','clinking','toasting','brindis'],
       'fresh vegetables'=>['verdura','vegetable','food','alimento','menjar','hortaliza'],
       'desk workspace'=>['oficina','office','workspace','escritorio','escriptori'],
       'mountain landscape'=>['montaña','muntanya','mountain','senderismo','excursion'],

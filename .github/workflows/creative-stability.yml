@@ -96,6 +96,8 @@ jobs:
         run: docker compose -p creative-studio-ci -f docker-compose.test.yml up -d --wait --wait-timeout 180
       - name: Agent multimedia and brand isolation
         run: php tests/integration/agent_media.php
+      - name: Campaign storyboard queue regression
+        run: php tests/integration/campaign_reels.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
       - name: Campaign orchestration
