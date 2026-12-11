@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/ImageEngine.php';
+require_once __DIR__.'/../src/ArtDirection.php';
+require_once __DIR__.'/../src/BrandKit.php';
 // JSON API for image operations, shared by the image lab and Design Studio.
 //   POST  csrf, brand, operation, prompt, source, references[], mask (data URL), target (format), scale, width, height
 //   GET   ?id=<job>[&advance=1]
@@ -22,6 +24,10 @@ try {
         $brand = (int)($_POST['brand'] ?? 0);
         $req = ['operation' => (string)($_POST['operation'] ?? ''), 'prompt' => (string)($_POST['prompt'] ?? ''), 'source' => (int)($_POST['source'] ?? 0),
             'references' => array_map('intval', (array)($_POST['references'] ?? [])), 'scale' => (int)($_POST['scale'] ?? 2), 'idem' => (string)($_POST['nonce'] ?? '')];
+        if($req['operation']==='generate'&&($_POST['brand_scene']??'')!==''){
+            $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
+            $req['prompt']=brand_scene_prompt((string)$_POST['brand_scene'],$req['prompt'],brand_kit($db,$tenant,$brand)['colors']??[]);
+        }
         $formats = ['story' => [1080, 1920], 'portrait' => [1080, 1350], 'square' => [1080, 1080], 'wide' => [1920, 1080]];
         $fmt = (string)($_POST['format'] ?? 'portrait');
         if (!isset($formats[$fmt])) throw new InvalidArgumentException('Formato no válido');
