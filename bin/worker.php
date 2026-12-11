@@ -23,6 +23,7 @@ require_once __DIR__.'/../src/AgentRuntime.php';
 require_once __DIR__.'/../src/Podcast.php';
 require_once __DIR__.'/../src/Presentation.php';
 require_once __DIR__.'/../src/VoiceFinetune.php';
+require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 
 $opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'allow-local-worker']);
@@ -59,7 +60,7 @@ try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("seri
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
-foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db, $config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
+foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db, $config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;
