@@ -29,6 +29,10 @@ return array_replace(require '/app/config.example.php', [
     // Paid GPU stays blocked unless the owner sets STUDIO_GENERATION_FREE_ONLY=0 explicitly;
     // even then SpendGuard grants, the RunPod account ceiling and client budgets apply.
     'generation_free_only'=>getenv('STUDIO_GENERATION_FREE_ONLY') !== '0', 'allow_publish'=>false,
+    'campaign_auto_images'=>getenv('STUDIO_CAMPAIGN_AUTO_IMAGES') === '1',
+    'welcome_mail_from'=>(string)getenv('STUDIO_WELCOME_MAIL_FROM'),
+    'password_reset_from'=>(string)getenv('STUDIO_PASSWORD_RESET_FROM'),
+    'runpod_api_key'=>(string)getenv('STUDIO_RUNPOD_API_KEY'),
     // Self-hosted CPU speech service (deployment/speech): Piper voices + Whisper.
     // Knowledge embeddings on the same private Ollama (qwen3-embedding:0.6b or :4b; changing it requires reindexing).
     'embedding_model'=>in_array(getenv('STUDIO_EMBEDDING_MODEL'),['qwen3-embedding:0.6b','qwen3-embedding:4b'],true)?getenv('STUDIO_EMBEDDING_MODEL'):'qwen3-embedding:0.6b',
