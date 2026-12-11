@@ -243,6 +243,8 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'whiteboard' => ['name'=>'Pizarra blanca · microformación','family'=>'data','needs'=>'points','mood'=>['clean','friendly'],'strategies'=>['paper'],'pieces'=>['educational'=>4,'infographic'=>3],'why'=>'Rotulador, líneas y numeración: una idea por página, editable y sin imágenes de relleno.'],
+        'promo_series' => ['name'=>'Campaña promocional · gráfica bold','family'=>'product','needs'=>'','mood'=>['bold','friendly'],'strategies'=>['deep','pop'],'pieces'=>['promo'=>5,'announcement'=>3,'product'=>2],'why'=>'Retícula publicitaria de alto contraste con formas, ritmo, titular y llamada a la acción.'],
         'visual_column' => ['name'=>'Editorial asimétrico','family'=>'photo','needs'=>'image','mood'=>['refined','clean','bold'],'strategies'=>['deep','tonal','pop'],
             'pieces'=>['post'=>4,'announcement'=>3,'product'=>2,'educational'=>2,'promo'=>2,'quote'=>1],
             'why'=>'Fotografía lateral, retícula asimétrica y un bloque de texto independiente.','shot'=>'portrait editorial photograph, vertically framed subject, clean background'],
@@ -345,6 +347,7 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($aff === 0) continue;
         if ($k['needs'] === 'image' && !$imageOk) continue;
         if ($k['needs'] === 'photos' && (count($brief['photos']) < 2 || in_array($brief['image_mode'], ['none', 'generate'], true))) continue;
+        if (in_array($id,['whiteboard','promo_series'],true)) continue; // curated styles are selected explicitly in creative packs
         if ($id === 'chalkboard' && !in_array($brief['format'],['carousel','vertical_carousel'],true)) continue;
         if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
         if ($k['needs'] === 'stats' && !$brief['stats']) continue;
@@ -411,12 +414,51 @@ function cd_chalkboard(array $c, int $i, int $n): array {
     return ['background'=>$bg,'layers'=>$layers];
 }
 
+/** Editable graphic campaign system. Decorative elements stay outside text zones. */
+function cd_pack_page(string $concept,array $c,int $i,int $n):array {
+ $f=$c['frame'];$copy=$c['copy'];$m=$f['m'];$W=$f['W'];$H=$f['H'];$w=$W-2*$m;$top=$f['top']+30;$bottom=$f['bottom']-105;$height=$bottom-$top;
+ $white=$concept==='whiteboard';$accent=$c['pal']['accent_raw'];$bg=$white?'#ffffff':($i%2===0?$c['pal']['bg']:$c['pal']['ink']);
+ $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
+ $marker=cd_ensure_contrast($accent,$bg,4.5);$soft=cd_mix($bg,$marker,.12);$font=$white?'script':'impact';
+ $layers=[];
+ if($white){
+   $layers[]=cd_rect('board-frame',20,20,$W-40,$H-40,'#e0e6e9',['radius'=>22]);
+   $layers[]=cd_rect('board-surface',32,32,$W-64,$H-64,$bg,['radius'=>16]);
+   $layers[]=cd_rect('marker-rule',$m,$top+72,$w*.33,8,$marker,['radius'=>4]);
+   $layers[]=cd_rect('marker-tray',$m,$H-63,$w,9,'#a4aeb7',['radius'=>4]);
+   $layers[]=cd_rect('marker',$W-$m-110,$H-79,96,10,$marker,['radius'=>4]);
+ }else{
+   // graphic accents form a repeated visual motif, not a second text panel
+   $layers[]=cd_rect('accent-band',0,0,$W,24,$accent);
+   $layers[]=cd_circle('corner-disc',$W-230,$H-230,210,$soft);
+   $layers[]=cd_rect('edge-accent',0,$H*.45,22,$H*.35,$accent);
+   $layers[]=cd_rect('top-rule',$m,$top+72,$w,8,$marker);
+ }
+ $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):'');
+ if($label!=='')$layers[]=cd_fit(cd_text('pack-label',$label,$m,$top,$w,60,'modern',700,$marker,['lineHeight'=>1.05]),24,36);
+ $hy=$top+110;$remaining=$bottom-$hy;
+ $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
+ $cta=$copy['cta'];$offer=(!$white&&$copy['role']!=='point'&&$copy['role']!=='close')?$copy['offer']:'';
+ $headH=$remaining*($sub!==''||$offer!==''||$cta!==''?.51:.79);
+ $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$w,$headH,$font,800,$ink,['lineHeight'=>1.06]),32,$white?118:106);
+ $y=$hy+$headH+24;
+ if($offer!==''){
+  $ow=min($w,350);$layers[]=cd_rect('offer-panel',$m,$y,$ow,76,$marker,['radius'=>12]);
+  $layers[]=cd_fit(cd_text('offer',$offer,$m+12,$y+9,$ow-24,58,'modern',800,cd_best_ink($marker),['lineHeight'=>1.05]),24,44);$y+=92;
+ }
+ $ctaH=$cta!==''?65:0;
+ if($sub!==''&&$bottom-$y-$ctaH>48)$layers[]=cd_fit(cd_text('body',$sub,$m,$y,$w,$bottom-$y-$ctaH-16,'modern',500,$ink,['lineHeight'=>1.14]),22,38);
+ if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-54,$w,50,'modern',700,$marker,['lineHeight'=>1.05]),22,32);
+ return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
+}
+
 function cd_build_page(string $concept, array $c, int $i, int $n): array {
     $f = $c['frame']; $p = $c['pal']; $W = $f['W']; $H = $f['H']; $m = $f['m'];
     $copy = $c['copy']; $role = $copy['role'];
     $inner = $W - 2 * $m;
     $bg = $p['bg']; $layers = [];
     if ($concept === 'chalkboard') return cd_chalkboard($c, $i, $n);
+    if (in_array($concept,['whiteboard','promo_series'],true)) return cd_pack_page($concept,$c,$i,$n);
     // Inner pages of carousels share one calm system per concept so the series reads as a whole.
     if ($role === 'point' || $role === 'close') return cd_slide($concept, $c, $i, $n);
     if ($role === 'cover' && $concept === 'lesson_notes') {
