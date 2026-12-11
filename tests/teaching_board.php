@@ -12,3 +12,12 @@ foreach($presets as $key=>$p){
 }
 try{teaching_board(['title'=>'X','steps'=>['A','B'],'style'=>'photo_chalk','format'=>'wide']);throw new LogicException('Pizarra deformada');}catch(InvalidArgumentException){}
 echo "OK teaching presets, editable reel and background\n";
+
+require_once __DIR__.'/../src/EditorialPresets.php';
+foreach(editorial_presets() as $id=>$p)foreach(array_unique([$p['format'],'story']) as $format){
+ $doc=editorial_preset_document($id,[],$format);[$w,$h]=DESIGN_FORMATS[$format];
+ if($p['kind']==='carousel'&&count($doc['pages'])<3)throw new RuntimeException('Falta el carrusel editable');
+ foreach($doc['pages'] as $page)foreach($page['layers'] as $l)if($l['x']<0||$l['y']<0||$l['x']+$l['w']>$w+.01||$l['y']+$l['h']>$h+.01)throw new RuntimeException('Capa fuera del lienzo: '.$id);
+ if(extension_loaded('gd')){$r=new DesignRenderer(static fn(array $layer)=>null);$im=$r->page($doc,0,180,1);if(strlen($r->encode($im,'png'))<100)throw new RuntimeException('Vista previa inválida');imagedestroy($im);}
+}
+echo "OK editorial preset documents and preview renderer\n";
