@@ -11,6 +11,13 @@
   }
   if (form) {
     const sync = () => {
+      const network=form.querySelector('[name=platform]')?.value;
+      const allowed=network==='tiktok'?['story','vertical_carousel']:network==='linkedin'?['portrait','square','carousel']:['portrait','square','carousel','story'];
+      const options=[...form.querySelectorAll('[data-format-option]')];
+      const current=form.querySelector('[name=format]:checked');
+      for(const label of options){const input=label.querySelector('input');label.hidden=!allowed.includes(input.value);input.disabled=label.hidden;}
+      if(current?.disabled){const equivalent=current.value.includes('carousel')?(network==='tiktok'?'vertical_carousel':'carousel'):(network==='tiktok'?'story':'portrait');const next=options.find(l=>l.dataset.formatOption===equivalent&&!l.hidden)||options.find(l=>!l.hidden);if(next)next.querySelector('input').checked=true;}
+      const story=options.find(l=>l.dataset.formatOption==='story')?.querySelector('span');if(story)story.lastChild.textContent=network==='tiktok'?' Foto vertical 9:16':' Story 9:16';
       const piece = form.querySelector('[name=piece]:checked')?.value, fmt = form.querySelector('[name=format]:checked')?.value;
       for (const el of form.querySelectorAll('[data-piece]')) { const keys = el.dataset.piece.split(' '); el.hidden = !(keys.includes(piece) || keys.includes(fmt)); }
     };
