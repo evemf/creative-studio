@@ -63,7 +63,7 @@ $fields = ['brand' => $brand, 'caption' => 'Idea del calendario', 'platform' => 
 $r1 = $c->post('quick.php', $fields);
 $r2 = $c->post('quick.php', $fields);
 check((int)$db->query("SELECT COUNT(*) FROM publications WHERE tenant_id=$t")->fetchColumn() === $before + 1, 'preparar dos veces la misma idea no duplica el borrador');
-preg_match('/Location: (journey\.php\?id=\d+)/', $r1['headers'], $l1); preg_match('/Location: (journey\.php\?id=\d+)/', $r2['headers'], $l2);
+preg_match('/Location: (publish-review\.php\?id=\d+)/', $r1['headers'], $l1); preg_match('/Location: (publish-review\.php\?id=\d+)/', $r2['headers'], $l2);
 check(($l1[1] ?? 'a') === ($l2[1] ?? 'b'), 'la segunda vez se abre el borrador existente');
 check(str_contains($c->get("quick.php?campaign=$job&piece=0")['headers'], $l1[1] ?? '#'), 'abrir la idea ya preparada lleva a su publicación');
 $cal = $c->get('calendar.php?date=2030-01-10')['body'];

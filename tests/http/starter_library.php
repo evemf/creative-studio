@@ -31,7 +31,7 @@ check($guest->get('starter-asset.php?id='.$hero)['status'] === 403, 'library fil
 $a = new HttpClient($env); $a->login('owner-a@example.test', $pwA);
 $r = $a->get('proposals.php');
 check($r['status'] === 200 && str_contains($r['body'], 'starter-asset.php?id='.$comp) && str_contains($r['body'], 'El ritual de cada mañana'), 'gallery shows library piece before any brand');
-check(str_contains($r['body'], 'Fotografía IA') && str_contains($r['body'], 'Vídeo real · IA'), 'gallery labels AI photo and real video');
+check(str_contains($r['body'], 'Fotografía IA') && str_contains($r['body'], 'Montaje · imágenes IA') && !str_contains($r['body'], 'Vídeo con animación IA'), 'gallery labels AI photo and an AI-image montage (no neural motion declared)');
 check(!str_contains($r['body'], 'starter-preview.php?id=01'), 'vector fallback hidden once the library exists');
 $f = $a->get('starter-asset.php?id='.$hero);
 check($f['status'] === 200 && $f['body'] === $jpg && str_contains($f['headers'], 'image/jpeg'), 'library file served intact');
