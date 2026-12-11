@@ -223,7 +223,7 @@ $payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revi
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=6"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=19" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=20" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -236,7 +236,7 @@ $payload = ['personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revi
 </header>
 <div class="video-body">
  <section class="video-stage">
-  <div class="player"><canvas id="reel" width="720" height="1280" aria-label="Vista previa del vídeo"></canvas></div>
+  <div class="player"><canvas id="reel" width="720" height="1280" aria-label="Vista previa del vídeo; admite arrastrar recursos de la biblioteca"></canvas></div>
   <div class="transport"><button id="play" aria-label="Reproducir">▶</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Posición"><span id="clock">0:00 / 0:00</span></div>
   <div class="timeline-controls"><button id="split-scene">Dividir</button><button id="move-left">← Escena</button><button id="move-right">Escena →</button><label>Zoom <input id="timeline-zoom" type="range" min="1" max="4" step="0.5" value="1"></label></div><div class="timeline-scroll"><div id="timeline-ruler" class="timeline-ruler"></div><div class="timeline" id="timeline" aria-label="Escenas"></div><div id="audio-lanes"></div></div>
   <div class="timeline-actions"><a class="creative-link" href="social-resources.php" target="_blank" rel="noopener noreferrer">Recursos de redes ↗</a> <a class="creative-link" href="sticker-lab.php" target="_blank" rel="noopener">Crear recursos ↗</a><button id="add-scene">+ Escena</button><button id="dup-scene">Duplicar</button><button id="del-scene">Eliminar</button>
