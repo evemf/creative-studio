@@ -105,7 +105,7 @@ $v = (string)filemtime(__FILE__);
 <body><main class="gx">
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1><?= $brief?'Variantes de diseño':'Estudio gráfico' ?></h1>
-<nav class="gx-links"><a href="design.php">Mis diseños</a><a href="image-studio.php">Laboratorio de imagen</a><?php if ($ctx['user']['platform_admin']): ?><a href="image-engines.php">Motores de imagen</a><?php endif; ?></nav>
+<nav class="gx-links"><a href="creative-packs.php">Colecciones creativas</a><a href="design.php">Mis diseños</a><a href="image-studio.php">Laboratorio de imagen</a><?php if ($ctx['user']['platform_admin']): ?><a href="image-engines.php">Motores de imagen</a><?php endif; ?></nav>
 <p class="gx-engine <?= $engine ? 'on' : 'off' ?>" role="status"><?= $engine ? 'Motor de imágenes activo.' : 'Motor de imágenes no configurado. Diseño sin generación neuronal.' ?><?php if (!$engine && $ctx['user']['platform_admin']): ?> <a href="image-engines.php">Configurar</a><?php endif; ?></p></header>
 <?php if ($error): ?><p class="gx-alert" role="alert"><?= h($error) ?></p><?php endif; ?>
 
@@ -115,9 +115,9 @@ $v = (string)filemtime(__FILE__);
 <?php endif; ?>
 
 <?php if ($brief): $b = json_decode($brief['brief'], true); ?>
-<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> DISEÑOS</p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><h2><?= h($b['headline']) ?></h2></div>
-<form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost">Generar otros tres diseños</button></form>
-<a class="gx-btn ghost" href="assistant.php?brand=<?=(int)$brief['brand_id']?>">Crear otra idea</a></section>
+<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> <?=count($proposals)===1?'DISEÑO':'DISEÑOS'?></p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><h2><?= h($b['headline']) ?></h2></div>
+<form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost"><?=isset($b['pack_style'])?'Crear otra versión':'Generar otros tres diseños'?></button></form>
+<?php if(isset($b['pack_style'])):?><a class="gx-btn ghost" href="creative-packs.php?brief=<?=$briefId?>">Convertir a reel u otro formato</a><?php endif;?><a class="gx-btn ghost" href="assistant.php?brand=<?=(int)$brief['brand_id']?>">Crear otra idea</a></section>
 <p class="gx-variant-explanation">Estas composiciones comparten el mismo mensaje y formato. Elige la que más te guste, edítala o prepara su publicación.</p><section class="gx-gallery" aria-label="Variantes visuales de la misma idea" data-brief="<?= $briefId ?>">
 <?php foreach ($proposals as $p): $m = json_decode($p['meta'], true); $doc = json_decode($p['document'], true); $q = $m['quality']; ?>
 <article class="gx-card" data-proposal="<?= (int)$p['id'] ?>" data-revision="<?= (int)$p['revision'] ?>">
