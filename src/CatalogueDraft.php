@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/StarterLibrary.php';
+require_once __DIR__.'/StarterProposals.php';
+require_once __DIR__.'/AutoProposals.php';
+require_once __DIR__.'/DeliveryStudio.php';
+require_once __DIR__.'/LicenseRegistry.php';
+
+/** Only accepted, complete catalogue files may become a brand's draft. */
+function catalogue_complete_pages(array $rows,string $kind):array {
+ if(!$rows||count($rows)>10)throw new InvalidArgumentException('La propuesta no tiene todos sus archivos disponibles.');
+ if($kind==='carousel'&&count($rows)<2)throw new InvalidArgumentException('El carrusel todavía no está completo.');
+ if($kind!=='carousel'&&count($rows)!==1)throw new InvalidArgumentException('La propuesta tiene archivos ambiguos.');
+ foreach(array_values($rows) as $i=>$r){
+  if((int)$r['page']!==$i||($kind==='reel'?$r['mime']!=='video/mp4':!in_array($r['mime'],['image/png','image/jpeg'],true)))throw new InvalidArgumentException('La secuencia de archivos no es válida.');
+ }
+ return array_values($rows);
+}
+function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):array {
+ if($source==='starter'){
+  $catalogue=starter_library_catalog();
+  if(isset($catalogue[$id])){
+   $c=$catalogue[$id];$entry=null;
+   foreach(starter_library_entries($db,$tenant) as $e)if($e['id']===$id){$entry=$e;break;}
+   if(!$entry)throw new InvalidArgumentException('La propuesta aún no tiene recursos terminados.');
+   // Use exactly the accepted variant displayed by the gallery.
+   $q=$db->prepare("SELECT variant FROM starter_assets WHERE id=? AND concept=? AND status='accepted'");
+   $q->execute([(int)substr($entry['preview'],strlen('starter-asset.php?id=')),$id]);$v=$q->fetchColumn();
+   if($v===false)throw new InvalidArgumentException('La muestra ha cambiado. Recarga la galería.');
+   $rows=array_values(array_filter(starter_library_assets($db,$id,$c['kind']==='reel'?'video':'composite'),fn($a)=>(int)$a['variant']===(int)$v));
+   $files=[];foreach(catalogue_complete_pages($rows,$c['kind']) as $r){
+    $files[]=['path'=>starter_library_path($r),'mime'=>$r['mime'],'hash'=>$r['sha256'],'license'=>$r['license'],'provenance'=>['starter_asset'=>(int)$r['id'],'ai_generated'=>true,'engine'=>$r['engine'],'rights_review_required'=>true]];
+   }
+   $caption=implode("\n\n",array_filter([$c['headline']??$c['title'],$c['body']??implode(' · ',$c['lines']??[]),!empty($c['points'])?'· '.implode("\n· ",$c['points']):'',$c['cta']??'']));
+   return ['kind'=>studio_proposal_kind($c['kind'],$c['platform']),'title'=>$c['title'],'caption'=>$caption,'files'=>$files];
+  }
+  $p=starter_proposal($id);
+  if($p['kind']!=='reel'||!preg_match('/^[a-z0-9-]+$/D',$id)||!is_file($path=dirname(__DIR__).'/public/starter-media/'.$id.'.mp4'))throw new InvalidArgumentException('Esta idea debe completarse antes de preparar la publicación.');
+  return ['kind'=>'reel','title'=>$p['title'],'caption'=>$p['caption'],'files'=>[['path'=>$path,'mime'=>'video/mp4','hash'=>hash_file('sha256',$path),'license'=>'Composición original de Studio','provenance'=>['ai_generated'=>false,'engine'=>'FFmpeg','rights_review_required'=>true]]]];
+ }
+ if($source==='shared_neural'){
+  $r=shared_proposal_rows($db,(int)$id)[0]??null;
+  if(!$r||!preg_match('/^[a-f0-9]{48}$/D',$r['filename']))throw new InvalidArgumentException('Muestra compartida no disponible.');
+  // Resolve only the resource explicitly approved for the shared catalogue.
+  $q=$db->prepare('SELECT r.* FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND r.filename=?');$q->execute([(int)$id,$r['filename']]);$resource=$q->fetch();
+  if(!$resource)throw new InvalidArgumentException('Recurso compartido no disponible.');
+  $rights=studio_license_resource($resource);studio_license_assert_sources([$rights]);$spec=json_decode($r['spec'],true)?:[];
+  $kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
+  return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>(string)($spec['subject']??'Propuesta del estudio'),'caption'=>(string)($spec['social_caption']??$spec['subject']??''),'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
+ }
+ throw new InvalidArgumentException('Origen no válido.');
+}
+/** Create an independent draft, never queue or publish. All files remain private to the selected brand. */
+function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network):int {
+ $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
+ $p=catalogue_draft_source($db,$tenant,$source,$id);studio_proposal_target($p['kind'],$network);
+ $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash')],JSON_THROW_ON_ERROR));$written=[];
+ $db->beginTransaction();
+ try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
+  $q=$db->prepare("SELECT p.id FROM audit_log a JOIN publications p ON a.target=CONCAT('publication:',p.id) AND p.tenant_id=a.tenant_id WHERE a.tenant_id=? AND p.brand_id=? AND p.platform=? AND p.status='draft' AND a.action='catalogue.prepare' AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.key'))=? ORDER BY p.id DESC LIMIT 1");$q->execute([$tenant,$brand,$network,$key]);if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
+  $caption=studio_network_caption_suggestion($network,$p['caption']);
+  $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant,$brand,$caption,$network,$p['kind']==='story'?'story':'feed']);$pub=(int)$db->lastInsertId();
+  foreach($p['files'] as $i=>$f){
+   if(studio_license_state($f['license'])==='blocked')throw new InvalidArgumentException('Licencia no compatible.');
+   $from=$f['path'];if(!is_file($from)||!is_string($f['hash'])||!hash_equals($f['hash'],hash_file('sha256',$from))||asset_type($from)!==$f['mime'])throw new InvalidArgumentException('No se pudo verificar el archivo original.');
+   $size=filesize($from);if(!$size||$size>50*1024*1024)throw new InvalidArgumentException('El archivo supera el límite.');
+   asset_require_space($size);$name=bin2hex(random_bytes(24));$to=asset_root().'/'.$name;$written[]=$to;
+   $adapted=delivery_copy_asset($from,$to,$f['mime'],$network,$p['kind']);$size=filesize($to);
+   if(!$size||$size>50*1024*1024||asset_type($to)!==$f['mime']||!chmod($to,0600))throw new RuntimeException('No se pudo preparar el archivo.');
+   $prov=$f['provenance']+['catalogue_source'=>$source,'catalogue_id'=>$id,'original_sha256'=>$f['hash'],'reframed'=>$adapted];
+   $ext=match($f['mime']){'video/mp4'=>'.mp4','image/png'=>'.png',default=>'.jpg'};
+   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_license,source_author) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($p['title'],0,150).' · '.($i+1).$ext,$f['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'starter',$f['license'],'Eveliax Studio']);
+   $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$pub,$tenant,$name,$f['mime'],$size,$i+1]);
+  }
+  audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
+  $db->commit();return $pub;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
+}
