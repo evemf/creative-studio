@@ -58,3 +58,16 @@ $red = static fn($x, $y) => ((imagecolorat($out, $x, $y) >> 16) & 255) > 200 && 
 if (!$red(500, 500) || $red(500, 440) || $red(300, 500)) $fail('logo placement/proportions');
 @unlink($tmp.'m.jpg'); @unlink($tmp.'l.png');
 echo "Mockup logo placement OK\n";
+
+ // The four formerly look-alike samples must use distinct composition recipes.
+ $examples=['li-guide-doc','li-data-illustration','ig-tote-mockup','ig-coffee-pack'];$directions=[];
+ foreach($examples as $id){
+    $c=$cat[$id];$direction=starter_library_direction($c);$directions[]=$direction['concept'];
+    $brief=cd_brief(['platform'=>$c['platform'],'piece'=>$c['piece'],'format'=>$c['format'],'headline'=>$c['headline'],'points'=>$c['points']??[],'body'=>$c['body']??'','photos'=>[1],'image_mode'=>'brand']);
+    $p=cd_proposals($brief,['kit'=>starter_library_kit($c),'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0,'art_direction'=>$direction]);
+    if(count($p)!==1||$p[0]['concept']!==$direction['concept']||$p[0]['slots'])$fail('curated direction '.$id);
+    $media=array_filter($p[0]['document']['pages'][0]['layers'],fn($l)=>$l['type']==='image'&&$l['resource']===1);
+    if(!$media)$fail('curated direction lost original image '.$id);
+ }
+ if(count(array_unique($directions))!==count($examples))$fail('catalogue samples must not use the same composition');
+ echo "Curated artwork diversity and no-generation composition OK\n";
