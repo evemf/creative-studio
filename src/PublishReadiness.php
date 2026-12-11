@@ -6,7 +6,7 @@ require_once __DIR__.'/LicenseRegistry.php';
 function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  $r=[];if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
  if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
- try{studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id']));social_assert_auto($p);
+ try{foreach($assets as $a){if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename']??'')||!is_file(asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo adjunto.');}studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id']));social_assert_auto($p);
   if($p['platform']==='tiktok'){
    if(count($assets)!==1||$assets[0]['mime']!=='video/mp4')throw new InvalidArgumentException('TikTok necesita un vídeo MP4.');
    tt_key($c);if(empty($c['tiktok_client_key'])||empty($c['tiktok_client_secret']))throw new InvalidArgumentException('Configura TikTok.');
