@@ -75,7 +75,7 @@ function auth_require_platform_admin(PDO $db): array {
 function auth_switch_tenant(PDO $db, int $tenant): void {
     $ctx = auth_require_platform_admin($db);
     if($tenant>0){$q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');}
-    session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
+    if(session_status()===PHP_SESSION_ACTIVE)session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));
     $_SESSION['acting_tenant'] = $tenant > 0 ? $tenant : null;
     auth_forget();
     audit($db, (int)$ctx['user']['id'], $tenant ?: null, $tenant > 0 ? 'admin.enter_tenant' : 'admin.leave_tenant', 'tenant:'.$tenant);
