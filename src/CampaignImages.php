@@ -22,11 +22,11 @@ function campaign_images_tick(PDO $db,array $config):void {
  $cursor=0;
  $budget=4;
  do {
- $q=$db->prepare("SELECT j.id,j.tenant_id,j.brand_id,j.results,(SELECT MIN(u.id) FROM users u WHERE u.tenant_id=j.tenant_id AND u.active=1) AS uid FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','review') AND j.stage>=1 AND j.id>? ORDER BY j.id ASC LIMIT 50");
+ $q=$db->prepare("SELECT j.id,j.tenant_id,j.brand_id,j.results,(SELECT MIN(u.id) FROM users u WHERE u.tenant_id=j.tenant_id AND u.active=1) AS uid FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','review','done','authorization') AND j.stage>=1 AND j.id>? ORDER BY j.id ASC LIMIT 50");
  $q->execute([$cursor]);
  $rows=$q->fetchAll();
  foreach($rows as $j){$cursor=(int)$j['id'];if(!$j['uid'])continue;$tenant=(int)$j['tenant_id'];$job=(int)$j['id'];$brand=(int)$j['brand_id'];
- $profile=brand_profile($db,$tenant,$brand);$sources=creative_sources($db,$tenant,$brand);if(empty($config['campaign_auto_images'])&&!isset($profile['creative_sources']))continue;
+ $profile=brand_profile($db,$tenant,$brand);$sources=creative_sources($db,$tenant,$brand);/* Defaults permit free stock and local media; AI remains subject to existing generation opt-in. */
  $items=campaign_edit_items($db,$tenant,$job,json_decode($j['results'],true)?:[]);$used=[];foreach($items as $item)foreach(['image_id','video_id'] as $key)if(!empty($item[$key]))$used[(int)$item[$key]]=true;
  foreach($items as $i=>$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id']))continue;
  if(!empty($p['creative_attempt_at'])&&time()-(int)$p['creative_attempt_at']<3600)continue;
@@ -44,6 +44,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  // Preserve edits made during remote selection; do not overwrite a manual decision.
  $q->execute([$tenant,$job,$i]);if($q->fetchColumn()!==$raw)continue;
  $doc=$old;$doc['creative_attempt_at']=time();
+ $doc['creative_state']=$picked?'resource_ready':(!in_array('ai',$sources,true)?'no_match':(empty($config['campaign_auto_images'])?'ai_disabled':'awaiting_generation'));
  if($picked){$key=$mediaKind==='video'?'video_id':'image_id';$doc[$key]=$picked['resource'];$doc['image_source']=$picked['source'];$doc['selected_source']=$picked;$used[$picked['resource']]=true;}
  if($raw===false){$stmt=$db->prepare('INSERT IGNORE INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?)');$stmt->execute([$tenant,$job,$i,json_encode($doc,JSON_THROW_ON_ERROR)]);}
  else{$stmt=$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND document=?');$stmt->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,$raw]);}
@@ -55,7 +56,7 @@ function campaign_images_tick(PDO $db,array $config):void {
  $category=in_array($p['art_style']??'editorial',['collage','minimal','poster'],true)?'illustration':art_category($subject);
  $prompt=art_direction_prompt($category,mb_substr($subject,0,400),['variant'=>$i,'orientation'=>'portrait','copy_space'=>true,'palette'=>implode(', ',array_slice($kit['colors']??[],0,5))]);
  $prompt=mb_substr($prompt.' '.$format['direction'],0,1900);
- try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());break;}
+ try{$id=image_job_enqueue($db,$config,$tenant,$brand,(int)$j['uid'],['operation'=>'generate','prompt'=>$prompt,'width'=>$format['width'],'height'=>$format['height'],'idem'=>'campaign:'.$job.':'.$i]);$db->prepare('INSERT IGNORE INTO campaign_image_links(tenant_id,job_id,piece,image_job_id) VALUES(?,?,?,?)')->execute([$tenant,$job,$i,$id]);}catch(Throwable $e){error_log('Campaign image unavailable: '.$e->getMessage());$doc['creative_state']='engine_blocked';$db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=? AND document=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$tenant,$job,$i,json_encode(array_replace($doc,['creative_state'=>'awaiting_generation']),JSON_THROW_ON_ERROR)]);continue;}
  }}
  } while(count($rows)===50 && $budget>0);
  } finally {$db->query("SELECT RELEASE_LOCK('studio_campaign_media')");}
