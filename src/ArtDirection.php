@@ -83,3 +83,19 @@ function art_direction_llm_rules(): string {
         .'unless the request does. Never include text, letters, logos or watermarks. For products use commercial photography; for illustrations name a concrete technique; '
         .'for merchandise or packaging describe a realistic mockup of the physical object in use.';
 }
+
+/** Art-directed advertising scene, with an empty physical surface for exact artwork placement later. */
+const BRAND_SCENE_SURFACES=[
+ 'street'=>'A person walking naturally through a city street with a takeaway coffee, passing a clearly visible bus shelter advertising panel. Keep the rectangular poster surface blank, front-facing and unobstructed.',
+ 'coffee'=>'Natural café lifestyle photography, a person holding a takeaway paper coffee cup, the cup has a clearly visible blank printable panel on the front.',
+ 'packaging'=>'Commercial product photography in a realistic setting, with an unprinted packaging face, accurately rendered material and believable contact shadows.',
+ 'retail'=>'A shop exterior in a lively street, with a large flat empty sign above the entrance, viewed nearly front-on, realistic glass and reflections.',
+ 'screen'=>'A lifestyle scene with a smartphone or display, the flat screen facing the camera, empty and free from reflections that obscure the artwork.',
+ 'event'=>'A real event or conference environment with a blank rectangular banner or display surface, positioned naturally in the scene.'
+];
+function brand_scene_prompt(string $scene,string $subject,array $colors):string {
+ if(!isset(BRAND_SCENE_SURFACES[$scene]))throw new InvalidArgumentException('Escenario no válido');
+ $subject=trim($subject);if($subject===''||mb_strlen($subject)>400)throw new InvalidArgumentException('Describe la escena (1–400 caracteres).');
+ $palette=implode(', ',array_filter(array_slice($colors,0,5),fn($c)=>is_string($c)&&preg_match('/^#[a-f0-9]{6}$/iD',$c)));
+ return mb_substr(BRAND_SCENE_SURFACES[$scene].' Creative brief: '.$subject.'. Realistic editorial advertising photography, coherent visual storytelling, natural human proportions, rich environment, natural light and realistic shadows. '.($palette?'Brand accents in '.$palette.'. ':'').'Keep the reserved artwork surface completely blank, no invented text, logos or watermarks. Preserve sufficient space for later composition.',0,1800);
+}
