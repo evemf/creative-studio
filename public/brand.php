@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }elseif(isset($_POST['profile'])){brand_profile_save($db,$tenant,(int)$_POST['brand'],$_POST,(int)$ctx['user']['id']);}
         else {brand_save_visual($db,$tenant,(int)$_POST['brand'],$_POST,$_FILES['logo_upload']??[],(int)$ctx['user']['id']);}
         $flash = isset($_POST['business'])?'Información del negocio guardada.':(($_POST['profile_group']??'')==='accounts'?'Perfiles sociales guardados.':'Identidad de marca guardada.');
-        $savedSection=isset($_POST['business'])?'business':(isset($_POST['profile_group'])?(($_POST['profile_group']==='accounts')?'networks':($_POST['profile_group']==='sources'?'library':'verbal')):(isset($_POST['profile'])?'verbal':'visual')));
+        $savedSection=isset($_POST['business'])?'business':match($_POST['profile_group']??''){'accounts'=>'networks','sources'=>'library','identity'=>'verbal',default=>isset($_POST['profile'])?'verbal':'visual'};
         if(isset($_POST['continue']))$savedSection=match($savedSection){'business'=>'visual','visual'=>'networks','networks'=>'verbal',default=>'library'};
         $_SESSION['brand_flash']=$flash;header('Location: brand.php?'.http_build_query(['brand'=>(int)$_POST['brand'],'section'=>$savedSection]));exit;
     } catch (InvalidArgumentException $e) { $flash = $e->getMessage(); } catch(Throwable $e){error_log('Brand save failed: '.$e->getMessage());$flash='No se pudo guardar la configuración. Comprueba el almacenamiento y vuelve a intentarlo.';}
@@ -45,7 +45,7 @@ $selected=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));
 if(!in_array($selected,array_map('intval',array_column($brands,'id')),true))$selected=(int)($brands[0]['id']??0);
 $sections=['business'=>'1. Negocio','visual'=>'2. Identidad visual','networks'=>'3. Redes sociales','verbal'=>'Logos y eslóganes','library'=>'Recursos y conocimiento'];
 $section=is_string($_GET['section']??null)?$_GET['section']:'';
-if($_SERVER['REQUEST_METHOD']==='POST')$section=isset($_POST['business'])?'business':(($_POST['profile_group']??'')==='sources'?'library':(($_POST['profile_group']??'')==='accounts'?'networks':(isset($_POST['profile_group'])||isset($_POST['profile'])?'verbal':'visual'));
+if($_SERVER['REQUEST_METHOD']==='POST')$section=isset($_POST['business'])?'business':match($_POST['profile_group']??''){'accounts'=>'networks','sources'=>'library','identity'=>'verbal',default=>isset($_POST['profile'])?'verbal':'visual'};
 if(!isset($sections[$section]))$section='';
 $config=studio_config();
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi marca · Eveliax Studio</title>
