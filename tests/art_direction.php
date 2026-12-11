@@ -19,3 +19,5 @@ $a = array_map(fn($v) => art_direction_prompt('photo', 'market', ['variant' => $
 $ok(count(array_unique($a)) > 1, 'variants change lens or light');
 try { art_direction_prompt('meme', 'x'); $ok(false, 'unknown category refused'); } catch (InvalidArgumentException) { $ok(true, ''); }
 echo "Art direction OK ($n checks)\n";
+
+require __DIR__.'/creative_packs.php';
