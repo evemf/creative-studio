@@ -119,16 +119,14 @@ $row = explode("\t", trim(explode("\n", (string)file_get_contents("$x/custom_tra
 check(in_array('./custom_train.tsv', $list, true) && in_array('./custom_dev.tsv', $list, true) && count($row) === 3 && is_file("$x/".$row[2]), 'package in recipe TSV format with audio');
 check(count(json_decode((string)file_get_contents("$x/manifest.json"), true)['files']) === $p['files'], 'manifest lists every file with its hash');
 
-// Weight reception: tokens are scoped, fake weights are refused, a real-looking checkpoint is accepted.
+// A token and a PK header never prove that a neural checkpoint can run.
 $db->prepare("UPDATE voice_models SET status='training' WHERE id=?")->execute([$req['id']]);
-$put = voice_finetune_token($config, $req['id'], 'put');
-expect(InvalidArgumentException::class, fn() => voice_finetune_token_check($config, voice_finetune_token($config, $req['id'], 'get'), 'put'), 'download token cannot upload');
-file_put_contents("$tmp/bad.pt", 'not weights');
-expect(InvalidArgumentException::class, fn() => voice_finetune_receive($db, $config, $put, "$tmp/bad.pt", hash_file('sha256', "$tmp/bad.pt")), 'fake weights refused');
-$fh = fopen("$tmp/w.pt", 'wb'); fwrite($fh, "PK\x03\x04"); for ($i = 0; $i < 60; $i++) fwrite($fh, random_bytes(1 << 20)); fclose($fh);
-$got = voice_finetune_receive($db, $config, $put, "$tmp/w.pt", hash_file('sha256', "$tmp/w.pt"));
-check($db->query("SELECT status FROM voice_models WHERE id={$req['id']}")->fetchColumn() === 'ready' && is_file(voice_root().'/models/'.$got['artifact']), 'real-looking checkpoint stored; version ready');
-$asked = []; voice_model_activate($db, $O, $ob, $req['id'], $owner); personal_voice_synthesize($db, $O, $owner, 'Amb els pesos ajustats.', [], $clone);
-check($asked[0]['kind'] === 'finetune', 'fine-tuned version used once active');
+$put=voice_finetune_token($config,$req['id'],'put');
+expect(InvalidArgumentException::class,fn()=>voice_finetune_token_check($config,voice_finetune_token($config,$req['id'],'get'),'put'),'download token cannot upload');
+file_put_contents("$tmp/bad.pt",'not weights');
+expect(InvalidArgumentException::class,fn()=>voice_finetune_receive($db,$config,$put,"$tmp/bad.pt",hash_file('sha256',"$tmp/bad.pt")),'fake weights refused');
+$fh=fopen("$tmp/w.pt",'wb');fwrite($fh,"PK\x03\x04");ftruncate($fh,60*1024*1024);fclose($fh);
+expect(InvalidArgumentException::class,fn()=>voice_finetune_receive($db,$config,$put,"$tmp/w.pt",hash_file('sha256',"$tmp/w.pt")),'fake ZIP with plausible size refused');
+check($db->query("SELECT status FROM voice_models WHERE id={$req['id']}")->fetchColumn()==='training','invalid bytes cannot activate a fine-tuned model');
 exec('rm -rf '.escapeshellarg($tmp));
 echo 'Personal voice integration OK ('.test_checks()." checks; ZipVoice simulated with a declared local transport, FFmpeg real)\n";
