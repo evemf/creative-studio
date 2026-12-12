@@ -23,3 +23,18 @@ require_once __DIR__.'/../src/CreativeSources.php';
 foreach([['title'=>'Presentación','visuals'=>'El avatar de la marca en una oficina'],['title'=>'Retrat de la marca'],['visuals'=>'Character in a studio']] as $p)if(!creative_identity_requested($p))throw new RuntimeException('Identity reference not detected');
 foreach([['title'=>'Checklist de automatización'],['visuals'=>'Logotipo sobre fondo blanco'],['visuals'=>'Paisaje natural']] as $p)if(creative_identity_requested($p))throw new RuntimeException('Unrelated image must not use a portrait');
 echo "Campaign identity selection OK\n";
+
+require_once __DIR__.'/../src/NeuralEnvironment.php';
+require_once __DIR__.'/../src/MediaGeneration.php';
+$env=['STUDIO_COMFY_OWNED_CONFIRMED'=>'1','STUDIO_COMFY_NO_EXTERNAL_BILLING'=>'1','STUDIO_COMFY_URL'=>'https://gpu.example.test','STUDIO_COMFY_TOKEN'=>str_repeat('a',64),'STUDIO_SDXL_LICENSE_CONFIRMED'=>'1','STUDIO_WAN_LICENSE_CONFIRMED'=>'1','STUDIO_WAN_ENCODER'=>'encoder.safetensors','STUDIO_WAN_VAE'=>'vae.safetensors','STUDIO_WAN_T2V_UNET'=>'t2v.safetensors','STUDIO_WAN_I2V_UNET'=>'i2v.safetensors','STUDIO_WAN_CLIP_VISION'=>'vision.safetensors'];
+foreach(['STUDIO_COMFY_OWNED_CONFIRMED','STUDIO_COMFY_NO_EXTERNAL_BILLING','STUDIO_COMFY_TOKEN','STUDIO_COMFY_URL'] as $key)if(studio_neural_environment(array_replace($env,[$key=>'']))!==[])throw new RuntimeException('Unsafe neural environment accepted');
+$cfg=studio_neural_environment($env);$routes=media_generation_routes($cfg);
+foreach(['image:sdxl-portrait','image:sdxl-reference','video:wan21-t2v','video:wan21-i2v'] as $key)if(!isset($routes[$key]))throw new RuntimeException('Missing configured route: '.$key);
+if(empty($routes['video:wan21-i2v']['reference'])||!empty($routes['video:wan21-t2v']['reference']))throw new RuntimeException('Reference routing mismatch');
+$graph=[['class_type'=>'UNETLoader','inputs'=>['unet_name'=>'model.safetensors']]];
+$catalog=['UNETLoader'=>['input'=>['required'=>['unet_name'=>[['other.safetensors']]]]]];
+if(!media_neural_catalog_check($graph,$catalog)['missing_models'])throw new RuntimeException('Missing weight not detected');
+$catalog['UNETLoader']['input']['required']['unet_name']=[['model.safetensors']];
+if(array_filter(media_neural_catalog_check($graph,$catalog)))throw new RuntimeException('Installed weight rejected');
+if(!media_neural_catalog_check($graph,[])['missing_nodes'])throw new RuntimeException('Missing node not detected');
+echo "Neural environment and actual model catalog checks OK\n";
