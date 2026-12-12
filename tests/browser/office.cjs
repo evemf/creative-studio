@@ -9,7 +9,8 @@ const assert=require('node:assert/strict');
  if(await scene.count()){
   const bounds=()=>page.evaluate(()=>{const v=document.querySelector('.office-viewport'),m=document.querySelector('#team-floor');return {vw:v.clientWidth,vh:v.clientHeight,w:m.offsetWidth,h:m.offsetHeight};});
   const covers=async()=>{const b=await bounds();assert(b.w>=b.vw-1&&b.h>=b.vh-1,JSON.stringify(b));};
-  await page.click('#zoom-reset');await covers();assert(await page.locator('#zoom-out').isDisabled());
+  await page.click('#zoom-reset');await covers();assert(await page.locator('#zoom-out').isDisabled());assert.equal(await page.locator('.office-viewport').evaluate(e=>e.scrollTop),0,'Reset must show the top of the office');
+  await page.click('#zoom-overview');await page.waitForFunction(()=>{const v=document.querySelector('.office-viewport'),m=document.querySelector('#team-floor');return Math.abs(m.offsetHeight-v.clientHeight)<=2&&Math.abs(m.offsetWidth-v.clientWidth)<=2;});await page.click('#zoom-fit');
   assert.equal(await page.locator('.scene-standing').count(),0,'Available workers should start seated');
   await page.click('#zoom-in');assert(!(await page.locator('#zoom-out').isDisabled()));
   const first=page.locator('.scene-person').first();const id=await first.getAttribute('data-worker');

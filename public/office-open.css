@@ -172,3 +172,19 @@ body.app-layout main.office>.office-head h1,.office>.office-head h1{font-size:21
 @keyframes office-active-dot{50%{box-shadow:0 0 0 4px #21834c42}}
 @media(prefers-reduced-motion:reduce){.office #team-floor.scene-map .scene-state-dot{animation:none!important}}
 .office #focus-worker[hidden]{display:none!important}
+
+/* Work sprites are aligned to the photographed desktop, not enlarged over several seats. */
+.office #team-floor.scene-map button.scene-seated{width:9.3%}
+.office #team-floor.scene-map .map-workstation .station-person{object-fit:contain;object-position:center bottom;filter:drop-shadow(0 1px 1px #251d1430)}
+.office #team-floor.scene-map .scene-person>strong{font-size:clamp(10px,1.1cqw,17px);max-width:15cqw;padding:1px 4px}
+.office #team-floor.scene-map .scene-state-dot{left:calc(50% + 24%);bottom:9%}
+.office #team-floor.scene-map .map-neutral .station-person{transform-origin:50% 100%}
+.office #team-floor.scene-map [data-state=Trabajando] .map-neutral .station-person{animation:office-neutral-work 2.6s ease-in-out infinite}
+@keyframes office-neutral-work{0%,100%{transform:rotate(0)}50%{transform:rotate(-.65deg)}}
+@media(prefers-reduced-motion:reduce){.office #team-floor.scene-map .map-neutral .station-person{animation:none!important}}
+.office #zoom-overview[hidden]{display:none!important}
+.office #zoom-overview[aria-pressed=true]{background:#e2e8de;color:#314c3b;border-color:#94aa96}
+.office .office-workspace.office-full-map:has(#team-floor.scene-map){height:auto;min-height:0;align-items:start}
+.office .office-workspace.office-full-map:has(#team-floor.scene-map)>.team-board{height:auto;overflow:visible}
+.office .office-workspace.office-full-map .office-viewport:has(#team-floor.scene-map){height:auto;aspect-ratio:4/3;max-height:none;min-height:0;flex:none;overflow:hidden}
+.office .office-workspace.office-full-map>.compact-feed{height:auto;max-height:calc(100dvh - 120px)}
