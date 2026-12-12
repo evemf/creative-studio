@@ -68,3 +68,6 @@ if(avatar_direction_seed(['seed'=>'42'])!==['seed'=>42]||avatar_direction_seed([
 foreach([['direction'=>'unknown'],['eyes'=>'unknown'],['hair_color'=>[]],['hair_style'=>str_repeat('a',81)]] as $input){try{avatar_direction_prompt($input,'Valid scene');throw new LogicException('Invalid avatar direction accepted');}catch(InvalidArgumentException){}}
 try{avatar_direction_seed(['seed'=>'-1']);throw new LogicException('Negative seed accepted');}catch(InvalidArgumentException){}
 echo "Avatar direction controls OK\n";
+
+if(studio_proposal_default_target('post','all','tiktok')!=='tiktok'||studio_proposal_default_target('post','linkedin','tiktok')!=='linkedin'||studio_proposal_default_target('story','linkedin','facebook')!=='facebook'||studio_proposal_default_target('story','all','')!=='instagram')throw new RuntimeException('Proposal target selection mismatch');
+echo "Single proposal destination selection OK\n";

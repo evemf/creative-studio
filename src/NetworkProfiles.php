@@ -62,3 +62,11 @@ function studio_proposal_format(string $kind,string $network,string $original='p
 function studio_proposal_kind(string $kind,string $network,string $mime=''):string {
  return $network==='tiktok'&&$kind==='story'?($mime==='video/mp4'?'reel':'post'):$kind;
 }
+
+/** A single destination drives both the preview and draft; never rely on DOM order. */
+function studio_proposal_default_target(string $kind,string $preferred='',string $original=''):string {
+ $networks=studio_proposal_networks($kind);
+ foreach([$preferred,$original] as $n)if(in_array($n,$networks,true))return $n;
+ if(!$networks)throw new InvalidArgumentException('No hay destinos compatibles.');
+ return $networks[0];
+}
