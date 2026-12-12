@@ -93,10 +93,13 @@ function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $
     };
     $db->beginTransaction();
     try {
-        $s = $db->prepare('SELECT p.*, b.brand_id FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
+        $s = $db->prepare('SELECT p.*, b.brand_id FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
         $s->execute([$proposal, $tenant]);
         $p = $s->fetch();
         if (!$p) { $db->commit(); return; }
+        $asset = $db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+        $asset->execute([$resource,$tenant,(int)$p['brand_id']]);
+        if (!$asset->fetchColumn()) throw new InvalidArgumentException('La imagen no pertenece a la marca de la propuesta');
         [$doc, $hit] = $replace(json_decode($p['document'], true));
         $resolve = design_media_resolver($db, $tenant, (int)$p['brand_id']);
         if ($hit) {
