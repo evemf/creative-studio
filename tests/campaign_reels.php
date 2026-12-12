@@ -7,6 +7,11 @@ $plan=campaign_reel_plan($scenes);reel_check(count($plan)===3&&array_sum(array_c
 try{campaign_reel_plan([$scenes[0],$scenes[0],$scenes[2]]);throw new LogicException('Expected duplicate rejection');}catch(InvalidArgumentException){}
 try{campaign_reel_plan([$scenes[0]]);throw new LogicException('Expected incomplete rejection');}catch(InvalidArgumentException){}
 echo "Storyboard validates distinct timed scenes\n";
+$local=campaign_reel_local_plan(['title'=>'Automatiza tu negocio','caption'=>'Revisa las tareas repetitivas. Empieza por una tarea sencilla.','visuals'=>'Equipo trabajando'],'Marca de prueba');
+reel_check(count($local)===3&&$local[0]['on_screen_text']==='Automatiza tu negocio'&&$local[1]['on_screen_text']==='Revisa las tareas repetitivas.');
+reel_check(!campaign_reel_local_allowed(['allow_autonomous_render'=>true],['require_motion_clips'=>true]));
+reel_check(!campaign_reel_local_allowed([],[]));
+
 if(in_array('--media',$argv,true)){
  $dir=sys_get_temp_dir().'/campaign-reels-'.bin2hex(random_bytes(6));mkdir($dir);$clips=[];
  try{
@@ -14,5 +19,12 @@ if(in_array('--media',$argv,true)){
   $qa=campaign_reel_render([],$clips,"$dir/final.mp4");reel_check($qa['scenes']===3&&abs($qa['duration']-6)<.5);
   try{campaign_reel_render([],[$clips[0],$clips[0],$clips[2]],"$dir/duplicate.mp4");throw new LogicException('Expected duplicate bytes rejection');}catch(InvalidArgumentException){}
   echo "Real three-clip H.264/AAC vertical montage passed\n";
+  $image="$dir/image.png";media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','color=c=orange:s=320x240','-frames:v','1','-threads','1',$image]);
+  $mixed=[$clips[0]];
+  campaign_reel_local_image_clip([],$image,"$dir/local-image.mp4",2,'Una idea clara','#233c35',2);$mixed[]=['path'=>"$dir/local-image.mp4",'seconds'=>2];
+  educational_clip('/usr/bin/ffmpeg',['on_screen_text'=>'Una tarea cada vez','duration_seconds'=>2],"$dir/local-graphic.mp4",'#805c35',2);$mixed[]=['path'=>"$dir/local-graphic.mp4",'seconds'=>2];
+  $qa=campaign_reel_render([],$mixed,"$dir/mixed.mp4");reel_check($qa['scenes']===3&&abs($qa['duration']-6)<.5);
+  echo "Mixed real video, animated image and editorial graphics passed\n";
+
  }finally{foreach(glob("$dir/*") as $p)unlink($p);rmdir($dir);}
 }
