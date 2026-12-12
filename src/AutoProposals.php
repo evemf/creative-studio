@@ -55,6 +55,19 @@ function auto_visual_hook(string $topic,string $platform):string {
  $h=$hooks[$topic]??throw new InvalidArgumentException('Tema no válido');
  return $h[in_array($platform,['linkedin','facebook'],true)?1:0];
 }
+/** Stable on retries, different across batches and formats. Art direction, not a random style label. */
+function auto_proposal_art_direction(int $batchId,string $kind):string {
+ $directions=[
+  'documentary editorial photography, candid observational composition, natural window light, subtle grain, believable imperfections',
+  'high-end commercial still life, sculptural arrangement, controlled soft directional light, refined material detail',
+  'cinematic wide-to-close visual storytelling, layered depth, restrained color palette, atmospheric practical light',
+  'contemporary illustrated editorial, expressive hand-crafted shapes, tactile paper texture, deliberate limited palette',
+  'modern graphic editorial, bold geometric crop, striking silhouette, clean contrasting planes, purposeful empty space',
+  'fine-art photographic detail, macro textures, shallow depth of field, intimate perspective, nuanced tonal contrast'
+ ];
+ $offset=match($kind){'story_image'=>2,'reel_video'=>1,default=>0};
+ return $directions[(($batchId%count($directions))+count($directions)+$offset)%count($directions)];
+}
 function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
@@ -74,12 +87,15 @@ function auto_proposal_plan(array $batch,array $cfg):array {
   };
   if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
   if($video)$direction.=', immediate visually distinctive action, cinematic establishing shot, subject suitable for continuous natural motion';
-  $direction.=', one unmistakable focal point readable on a phone, uncluttered negative space for an editable headline, no invented text';
+  $art=auto_proposal_art_direction((int)$batch['id'],$kind);
+  // Motion and image-to-video keep a coherent physical scene; stills can explore illustration.
+  if($video)$art='cinematic observational footage, consistent subject and environment, clear foreground and background depth';
+  $direction.=', final art direction (takes precedence over photographic medium): '.$art.', one unmistakable focal point readable on a phone, deliberate edge-to-edge framing, uncluttered negative space for an editable headline, no invented text';
   $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
-   'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
+   'image_prompt'=>"$direction. Consistent visual style, intentional color harmony, convincing materials, no watermark, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'editorial_multichannel'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
    'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
-  if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
+  if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="A single coherent shot about $topic with a clear subject action and natural secondary movement; controlled camera motion, consistent identity, lighting and geometry throughout, no abrupt cuts, morphing, flicker, added text or logos.";}
   $items[]=$i;
  }
  return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
@@ -109,7 +125,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
       $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
-      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=mb_substr($prompt,0,1550).'. Clear visual focal point, mobile-first framing, uncluttered area for headline, no text or logos.';}unset($p);
+      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=mb_substr($prompt,0,1550).'. Clear visual focal point, mobile-first framing, intentional hierarchy and visual storytelling, consistent subject and material detail, uncluttered area for editable headline, no watermark, text or logos.';}unset($p);
      }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
     }
     $order=production_create($db,$t,$b,$u,$plan);
