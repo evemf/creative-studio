@@ -259,6 +259,7 @@ function design_publication_export(PDO $db, int $tenant, int $user, int $publica
     $q = design_quality($doc, $resolve);
     $pending = array_filter($q['issues'], fn($i) => $i['code'] === 'pending_image');
     if ($pending) throw new InvalidArgumentException('Hay imágenes pendientes de generar: espera a que terminen o sustitúyelas en el editor.');
+    if(array_filter($q['issues'],fn($i)=>$i['code']==='missing_image'))throw new InvalidArgumentException('Una o más imágenes originales no están disponibles. Sustitúyelas en el editor antes de exportar.');
     if ($q['errors'] && !$force) throw new DomainException(json_encode($q, JSON_UNESCAPED_UNICODE));
     $r = new DesignRenderer($resolve);
     $files = [];
