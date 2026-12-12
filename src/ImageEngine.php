@@ -59,7 +59,7 @@ function image_engine_catalog(): array {
             'pricing' => 'https://developers.cloudflare.com/workers-ai/platform/pricing/',
         ],
         'worker' => [
-            'label' => 'Worker de imagen propio · rembg (IS-Net) + Real-ESRGAN',
+            'label' => 'Worker de imagen propio · rembg (IS-Net) + Real-ESRGAN + verificación de identidad (YuNet + SFace)',
             'cost' => 'free_hardware', 'unit' => 'peticiones', 'free_daily' => 0,
             'secret' => 'image_worker', 'attestations' => ['owned_hardware', 'free_hardware', 'fixed_hosting'],
             'privacy' => 'Las imágenes solo viajan a tu propio worker.',
@@ -383,14 +383,20 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         $cat = image_engine_catalog()[$j['engine']];
         $provenance = ['job' => $id, 'operation' => $j['operation'], 'engine' => $cat['label'], 'model' => $j['model'], 'license' => $cat['models'][$j['model']]['license'] ?? '',
             'prompt' => $j['prompt'], 'seed' => $params['seed'] ?? null, 'source' => $j['source_resource_id'] ? (int)$j['source_resource_id'] : null, 'references' => $params['references'] ?? [], 'created' => gmdate('c')];
+        $identityNote = '';
         if(isset($params['avatar_id'])){
-            avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[]);
+            $current=avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[]);
             $provenance['avatar_id']=(int)$params['avatar_id'];
             $provenance['synthetic_identity']=true;
+            // Frontal views only: SFace aligns frontal faces; pure profiles lower the score without saying anything about identity.
+            $frontal=array_values(array_filter($current['paths'],fn($path,$i)=>in_array($current['poses'][$i]??'',['front','three_quarter'],true),ARRAY_FILTER_USE_BOTH));
+            $provenance['identity_check']=image_identity_check($db,$config,$frontal,$bytes,$http);
+            $identityNote=image_identity_note($provenance['identity_check']);
         }
         $resource = image_store_resource($db, (int)$j['tenant_id'], (int)$j['brand_id'], $bytes, IMAGE_OPERATIONS[$j['operation']].' #'.$id, $provenance);
-        if ($j['proposal_id']) design_proposal_fill_slot($db, (int)$j['tenant_id'], (int)$j['proposal_id'], (string)$j['slot'], $resource);
-        $db->prepare("UPDATE image_jobs SET status='completed', error='', result_resource_id=?, lease_until=NULL WHERE id=?")->execute([$resource, $id]);
+        // A generated person who does not look like the authorised identity is kept for review, never placed automatically.
+        if ($j['proposal_id'] && !str_starts_with($identityNote, 'Revisión')) design_proposal_fill_slot($db, (int)$j['tenant_id'], (int)$j['proposal_id'], (string)$j['slot'], $resource);
+        $db->prepare("UPDATE image_jobs SET status='completed', error=?, result_resource_id=?, lease_until=NULL WHERE id=?")->execute([$identityNote, $resource, $id]);
         if (!empty($params['mask'])) @unlink(asset_root().'/'.$params['mask']);
     } catch (ImageEngineQuota $e) {
         if ($reserved) image_engine_release($db, $j['engine'], $reserved);
@@ -493,6 +499,48 @@ function image_cf_execute(array $settings, string $token, string $model, string 
 function image_fit_dims(int $w, int $h, int $max): array {
     $s = min(1, $max / max($w, $h));
     return [max(256, intdiv((int)round($w * $s), 16) * 16), max(256, intdiv((int)round($h * $s), 16) * 16)];
+}
+
+const IMAGE_IDENTITY_HOSTING = ['owned_hardware', 'fixed_hosting'];
+
+/**
+ * Does the generated image show the authorised person? Sends the frontal reference portraits and
+ * the result to the platform's own image worker (YuNet + SFace, CPU). Biometric references only
+ * travel to a worker declared as own hardware or own fixed hosting, never to third-party hosting.
+ * Never throws: an unavailable check is recorded as such, not as a pass.
+ */
+function image_identity_check(PDO $db, array $config, array $refPaths, string $bytes, ?callable $http = null): array {
+    $base = ['model' => 'YuNet 2023mar + SFace 2021dec', 'at' => gmdate('c')];
+    if (!$refPaths) return $base + ['status' => 'skipped', 'reason' => 'Sin referencias frontales'];
+    $blocker = image_engine_blocker($db, $config, 'worker');
+    if ($blocker !== null) return $base + ['status' => 'unavailable', 'reason' => 'Worker de imagen: '.$blocker];
+    $st = image_engine_state($db, 'worker');
+    if (!in_array($st['attestation'], IMAGE_IDENTITY_HOSTING, true)) return $base + ['status' => 'skipped', 'reason' => 'El worker no está declarado en infraestructura propia: no se envían referencias biométricas'];
+    $boundary = 'studio'.bin2hex(random_bytes(12));
+    $part = fn(string $field, string $name, string $data) => "--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"$name\"\r\nContent-Type: application/octet-stream\r\n\r\n$data\r\n";
+    $body = $part('candidate', 'candidate', $bytes);
+    foreach (array_slice($refPaths, 0, 4) as $i => $p) $body .= $part('references', 'ref'.$i, (string)file_get_contents($p));
+    $body .= "--$boundary--\r\n";
+    try {
+        [$status, $raw] = ($http ?? 'image_http')('POST', rtrim((string)$st['settings']['url'], '/').'/v1/face-identity',
+            ['Authorization: Bearer '.image_engine_secret($db, $config, 'worker'), 'Content-Type: multipart/form-data; boundary='.$boundary], $body, 120);
+    } catch (Throwable $e) { return $base + ['status' => 'unavailable', 'reason' => 'Worker no disponible']; }
+    $d = json_decode((string)$raw, true);
+    if ($status === 422) return $base + ['status' => 'error', 'reason' => mb_substr((string)($d['detail'] ?? 'Referencias sin cara detectable'), 0, 200)];
+    if ($status !== 200 || !is_array($d) || !isset($d['threshold'], $d['candidate_faces'])) return $base + ['status' => 'unavailable', 'reason' => 'Worker respondió '.$status];
+    $cos = isset($d['best']['cosine_mean']) && is_numeric($d['best']['cosine_mean']) ? round((float)$d['best']['cosine_mean'], 4) : null;
+    return $base + ['status' => 'checked', 'match' => $cos !== null && $cos >= (float)$d['threshold'], 'cosine' => $cos, 'threshold' => (float)$d['threshold'],
+        'faces' => (int)$d['candidate_faces'], 'references' => (int)($d['references_used'] ?? count($refPaths))];
+}
+
+/** Pure: message stored on the job. Starts with «Revisión» when the image must not be placed automatically. */
+function image_identity_note(array $c): string {
+    return match ($c['status']) {
+        'checked' => $c['match'] ? '' : ($c['faces'] === 0 ? 'Revisión: no se detecta ninguna cara para verificar la identidad' :
+            'Revisión: la persona generada no coincide con la identidad autorizada (similitud '.number_format((float)$c['cosine'], 2, ',', '').' < '.number_format((float)$c['threshold'], 3, ',', '').')'),
+        'error' => 'Revisión: '.$c['reason'],
+        default => 'Identidad sin verificar: '.$c['reason'],
+    };
 }
 
 function image_worker_execute(array $settings, string $token, string $op, array $p, string $src, ?callable $http): string {

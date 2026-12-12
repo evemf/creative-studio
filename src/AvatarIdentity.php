@@ -54,5 +54,5 @@ function avatar_job_references(PDO $db,int $tenant,int $brand,int $id,?array $ex
  $q=$db->prepare("SELECT * FROM avatar_references WHERE avatar_id=? AND pose IN ('front','left','right','three_quarter') ORDER BY FIELD(pose,'front','left','right','three_quarter')");$q->execute([$id]);$rows=$q->fetchAll();
  if(count($rows)<3||!in_array('front',array_column($rows,'pose'),true)||!in_array('left',array_column($rows,'pose'),true)||!in_array('right',array_column($rows,'pose'),true))throw new InvalidArgumentException('Añade las tres referencias mínimas: frontal y ambos perfiles.');
  $hashes=array_column($rows,'sha256');if($expected!==null&&$expected!==$hashes)throw new InvalidArgumentException('Las referencias han cambiado; crea un nuevo encargo.');
- return ['paths'=>array_map('avatar_reference_file',$rows),'hashes'=>$hashes];
+ return ['paths'=>array_map('avatar_reference_file',$rows),'hashes'=>$hashes,'poses'=>array_column($rows,'pose')];
 }
