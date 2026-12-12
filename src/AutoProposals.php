@@ -61,7 +61,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  $request='Colección creativa multicanal · '.$topic;
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
- if(!empty($batch['shared']))$types=['post','story_image','reel_video'];
+ if(!empty($batch['shared']))$types=['post','story_image','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
  foreach($types as $kind){
   $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
@@ -85,16 +85,16 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
 }
 /** A single batch per tick. Recover a committed order after interruption; do not duplicate jobs. */
-function auto_proposals_tick(PDO $db,array $cfg):int {
+function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
  if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
  try{
   // Optional daily shared catalogue refresh from a dedicated operator workspace, never from a client.
   $tenant=(int)getenv('STUDIO_SHARED_PROPOSALS_TENANT');$brand=(int)getenv('STUDIO_SHARED_PROPOSALS_BRAND');$user=(int)getenv('STUDIO_SHARED_PROPOSALS_USER');
-  if($tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
+  if($includeShared&&$tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
    $n=(int)floor(time()/86400);$topics=array_keys(AUTO_STOCK_TOPICS);
    auto_proposal_enqueue($db,$tenant,$brand,$user,AUTO_PROPOSAL_CHANNELS[$n%4],$topics[$n%count($topics)],'neural',true);
   }
-  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued' ORDER BY a.id LIMIT 1")->fetch();
+  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued'".($includeShared?'':' AND a.shared=0')." ORDER BY a.id LIMIT 1")->fetch();
   if(!$row)return 0;
   $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
   try{
@@ -154,6 +154,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
+ if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');
  $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=$kind==='story'?['instagram','facebook'][$seed%2]:AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
  $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];

@@ -71,3 +71,10 @@ echo "Avatar direction controls OK\n";
 
 if(studio_proposal_default_target('post','all','tiktok')!=='tiktok'||studio_proposal_default_target('post','linkedin','tiktok')!=='linkedin'||studio_proposal_default_target('story','linkedin','facebook')!=='facebook'||studio_proposal_default_target('story','all','')!=='instagram')throw new RuntimeException('Proposal target selection mismatch');
 echo "Single proposal destination selection OK\n";
+
+require_once __DIR__.'/../src/ExplorationIdeas.php';
+$ideas=['ideas'=>[['kind'=>'post','title'=>'Una mirada nueva','caption'=>'Texto','visual'=>'Luz natural','script'=>'Composición editorial'],['kind'=>'post','title'=>'Aprender del proceso','caption'=>'Texto','visual'=>'Contraluz','script'=>'Otra composición']]];
+if(count(exploration_idea_validate($ideas,'instagram','post')['ideas'])!==2)throw new RuntimeException('Ideas válidas rechazadas');
+$duplicates=$ideas;$duplicates['ideas'][1]['title']=$duplicates['ideas'][0]['title'].'!';
+try{exploration_idea_validate($duplicates,'instagram','post');throw new LogicException('Duplicados aceptados');}catch(InvalidArgumentException){}
+echo "Original idea validation OK\n";

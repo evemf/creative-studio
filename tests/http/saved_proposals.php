@@ -21,6 +21,8 @@ check($c->get('saved-proposals.php?brand='.$brand)['status']===200,'saved collec
 $r=$c->post('catalogue-prepare.php',['source'=>'saved','id'=>(string)$sid,'brand'=>$brand,'network'=>'instagram','op'=>'edit']);check($r['status']===302,'saved draft: '.$r['body']);
 $asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColumn();check($asset&&$asset!==$file['filename']&&is_file($env->dir.'/assets/'.$asset),'draft independent of saved copy');
 $r=$c->post('proposal-favorite.php',array_replace($fields,['save'=>'0']));check($r['status']===200&&!is_file($copy)&&is_file($env->dir.'/assets/'.$asset)&&is_file($path),'unlike removes only saved copy');
+$r=$c->post('assistant.php',['action'=>'gallery','source'=>'item','id'=>(string)$item,'network'=>'instagram','op'=>'edit']);check($r['status']===302&&str_contains($r['headers'],'journey.php?id='),'edit without prior approval');
+check($db->query("SELECT status FROM production_items WHERE id=$item")->fetchColumn()==='review','edit does not approve');
 $r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);$batch=json_decode($r['body'],true);check($r['status']===200&&!empty($batch['batch']),'enqueue bounded replenishment: '.$r['body']);
 $r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);check(json_decode($r['body'],true)['batch']===$batch['batch'],'no duplicate batch');
 check($d->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram'])['status']===422,'foreign brand denied');

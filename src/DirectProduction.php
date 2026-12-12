@@ -224,8 +224,8 @@ function production_create(PDO $db, int $tenant, int $brand, int $user, array $p
 }
 
 /** Advance due items (all tenants, or one). Returns the number of items that changed. */
-function production_tick(PDO $db, array $config, ?int $tenant = null, int $max = 6): int {
-    $where = $tenant ? ' AND i.tenant_id='.(int)$tenant : '';
+function production_tick(PDO $db, array $config, ?int $tenant = null, int $max = 6, bool $autoOnly=false): int {
+    $where = ($tenant ? ' AND i.tenant_id='.(int)$tenant : '').($autoOnly?" AND EXISTS (SELECT 1 FROM auto_proposal_batches a WHERE a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=0 AND a.status='dispatched')":'');
     $rows = $db->query("SELECT i.*, o.user_id FROM production_items i JOIN production_orders o ON o.id=i.order_id JOIN tenants t ON t.id=i.tenant_id AND t.active=1
         WHERE i.status IN ('pending','waiting') AND (i.lease_until IS NULL OR i.lease_until<UTC_TIMESTAMP())$where ORDER BY i.updated_at, i.id LIMIT ".(int)$max)->fetchAll();
     $changed = 0;
