@@ -120,7 +120,7 @@ function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int 
  try{
   if(empty($doc['reel_scenes'])){
    $doc['reel_scenes']=campaign_reel_plan_for_piece($db,$cfg,$tenant,$brand,$job,$piece,$p);
-   $doc['creative_state']='reel_planned';unset($doc['creative_error']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
+   $doc['creative_state']='reel_planned';unset($doc['creative_error'],$doc['reel_next_at']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
   }
   $scenes=$doc['reel_scenes'];$used=[];$clips=[];$localShots=0;
   foreach($scenes as $s)if(!empty($s['resource']))$used[(int)$s['resource']]=true;
