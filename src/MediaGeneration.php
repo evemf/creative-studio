@@ -9,18 +9,37 @@ require_once __DIR__.'/MediaTools.php';
 /** Validate a configured neural workflow against the actual ComfyUI node catalog.
  * Read-only; never queues a generation. Model files still require a real acceptance run.
  */
-function media_neural_preflight(array $config,string $kind,string $route):array {
+function media_neural_catalog_check(array $graph,array $catalog):array {
+ $missing=[];$models=[];$unknown=[];
+ $loaders=['CheckpointLoaderSimple'=>['ckpt_name'],'UNETLoader'=>['unet_name'],'CLIPLoader'=>['clip_name'],'VAELoader'=>['vae_name'],'CLIPVisionLoader'=>['clip_name']];
+ foreach($graph as $node){
+  $class=$node['class_type']??null;
+  if(!is_string($class)||!isset($catalog[$class])){$missing[]=is_string($class)?$class:'class_type ausente';continue;}
+  foreach($loaders[$class]??[] as $key){
+   $value=$node['inputs'][$key]??null;
+   $spec=$catalog[$class]['input']['required'][$key]??$catalog[$class]['input']['optional'][$key]??[];
+   $options=$spec[0]??null;
+   if(is_array($options)&&array_is_list($options)){
+    if(!is_string($value)||!in_array($value,$options,true))$models[]=$class.': '.(is_string($value)?$value:$key);
+   }else $unknown[]=$class.': '.$key;
+  }
+ }
+ return ['missing_nodes'=>array_values(array_unique($missing)),'missing_models'=>array_values(array_unique($models)),'unverified_model_inputs'=>array_values(array_unique($unknown))];
+}
+function media_neural_preflight(array $config,string $kind,string $route,?callable $fetch=null):array {
  $r=media_generation_config($config,$kind,$route);
  compute_require_zero_charge($r);
  $graph=media_generation_graph($r['workflow']??[],'Neural engine acceptance sample',1);
- $catalog=media_generation_http($r,'/object_info');
- if(!is_array($catalog)||!$catalog)throw new RuntimeException('Catálogo de nodos no disponible');
- $missing=[];
- foreach($graph as $node){
-  $class=$node['class_type']??null;
-  if(!is_string($class)||!isset($catalog[$class]))$missing[]=is_string($class)?$class:'class_type ausente';
+ $fetch??=static fn(string $path)=>media_generation_http($r,$path);
+ $catalog=[];
+ // Query only required node classes; avoid downloading enormous full catalogs.
+ foreach(array_unique(array_column($graph,'class_type')) as $class){
+  if(!is_string($class)||!preg_match('/^[A-Za-z0-9_]{1,120}$/D',$class))throw new RuntimeException('Nombre de nodo inválido');
+  $info=$fetch('/object_info/'.rawurlencode($class));
+  if(is_array($info)&&isset($info[$class]))$catalog[$class]=$info[$class];
  }
- return ['ready_for_test'=>!$missing,'missing_nodes'=>array_values(array_unique($missing)),'route'=>$route,'kind'=>$kind,'generation_verified'=>false];
+ $check=media_neural_catalog_check($graph,$catalog);
+ return ['ready_for_test'=>!$check['missing_nodes']&&!$check['missing_models']&&!$check['unverified_model_inputs'],'route'=>$route,'kind'=>$kind,'generation_verified'=>false]+$check;
 }
 
 function media_generation_config(array $c,string $kind,string $route="legacy"):array {
