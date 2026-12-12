@@ -141,3 +141,27 @@ function shared_proposal_entries(PDO $db):array {
  }
  return $out;
 }
+
+/** Bounded replenishment; no paid engines or publication authorization. */
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network):array {
+ if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
+ $db->beginTransaction();try{
+ $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+ $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+ $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
+ if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
+ $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];
+ $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence) VALUES(?,?,?,UTC_DATE(),?,?,'auto',0,?)")->execute([$tenant,$brand,$actor,$network,$topic,$seq]);$id=(int)$db->lastInsertId();
+ $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array {
+ $q=$db->prepare('SELECT a.status,a.order_id,a.error,o.status order_status FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.id=? AND a.shared=0');$q->execute([$tenant,$brand,$batch]);$r=$q->fetch();if(!$r)throw new InvalidArgumentException('Encargo no disponible.');
+ if($r['status']==='failed')return ['batch'=>0,'message'=>'El encargo no pudo iniciarse. Revisa los encargos recientes y la configuración del worker.','refresh'=>false];
+ if($r['status']==='queued'||!$r['order_id'])return ['batch'=>$batch,'message'=>'En cola. El worker todavía no ha iniciado este lote.','refresh'=>false];
+ $q=$db->prepare("SELECT COUNT(*) total,SUM(status IN ('review','approved','published')) ready,SUM(status IN ('pending','waiting')) pending FROM production_items WHERE tenant_id=? AND brand_id=? AND order_id=?");$q->execute([$tenant,$brand,$r['order_id']]);$n=$q->fetch();$ready=(int)$n['ready'];$pending=(int)$n['pending'];
+ if($pending)return ['batch'=>$batch,'message'=>$ready.' de '.(int)$n['total'].' piezas disponibles. El resto sigue en producción.','refresh'=>false];
+ return ['batch'=>0,'message'=>$ready?$ready.' nuevas piezas listas para explorar.':'No se han podido completar las piezas. Revisa motores y recursos en los encargos recientes.','refresh'=>$ready>0];
+}
