@@ -1,0 +1,44 @@
+// Real browser checks against the isolated Studio test instance. No social submission.
+const { chromium }=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({});
+ try{
+  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+   const ctx=await browser.newContext({viewport,hasTouch:viewport.width<500});
+   const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const base=process.env.STUDIO_URL||'http://127.0.0.1:8099';
+   await page.goto(base+'/index.php');
+   await page.fill('input[name=email]',process.env.STUDIO_EMAIL);
+   await page.fill('input[name=password]',process.env.STUDIO_PASS);
+   await Promise.all([page.waitForNavigation(),page.click('form button')]);
+   await page.goto(base+'/proposals.php?templates=1');
+   const card=page.locator('[data-proposal-card]').filter({has:page.locator('[data-proposal-network][value=facebook]')}).filter({has:page.locator('[data-proposal-network][value=instagram]')}).first();
+   await card.waitFor();
+   await card.locator('[data-proposal-network][value=facebook]').check();
+   assert.equal(await card.locator('[data-destination-name]').textContent(),'Facebook');
+   assert.equal(await card.locator('[data-proposal-network]:checked').count(),1);
+   await card.locator('[data-preview-open]').click();
+   await page.locator('#proposal-mobile-dialog[open] .pm-phone[data-network=facebook]').waitFor();
+   await page.locator('.pm-network-tabs').getByRole('button',{name:'Instagram',exact:true}).click();
+   await page.locator('.pm-phone[data-network=instagram]').waitFor();
+   await page.locator('[data-pm-close]').click();
+   assert.equal(await card.locator('[data-proposal-network]:checked').inputValue(),'instagram');
+   assert.equal(await card.locator('[data-destination-name]').textContent(),'Instagram');
+   assert.equal(await card.locator('select[name=network]').count(),0);
+   // Media cards, when present in the fixture, must submit the same radio selection.
+   await page.goto(base+'/proposals.php');
+   const cards=page.locator('[data-proposal-card]:has(.landing-card-form)');
+   for(const c of await cards.all()){
+    const n=c.locator('[data-proposal-network]').last();
+    await n.check();
+    const actual=await c.locator('.landing-card-form').evaluate(f=>new FormData(f).get('network'));
+    assert.equal(actual,await n.inputValue());
+    assert.equal(await c.locator('select[name=network]').count(),0);
+   }
+   assert.deepEqual(errors,[]);
+   console.log('Proposal selector and mobile preview OK: '+viewport.width+'px');
+   await ctx.close();
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
