@@ -22,3 +22,17 @@ campaign_images_tick($db,$cfg,4,$tenant);
 $pieces=campaign_edit_items($db,$tenant,$job,$results,false);check($pieces[0]['creative_state']==='reel_blocked'&&empty($pieces[0]['video_id']),'uncertain shot blocks final output');
 check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'uncertain submission not repeated');
 echo 'Campaign storyboard admission and dependency regression: '.test_checks()." checks\n";
+
+ // Old campaign with no storyboard and no authorized provider must recover locally.
+ $legacy=['strategy'=>['calendar'=>[['title'=>'Automatiza tu negocio','type'=>'reel','caption'=>'Revisa las tareas repetitivas. Empieza por una tarea sencilla.','visuals'=>'Equipo trabajando']]]];
+ $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,stage,status,results) VALUES(?,?,?,1,'review',?)")->execute([$tenant,$brand,'Legacy',json_encode($legacy)]);$legacyJob=(int)$db->lastInsertId();
+ $localCfg=['allow_autonomous_render'=>true,'campaign_auto_images'=>false,'media_routes'=>[]];
+ if(is_executable('/usr/bin/ffmpeg')&&is_executable('/usr/bin/ffprobe')){
+  $db->prepare('INSERT INTO campaign_art_edits(tenant_id,job_id,piece,document) VALUES(?,?,?,?)')->execute([$tenant,$legacyJob,0,json_encode(['creative_state'=>'reel_blocked','reel_next_at'=>time()+900,'creative_error'=>'Ningún proveedor autorizado'])]);
+  for($i=0;$i<6;$i++)campaign_images_tick($db,$localCfg,4,$tenant);
+  $piece=campaign_edit_items($db,$tenant,$legacyJob,$legacy,false)[0];
+  check(!empty($piece['video_id']),'legacy no-provider reel exported');
+  check(($piece['reel_qa']['production_mode']??'')==='editorial_montage','local export honestly identified');
+  check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'local montage created no paid or neural jobs');
+  echo "No-provider campaign recovery: ".test_checks()." checks\n";
+ }
