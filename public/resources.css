@@ -20,3 +20,5 @@
 
 /* Brand uploads are the default collection; keep other sources visibly separate. */
 #brand-resource-grid>[hidden],#resource-empty[hidden],#resource-origin[hidden]{display:none!important}.resource-origin-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:5px 0;border-bottom:1px solid #e1d9cb}.resource-origin-tabs button{font-size:12px;padding:7px 10px;min-height:36px;border-radius:6px}.library-origin-note{font-size:12px;line-height:1.45;color:#655d52;margin:8px 0}.resource-grid article audio{width:100%;max-width:100%}.resource-grid article .resource-origin{white-space:normal}
+
+.library-import-links{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}.library-import-links a{font-weight:650;white-space:nowrap}.library-import-links small{color:var(--muted);font-size:11px}
