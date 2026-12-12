@@ -65,6 +65,8 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Multi-shot campaign reel render
+        run: php tests/campaign_reels.php --media
       - name: Newspaper compositions and PNG export
         run: php tests/newspaper.php
       - name: Editable teaching and editorial presets
@@ -73,8 +75,6 @@ jobs:
         run: php tests/proposal_recovery.php
       - name: Real talking reel media conversion
         run: php tests/talking_reel.php --media
-      - name: Multi-shot campaign reel render
-        run: php tests/campaign_reels.php --media
       - name: Render actual initial video sample
         run: php bin/starter-media.php --only=04
       - name: Real video export regression
