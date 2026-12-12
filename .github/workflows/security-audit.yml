@@ -1,0 +1,46 @@
+name: Security audit (opt-in)
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  security:
+    if: github.event_name == 'workflow_dispatch' || vars.STUDIO_SECURITY_CI_ENABLED == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: PHP syntax and targeted regression
+        run: |
+          php -v
+          find src public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
+          php tests/security_hardening.php
+      - name: Install pinned Semgrep CLI
+        run: |
+          python3 -m venv "$RUNNER_TEMP/studio-sast"
+          "$RUNNER_TEMP/studio-sast/bin/pip" install 'semgrep==1.189.0'
+      - name: OWASP and PHP static security review
+        env:
+          SEMGREP_SEND_METRICS: 'off'
+        run: |
+          "$RUNNER_TEMP/studio-sast/bin/semgrep" scan --metrics=off --disable-version-check --config p/owasp-top-ten --config p/security-audit --error --json --output "$RUNNER_TEMP/studio-sast.json" src public bin gpu-workers
+      - name: Summarize findings without source excerpts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          p = os.path.join(os.environ['RUNNER_TEMP'], 'studio-sast.json')
+          if not os.path.exists(p):
+              print('No SAST output: review previous step.')
+          else:
+              d = json.load(open(p))
+              print('Findings:', len(d.get('results', [])), 'Scanner errors:', len(d.get('errors', [])))
+              for x in d.get('results', []):
+                  print(x.get('path'), x.get('start', {}).get('line'), x.get('extra', {}).get('severity'), x.get('check_id'))
+          PY
