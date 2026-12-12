@@ -63,6 +63,8 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Newspaper compositions and PNG export
+        run: php tests/newspaper.php
       - name: Editable teaching and editorial presets
         run: php tests/teaching_board.php
       - name: Proposal editing and recovery

@@ -46,7 +46,7 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     }
     if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
-    $engine = empty($brief['pack_style'])&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
+    $engine = (empty($brief['pack_style'])||$brief['pack_style']==='newspaper')&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();
@@ -178,7 +178,7 @@ function design_adapt(PDO $db, array $config, int $tenant, array $p, string $for
     $kit = brand_kit($db, $tenant, (int)$p['brand_id']);
     $images = [];
     foreach (json_decode($p['document'], true)['pages'][0]['layers'] as $l) if ($l['type'] === 'image' && str_starts_with($l['name'], 'image:')) $images[substr($l['name'], 6)] = ['mode' => 'resource', 'resource' => $l['resource']];
-    $c = ['frame' => cd_frame($format), 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'handle' => (string)($kit['handle'] ?? ''),
+    $c = ['frame' => cd_frame($format), 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)$row['name'],
         'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$p['variation'], 'fonts' => $meta['fonts'], 'pal' => $meta['palette']];
     $pages = [];
     $copies = cd_pages_copy($brief);

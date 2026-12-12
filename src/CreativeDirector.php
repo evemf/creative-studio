@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/DesignRender.php';
 require_once __DIR__.'/Text.php';
+require_once __DIR__.'/NewspaperLayout.php';
 
 /**
  * Art director of the graphic department.
@@ -112,9 +113,11 @@ function cd_brief(array $in): array {
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
     if(isset($in['pack_style'])&&$in['pack_style']!==''){
-        if(!in_array($in['pack_style'],['whiteboard','promo_series','airport_board'],true))throw new InvalidArgumentException('Estilo de colección no válido');
-        $b['pack_style']=$in['pack_style'];$b['image_mode']=$b['pack_style']==='promo_series'?'brand':'none';
+        if(!in_array($in['pack_style'],['whiteboard','promo_series','airport_board','newspaper'],true))throw new InvalidArgumentException('Estilo de colección no válido');
+        $b['pack_style']=$in['pack_style'];if($b['pack_style']!=='newspaper')$b['image_mode']=$b['pack_style']==='promo_series'?'brand':'none';
     }
+    if(!isset($b['pack_style']) && preg_match('/\b(newspaper|diario de papel|estilo peri[oó]dico|portada de peri[oó]dico|diari de paper|estil period[ií]stic|portada de diari|front page)\b/iu',$b['visual'])) $b['pack_style']='newspaper';
+    if(($b['pack_style']??'')==='newspaper' && !in_array($format,['carousel','vertical_carousel'],true) && studio_text_length(implode(' ',array_merge([$b['body']],$points)))>500) throw new InvalidArgumentException('La noticia es demasiado extensa para una sola pieza. Usa un carrusel para distribuir el contenido.');
     if (in_array($piece, ['infographic', 'educational'], true) && count($points) < 2) throw new InvalidArgumentException('Para una infografía o contenido formativo añade al menos 2 puntos o datos (uno por línea)');
     if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
@@ -247,6 +250,7 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'newspaper' => ['name'=>'Periódico · edición de papel','family'=>'typography','needs'=>'','mood'=>['refined','clean'],'strategies'=>['paper','tonal'],'pieces'=>['post'=>4,'announcement'=>5,'educational'=>3,'quote'=>3,'promo'=>3,'product'=>2,'infographic'=>3],'why'=>'Cabecera, filetes, titular serif, retícula de columnas y fotografía opcional. Texto real, no incrustado en una imagen.','shot'=>'authentic documentary editorial photograph of the subject, natural light, no newspaper page, no lettering'],
         'airport_board' => ['name'=>'Pizarra verde · terminal','family'=>'data','needs'=>'','mood'=>['clean','friendly','bold','refined'],'strategies'=>['deep'],'pieces'=>['educational'=>5,'infographic'=>5,'announcement'=>3,'promo'=>3,'post'=>2,'product'=>2],'why'=>'Panel de información con marco, jerarquía, filas, señalética y llamada a la acción independientes. Sin texto incrustado ni datos inventados.'],
         'whiteboard' => ['name'=>'Pizarra blanca · microformación','family'=>'data','needs'=>'points','mood'=>['clean','friendly'],'strategies'=>['paper'],'pieces'=>['educational'=>4,'infographic'=>3],'why'=>'Rotulador, líneas y numeración: una idea por página, editable y sin imágenes de relleno.'],
         'promo_series' => ['name'=>'Campaña promocional · gráfica bold','family'=>'product','needs'=>'','mood'=>['bold','friendly'],'strategies'=>['deep','pop'],'pieces'=>['promo'=>5,'announcement'=>3,'product'=>2],'why'=>'Retícula publicitaria de alto contraste con formas, ritmo, titular y llamada a la acción.'],
@@ -352,6 +356,7 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($aff === 0) continue;
         if ($k['needs'] === 'image' && !$imageOk) continue;
         if ($k['needs'] === 'photos' && (count($brief['photos']) < 2 || in_array($brief['image_mode'], ['none', 'generate'], true))) continue;
+        if($id==='newspaper' && ($brief['pack_style']??'')!=='newspaper')continue;
         if($id==='whiteboard'&&!preg_match('/sab[ií]as que|sabies que|microformaci|pizarra|pissarra|whiteboard|did you know/iu',$brief['headline'].' '.$brief['kicker'].' '.$brief['visual']))continue;
         if($id==='airport_board' && preg_match('/terminal|aeropuerto|airport|pizarra|pissarra|chalkboard|microformaci|sab[ií]as que/iu',$brief['headline'].' '.$brief['kicker'].' '.$brief['visual']))$aff+=8;
         if($id==='promo_series'&&$brief['piece']!=='promo')continue;
@@ -394,7 +399,10 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
 /** Copy for one page of a carousel: cover uses the headline, slides use one point each, the last one closes. */
 function cd_pages_copy(array $brief): array {
     $base = ['kicker' => $brief['kicker'], 'headline' => $brief['headline'], 'body' => $brief['body'], 'cta' => $brief['cta'], 'offer' => $brief['offer']];
-    if (!in_array($brief['format'],['carousel','vertical_carousel'],true)) return [$base + ['role' => 'single']];
+    if (!in_array($brief['format'],['carousel','vertical_carousel'],true)) {
+        if(($brief['pack_style']??'')==='newspaper' && $brief['points']) $base['body']=implode("\n",array_filter(array_merge([$base['body']],$brief['points'])));
+        return [$base + ['role' => 'single']];
+    }
     $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
@@ -523,6 +531,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
     $copy = $c['copy']; $role = $copy['role'];
     $inner = $W - 2 * $m;
     $bg = $p['bg']; $layers = [];
+    if ($concept === 'newspaper') return cd_newspaper_page($c,$i,$n);
     if ($concept === 'airport_board') return cd_airport_board($c,$i,$n);
     if ($concept === 'chalkboard') return cd_chalkboard($c, $i, $n);
     if (in_array($concept,['whiteboard','promo_series'],true)) return cd_pack_page($concept,$c,$i,$n);
@@ -847,10 +856,11 @@ function cd_proposals(array $brief, array $ctx): array {
         $images = [];
         if($concept==='whiteboard'){$pal['bg']='#ffffff';$pal['ink']='#202a36';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],'#ffffff',4.5);$pal['muted']='#48515b';$pal['soft']='#e9eef2';$fonts=['head'=>'script','body'=>'modern','accent'=>'modern'];}
         if($concept==='airport_board'){$pal['bg']='#123d30';$pal['ink']='#f8f6e8';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['soft']='#205443';$pal['muted']='#d2e0d5';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'condensed','body'=>'modern','accent'=>'modern'];}
+        if($concept==='newspaper'){$pal=cd_newspaper_palette($pal,$strategy);$fonts=['head'=>'classic','body'=>'editorial','accent'=>'modern'];}
         if($concept==='promo_series')$fonts=['head'=>'impact','body'=>'modern','accent'=>'modern'];
         if ($concept === 'chalkboard') {$pal['bg']='#18352f';$pal['ink']='#f6f2e7';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['muted']=cd_ensure_contrast('#c7d4ca',$pal['bg'],4.5);$pal['soft']='#29483d';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'expressive','body'=>'modern','accent'=>'modern'];}
         if ($concept === 'photo_collage') {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}
-        $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate'))) || ($concept==='promo_series'&&$brief['photos']&&$brief['image_mode']!=='none'&&$brief['image_mode']!=='generate');
+        $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate'))) || ($concept==='promo_series'&&$brief['photos']&&$brief['image_mode']!=='none'&&$brief['image_mode']!=='generate') || ($concept==='newspaper'&&$brief['image_mode']!=='none'&&($brief['photos']||($ctx['engine']&&$brief['image_mode']!=='brand')));
         if ($wantsImage) {
             $photo = $brief['photos'][$idx % max(1, count($brief['photos']))] ?? 0;
             if ($photo && ($brief['image_mode'] === 'brand' || !$ctx['engine'] || $k['needs'] !== 'engine') && $brief['image_mode'] !== 'generate') $images['hero'] = ['mode' => 'resource', 'resource' => $photo];
@@ -858,7 +868,7 @@ function cd_proposals(array $brief, array $ctx): array {
                 'prompt' => cd_image_prompt($brief, $concept, $pal, (string)$ctx['brand']['name'], (string)$ctx['brand']['context'])];
         }
         $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null,
-            'handle' => (string)($kit['handle'] ?? ''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
+            'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)($ctx['brand']['name']??''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
         $pages = [];
         foreach ($pagesCopy as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($concept, $c, $i, count($pagesCopy)); }
         $doc = studio_document(['format' => $frame['format'], 'pages' => $pages]);

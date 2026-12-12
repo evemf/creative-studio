@@ -4,6 +4,8 @@ require_once __DIR__.'/DesignStudio.php';
 require_once __DIR__.'/CreativeDirector.php';
 function editorial_presets():array {
  return [
+ 'newspaper-post'=>['name'=>'Periódico · noticia de papel','title'=>'Las ideas también merecen su espacio','kind'=>'post','format'=>'portrait','goal'=>'informativo','style'=>'typography'],
+ 'newspaper-story'=>['name'=>'Periódico · edición vertical','title'=>'Las ideas también merecen su espacio','kind'=>'story','format'=>'story','goal'=>'informativo','style'=>'typography'],
  'magazine'=>['name'=>'Portada de revista · editorial','title'=>'El valor de hacer las cosas bien','kind'=>'post','format'=>'portrait','goal'=>'branding','style'=>'typography'],
  'menu'=>['name'=>'Carta de autor · gastronomía','title'=>'Sabores con historia','kind'=>'post','format'=>'portrait','goal'=>'comercial','style'=>'typography'],
  'comparison'=>['name'=>'Comparativa · antes y después','title'=>'Del caos a la claridad','kind'=>'carousel','format'=>'portrait','goal'=>'educativo','style'=>'data'],
@@ -14,6 +16,12 @@ function editorial_presets():array {
 function editorial_preset_document(string $id,array $kit=[],?string $format=null):array {
  $p=editorial_presets()[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  $format??=$p['format'];if(!isset(DESIGN_FORMATS[$format]))throw new InvalidArgumentException('Formato no disponible');
+ if(str_starts_with($id,'newspaper-')){
+  [$w,$h]=DESIGN_FORMATS[$format];$frame=$format==='wide'?['format'=>'wide','W'=>$w,'H'=>$h,'m'=>80,'top'=>80,'bottom'=>$h-80]:cd_frame($format);
+  $pal=cd_newspaper_palette(cd_palette(cd_brand_roles($kit),'paper'),'paper');
+  $page=cd_newspaper_page(['frame'=>$frame,'pal'=>$pal,'brand_name'=>'Studio','handle'=>$kit['handle']??'','images'=>[],'copy'=>['role'=>'single','kicker'=>'EDICIÓN ESPECIAL','headline'=>$p['title'],'body'=>'Cada proyecto empieza con una pregunta. El trabajo consiste en convertirla en una idea clara y darle forma. La atención a los detalles hace que el mensaje llegue a quien lo necesita.','cta'=>'Descubre más','offer'=>'']],0,1);
+  return studio_document(['format'=>$format,'pages'=>[$page]]);
+ }
  [$w,$h]=DESIGN_FORMATS[$format];$unit=min($w,$h);
  $roles=cd_brand_roles($kit?:['colors'=>match($id){'magazine'=>['#263e3a','#a45136','#f6efe0'],'menu'=>['#543529','#bf8154','#f8edda'],'comparison'=>['#264c4e','#db9d56','#f3eee4'],'launch'=>['#29234d','#d5ed73','#f7f5e9'],default=>['#29384e','#c78656','#f3efe8']}]);$pal=cd_palette($roles,'paper');$dark=cd_palette($roles,'deep');$bg=$pal['bg'];$ink=$pal['ink'];$accent=$pal['accent'];$soft=$pal['soft'];
  $r=static fn($x,$y,$ww,$hh,$color,$extra=[])=>array_replace(['type'=>'rect','x'=>$x*$w,'y'=>$y*$h,'w'=>$ww*$w,'h'=>$hh*$h,'color'=>$color],$extra);
