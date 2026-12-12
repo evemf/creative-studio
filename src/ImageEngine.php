@@ -237,7 +237,11 @@ function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int 
     foreach (array_filter(array_merge([$source], $refs)) as $rid) image_resource_path($db, $tenant, $brand, $rid);
     $w = (int)($req['width'] ?? 1024); $h = (int)($req['height'] ?? 1024);
     if ($w < 256 || $h < 256 || $w > 2048 || $h > 2048) throw new InvalidArgumentException('Tamaño de 256 a 2048 px por lado');
-    $params = ['width' => intdiv($w, 16) * 16, 'height' => intdiv($h, 16) * 16, 'seed' => (int)($req['seed'] ?? random_int(1, 2147483646)), 'references' => $refs];
+    $profile = $req['profile'] ?? 'quality';
+    if (!is_string($profile) || !in_array($profile, ['quality', 'balanced', 'economy'], true)) throw new InvalidArgumentException('Perfil de imagen no válido');
+    $seed = $req['seed'] ?? null;
+    if ($seed !== null && (filter_var($seed, FILTER_VALIDATE_INT) === false || (int)$seed < 0 || (int)$seed > 2147483646)) throw new InvalidArgumentException('Semilla de imagen no válida');
+    $params = ['width' => intdiv($w, 16) * 16, 'height' => intdiv($h, 16) * 16, 'seed' => (int)($seed ?? random_int(1, 2147483646)), 'references' => $refs, 'profile' => $profile];
     if ($avatar) {$params['avatar_id']=$avatarId;$params['avatar_hashes']=$avatar['hashes'];}
     $refCount=count($refs)+count($avatar['hashes']??[]);
     if ($op === 'upscale') $params['scale'] = in_array((int)($req['scale'] ?? 2), [2, 4], true) ? (int)$req['scale'] : 2;
@@ -260,18 +264,35 @@ function image_job_enqueue(PDO $db, array $config, int $tenant, int $brand, int 
     $slot = (string)($req['slot'] ?? '');
     if ($slot !== '' && !preg_match('/^[a-z0-9:_-]{1,40}$/D', $slot)) throw new InvalidArgumentException('Hueco de imagen no válido');
     $idem = sha1(json_encode([$brand, $op, $prompt, $source, $refs, $params['width'], $params['height'], $params['scale'] ?? 0, $params['target'] ?? 0, $proposal, $slot, $avatarId, $avatar['hashes']??null, $req['idem'] ?? null, $op === 'inpaint' ? sha1((string)$req['mask']) : '']));
+    // An explicit new seed/profile must actually request a new variant; implicit retries remain idempotent.
+    if ($seed !== null || $profile !== 'quality') $idem = sha1($idem.'|'.($seed === null ? 'auto' : (string)(int)$seed).'|'.$profile);
     $s = $db->prepare('SELECT id FROM image_jobs WHERE tenant_id=? AND idem_key=?');
     $s->execute([$tenant, $idem]);
     if ($existing = $s->fetchColumn()) { if (isset($params['mask'])) @unlink(asset_root().'/'.$params['mask']); return (int)$existing; }
-    $route = image_engine_route($db, $config, $op, $refCount + (in_array($op, ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0));
+    try {
+        $route = image_engine_route($db, $config, $op, $refCount + (in_array($op, ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0), $profile);
+    } catch (Throwable $e) {
+        if (isset($params['mask'])) @unlink(asset_root().'/'.$params['mask']);
+        throw $e;
+    }
     $outW = $op === 'outpaint' ? $params['target'][0] : $params['width'];
     $outH = $op === 'outpaint' ? $params['target'][1] : $params['height'];
     $units = image_engine_units($route['engine'], $route['model'], $outW, $outH, $refCount + ($source && $route['engine'] === 'cloudflare' ? 1 : 0));
     $db->beginTransaction();
     try {
+        // The daily allowance belongs to the tenant, not to an individual brand.
+        $q = $db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');
+        $q->execute([$tenant]);
+        if (!$q->fetchColumn()) throw new InvalidArgumentException('Cliente no disponible');
         $q = $db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');
         $q->execute([$brand, $tenant]);
         if (!$q->fetchColumn()) throw new InvalidArgumentException('Marca no disponible');
+        $s->execute([$tenant, $idem]);
+        if ($existing = $s->fetchColumn()) {
+            $db->commit();
+            if (isset($params['mask'])) @unlink(asset_root().'/'.$params['mask']);
+            return (int)$existing;
+        }
         $limit = (int)($config['image_jobs_per_tenant_day'] ?? 80);
         $q = $db->prepare("SELECT COUNT(*) FROM image_jobs WHERE tenant_id=? AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY");
         $q->execute([$tenant]);
@@ -343,6 +364,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
     };
     if (!$j['active']) { $fail('Cliente inactivo'); return; }
     $reserved = 0;
+    $providerReturned = false;
     try {
         $avatarRefs=[];
         if(isset($params['avatar_id'])){
@@ -354,7 +376,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         if ($blocker !== null) {
             if(isset($params['avatar_id']))throw new InvalidArgumentException('Motor autorizado no disponible: '.$blocker);
             // Engine became unavailable after queueing: try another eligible route once, never a lesser substitute silently.
-            $route = image_engine_route($db, $config, $j['operation'], count($params['references'] ?? []) + ($j['source_resource_id'] && in_array($j['operation'], ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0));
+            $route = image_engine_route($db, $config, $j['operation'], count($params['references'] ?? []) + ($j['source_resource_id'] && in_array($j['operation'], ['edit', 'inpaint', 'outpaint'], true) ? 1 : 0), $params['profile'] ?? 'quality');
             $w = $params['target'][0] ?? $params['width'];
             $h = $params['target'][1] ?? $params['height'];
             $units = image_engine_units($route['engine'], $route['model'], $w, $h, count($params['references'] ?? []) + ($j['source_resource_id'] && $route['engine'] === 'cloudflare' ? 1 : 0));
@@ -376,6 +398,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
             'worker' => image_worker_execute($st['settings'], $secret, $j['operation'], $params, (string)$src, $http),
             'local' => image_local_execute($j['operation'], $params, (string)$src),
         };
+        $providerReturned = true;
         $info = @getimagesizefromstring($bytes);
         if (!$info || !in_array($info['mime'], ['image/png', 'image/jpeg'], true) || $info[0] < 64 || $info[1] < 64 || $info[0] * $info[1] > 40000000) throw new RuntimeException('El motor devolvió una imagen no válida');
         if ($j['operation'] === 'inpaint') $bytes = image_composite_inpaint((string)$src, $bytes, asset_root().'/'.$params['mask']);
@@ -403,7 +426,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         if ((int)$j['attempts'] >= 3) { $fail('Motor no disponible tras 3 intentos: '.$e->getMessage()); return; }
         $fail('Reintento programado: '.$e->getMessage(), 'queued', gmdate('Y-m-d H:i:s', time() + 30 * 2 ** (int)$j['attempts']));
     } catch (Throwable $e) {
-        if ($reserved && !($e instanceof RuntimeException && str_contains($e->getMessage(), 'imagen no válida'))) image_engine_release($db, $j['engine'], $reserved);
+        if ($reserved && !$providerReturned && !($e instanceof RuntimeException && str_contains($e->getMessage(), 'imagen no válida'))) image_engine_release($db, $j['engine'], $reserved);
         $fail($e instanceof InvalidArgumentException || $e instanceof RuntimeException ? $e->getMessage() : 'Error interno');
         if (!($e instanceof InvalidArgumentException || $e instanceof RuntimeException)) error_log('image_job '.$id.': '.$e->getMessage());
     }
