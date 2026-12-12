@@ -46,6 +46,7 @@
   for(const radio of card.querySelectorAll('[data-proposal-network]')){const label=radio.closest('label');if(label)label.title=names[radio.value]+' · '+radio.dataset.route+(bid&&bid!=='0'&&connections!==null?(connections[bid]?.[radio.value]?' · Autorización guardada':' · Sin autorización guardada'):'');}
  }
  document.querySelectorAll('[data-proposal-card]').forEach(updateCard);
+ document.addEventListener('error',e=>{const media=e.target;if(!media.matches?.('.landing-preview img,.landing-preview video'))return;const card=media.closest('[data-proposal-card]');if(card)cardFeedback(card,'No se ha podido cargar la vista previa. Puedes intentar editar el contenido o volver a cargar la galería.');},true);
  document.addEventListener('change',e=>{if(!e.target.matches('[data-proposal-network],.landing-card-form [name=brand]'))return;const card=e.target.closest('[data-proposal-card]');if(card)updateCard(card);});
  function selectInCard(n){if(!activeCard)return;const radio=Array.from(activeCard.querySelectorAll('[data-proposal-network]')).find(r=>r.value===n);if(radio){radio.checked=true;updateCard(activeCard);}}
 
