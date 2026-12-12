@@ -104,6 +104,13 @@ jobs:
         run: docker compose -p creative-studio-ci -f docker-compose.test.yml up -d --wait --wait-timeout 180
       - name: Agent multimedia and brand isolation
         run: php tests/integration/agent_media.php
+      - name: Install campaign rendering dependencies
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg
+          fi
+          test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Agent execution and delegation
