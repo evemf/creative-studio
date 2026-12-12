@@ -12,7 +12,7 @@ function catalogue_complete_pages(array $rows,string $kind):array {
  if($kind==='carousel'&&count($rows)<2)throw new InvalidArgumentException('El carrusel todavía no está completo.');
  if($kind!=='carousel'&&count($rows)!==1)throw new InvalidArgumentException('La propuesta tiene archivos ambiguos.');
  foreach(array_values($rows) as $i=>$r){
-  if((int)$r['page']!==$i||($kind==='reel'?$r['mime']!=='video/mp4':!in_array($r['mime'],['image/png','image/jpeg'],true)))throw new InvalidArgumentException('La secuencia de archivos no es válida.');
+  if((int)$r['page']!==$i||!in_array($r['mime'],match($kind){'reel'=>['video/mp4'],'story'=>['image/png','image/jpeg','video/mp4'],default=>['image/png','image/jpeg']},true))throw new InvalidArgumentException('La secuencia de archivos no es válida.');
  }
  return array_values($rows);
 }
@@ -54,12 +54,14 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
 function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network):int {
  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
  if($source==='saved'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_draft_source($db,$tenant,(int)$id,$brand);}elseif($source==='item'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_source($db,$tenant,$brand,$source,$id);}else{$p=catalogue_draft_source($db,$tenant,$source,$id);}studio_proposal_target($p['kind'],$network);
+ $files=array_values($p['files']);foreach($files as $i=>&$file){$file['page']??=$i;}unset($file);$p['files']=catalogue_complete_pages($files,$p['kind']);
  $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash')],JSON_THROW_ON_ERROR));$written=[];
  $db->beginTransaction();
  try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
   $q=$db->prepare("SELECT p.id FROM audit_log a JOIN publications p ON a.target=CONCAT('publication:',p.id) AND p.tenant_id=a.tenant_id WHERE a.tenant_id=? AND p.brand_id=? AND p.platform=? AND p.status='draft' AND a.action='catalogue.prepare' AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.key'))=? ORDER BY p.id DESC LIMIT 1");$q->execute([$tenant,$brand,$network,$key]);if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
-  $caption=studio_network_caption_suggestion($network,$p['caption']);
+  $caption=studio_network_caption_suggestion($network,(string)$p['caption']);
+  $originalSources=[];
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant,$brand,$caption,$network,$p['kind']==='story'?'story':'feed']);$pub=(int)$db->lastInsertId();
   foreach($p['files'] as $i=>$f){
    if(studio_license_state($f['license'])==='blocked')throw new InvalidArgumentException('Licencia no compatible.');
@@ -69,10 +71,12 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
    $adapted=delivery_copy_asset($from,$to,$f['mime'],$network,$p['kind']);$size=filesize($to);
    if(!$size||$size>50*1024*1024||asset_type($to)!==$f['mime']||!chmod($to,0600))throw new RuntimeException('No se pudo preparar el archivo.');
    $prov=$f['provenance']+['catalogue_source'=>$source,'catalogue_id'=>$id,'original_sha256'=>$f['hash'],'reframed'=>$adapted];
+   foreach(['source_rights','sources'] as $k){$rights=$prov[$k]??[];if(isset($rights['id']))$rights=[$rights];foreach($rights as $right)if(is_array($right)&&isset($right['id'],$right['name'],$right['license'],$right['state']))$originalSources[(int)$right['id']]=$right;}studio_license_assert_sources($originalSources);
    $ext=match($f['mime']){'video/mp4'=>'.mp4','image/png'=>'.png',default=>'.jpg'};
-   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_license,source_author) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($p['title'],0,150).' · '.($i+1).$ext,$f['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'starter',$f['license'],'Eveliax Studio']);
+   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_license,source_author) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($p['title'],0,150).' · '.($i+1).$ext,$f['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'catalogue',$f['license'],(string)($prov['source_rights']['author']??'')]);
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$pub,$tenant,$name,$f['mime'],$size,$i+1]);
   }
+  if($originalSources)audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$pub,['sources'=>array_values($originalSources),'catalogue_source'=>$source]);
   audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
   $db->commit();return $pub;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}

@@ -7,7 +7,11 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  $r=[];if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
  if(!$assets&&(in_array($p['platform'],['instagram','tiktok'],true)||$p['format']==='story'))$r[]='Falta exportar o adjuntar el archivo final.';
  if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
- try{foreach($assets as $a){if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename']??'')||!is_file(asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo adjunto.');}studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id']));social_assert_auto($p);
+ $check=static function(callable $fn)use(&$r):void{try{$fn();}catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}};
+ $check(function()use($assets){foreach($assets as $a){if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename']??'')||!is_file(asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo adjunto.');}});
+ $check(fn()=>studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id'])));
+ $check(fn()=>social_assert_auto($p));
+ $check(function()use($db,$c,$p,$assets){
   if($p['platform']==='tiktok'){
    if(count($assets)!==1||$assets[0]['mime']!=='video/mp4')throw new InvalidArgumentException('TikTok necesita un vídeo MP4.');
    tt_key($c);if(empty($c['tiktok_client_key'])||empty($c['tiktok_client_secret']))throw new InvalidArgumentException('Configura TikTok.');
@@ -20,8 +24,8 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
    if($p['platform']==='instagram')instagram_plan($p,$a,$assets,fn($asset)=>instagram_asset_url($asset,$c));
    else facebook_media_plan($p,$a,$assets);
   }else throw new InvalidArgumentException('Red no compatible.');
- }catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}
- return $r;
+ });
+ return array_values(array_unique($r));
 }
 
 function review_blocker_help(string $reason,int $id,int $brand):array {

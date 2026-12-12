@@ -23,6 +23,11 @@ $asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColum
 $r=$c->post('proposal-favorite.php',array_replace($fields,['save'=>'0']));check($r['status']===200&&!is_file($copy)&&is_file($env->dir.'/assets/'.$asset)&&is_file($path),'unlike removes only saved copy');
 $r=$c->post('assistant.php',['action'=>'gallery','source'=>'item','id'=>(string)$item,'network'=>'instagram','op'=>'edit']);check($r['status']===302&&str_contains($r['headers'],'journey.php?id='),'edit without prior approval');
 check($db->query("SELECT status FROM production_items WHERE id=$item")->fetchColumn()==='review','edit does not approve');
+$spec=json_encode(['title'=>'Una idea real','social_caption'=>'Texto de prueba','platform'=>'instagram','auto_proposal'=>true,'selected_source'=>['review_required'=>true]]);
+$db->prepare('UPDATE production_items SET spec=? WHERE id=?')->execute([$spec,$item]);
+foreach(['publish','schedule','distribute'] as $op){$result=$c->post('assistant.php',['action'=>'gallery','source'=>'item','id'=>(string)$item,'network'=>'instagram','op'=>$op]);check($result['status']===302&&str_contains($result['headers'],$op==='distribute'?'distribute.php?id=':'publish-review.php?id='),'prepare '.$op.' without premature approval');}
+check($db->query("SELECT status FROM production_items WHERE id=$item")->fetchColumn()==='review','preparation does not approve');
+check((int)$db->query("SELECT COUNT(*) FROM publications WHERE tenant_id=$a AND status<>'draft'")->fetchColumn()===0,'no automatic submission');
 $r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);$batch=json_decode($r['body'],true);check($r['status']===200&&!empty($batch['batch']),'enqueue bounded replenishment: '.$r['body']);
 $r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);check(json_decode($r['body'],true)['batch']===$batch['batch'],'no duplicate batch');
 check($d->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram'])['status']===422,'foreign brand denied');

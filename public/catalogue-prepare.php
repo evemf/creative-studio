@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/CatalogueDraft.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'editor');
-if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(400);exit('Sesión caducada. Recarga la galería.');}
+if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(400);$message='La sesión ha caducado. Vuelve a la colección, recarga y repite la acción.';goto recovery;}
 try{
  foreach(['source','id','network','op'] as $k)if(!is_string($_POST[$k]??null))throw new InvalidArgumentException('Datos no válidos.');
  $op=$_POST['op'];if(!in_array($op,['publish','schedule','distribute','edit'],true))throw new InvalidArgumentException('Acción no válida.');
@@ -11,5 +11,6 @@ try{
  $pub=catalogue_prepare_draft($db,(int)$ctx['tenant'],$brand,(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network']);
  header('Location: '.($op==='edit'?'journey.php':($op==='distribute'?'distribute.php':'publish-review.php')).'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
 }catch(Throwable $e){error_log('Catalogue preparation: '.get_class($e));$message=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar la publicación. Comprueba los recursos y vuelve a intentarlo.';http_response_code(422);}
+recovery:
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'");
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preparar publicación · Studio</title><link rel="stylesheet" href="style.css"></head><body><main><h1>No se pudo preparar la propuesta</h1><p role="alert"><?=h($message)?></p><a href="<?=($_POST['source']??'')==='saved'?'saved-proposals.php':'proposals.php'?>?brand=<?=(int)($_POST['brand']??0)?>">Volver a la colección de la marca</a><p>No se ha publicado nada. Puedes seguir editando o elegir otra propuesta.</p></main></body></html>

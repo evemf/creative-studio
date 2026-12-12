@@ -78,3 +78,5 @@ if(count(exploration_idea_validate($ideas,'instagram','post')['ideas'])!==2)thro
 $duplicates=$ideas;$duplicates['ideas'][1]['title']=$duplicates['ideas'][0]['title'].'!';
 try{exploration_idea_validate($duplicates,'instagram','post');throw new LogicException('Duplicados aceptados');}catch(InvalidArgumentException){}
 echo "Original idea validation OK\n";
+
+if(count(catalogue_complete_pages([['page'=>0,'mime'=>'video/mp4']],'story'))!==1)throw new RuntimeException('Video story rejected');
