@@ -9,6 +9,7 @@ $enc = $required('STUDIO_OAUTH_ENCRYPTION_KEY');
 if (strlen(base64_decode($enc, true) ?: '') !== 32) throw new RuntimeException('Invalid encryption key');
 $sign = $required('STUDIO_MEDIA_SIGNING_KEY');
 if (!preg_match('/^[a-f0-9]{64}$/D', $sign)) throw new RuntimeException('Invalid signing key');
+require_once __DIR__.'/../../src/NeuralEnvironment.php';
 return array_replace(require '/app/config.example.php', [
     'dsn'=>'mysql:host=db;dbname=studio;charset=utf8mb4',
     'user'=>'studio', 'password'=>$required('STUDIO_DB_PASSWORD'),
@@ -53,4 +54,4 @@ return array_replace(require '/app/config.example.php', [
     'allow_media_conversion'=>true, 'allow_local_narration'=>true,
     'local_narration_binary'=>'/usr/bin/espeak-ng',
     'allow_educational_render'=>true, 'allow_autonomous_render'=>true,
-]);
+], studio_neural_environment(getenv()));
