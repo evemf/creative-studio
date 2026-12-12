@@ -125,7 +125,15 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
       $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
-      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=mb_substr($prompt,0,1550).'. Clear visual focal point, mobile-first framing, intentional hierarchy and visual storytelling, consistent subject and material detail, uncluttered area for editable headline, no watermark, text or logos.';}unset($p);
+      foreach($plan['items'] as $i=>&$p){
+       $prompt=$refined['items'][$i]['image_prompt']??null;
+       if(is_string($prompt)&&mb_strlen(trim($prompt))>=10&&mb_strlen($prompt)<=1900){
+        $art=$p['kind']==='reel_video'?'cinematic observational footage, stable identity and physical geometry':auto_proposal_art_direction($id,$p['kind']);
+        $p['image_prompt']=mb_substr(trim($prompt),0,1300).'. Final art direction: '.$art.'. Mobile-first visual hierarchy, consistent subject and material detail, uncluttered area for editable headline, no watermark, text or logos.';
+       }
+       $caption=$refined['items'][$i]['social_caption']??null;
+       if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
+      }unset($p);
      }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
     }
     $order=production_create($db,$t,$b,$u,$plan);
