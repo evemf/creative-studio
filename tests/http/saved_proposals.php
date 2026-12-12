@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/lib.php';
+$db=test_db_fresh();$a=test_tenant($db,'A');$b=test_tenant($db,'B');$pw=http_user($db,$a,'save-a@test.invalid');$pwB=http_user($db,$b,'save-b@test.invalid');
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'A','Contexto']);$brand=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$b,'B','Contexto']);$other=(int)$db->lastInsertId();
+$actor=(int)$db->query("SELECT id FROM users WHERE tenant_id=$a")->fetchColumn();
+$env=new HttpEnv($db);$c=new HttpClient($env);$c->login('save-a@test.invalid',$pw);$d=new HttpClient($env);$d->login('save-b@test.invalid',$pwB);
+$name=bin2hex(random_bytes(24));$path=$env->dir.'/assets/'.$name;$im=imagecreatetruecolor(400,500);imagefill($im,0,0,0x855533);imagejpeg($im,$path);imagedestroy($im);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,source_license) VALUES(?,?,?,'Original.jpg','image/jpeg',?,'CC0')")->execute([$a,$brand,$name,filesize($path)]);$rid=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO production_orders(tenant_id,brand_id,user_id,request,language,plan,status) VALUES(?,?,?,'test','es','{}','review')")->execute([$a,$brand,$actor]);$order=(int)$db->lastInsertId();
+$spec=json_encode(['title'=>'Una idea real','social_caption'=>'Texto de prueba','platform'=>'instagram','auto_proposal'=>true]);
+$db->prepare("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status,result_resource_id,result_sha256) VALUES(?,?,?,0,'post',?,'review',?,?)")->execute([$order,$a,$brand,$spec,$rid,hash_file('sha256',$path)]);$item=(int)$db->lastInsertId();
+$fields=['brand'=>$brand,'source'=>'item','id'=>(string)$item,'network'=>'instagram','save'=>'1'];
+$r=$c->post('proposal-favorite.php',$fields);$saved=json_decode($r['body'],true);check($r['status']===200&&!empty($saved['id'])&&$saved['files']===1,'save actual media: '.$r['body']);$sid=$saved['id'];
+$r=$c->post('proposal-favorite.php',$fields);check(json_decode($r['body'],true)['id']===$sid,'idempotent save');
+$file=$db->query("SELECT * FROM saved_proposal_files WHERE saved_id=$sid")->fetch();$copy=$env->dir.'/assets/saved-proposals/'.$file['filename'];check(is_file($copy)&&hash_file('sha256',$copy)===hash_file('sha256',$path),'independent verified copy');
+check($d->get('proposal-favorite.php?file='.$file['id'])['status']===404,'foreign file denied');
+check($d->post('proposal-favorite.php',array_replace($fields,['brand'=>$other]))['status']===422,'foreign source denied');
+check($c->get('saved-proposals.php?brand='.$brand)['status']===200,'saved collection loads');
+$r=$c->post('catalogue-prepare.php',['source'=>'saved','id'=>(string)$sid,'brand'=>$brand,'network'=>'instagram','op'=>'edit']);check($r['status']===302,'saved draft: '.$r['body']);
+$asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColumn();check($asset&&$asset!==$file['filename']&&is_file($env->dir.'/assets/'.$asset),'draft independent of saved copy');
+$r=$c->post('proposal-favorite.php',array_replace($fields,['save'=>'0']));check($r['status']===200&&!is_file($copy)&&is_file($env->dir.'/assets/'.$asset)&&is_file($path),'unlike removes only saved copy');
+$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);$batch=json_decode($r['body'],true);check($r['status']===200&&!empty($batch['batch']),'enqueue bounded replenishment: '.$r['body']);
+$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);check(json_decode($r['body'],true)['batch']===$batch['batch'],'no duplicate batch');
+check($d->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram'])['status']===422,'foreign brand denied');
+echo "Saved proposal lifecycle and feed queue OK (".test_checks()." checks)\n";

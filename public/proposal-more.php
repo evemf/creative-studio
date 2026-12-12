@@ -6,6 +6,6 @@ session_boot();$db=db();$ctx=auth_context($db);header('Content-Type: application
 try{
  if(!$ctx||($_SERVER['REQUEST_METHOD']??'')!=='POST'||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||(empty($ctx['user']['platform_admin'])&&(ROLES[$ctx['user']['role']]??0)<ROLES['editor'])){http_response_code(403);echo json_encode(['error'=>'Sesión o permisos insuficientes.']);exit;}
  $tenant=(int)$ctx['tenant'];$brand=(int)($_POST['brand']??0);$batch=(int)($_POST['batch']??0);$network=is_string($_POST['network']??null)?$_POST['network']:'all';
- $result=$batch?auto_proposal_progress($db,$tenant,$brand,$batch):auto_proposal_more($db,$tenant,$brand,(int)$ctx['user']['id'],$network);
+ $result=$batch?auto_proposal_progress($db,$tenant,$brand,$batch):auto_proposal_more($db,$tenant,$brand,(int)$ctx['user']['id'],$network,is_string($_POST['mode']??null)?$_POST['mode']:'auto',is_string($_POST['kind']??null)?$_POST['kind']:'all');
  echo json_encode($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
 }catch(Throwable $e){http_response_code(422);echo json_encode(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar otro lote. Revisa las migraciones y el worker.']);}

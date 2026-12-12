@@ -20,6 +20,7 @@ function saved_proposal_files(PDO $db,int $tenant,int $id):array {
  $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id WHERE s.tenant_id=? AND s.id=? ORDER BY f.position');$q->execute([$tenant,$id]);return $q->fetchAll();
 }
 function saved_proposal_source(PDO $db,int $tenant,int $brand,string $source,string $id):array {
+ if($source==='generated_idea'){require_once __DIR__.'/ExplorationIdeas.php';$r=exploration_idea_row($db,$tenant,(int)$id);if((int)$r['brand_id']!==$brand)throw new InvalidArgumentException('Idea de otra marca.');return ['kind'=>$r['kind'],'title'=>$r['title'],'caption'=>$r['caption'],'visual'=>$r['visual'],'script'=>$r['script'],'edit'=>'assistant.php?idea='.(int)$id.'#creative-composer','preview'=>'idea-preview.php?id='.(int)$id,'files'=>[]];}
  if($source==='design'){
   $p=design_proposal_row($db,$tenant,(int)$id);
   if((int)$p['brand_id']!==$brand)throw new InvalidArgumentException('El diseño pertenece a otra marca.');
@@ -58,7 +59,7 @@ function saved_proposal_source(PDO $db,int $tenant,int $brand,string $source,str
  throw new InvalidArgumentException('Idea no disponible.');
 }
 function saved_proposal_set(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network,bool $save):array {
- if(!in_array($source,['design','item','starter','shared_neural','teaching','editorial_preset'],true)||!preg_match('/^[a-zA-Z0-9_-]{1,120}$/D',$id))throw new InvalidArgumentException('Propuesta no válida.');
+ if(!in_array($source,['design','item','starter','shared_neural','teaching','editorial_preset','generated_idea'],true)||!preg_match('/^[a-zA-Z0-9_-]{1,120}$/D',$id))throw new InvalidArgumentException('Propuesta no válida.');
  $written=[];$remove=[];$db->beginTransaction();
  try{
   $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Elige una marca de tu espacio.');
