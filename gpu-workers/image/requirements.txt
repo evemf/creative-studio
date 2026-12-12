@@ -3,6 +3,8 @@ fastapi==0.115.12
 numpy==2.2.6
 onnx==1.18.0
 onnxruntime==1.22.0
+# Face detection/recognition runtime for /v1/face-identity (Apache-2.0); headless: no GUI libraries.
+opencv-python-headless==4.11.0.86
 pillow==11.3.0
 python-multipart==0.0.20
 uvicorn==0.34.3

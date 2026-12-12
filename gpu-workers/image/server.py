@@ -4,6 +4,7 @@ Runs on CPU (Hugging Face Space "CPU basic", free) or any Docker host.
   GET  /health                       -> status, models, versions (no auth)
   POST /v1/remove-background         -> PNG with alpha       (Bearer token)
   POST /v1/upscale?scale=2|4         -> PNG                  (Bearer token)
+  POST /v1/face-identity             -> JSON similarity      (Bearer token)
 Requests are processed one at a time per CPU slot (WORKER_CONCURRENCY); a busy
 worker answers 503 so the platform retries later instead of piling up memory.
 """
@@ -13,8 +14,11 @@ import io
 import os
 import time
 
+import cv2
 import numpy as np
 import onnxruntime as ort
+from typing import List
+
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageOps
 
@@ -129,3 +133,73 @@ async def api_upscale(request: Request, scale: int = 2, image: UploadFile = File
         raise HTTPException(503, "Ocupado")
     async with SLOTS:
         return png(await asyncio.to_thread(upscale, img, scale))
+
+
+# ---------------------------------------------------------------- identity consistency
+# SFace cosine similarity between L2-normalised embeddings of aligned 112x112 faces.
+# 0.363 is the threshold published with the model (OpenCV Zoo) for "same identity"
+# on real photographs. It is not calibrated for illustrations or stylised avatars.
+FACE_COSINE_THRESHOLD = 0.363
+FACE_MAX_SIDE = 1280
+_face: dict = {}
+
+
+def face_models():
+    if not _face:
+        cv2.setNumThreads(int(os.environ.get("THREADS", "2")))
+        _face["det"] = cv2.FaceDetectorYN.create(str(models.fetch("face_detection_yunet_2023mar.onnx")), "", (320, 320), 0.8, 0.3, 50)
+        _face["rec"] = cv2.FaceRecognizerSF.create(str(models.fetch("face_recognition_sface_2021dec.onnx")), "")
+    return _face["det"], _face["rec"]
+
+
+def faces_of(img: Image.Image):
+    """Detected faces (largest first) with their SFace embedding."""
+    rgb = img.convert("RGB")
+    if max(rgb.size) > FACE_MAX_SIDE:
+        rgb.thumbnail((FACE_MAX_SIDE, FACE_MAX_SIDE), Image.LANCZOS)
+    bgr = np.ascontiguousarray(np.asarray(rgb)[:, :, ::-1])
+    det, rec = face_models()
+    det.setInputSize((bgr.shape[1], bgr.shape[0]))
+    _, found = det.detect(bgr)
+    out = []
+    for f in (found if found is not None else []):
+        feat = rec.feature(rec.alignCrop(bgr, f))
+        out.append({"box": [int(round(v)) for v in f[:4]], "score": round(float(f[14]), 3), "area": float(f[2] * f[3]), "feature": feat})
+    out.sort(key=lambda x: -x["area"])
+    return out
+
+
+def face_identity(refs: List[Image.Image], candidate: Image.Image) -> dict:
+    _, rec = face_models()
+    per_ref = []
+    ref_feats = []
+    for r in refs:
+        fs = faces_of(r)
+        per_ref.append({"faces": len(fs)})
+        if fs:
+            ref_feats.append(fs[0]["feature"])   # a reference portrait shows one main face: the largest
+    if not ref_feats:
+        raise HTTPException(422, "Ninguna referencia contiene una cara detectable")
+    cand = faces_of(candidate)
+    best = None
+    for i, c in enumerate(cand):
+        sims = [float(rec.match(c["feature"], f, cv2.FaceRecognizerSF_FR_COSINE)) for f in ref_feats]
+        item = {"face": i, "box": c["box"], "detector_score": c["score"], "cosine_max": round(max(sims), 4), "cosine_mean": round(sum(sims) / len(sims), 4)}
+        if best is None or item["cosine_mean"] > best["cosine_mean"]:
+            best = item
+    return {"model": "YuNet 2023mar + SFace 2021dec (OpenCV Zoo)", "metric": "cosine", "threshold": FACE_COSINE_THRESHOLD,
+            "references": per_ref, "references_used": len(ref_feats), "candidate_faces": len(cand), "best": best,
+            "match": bool(best and best["cosine_mean"] >= FACE_COSINE_THRESHOLD)}
+
+
+@app.post("/v1/face-identity")
+async def api_face_identity(request: Request, candidate: UploadFile = File(...), references: List[UploadFile] = File(...)):
+    authorize(request)
+    if not 1 <= len(references) <= 4:
+        raise HTTPException(422, "Entre 1 y 4 referencias")
+    refs = [await read_image(r) for r in references]
+    cand = await read_image(candidate)
+    if SLOTS.locked():
+        raise HTTPException(503, "Ocupado")
+    async with SLOTS:
+        return await asyncio.to_thread(face_identity, refs, cand)
