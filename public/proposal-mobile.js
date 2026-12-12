@@ -4,10 +4,38 @@
  const names={instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',linkedin:'LinkedIn'};
  const gallery=dlg.closest('main')?.querySelector('[data-gallery-connections]')||document.querySelector('[data-gallery-connections]');
  let connections=null,brands={};try{connections=JSON.parse(gallery?.dataset.galleryConnections||'null');brands=JSON.parse(gallery?.dataset.galleryBrands||'{}');}catch{}
+ let favorites={};try{favorites=JSON.parse(gallery?.dataset.favorites||'{}');}catch{}
  const selected=card=>card.querySelector('[data-proposal-network]:checked');
+ const key=card=>card.dataset.source+':'+card.dataset.sourceId;
+ const feedback=message=>{const el=gallery?.querySelector('[data-gallery-feedback]');if(el){el.hidden=false;el.textContent=message;}};
+ function syncHeart(card){const heart=card.querySelector('[data-favorite]');if(!heart)return;const liked=!!favorites[brandId(card)]?.[key(card)];heart.setAttribute('aria-pressed',String(liked));heart.title=liked?'Quitar de guardados':'Guardar en una marca';heart.setAttribute('aria-label',heart.title);}
+ const brandDialog=document.getElementById('proposal-brand-dialog');let choosingBrand=false;
+ function chooseBrand(){return new Promise(resolve=>{if(choosingBrand||!brandDialog?.showModal){resolve('');return;}const sel=brandDialog.querySelector('select');sel.value='';brandDialog.returnValue='';choosingBrand=true;brandDialog.addEventListener('close',()=>{choosingBrand=false;resolve(brandDialog.returnValue==='confirm'?sel.value:'');},{once:true});brandDialog.showModal();});}
+ if(brandDialog)brandDialog.querySelector('[data-brand-cancel]').onclick=()=>brandDialog.close('cancel');
+ async function request(url,data){const res=await fetch(url,{method:'POST',body:new URLSearchParams(data)});const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.error||'No se pudo completar. Recarga e inténtalo de nuevo.');return out;}
+ function applyBrand(card,bid){const control=card.querySelector('.landing-card-form [name=brand]');if(control&&control.tagName==='SELECT')control.value=bid;else card.dataset.brand=bid;updateCard(card);}
+ document.addEventListener('click',async e=>{const heart=e.target.closest('[data-favorite]');if(!heart||heart.disabled)return;const card=heart.closest('[data-proposal-card]');if(!card)return;
+  heart.disabled=true;try{let bid=brandId(card);if(!bid||bid==='0'){bid=await chooseBrand();if(!bid)return;applyBrand(card,bid);}
+   const save=!favorites[bid]?.[key(card)];if(!save&&!confirm('¿Quitar de guardados? Se eliminarán las copias guardadas, pero no los borradores ni las publicaciones.'))return;
+   const out=await request('proposal-favorite.php',{csrf:gallery.dataset.favoriteCsrf,brand:bid,source:card.dataset.source,id:card.dataset.sourceId,network:selected(card).value,save:save?'1':'0'});
+   favorites[bid]??={};if(out.saved)favorites[bid][key(card)]=out.id;else delete favorites[bid][key(card)];
+   syncHeart(card);if(out.saved){heart.classList.remove('heart-pop');void heart.offsetWidth;heart.classList.add('heart-pop');}feedback(out.saved?(out.files?'Guardado con '+out.files+' archivo(s) en '+(brands[bid]||'tu marca')+'.':'Idea guardada; aún no tiene archivo final.'):'Eliminado de guardados. Tus borradores y publicaciones se conservan.');
+  }catch(err){feedback(err.message);const local=card.querySelector('[data-card-feedback]')||document.createElement('p');local.dataset.cardFeedback='';local.setAttribute('role','alert');local.className='landing-pending';local.textContent=err.message;card.querySelector('.landing-body').append(local);}finally{heart.disabled=false;}
+ });
+ let loading=false;
+ document.addEventListener('click',async e=>{const more=e.target.closest('[data-load-more]');if(!more)return;e.preventDefault();if(loading)return;loading=true;more.setAttribute('aria-busy','true');const label=more.textContent;more.textContent='Cargando…';try{
+  const res=await fetch(more.href,{headers:{'Accept':'text/html'}});if(!res.ok)throw Error('No se pudieron cargar más propuestas.');const doc=new DOMParser().parseFromString(await res.text(),'text/html');const grid=gallery.querySelector('[data-proposal-grid]'),next=doc.querySelector('[data-proposal-grid]');if(!grid||!next)throw Error('La colección ha cambiado. Recarga para actualizarla.');
+  const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));for(const c of next.querySelectorAll('[data-proposal-card]')){if(seen.has(key(c)))continue;seen.add(key(c));const node=document.importNode(c,true);grid.append(node);updateCard(node);}
+  const nextLink=doc.querySelector('[data-load-more]');if(nextLink&&nextLink.href!==more.href){more.href=nextLink.href;more.textContent=label;}else more.remove();
+  gallery.querySelector('[data-feed-count]').textContent=grid.children.length+' propuestas cargadas';feedback('Colección actualizada.');
+ }catch(err){more.textContent=label;feedback(err.message);}finally{loading=false;more.removeAttribute('aria-busy');}});
+ document.addEventListener('click',async e=>{const b=e.target.closest('[data-generate-more]');if(!b||b.disabled)return;b.disabled=true;try{let bid=gallery.querySelector('.catalogue-filters [name=brand]')?.value;if(!bid||bid==='0'){bid=Object.keys(brands).length===1?Object.keys(brands)[0]:await chooseBrand();}if(!bid)return;
+  const network=gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all';const result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,brand:bid,network});const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=result.message;feedback(result.message);b.textContent='Comprobar nuevas propuestas';if(result.refresh){const u=new URL(location.href);u.searchParams.delete('page');location.assign(u.href);}
+ }catch(err){feedback(err.message);const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=err.message;}finally{b.disabled=false;}});
+
  const brandId=card=>String(card.querySelector('.landing-card-form [name=brand]')?.value??card.dataset.brand??'');
  function updateCard(card){
-  const n=selected(card);if(!n)return;const bid=brandId(card),name=names[n.value];if(!name)return;
+  syncHeart(card);const n=selected(card);if(!n)return;const bid=brandId(card),name=names[n.value];if(!name)return;
   card.querySelector('[data-destination-name]').textContent=name;
   card.querySelector('[data-destination-route]').textContent=n.dataset.route||'';
   const state=card.querySelector('[data-connection-state]');
@@ -56,5 +84,6 @@
  });
  dlg.addEventListener('keydown',e=>{if(!info||info.pages.length<2||e.target.closest('video,input,textarea,select'))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();changePage(e.key==='ArrowLeft'?-1:1);}});
  dlg.querySelector('[data-pm-close]').onclick=()=>dlg.close();dlg.addEventListener('close',()=>{phone.replaceChildren();info=null;activeCard=null;trigger?.focus();trigger=null;});
+ document.addEventListener('submit',e=>{const form=e.target;if(!form.matches('.landing-card-form'))return;const brand=form.querySelector('[name=brand]');if(brand&&!brand.value){e.preventDefault();brand.reportValidity();feedback('Selecciona la marca antes de preparar o editar la propuesta.');return;}if(form.dataset.submitting==='1'){e.preventDefault();return;}form.dataset.submitting='1';form.setAttribute('aria-busy','true');});
  const auto=document.querySelector('a[href="#auto-proposal-create"]'),details=document.getElementById('auto-proposal-create');if(auto&&details)auto.addEventListener('click',()=>{details.open=true;});
 })();

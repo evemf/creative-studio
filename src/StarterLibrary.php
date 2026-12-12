@@ -444,7 +444,10 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         if (!isset($cat[$concept])) continue;
         $c = $cat[$concept];
         $final = $c['kind'] === 'reel' ? 'video' : 'composite';
-        $ready = array_values(array_filter(array_keys($variants), fn($v) => !empty($variants[$v][$final])));
+        $ready = array_values(array_filter(array_keys($variants), static function($v)use($variants,$final,$c){
+            $rows=$variants[$v][$final]??[];$n=count($rows);if(!$n||$n>10||($c['kind']==='carousel'?$n<2:$n!==1))return false;
+            foreach($rows as $i=>$row)if((int)$row['page']!==$i||($final==='video'?$row['mime']!=='video/mp4':!in_array($row['mime'],['image/png','image/jpeg'],true)))return false;return true;
+        }));
         if (!$ready) continue;
         $v = $ready[crc32($tenant.'|'.gmdate('o-W').'|'.$concept) % count($ready)];
         $main = $variants[$v][$final][0];

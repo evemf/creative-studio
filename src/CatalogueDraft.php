@@ -53,7 +53,7 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
 /** Create an independent draft, never queue or publish. All files remain private to the selected brand. */
 function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network):int {
  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
- $p=catalogue_draft_source($db,$tenant,$source,$id);studio_proposal_target($p['kind'],$network);
+ if($source==='saved'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_draft_source($db,$tenant,(int)$id,$brand);}else{$p=catalogue_draft_source($db,$tenant,$source,$id);}studio_proposal_target($p['kind'],$network);
  $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash')],JSON_THROW_ON_ERROR));$written=[];
  $db->beginTransaction();
  try{
