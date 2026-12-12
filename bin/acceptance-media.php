@@ -46,9 +46,10 @@ try{
    }
    if((isset($r['width'])&&$detail['width']!==(int)$r['width'])||(isset($r['height'])&&$detail['height']!==(int)$r['height']))throw new RuntimeException('Dimensiones distintas del workflow');
    echo json_encode(['generation_verified'=>true,'route'=>$route,'kind'=>$kind,'bytes'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'media'=>$detail],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE).PHP_EOL;
+   if(is_file($tmp))unlink($tmp);if(is_string($ref)&&is_file($ref))unlink($ref);
    exit(0);
   }finally{if(is_file($tmp))unlink($tmp);}
  }
  throw new RuntimeException('No hay archivo válido en la salida del motor.');
-}catch(Throwable $e){fwrite(STDERR,"FAIL: ".$e->getMessage().($remote?" (encargo $remote)":"").PHP_EOL);exit(1);}
+}catch(Throwable $e){fwrite(STDERR,"FAIL: ".$e->getMessage().($remote?" (encargo $remote)":"").PHP_EOL);foreach([$tmp,$ref] as $path)if(is_string($path)&&is_file($path))unlink($path);exit(1);}
 finally{foreach([$tmp,$ref] as $path)if(is_string($path)&&is_file($path))unlink($path);}
