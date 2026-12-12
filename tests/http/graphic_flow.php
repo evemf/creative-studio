@@ -106,4 +106,14 @@ $r = $root->post('image-engines.php', ['action' => 'test', 'engine' => 'local'])
 check(str_contains($r['body'], 'Prueba real superada'), 'local engine real test');
 $r = $root->post('image-engines.php', ['action' => 'test', 'engine' => 'cloudflare']);
 check(str_contains($r['body'], 'Prueba fallida') && str_contains($r['body'], 'desactivado'), 'blocked engine test explains why, no call made');
+// An already scheduled design must never send the gallery to a read-only editor.
+$db->prepare("UPDATE publications SET status='scheduled' WHERE id=? AND tenant_id=?")->execute([$pub,$A]);
+$fields=['action'=>'gallery','source'=>'design','id'=>(string)$pids[0],'network'=>'instagram','op'=>'edit'];
+$r=$a->post('assistant.php',$fields);
+check($r['status']===302&&preg_match('/Location: design\.php\?id=(\d+)/i',$r['headers'],$match),'gallery opens editable design');
+$new=(int)$match[1];
+check($new!==$pub&&$db->query("SELECT status FROM publications WHERE id=$new")->fetchColumn()==='draft','original scheduled publication preserved');
+check($db->query("SELECT status FROM publications WHERE id=$pub")->fetchColumn()==='scheduled','original state unchanged');
+$r=$a->post('assistant.php',$fields);
+check($r['status']===302&&str_contains($r['headers'],'design.php?id='.$new),'reuses editable copy');
 echo 'HTTP graphic flow OK ('.test_checks()." checks)\n";
