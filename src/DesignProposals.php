@@ -136,7 +136,7 @@ function design_caption(array $brief): string {
 }
 
 /** Create (once) the Design Studio draft of a proposal, optionally adapted to another format. Returns publication id. */
-function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null, ?string $network = null, ?string $caption = null): int {
+function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null, ?string $network = null, ?string $caption = null, bool $editableOnly=false): int {
     $p = design_proposal_row($db, $tenant, $proposal);
     $brief = json_decode($p['brief'], true);
     $doc = json_decode($p['document'], true);
@@ -156,17 +156,30 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
         if(!$adapted){
             $q=$db->prepare('SELECT p.publication_id, pub.status FROM design_proposals p LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
             $q->execute([$proposal,$tenant]);$current=$q->fetch();if(!$current)throw new InvalidArgumentException('Propuesta no disponible.');
-            if(!empty($current['publication_id'])&&!in_array($current['status'],[null,'purged','cancelled'],true)){$db->commit();return (int)$current['publication_id'];}
-            if(!empty($current['publication_id']))$db->prepare('UPDATE design_proposals SET publication_id=NULL WHERE id=? AND tenant_id=?')->execute([$proposal,$tenant]);
+            if(!empty($current['publication_id'])){
+                if($editableOnly){
+                    if($current['status']==='draft'){$db->commit();return (int)$current['publication_id'];}
+                    // Preserve the published/scheduled original and its campaign association.
+                    $adapted=true;
+                }else{
+                    if(!in_array($current['status'],[null,'purged','cancelled'],true)){$db->commit();return (int)$current['publication_id'];}
+                    $db->prepare('UPDATE design_proposals SET publication_id=NULL WHERE id=? AND tenant_id=?')->execute([$proposal,$tenant]);
+                }
+            }
+        }
+        if($editableOnly&&$adapted&&$caption===null){
+            $q=$db->prepare("SELECT p.id FROM audit_log a JOIN publications p ON a.target=CONCAT('publication:',p.id) AND p.tenant_id=a.tenant_id JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE a.tenant_id=? AND p.brand_id=? AND p.status='draft' AND p.platform=? AND a.action='design.choose' AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.proposal'))=? AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.format'))=? AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.gallery_editable'))='true' ORDER BY p.id DESC LIMIT 1");
+            $q->execute([$tenant,$p['brand_id'],$brief['platform']??'instagram',(string)$proposal,$brief['format']]);
+            if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
         }
         $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], $caption??design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
         if(!$adapted&&isset($brief['campaign_origin']))campaign_bind_publication($db,$tenant,(int)$p['brand_id'],(int)$brief['campaign_origin']['job'],(int)$brief['campaign_origin']['piece'],$pub);
         if (!$adapted) $db->prepare('UPDATE design_proposals SET publication_id=? WHERE id=? AND publication_id IS NULL')->execute([$pub, $proposal]);
+        audit($db, $user, $tenant, 'design.choose', 'publication:'.$pub, ['proposal' => $proposal, 'format' => $brief['format'],'platform'=>$brief['platform']??'instagram','adapted'=>$adapted,'gallery_editable'=>$editableOnly]);
         $db->commit();
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
-    audit($db, $user, $tenant, 'design.choose', 'publication:'.$pub, ['proposal' => $proposal, 'format' => $brief['format'],'platform'=>$brief['platform']??'instagram','adapted'=>$adapted]);
     return $pub;
 }
 
