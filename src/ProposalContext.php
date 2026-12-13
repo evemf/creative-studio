@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/BriefInterpreter.php';
+require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/ContentLanguage.php';
 
 /** Bounded, live brand memory: no credentials, cross-tenant activity or browsing history. */
 function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
@@ -21,7 +23,7 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  // Previous explicit production language for this user and brand, never a generic auto batch.
  $q=$db->prepare("SELECT o.language FROM production_orders o WHERE o.tenant_id=? AND o.brand_id=? AND o.user_id=? AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a WHERE a.tenant_id=o.tenant_id AND a.brand_id=o.brand_id AND a.order_id=o.id) ORDER BY o.id DESC LIMIT 1");
  $q->execute([$tenant,$brand,$actor]);$language=(string)$q->fetchColumn();
- if(!in_array($language,['ca','es','en'],true))$language=BriefInterpreter::language(mb_strtolower($description));
+ $language=content_language_resolve(brand_profile($db,$tenant,$brand),(string)$b['name'],$language,BriefInterpreter::language(mb_strtolower($description)));
  return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas];
 }
 

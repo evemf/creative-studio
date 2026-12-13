@@ -17,4 +17,8 @@ return [
     'workspace.account' => 'El meu compte',
     'workspace.switch' => 'Canvia d’espai',
     'workspace.admin' => 'Administració global',
+    'brand.content_language' => 'Idioma del contingut',
+    'brand.content_language.auto' => 'Automàtic (preferència o context)',
+    'brand.content_language.help' => 'Idioma de generació predeterminat; independent de l\'idioma de la interfície.',
+    'brand.content_language.save' => 'Desa l\'idioma',
 ];

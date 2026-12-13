@@ -184,10 +184,11 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
        $motion=$refined['items'][$i]['video_prompt']??null;if(isset($p['video_prompt'])&&is_string($motion)&&mb_strlen(trim($motion))>=20&&mb_strlen($motion)<=1200)$p['video_prompt']=trim($motion);
        $caption=$refined['items'][$i]['social_caption']??null;
        if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
-       if(proposal_headline_useful($title,$memory['name'])){$p['title']=$p['subject']=$p['visual_hook']=$title;}
+       if(proposal_headline_useful($title,$memory['name'])){$p['title']=$p['subject']=$p['visual_hook']=$title;if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['localized_copy']=true;}
        if($contextual){$p['editorial_revision']=2;$accepted[]=$p;$seen[]=['title'=>$title,'caption'=>$caption];}
       }unset($p);
      }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');$plan['notes'][]='Modelo de texto no disponible: propuesta base pendiente de personalización.';}
+     if(!$contextual&&$plan['language']!=='es'){foreach($plan['items'] as $candidate)if(!isset($candidate['localized_copy']))throw new RuntimeException('Falta texto localizado de la propuesta.');}
      if($contextual){if(!$accepted)throw new RuntimeException('No se obtuvo una propuesta editorial original y completa del modelo de texto.');$plan['items']=$accepted;}
      unset($plan['proposal_preferences']);
     }
