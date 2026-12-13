@@ -80,7 +80,7 @@
   phone.dataset.network=network;phone.dataset.vertical=String(vertical);phone.dataset.format=info.kind;phone.replaceChildren();tabs.replaceChildren();
   for(const n of info.networks){const b=button(names[n],()=>{network=n;page=0;selectInCard(n);render(true);});b.setAttribute('aria-pressed',String(n===network));tabs.append(b);if(focusNetwork&&n===network)b.focus();}
   const top=make('div','pm-top');top.append(make('strong','',vertical?(story?'Historia':network==='tiktok'?'Para ti':'Reels'):names[network]),make('span','','•••'));top.lastChild.setAttribute('aria-hidden','true');phone.append(top);
-  const caption=make('div','pm-caption',info.caption||info.title||'Texto pendiente');
+  const caption=make('div','pm-caption',info.caption||'');
   if(!vertical){phone.append(account());if(network==='linkedin'||network==='facebook')phone.append(caption);}
   const media=make('div','pm-media');
   try{const url=new URL(info.pages[page],location.href);if(url.origin!==location.origin||!['http:','https:'].includes(url.protocol))throw Error();

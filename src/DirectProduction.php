@@ -782,7 +782,7 @@ function production_hook_canvas(int $w,int $h,string $text,array $kit,string $st
  }
  imagealphablending($im,true);
  [$tr,$tg,$tb]=cd_rgb($paper?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff');
- $ink=imagecolorallocate($im,$tr,$tg,$tb);$shadow=imagecolorallocatealpha($im,0,0,45);
+ $ink=imagecolorallocate($im,$tr,$tg,$tb);$shadow=imagecolorallocatealpha($im,0,0,0,45);
  if($paper)imagefilledrectangle($im,$g['x'],$g['y']-18,$g['x']+(int)round($w*.1),$g['y']-15,$ink);
  $lineH=(int)ceil($fit['size']*1.12);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
  foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;if(!$paper)imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$ink,$font,$line);}

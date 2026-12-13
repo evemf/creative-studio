@@ -17,4 +17,15 @@ return [
     'workspace.account' => 'El meu compte',
     'workspace.switch' => 'Canvia d’espai',
     'workspace.admin' => 'Administració global',
+
+    'proposal.ready_review' => 'A punt per revisar',
+    'proposal.approved' => 'Aprovada',
+    'proposal.caption' => 'Text de la publicació',
+    'proposal.example_caption' => 'Text d\'exemple',
+    'proposal.missing_caption' => 'Falta el text de la publicació. Completa l\'esborrany abans d\'enviar-lo.',
+    'proposal.complete' => 'Completa la publicació',
+    'proposal.prepare' => 'Prepara la publicació',
+    'proposal.incomplete_notice' => 'Hi ha peces automàtiques incompletes que no es mostren com a propostes a punt.',
+    'proposal.view_work' => 'Mostra els meus continguts',
+    'proposal.save_caption_first' => 'Desa el text abans de confirmar l\'enviament.',
 ];

@@ -17,4 +17,15 @@ return [
     'workspace.account' => 'My account',
     'workspace.switch' => 'Switch workspace',
     'workspace.admin' => 'Platform administration',
+
+    'proposal.ready_review' => 'Ready for review',
+    'proposal.approved' => 'Approved',
+    'proposal.caption' => 'Post caption',
+    'proposal.example_caption' => 'Sample caption',
+    'proposal.missing_caption' => 'The post caption is missing. Complete the draft before sending.',
+    'proposal.complete' => 'Complete post',
+    'proposal.prepare' => 'Prepare post',
+    'proposal.incomplete_notice' => 'Incomplete automatic pieces are not shown as ready proposals.',
+    'proposal.view_work' => 'View my content',
+    'proposal.save_caption_first' => 'Save the caption before confirming delivery.',
 ];
