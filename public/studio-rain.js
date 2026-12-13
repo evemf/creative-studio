@@ -10,7 +10,7 @@
   const playing=!paused&&!reduced.matches&&visible&&!document.hidden;
   hero.dataset.rainRunning=String(playing);
   toggle.hidden=reduced.matches;
-  toggle.textContent=paused?'Activar movimiento':'Pausar movimiento';
+  toggle.textContent=paused?toggle.dataset.resumeLabel:toggle.dataset.pauseLabel;
   toggle.setAttribute('aria-pressed',String(paused));
  };
  toggle.addEventListener('click',()=>{paused=!paused;try{localStorage.setItem('studio.home.rain.paused',paused?'1':'0');}catch{}update();});
