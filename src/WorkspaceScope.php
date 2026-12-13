@@ -7,7 +7,7 @@ const AUTO_CATALOGUE_CONTEXT='studio_shared_editorial_v1: generic synthetic samp
 function workspace_public_brand_sql(string $alias=''): string {
     if($alias!==''&&!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
     $p=$alias===''?'':$alias.'.';
-    return '(' . $p . "context <> '" . AUTO_CATALOGUE_CONTEXT . "' AND " . $p . "name <> '" . AUTO_CATALOGUE_NAME . "')";
+    return "(COALESCE(" . $p . "context,'') <> '" . AUTO_CATALOGUE_CONTEXT . "' AND " . $p . "name <> '" . AUTO_CATALOGUE_NAME . "')";
 }
 function workspace_is_catalogue(array $brand): bool {
     return ($brand['context']??null)===AUTO_CATALOGUE_CONTEXT||($brand['name']??null)===AUTO_CATALOGUE_NAME;

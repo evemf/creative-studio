@@ -77,7 +77,11 @@ expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$B,$b,$us
 expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$a,$user,'instagram','nature','auto',true),'non operator shared batch denied');
 $db->prepare("UPDATE auto_proposal_batches SET status='cancelled' WHERE id=?")->execute([$batch]);
 $db->prepare('UPDATE users SET platform_admin=1 WHERE id=?')->execute([$user]);
-$shared=auto_proposal_enqueue($db,$A,$a,$user,'tiktok','design','auto',true);
+expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$a,$user,'tiktok','design','auto',true),'client brand cannot be used for shared catalogue');
+ $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);
+ $catalogueBrand=(int)$db->lastInsertId();
+ expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$catalogueBrand,$user,'instagram','nature','auto'),'catalogue cannot be used as client brand');
+ $shared=auto_proposal_enqueue($db,$A,$catalogueBrand,$user,'tiktok','design','auto',true);
 putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
 check(auto_proposals_tick($db,['generation_free_only'=>true])===1,'shared batch dispatched to actual production queue');
 $q=$db->prepare('SELECT order_id,mode FROM auto_proposal_batches WHERE id=?');$q->execute([$shared]);$batchRow=$q->fetch();
