@@ -124,9 +124,11 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
 }
 
 /** Advance queued/running jobs of a table. $submit(array $job, RunPod $client) and $poll(array $job, RunPod $client). */
-function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, callable $poll, ?callable $http = null, int $max = 4): int {
+function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, callable $poll, ?callable $http = null, int $max = 4, bool $proposalOnly=false): int {
     $table = gpu_job_table($table);
-    $rows = $db->query("SELECT j.*, TIMESTAMPDIFF(SECOND, j.updated_at, NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','running') ORDER BY j.status='running' DESC, j.id LIMIT ".(int)$max)->fetchAll();
+    if($proposalOnly&&$table!=='neural_jobs')throw new InvalidArgumentException('Invalid proposal GPU queue');
+    $scope=$proposalOnly?" AND EXISTS (SELECT 1 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.status='dispatched' WHERE i.tenant_id=j.tenant_id AND i.brand_id=j.brand_id AND i.neural_job_id=j.id)":'';
+    $rows = $db->query("SELECT j.*, TIMESTAMPDIFF(SECOND, j.updated_at, NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','running')$scope ORDER BY j.status='running' DESC, j.id LIMIT ".(int)$max)->fetchAll();
     $done = 0;
     foreach ($rows as $j) {
         $lock = 'studio_'.GPU_JOB_TABLES[$table].'_'.$j['id'];

@@ -61,7 +61,8 @@ if(isset($opt['proposals'])){
         $items=production_tick($db,$config,null,2,true);
         $images=image_jobs_work($db,$config,1,null,null,false,true);
         media_generation_work($db,$config,false,true);
-        echo "Propuestas: $batches lotes, $items avances, $images imágenes\n";
+        $videos=neural_work($db,$config,null,1,true);
+        echo "Propuestas: $batches lotes, $items avances, $images imágenes, $videos vídeos neuronales\n";
     }finally{runtime_health_mark('worker','finished');}
     exit(0);
 }

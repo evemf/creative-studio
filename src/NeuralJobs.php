@@ -99,7 +99,7 @@ function neural_job_view(PDO $db, int $tenant, int $id): ?array {
         'estimated_micros' => $j['estimated_micros'] === null ? null : (int)$j['estimated_micros'], 'cost_micros' => $j['cost_micros'] === null ? null : (int)$j['cost_micros']] : null;
 }
 
-function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 3): int {
+function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 3, bool $proposalOnly=false): int {
     return gpu_jobs_work($db, $config, 'neural_jobs', function (array $j, RunPod $client) use ($db, $config): void {
         $why = neural_video_blocker($db, $config, (string)$j['preset']);
         if ($why !== null) { gpu_job_fail($db, 'neural_jobs', (int)$j['id'], $why); return; }
@@ -117,7 +117,7 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
         }
         $graph = neural_wan22_graph((string)$j['prompt'], (int)$j['seed'], (string)$j['preset'], true, $name);
         gpu_job_submit($db, 'neural_jobs', $client, $j, $ep, 'video', NEURAL_PRESETS[$j['preset']]['timeout'], ['workflow' => $graph, 'images' => $images]);
-    }, fn(array $j, RunPod $client) => gpu_job_poll($db, 'neural_jobs', $client, $j, fn(array $out): int => neural_store_result($db, $config, $j, $out), 1800), $http, $max);
+    }, fn(array $j, RunPod $client) => gpu_job_poll($db, 'neural_jobs', $client, $j, fn(array $out): int => neural_store_result($db, $config, $j, $out), 1800), $http, $max,$proposalOnly);
 }
 
 /** Store the first MP4 returned by the worker after measuring it (H.264, expected length and size). */

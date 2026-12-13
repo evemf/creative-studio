@@ -293,12 +293,16 @@ function production_step(PDO $db, array $config, array $row): bool {
             if(!$row['source_resource_id']&&!in_array('ai',$sources,true))return production_item_block($db,$id,'No hay un recurso adecuado entre las fuentes permitidas. Añade material o modifica las preferencias de tu marca.');
         }
         if(in_array($kind,PRODUCTION_VIDEO,true)&&in_array($spec['motion']??'',['neural','neural_runpod'],true)&&!in_array('ai',$sources,true)&&($spec['motion']??'')!=='library_clip')return production_item_block($db,$id,'La generación neuronal de vídeo está desactivada para esta marca.');
-        // Never use a paid route or pretend camera movement is neural in automatic batches.
+        // Prefer owned neural routes, then verified budget-controlled RunPod. Never label camera motion neural.
         if(!empty($spec['auto_proposal'])&&in_array($kind,PRODUCTION_VIDEO,true)&&($spec['motion']??'')!=='library_clip'){
             if(!in_array('ai',$sources,true))return production_item_block($db,$id,'La generación de vídeo con IA no está autorizada para esta marca.');
             $route=production_video_route($config);
-            if(!$route)return production_item_block($db,$id,'Sin vídeo CC0 adecuado ni motor neuronal propio autorizado. No se ha generado ni facturado ningún vídeo.');
-            $spec['motion']='neural';$spec['video_route']=$route;
+            if($route){$spec['motion']='neural';$spec['video_route']=$route;}
+            else {
+                $why=neural_video_blocker($db,$config,'draft');
+                if($why!==null)return production_item_block($db,$id,'Vídeo: '.$why);
+                $spec['motion']='neural_runpod';$spec['video_route']=null;
+            }
             $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
         }
         if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
