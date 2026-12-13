@@ -35,7 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $pub=0;
     if(!empty($it['publication_id'])){$q=$db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND brand_id=? AND platform=? AND status='draft'");$q->execute([$it['publication_id'],$tenant,$it['brand_id'],$network]);$pub=(int)$q->fetchColumn();}
     if(!$pub)$pub=catalogue_prepare_draft($db,$tenant,(int)$it['brand_id'],$uid,'item',(string)$id,$network);
-    if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
+    if($op==='edit'){$q=$db->prepare('SELECT 1 FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$pub,$tenant]);header('Location: '.($q->fetchColumn()?'design.php':'journey.php').'?id='.$pub);exit;}
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
   }catch(DomainException $e){$_SESSION['proposal_gallery_notice']='El diseño necesita revisión. Ábrelo en el editor para corregirlo.';header('Location: proposals.php#gallery-title');exit;}

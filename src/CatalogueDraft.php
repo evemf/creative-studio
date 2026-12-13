@@ -76,6 +76,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
    $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_license,source_author) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($p['title'],0,150).' · '.($i+1).$ext,$f['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$source==='starter'?'starter':'catalogue',$f['license'],(string)($prov['source_rights']['author']??($source==='starter'?'Eveliax Studio':''))]);
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$pub,$tenant,$name,$f['mime'],$size,$i+1]);
   }
+  if(count($p['files'])===1&&in_array($p['files'][0]['mime'],['image/jpeg','image/png'],true)&&in_array($source,['item','saved'],true)){require_once __DIR__.'/ProposalComposition.php';proposal_seed_image_document($db,$tenant,$brand,$pub,$p['files'][0]['provenance']);}
   if($originalSources)audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$pub,['sources'=>array_values($originalSources),'catalogue_source'=>$source]);
   audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
   $db->commit();return $pub;
