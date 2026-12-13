@@ -20,7 +20,9 @@ function campaign_reel_plan(array $scenes):array{
 
 /** A local editorial fallback never claims to synthesize moving footage. */
 function campaign_reel_local_allowed(array $cfg,array $p):bool {
- return !empty($cfg['allow_autonomous_render'])&&empty($p['require_motion_clips'])&&empty($p['require_neural_video'])
+ // Campaign proposals have their own bounded, zero-API-cost editorial renderer.
+ // The general autonomous production toggle continues to govern other workflows.
+ return ($cfg['campaign_reel_editorial_fallback']??true)===true&&empty($p['require_motion_clips'])&&empty($p['require_neural_video'])
   &&is_executable(production_ffmpeg($cfg))&&is_executable(production_ffprobe($cfg));
 }
 function campaign_reel_short_text(string $text,int $limit=85):string {
@@ -30,8 +32,8 @@ function campaign_reel_short_text(string $text,int $limit=85):string {
  return preg_replace_callback('/\S{19,}/u',static fn($m)=>implode(' ',mb_str_split($m[0],18)),$text)??'';
 }
 function campaign_reel_local_plan(array $p,string $brand):array {
- $title=campaign_reel_short_text((string)($p['title']??''))?:'Presentación';
- $caption=trim((string)($p['caption']??''));
+ $title=campaign_reel_short_text((string)($p['title']??''))?:campaign_reel_short_text($brand)?:'Creative Studio';
+ $caption=trim((string)(($p['caption']??'')?:($p['script']??'')));
  $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[];
  $body=campaign_reel_short_text($sentences[0]??$caption);
  $closing=campaign_reel_short_text($sentences[1]??$brand)?:$title;
@@ -51,7 +53,7 @@ function campaign_reel_local_scene_text(array $p,array $s,int $i):string {
  if($text!=='')return $text;
  $text=campaign_reel_short_text((string)($s['narration']??''));
  if($text!=='')return $text;
- return campaign_reel_short_text((string)($i===0?($p['title']??''):($p['caption']??'')))?:campaign_reel_short_text((string)($p['title']??''))?:'Presentación';
+ return campaign_reel_short_text((string)($i===0?($p['title']??''):($p['caption']??'')))?:campaign_reel_short_text((string)($p['title']??''))?:'Creative Studio';
 }
 /** Image-led editorial shot with safe framing and a readable title. */
 function campaign_reel_local_image_clip(array $cfg,string $image,string $out,float $seconds,string $text,string $color,int $index=0):void {
@@ -62,7 +64,7 @@ function campaign_reel_local_image_clip(array $cfg,string $image,string $out,flo
   if(file_put_contents($file,educational_scene_text(['on_screen_text'=>$text]))===false)throw new RuntimeException('No se pudo preparar el texto.');
   $bg='0x'.substr($color,1);$font=media_font_file();
   $filter="scale=1200:1400:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1440:2560:(ow-iw)/2:140:color=$bg,zoompan=z='min(1.04,1+on*0.00015)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=".(int)ceil($seconds*25).":s=720x1280:fps=25,drawbox=x=0:y=850:w=720:h=430:color=black@0.65:t=fill,drawtext=fontfile=$font:fontsize=36:fontcolor=white:textfile=$file:expansion=none:line_spacing=8:x=(w-text_w)/2:y=900,drawtext=fontfile=$font:fontsize=20:fontcolor=white:text=$index:x=48:y=1200,fade=t=in:st=0:d=0.2";
-  media_ffmpeg(production_ffmpeg($cfg),['-i',$image,'-t',(string)$seconds,'-vf',$filter,'-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-f','mp4',$out],90);
+  media_ffmpeg(production_ffmpeg($cfg),['-i',$image,'-t',(string)$seconds,'-filter_threads','1','-vf',$filter,'-an','-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p','-f','mp4',$out],90);
  }finally{@unlink($file);}
 }
 
@@ -106,6 +108,32 @@ function campaign_reel_render(array $cfg,array $clips,string $output):array{
  if($p['video']['codec']!=='h264'||$p['video']['width']!==720||$p['video']['height']!==1280||$p['audio']['codec']!=='aac'||abs($duration-$p['duration'])>.5)throw new RuntimeException('El montaje no supera el control técnico.');
  return ['duration'=>$p['duration'],'scenes'=>count($clips),'ambient_audio'=>$audible,'sha256'=>hash_file('sha256',$output)];
 }
+/** Recover one shot without submitting another job or exposing private data.
+ * Existing job identifiers remain in the storyboard for audit. */
+function campaign_reel_editorial_scene(PDO $db,array $cfg,int $tenant,int $brand,int $actor,array $p,array $s,array $sources,array $used,?int $reference=null):array {
+ $need=['title'=>$s['visual'],'visuals'=>$s['shot']??'','script'=>$s['narration']??''];
+ $img=null;
+ foreach([$reference,(int)($p['image_id']??0)] as $id){
+  if(!$id)continue;
+  $candidate=campaign_reel_resource($db,$tenant,$brand,(int)$id,'image');
+  if($candidate&&campaign_reel_source_allowed($candidate,$sources)){$img=$candidate;break;}
+ }
+ if(!$img){
+  try{
+   $picked=creative_pick_resource($db,$cfg,$tenant,$brand,$actor,$need,'image',576,1024,$sources,$used);
+   if($picked){$candidate=campaign_reel_resource($db,$tenant,$brand,(int)$picked['resource'],'image');if($candidate&&campaign_reel_source_allowed($candidate,$sources))$img=$candidate;}
+  }catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;}
+ }
+ $s['local_mode']=$img?'image':'graphic';
+ if($img)$s['image_resource']=(int)$img['id'];else unset($s['image_resource']);
+ $s['source']=$img?'local_image_motion':'local_editorial_graphics';
+ return $s;
+}
+function campaign_reel_recover_scene(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $job,int $piece,array $p,array $sources,mixed $raw,array $doc,int $i,array $used,?int $reference=null):bool {
+ $doc['reel_scenes'][$i]=campaign_reel_editorial_scene($db,$cfg,$tenant,$brand,$actor,$p,$doc['reel_scenes'][$i],$sources,$used,$reference);
+ $doc['creative_state']='reel_producing';unset($doc['creative_error'],$doc['reel_next_at']);
+ return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
+}
 /** Advance a single shot per pass; reuse the existing queues and cost guards. */
 function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $job,int $piece,array $p,array $sources,mixed $raw,array $doc):bool{
  if(!empty($doc['media_manual_none'])||!empty($p['video_id']))return false;
@@ -113,8 +141,8 @@ function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int 
  if(!empty($p['image_status'])&&in_array($p['image_status'],['queued','running','submitting','uncertain'],true))return false;
  $auto=!empty($cfg['campaign_auto_images'])&&in_array('ai',$sources,true);
  $local=campaign_reel_local_allowed($cfg,$p);
- if(!empty($doc['reel_next_at'])&&$doc['reel_next_at']>time()&&(!$local||($doc['reel_policy_version']??0)>=2))return false;
- $doc['reel_policy_version']=2;
+ if(!empty($doc['reel_next_at'])&&$doc['reel_next_at']>time()&&(!$local||($doc['reel_policy_version']??0)>=3))return false;
+ $doc['reel_policy_version']=3;
  $doc['creative_attempt_at']=time();
  if(!$local&&!$auto&&!in_array('brand',$sources,true)&&!in_array('library',$sources,true)&&!in_array('stock',$sources,true))return false;
  try{
@@ -139,60 +167,55 @@ function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int 
    }
    if(!empty($s['video_job_id'])){
     $v=media_owned_job($db,$tenant,$brand,(int)$s['video_job_id'],'video');
+    if($local&&$v&&in_array($v['status'],['failed','cancelled'],true))return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used);
     if(!$v||in_array($v['status'],['failed','uncertain','cancelled'],true))throw new RuntimeException('Plano '.($i+1).': generación de vídeo '.($v['status']??'no disponible').'. No se repite automáticamente.');
     if($v['status']!=='completed')continue;
     $clip=campaign_reel_clip($db,$cfg,$tenant,$brand,(int)$v['resource'],$seconds);
+    if($local&&(!$clip||isset($used[(int)$v['resource']])))return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used);
     if(!$clip||isset($used[(int)$v['resource']]))throw new RuntimeException('Plano '.($i+1).': vídeo generado insuficiente o repetido.');
     $doc['reel_scenes'][$i]['resource']=(int)$v['resource'];$doc['reel_scenes'][$i]['source']='neural';$doc['creative_state']='reel_producing';unset($doc['creative_error']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
    }
    $need=['title'=>$s['visual'],'visuals'=>$s['shot']??'','script'=>$s['narration']??''];
-   $reference=$auto?creative_brand_reference($db,$tenant,$brand,$need,$sources):null;
+   $reference=creative_brand_reference($db,$tenant,$brand,$need,$sources);
    if(!$reference&&empty($s['image_job_id'])&&empty($s['owned_image_job_id'])){
     $picked=null;
-    try{$picked=creative_pick_resource($db,$cfg,$tenant,$brand,$actor,$need,'video',576,1024,$sources,$used);}catch(Throwable){if(!$auto)throw new RuntimeException('Búsqueda de clips no disponible.');}
+    try{$picked=creative_pick_resource($db,$cfg,$tenant,$brand,$actor,$need,'video',576,1024,$sources,$used);}catch(Throwable){if(!$auto&&!$local)throw new RuntimeException('Búsqueda de clips no disponible.');}
     if($picked&&!isset($used[(int)$picked['resource']])&&campaign_reel_clip($db,$cfg,$tenant,$brand,(int)$picked['resource'],$seconds)){
      $doc['reel_scenes'][$i]['resource']=(int)$picked['resource'];$doc['reel_scenes'][$i]['source']=$picked['source'];$doc['creative_state']='reel_producing';unset($doc['creative_error']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
     }
    }
    // If no authorized neural route can serve this shot, use the local
    // editorial pipeline. Do not abandon any active/uncertain external request.
-   if($local&&empty($s['owned_image_job_id'])&&empty($s['image_job_id'])&&(!$auto||(!campaign_video_route($cfg,false)&&!campaign_video_route($cfg,true)))){
-    $img=null;
-    try{$candidate=creative_pick_resource($db,$cfg,$tenant,$brand,$actor,$need,'image',576,1024,$sources,$used);if($candidate)$img=campaign_reel_resource($db,$tenant,$brand,(int)$candidate['resource'],'image');}catch(Throwable){}
-    if(!$img){$ref=$reference?:creative_brand_reference($db,$tenant,$brand,$need,$sources);if($ref)$img=campaign_reel_resource($db,$tenant,$brand,$ref,'image');}
-    if(!$img&&!empty($p['image_id']))$img=campaign_reel_resource($db,$tenant,$brand,(int)$p['image_id'],'image');
-    if($img&&!campaign_reel_source_allowed($img,$sources))$img=null;
-    $doc['reel_scenes'][$i]['local_mode']=$img?'image':'graphic';
-    if($img)$doc['reel_scenes'][$i]['image_resource']=(int)$img['id'];
-    $doc['reel_scenes'][$i]['source']=$img?'local_image_motion':'local_editorial_graphics';
-    $doc['creative_state']='reel_producing';unset($doc['creative_error'],$doc['reel_next_at']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
+   if($local&&empty($s['owned_image_job_id'])&&empty($s['image_job_id'])&&(!$auto||(!campaign_video_route($cfg,true)&&($reference||!campaign_video_route($cfg,false))))){
+    return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);
    }
-   if(!$auto)throw new RuntimeException('Plano '.($i+1).': sin clip adecuado ni generación autorizada.');
+   if(!$auto&&(!$local||empty($s['owned_image_job_id'])&&empty($s['image_job_id'])))throw new RuntimeException('Plano '.($i+1).': sin clip adecuado ni generación autorizada.');
    $image=0;
    if(!empty($s['owned_image_job_id'])){
     $v=media_owned_job($db,$tenant,$brand,(int)$s['owned_image_job_id'],'image');
+    if($local&&$v&&in_array($v['status'],['failed','cancelled'],true))return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);
     if(!$v||in_array($v['status'],['failed','uncertain','cancelled'],true))throw new RuntimeException('Plano '.($i+1).': imagen inicial no disponible o incierta.');
     if($v['status']!=='completed')continue;$image=(int)$v['resource'];
    }elseif(!empty($s['image_job_id'])){
     $v=image_job_view($db,$tenant,(int)$s['image_job_id']);
+    if($local&&$v&&in_array($v['status'],['failed','cancelled'],true))return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);
     if(!$v||in_array($v['status'],['failed','uncertain','cancelled'],true))throw new RuntimeException('Plano '.($i+1).': imagen inicial no disponible o incierta.');
     if($v['status']!=='completed')continue;$image=(int)$v['resource'];
    }
    $prompt=mb_strcut($s['visual'].'. '.$s['shot'].'. Vertical cinematic composition, consistent color grading, believable natural motion, no lettering or invented logos.',0,3900,'UTF-8');
-   $route=(!$reference&&!$image)?campaign_video_route($cfg,false):null;
-   if($route){return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'video_job_id','video',$route,$prompt,null);}
-   $route=campaign_video_route($cfg,true);
+   $route=($auto&&!$reference&&!$image)?campaign_video_route($cfg,false):null;
+   if($route){try{return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'video_job_id','video',$route,$prompt,null);}catch(RuntimeException $e){if(!$local||$e instanceof PDOException||$db->inTransaction())throw $e;return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,null);}}
+   $route=$auto?campaign_video_route($cfg,true):null;
    if(!$route){
-    if($local&&$image&&campaign_reel_resource($db,$tenant,$brand,$image,'image')&&in_array('library',$sources,true)){
-     $doc['reel_scenes'][$i]['local_mode']='image';$doc['reel_scenes'][$i]['image_resource']=$image;$doc['reel_scenes'][$i]['source']='local_image_motion';$doc['creative_state']='reel_producing';unset($doc['creative_error'],$doc['reel_next_at']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
-    }
+    if($local)return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$image?:$reference);
     throw new RuntimeException('Plano '.($i+1).': no hay motor de vídeo propio autorizado ni clip adecuado. Activa el montaje local para una versión editorial.');
    }
-   if($image)return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'video_job_id','video',$route,$prompt,$image);
+   if($image){try{return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'video_job_id','video',$route,$prompt,$image);}catch(RuntimeException $e){if(!$local||$e instanceof PDOException||$db->inTransaction())throw $e;return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$image);}}
    $owned=null;
    if($reference){try{$owned=substr(creative_route_select(media_generation_routes($cfg),'image',true,'quality','self_hosted'),6);}catch(RuntimeException){}}
    else $owned=media_owned_image_route($cfg,576,1024);
-   if($owned)return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'owned_image_job_id','image',$owned,$prompt,$reference);
+   if($owned){try{return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'owned_image_job_id','image',$owned,$prompt,$reference);}catch(RuntimeException $e){if(!$local||$e instanceof PDOException||$db->inTransaction())throw $e;return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);}}
+   if($local)return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);
    $id=image_job_enqueue($db,$cfg,$tenant,$brand,$actor,['operation'=>$reference?'reference':'generate','references'=>$reference?[$reference]:[],'prompt'=>mb_substr($prompt,0,1900),'width'=>576,'height'=>1024,'idem'=>'campaign-reel:'.$job.':'.$piece.':'.$i.':'.(int)($doc['media_retry']??0)]);
    $doc['reel_scenes'][$i]['image_job_id']=$id;$doc['creative_state']='reel_producing';unset($doc['creative_error']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
   }
