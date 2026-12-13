@@ -46,7 +46,7 @@ function campaign_reel_local_plan(array $p,string $brand):array {
  ]);
 }
 function campaign_reel_source_allowed(array $resource,array $sources):bool {
- return in_array(creative_resource_origin($resource),$sources,true)||(resource_origin($resource)==='stock'&&in_array('stock',$sources,true));
+ return in_array(creative_resource_origin($resource),$sources,true)||in_array(resource_origin($resource),array_intersect($sources,['stock','ai']),true);
 }
 function campaign_reel_local_scene_text(array $p,array $s,int $i):string {
  $text=campaign_reel_short_text((string)($s['on_screen_text']??''));
@@ -113,10 +113,18 @@ function campaign_reel_render(array $cfg,array $clips,string $output):array{
 function campaign_reel_editorial_scene(PDO $db,array $cfg,int $tenant,int $brand,int $actor,array $p,array $s,array $sources,array $used,?int $reference=null):array {
  $need=['title'=>$s['visual'],'visuals'=>$s['shot']??'','script'=>$s['narration']??''];
  $img=null;
- foreach([$reference,(int)($p['image_id']??0)] as $id){
+ foreach([$reference] as $id){
   if(!$id)continue;
   $candidate=campaign_reel_resource($db,$tenant,$brand,(int)$id,'image');
   if($candidate&&campaign_reel_source_allowed($candidate,$sources)){$img=$candidate;break;}
+ }
+ if(!$img){
+  $picked=creative_local_resource($db,$tenant,$brand,$need,'image',$sources,$used);
+  if($picked){$candidate=campaign_reel_resource($db,$tenant,$brand,(int)$picked['resource'],'image');if($candidate&&campaign_reel_source_allowed($candidate,$sources))$img=$candidate;}
+ }
+ if(!$img&&!empty($p['image_id'])){
+  $candidate=campaign_reel_resource($db,$tenant,$brand,(int)$p['image_id'],'image');
+  if($candidate&&campaign_reel_source_allowed($candidate,$sources))$img=$candidate;
  }
  if(!$img){
   try{
@@ -151,7 +159,7 @@ function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int 
    $doc['creative_state']='reel_planned';unset($doc['creative_error'],$doc['reel_next_at']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
   }
   $scenes=$doc['reel_scenes'];$used=[];$clips=[];$localShots=0;
-  foreach($scenes as $s)if(!empty($s['resource']))$used[(int)$s['resource']]=true;
+  foreach($scenes as $s)foreach(['resource','image_resource'] as $key)if(!empty($s[$key]))$used[(int)$s[$key]]=true;
   foreach($scenes as $i=>$s){
    $seconds=(float)$s['duration_seconds'];
    if(!empty($s['local_mode'])){
@@ -215,8 +223,8 @@ function campaign_reel_tick_piece(PDO $db,array $cfg,int $tenant,int $brand,int 
    if($reference){try{$owned=substr(creative_route_select(media_generation_routes($cfg),'image',true,'quality','self_hosted'),6);}catch(RuntimeException){}}
    else $owned=media_owned_image_route($cfg,576,1024);
    if($owned){try{return campaign_reel_enqueue($db,$cfg,$tenant,$brand,$job,$piece,$raw,$doc,$i,'owned_image_job_id','image',$owned,$prompt,$reference);}catch(RuntimeException $e){if(!$local||$e instanceof PDOException||$db->inTransaction())throw $e;return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);}}
-   if($local)return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);
-   $id=image_job_enqueue($db,$cfg,$tenant,$brand,$actor,['operation'=>$reference?'reference':'generate','references'=>$reference?[$reference]:[],'prompt'=>mb_substr($prompt,0,1900),'width'=>576,'height'=>1024,'idem'=>'campaign-reel:'.$job.':'.$piece.':'.$i.':'.(int)($doc['media_retry']??0)]);
+   // Keep the existing free-quota image engine when it is available for I2V.
+   try{$id=image_job_enqueue($db,$cfg,$tenant,$brand,$actor,['operation'=>$reference?'reference':'generate','references'=>$reference?[$reference]:[],'prompt'=>mb_substr($prompt,0,1900),'width'=>576,'height'=>1024,'idem'=>'campaign-reel:'.$job.':'.$piece.':'.$i.':'.(int)($doc['media_retry']??0)]);}catch(RuntimeException $e){if(!$local||$e instanceof PDOException||$db->inTransaction())throw $e;return campaign_reel_recover_scene($db,$cfg,$tenant,$brand,$actor,$job,$piece,$p,$sources,$raw,$doc,$i,$used,$reference);}
    $doc['reel_scenes'][$i]['image_job_id']=$id;$doc['creative_state']='reel_producing';unset($doc['creative_error']);return campaign_media_write($db,$tenant,$job,$piece,$raw,$doc);
   }
   if(count($clips)!==count($scenes))return false;
