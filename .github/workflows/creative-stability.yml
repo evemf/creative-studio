@@ -73,6 +73,8 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Mixed video and image proposal montage
+        run: php tests/proposal_montage.php
       - name: Multi-shot campaign reel render
         run: php tests/campaign_reels.php --media
       - name: Newspaper compositions and PNG export

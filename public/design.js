@@ -7,6 +7,7 @@
 const D = JSON.parse(document.getElementById('design-data').textContent);
 const $ = id => document.getElementById(id);
 const FONTS = D.fonts, KIT = D.kit, DIMS = D.formats;
+const EL=D.editorLabels||{};let collageMode=false;const collageSelection=new Map();
 const canvas = $('art'), ctx = canvas.getContext('2d');
 const imgs = new Map();
 let doc = D.document || { format: 'story', pages: [blankPage()] };
@@ -434,11 +435,32 @@ canvas.addEventListener('drop', e => {
 });
 
 // ---------- library panels
+function createSelectedCollage(){
+ if(!D.editable||preview||collageSelection.size<2)return;
+ const sources=[...collageSelection.values()],n=sources.length,[W,H]=dims();
+ if(P().layers.length&&!confirm(EL.replace))return;
+ const gap=Math.round(Math.min(W,H)*.022),cw=W-2*gap,ch=H-2*gap;
+ const cells=[];
+ if(n===3){
+  if(H>W){const top=Math.round((ch-gap)*.58),rest=ch-gap-top,half=Math.round((cw-gap)/2);cells.push([0,0,cw,top],[0,top+gap,half,rest],[half+gap,top+gap,cw-gap-half,rest]);}
+  else {const main=Math.round((cw-gap)*.58),rest=cw-gap-main,half=Math.round((ch-gap)/2);cells.push([0,0,main,ch],[main+gap,0,rest,half],[main+gap,half+gap,rest,ch-gap-half]);}
+ }else{
+  const cols=H>W?(n===2?1:2):(n===2?2:3),rows=Math.ceil(n/cols);
+  for(let i=0;i<n;i++){const r=Math.floor(i/cols),c=i%cols,count=Math.min(cols,n-r*cols),x=Math.round(c*(cw+gap)/count),right=Math.round((c+1)*(cw+gap)/count)-gap,y=Math.round(r*(ch+gap)/rows),bottom=Math.round((r+1)*(ch+gap)/rows)-gap;cells.push([x,y,right-x,bottom-y]);}
+ }
+ remember();doc.pages[page]={background:KIT.colors[2]||'#f4efe5',background2:'',layers:sources.map((source,i)=>{const [x,y,w,h]=cells[i];return make('image',{...source,x:x+gap,y:y+gap,w,h,fit:'cover',focusX:.5,focusY:.5,name:'Photo '+(i+1)});})};
+ sel=-1;collageMode=false;collageSelection.clear();refresh();renderMedia();status(EL.collageDone);
+}
 function renderMedia() {
   const ag = $('asset-grid'), rg = $('resource-grid'); ag.replaceChildren(); rg.replaceChildren();
+  let toolbar=$('collage-selection-tools');if(!toolbar){toolbar=h('div',{id:'collage-selection-tools',className:'hint'});ag.before(toolbar);}toolbar.replaceChildren();
+  if(D.editable){const toggle=h('button',{type:'button',textContent:collageMode?EL.cancel:EL.select});toggle.onclick=()=>{collageMode=!collageMode;collageSelection.clear();renderMedia();};toolbar.append(toggle);
+  if(collageMode){const go=h('button',{type:'button',textContent:EL.collage+' ('+collageSelection.size+')',disabled:collageSelection.size<2});go.onclick=createSelectedCollage;toolbar.append(go,h('p',{textContent:EL.pick+' '+EL.safe}));}}
+  function choose(key,source){if(!collageMode){add(imgLayer(source));return;}if(!D.editable)return;if(collageSelection.has(key))collageSelection.delete(key);else if(collageSelection.size<6)collageSelection.set(key,source);else return status(EL.pick);renderMedia();}
+  function selectedTile(b,key){if(collageMode){const active=collageSelection.has(key);b.setAttribute('aria-pressed',String(active));b.style.outline=active?'2px solid currentColor':'';b.draggable=false;}}
   const tile = (src, data, alt) => { const b = h('button', { type: 'button', draggable: true, title: 'Añadir al diseño' }, h('img', { src, alt, loading: 'lazy' })); b.addEventListener('dragstart', e => e.dataTransfer.setData('application/x-studio', data)); return b; };
-  for (const a of D.assets) { const b = tile('assets.php?id=' + a.id, 'asset:' + a.id, 'Imagen ' + a.position); b.onclick = () => add(imgLayer({ asset: a.id })); ag.append(b); }
-  for (const r of D.resources) { const b = tile('resources.php?file=' + r.id, 'resource:' + r.id, r.original_name); b.onclick = () => add(imgLayer({ resource: +r.id })); rg.append(b); }
+  for (const a of D.assets) { const b = tile('assets.php?id=' + a.id, 'asset:' + a.id, 'Imagen ' + a.position); b.onclick = () => choose('asset:'+a.id,{asset:+a.id}); selectedTile(b,'asset:'+a.id);ag.append(b); }
+  for (const r of D.resources) { const b = tile('resources.php?file=' + r.id, 'resource:' + r.id, r.original_name); b.onclick = () => choose('resource:'+r.id,{resource:+r.id});selectedTile(b,'resource:'+r.id);rg.append(b); }
   if (!D.assets.length) ag.append(h('p', { className: 'hint', textContent: 'Sube imágenes con el botón de arriba o arrástralas al lienzo.' }));
   if (!D.resources.length) rg.append(h('p', { className: 'hint', textContent: 'La biblioteca de la marca está vacía.' }));
 }

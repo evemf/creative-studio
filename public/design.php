@@ -135,10 +135,12 @@ if(!$saved){
  $images=array_values(array_filter(asset_list($db,$tenant,$id),fn($a)=>in_array($a['mime'],['image/jpeg','image/png'],true)));
  if($images){$format=$post['format']==='story'?'story':'portrait';[$w,$h]=DESIGN_FORMATS[$format];$pages=[];foreach($images as $a){$pages[]=['background'=>'#ffffff','layers'=>[['type'=>'image','x'=>0,'y'=>0,'w'=>$w,'h'=>$h,'asset'=>(int)$a['id'],'fit'=>'contain']]];}$doc=studio_document(['format'=>$format,'pages'=>$pages]);}
 }
-$payload = ['id' => $id, 'brand' => $brand, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assetsOf(), 'resources' => brand_images($db, $tenant, $brand),
+require_once __DIR__.'/../src/I18n.php';
+$editorLabels=[];foreach(['select','cancel','montage','collage','pick','count','metadata','invalid','limit','changed','audio','done','replace','collageDone','safe'] as $key)$editorLabels[$key]=studio_translate('editor.selection.'.$key);
+$payload = ['editorLabels'=>$editorLabels,'id' => $id, 'brand' => $brand, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assetsOf(), 'resources' => brand_images($db, $tenant, $brand),
     'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'formats' => DESIGN_FORMATS, 'editable' => $editable, 'caption' => (string)($post['caption'] ?? ''), 'platform' => $post['platform'], 'start' => isset($_GET['start'])];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Design Studio · #<?= $id ?></title>
-<link rel="icon" href="favicon.ico"><link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="design.css?v=12"><link rel="stylesheet" href="identity.css?v=10"><script src="design-quality.js?v=1" defer></script><script src="design.js?v=compact-16" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="creative-workbench.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
+<link rel="icon" href="favicon.ico"><link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="design.css?v=12"><link rel="stylesheet" href="identity.css?v=10"><script src="design-quality.js?v=1" defer></script><script src="design.js?v=compact-17" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="creative-workbench.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
 <body class="design-app">
 <script type="application/json" id="design-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="top"><a class="brand" href="design.php"><img src="studio-eveliax.webp" alt="Volver a Design Studio"></a><span class="crumb">/ Design / #<?= $id ?></span><span class="grow"></span>
