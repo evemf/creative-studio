@@ -28,7 +28,16 @@ $db->prepare('UPDATE production_items SET spec=? WHERE id=?')->execute([$spec,$i
 foreach(['publish','schedule','distribute'] as $op){$result=$c->post('assistant.php',['action'=>'gallery','source'=>'item','id'=>(string)$item,'network'=>'instagram','op'=>$op]);check($result['status']===302&&str_contains($result['headers'],$op==='distribute'?'distribute.php?id=':'publish-review.php?id='),'prepare '.$op.' without premature approval');}
 check($db->query("SELECT status FROM production_items WHERE id=$item")->fetchColumn()==='review','preparation does not approve');
 check((int)$db->query("SELECT COUNT(*) FROM publications WHERE tenant_id=$a AND status<>'draft'")->fetchColumn()===0,'no automatic submission');
-$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);$batch=json_decode($r['body'],true);check($r['status']===200&&!empty($batch['batch']),'enqueue bounded replenishment: '.$r['body']);
+$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post','automatic'=>'1']);$batch=json_decode($r['body'],true);check($r['status']===200&&!empty($batch['batch']),'enqueue bounded replenishment: '.$r['body']);
 $r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post']);check(json_decode($r['body'],true)['batch']===$batch['batch'],'no duplicate batch');
-check($d->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram'])['status']===422,'foreign brand denied');
+check($d->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','automatic'=>'1'])['status']===422,'foreign brand denied');
+$bid=(int)$batch['batch'];$db->prepare("UPDATE auto_proposal_batches SET status='failed' WHERE id=?")->execute([$bid]);
+$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post','automatic'=>'1']);check($r['status']===200&&(int)json_decode($r['body'],true)['batch']===0,'automatic cooldown prevents retries');
+$db->prepare("UPDATE auto_proposal_batches SET created_at=UTC_TIMESTAMP()-INTERVAL 1 HOUR WHERE id=?")->execute([$bid]);
+$ins=$db->prepare("INSERT INTO exploration_ideas(tenant_id,brand_id,batch_id,kind,platform,title,caption,visual,script,fingerprint) VALUES(?,?,?,'post','instagram',?,'Copy','Visual','Script',?)");
+for($i=0;$i<6;$i++)$ins->execute([$a,$brand,$bid,'Idea '.$i,hash('sha256','test-'.$i)]);
+$r=$c->post('proposal-more.php',['brand'=>$brand,'network'=>'instagram','mode'=>'ideas','kind'=>'post','automatic'=>'1']);check($r['status']===200&&(int)json_decode($r['body'],true)['batch']===0,'adequate inventory does not enqueue');
+require_once __DIR__.'/../../src/ProposalContext.php';
+$mem=proposal_context($db,$a,$brand,$actor);check($mem['name']==='A'&&$mem['language']==='es','private context uses correct brand and explicit language');
+try{proposal_context($db,$a,$other,$actor);throw new LogicException('Foreign brand context accepted');}catch(InvalidArgumentException){}
 echo "Saved proposal lifecycle and feed queue OK (".test_checks()." checks)\n";
