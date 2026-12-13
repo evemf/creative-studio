@@ -76,7 +76,8 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  $request='Colección creativa multicanal · '.$topic;
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
- if(!empty($batch['shared']))$types=['post','story_image','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
+ if(in_array($platform,['instagram','facebook'],true))$types[]='story_image';
+ if(!empty($batch['shared']))$types=in_array($platform,['instagram','facebook'],true)?['post','story_image','reel_video']:['post','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
  foreach($types as $kind){
   $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
@@ -102,6 +103,29 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  }
  return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
 }
+/** Refill from persisted brands when the queue is empty, independent of browser timers.
+ * No synthetic tenant, no impersonated global admin and no work for inactive clients.
+ * Rotate bounded scans so one fully stocked tenant cannot starve the next.
+ */
+function auto_proposal_refill(PDO $db,array $cfg):int {
+ if(array_key_exists('proposals_auto_refill',$cfg)&&!$cfg['proposals_auto_refill'])return 0;
+ $q=$db->prepare("SELECT b.id,b.tenant_id,
+   (SELECT u.id FROM users u WHERE u.tenant_id=b.tenant_id AND u.active=1 AND u.must_change_password=0 AND (u.role IN ('owner','admin','editor') OR u.platform_admin=1) ORDER BY FIELD(u.role,'owner','admin','editor','viewer'),u.id LIMIT 1) actor
+   FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1
+   WHERE b.context<>? AND b.name<>?
+   AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND (a.created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE OR a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))))
+   AND (SELECT COUNT(*) FROM auto_proposal_batches a WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND a.day_key=UTC_DATE() AND a.sequence>0)<4
+   HAVING actor IS NOT NULL ORDER BY CRC32(CONCAT(b.id,':',FLOOR(UNIX_TIMESTAMP()/60))),b.id LIMIT 16");
+ $q->execute([AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
+ foreach($brands as $b){
+  try{
+   // Use the same transaction, authorization checks and quotas as the gallery.
+   $r=auto_proposal_more($db,(int)$b['tenant_id'],(int)$b['id'],(int)$b['actor'],'all','auto','all',true);
+   if(!empty($r['batch']))return (int)$r['batch'];
+  }catch(Throwable $e){error_log('Proposal refill for brand '.(int)$b['id'].': '.$e->getMessage());}
+ }
+ return 0;
+}
 /** A single batch per tick. Recover a committed order after interruption; do not duplicate jobs. */
 function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
  if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
@@ -112,7 +136,10 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
    $n=(int)floor(time()/86400);$topics=array_keys(AUTO_STOCK_TOPICS);
    auto_proposal_enqueue($db,$tenant,$brand,$user,AUTO_PROPOSAL_CHANNELS[$n%4],$topics[$n%count($topics)],'neural',true);
   }
-  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued'".($includeShared?'':' AND a.shared=0')." ORDER BY a.id LIMIT 1")->fetch();
+  $select="SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued'";
+  $row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
+  if(!$row&&auto_proposal_refill($db,$cfg))$row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
+  if(!$row&&$includeShared)$row=$db->query($select." AND a.shared=1 ORDER BY a.id LIMIT 1")->fetch();
   if(!$row)return 0;
   $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
   try{
@@ -130,9 +157,9 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
      // Keep explicitly requested catalogue themes (sequence zero) intact.
      if((int)($row['sequence']??0)>0){$hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
      foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']=$hook;$item['social_caption']=$hook.'.';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);}
-     // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
+     // Use the configured text policy (self-hosted by default); stock never receives private context.
      try{
-      $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
+      $llmCfg=$cfg;$llmCfg['ai_execution_policy']=$cfg['ai_execution_policy']??'self_hosted';
       $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
       foreach($plan['items'] as $i=>&$p){
        $prompt=$refined['items'][$i]['image_prompt']??null;
@@ -183,7 +210,8 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
- $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+ $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow)throw new InvalidArgumentException('Marca no disponible.');
+ if($automatic&&($brandRow['context']===AUTO_CATALOGUE_CONTEXT||$brandRow['name']===AUTO_CATALOGUE_NAME)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
@@ -199,7 +227,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
   $channels=proposal_feed_channels($preferred,$kind);$network=$channels[$seed%count($channels)];
  }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
- $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];
+ $db->commit();return ['batch'=>$id,'message'=>'El equipo está preparando nuevas propuestas para tu marca.','refresh'=>false];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array {

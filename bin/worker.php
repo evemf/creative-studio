@@ -52,13 +52,12 @@ if(isset($opt['campaign-media'])){
     echo "Ciclo de medios de campaña completado; imágenes procesadas: $done\n";
     exit(0);
 }
-// Isolated proposal replenishment: no social posting, billing, RunPod or training.
+// Isolated proposal production: existing provider policies and budgets remain authoritative.
 if(isset($opt['proposals'])){
     require_once __DIR__.'/../src/RuntimeHealth.php';
-    $config['generation_free_only']=true;
     runtime_health_mark('worker','started');
     try{
-        $batches=auto_proposals_tick($db,$config,false);
+        $batches=auto_proposals_tick($db,$config,true);
         $items=production_tick($db,$config,null,2,true);
         $images=image_jobs_work($db,$config,1,null,null,false,true);
         media_generation_work($db,$config,false,true);

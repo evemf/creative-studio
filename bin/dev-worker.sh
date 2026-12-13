@@ -6,8 +6,8 @@ case "${1:-}" in
  --images) exec php -d memory_limit=256M bin/worker.php --images-only --max-tasks=1 ;;
  --proposals)
    if [[ "${2:-}" == '--watch' ]]; then
-     echo 'Producción de propuestas (Ctrl+C para detener). No publica ni activa GPU de pago.'
-     while true; do php -d memory_limit=384M bin/worker.php --proposals; sleep 20; done
+     echo 'Producción automática de propuestas (Ctrl+C para detener).'
+     while true; do php -d memory_limit=384M bin/worker.php --proposals || echo 'Ciclo interrumpido; se reintentará.' >&2; sleep 10; done
    else exec php -d memory_limit=384M bin/worker.php --proposals; fi ;;
  --campaign-media)
    if [[ "${2:-}" == '--watch' ]]; then

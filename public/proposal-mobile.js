@@ -50,7 +50,7 @@
   const mode=gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto';
   if(!autoBatch)autoBrand=autoBrands[autoIndex++%autoBrands.length];
   try{const r=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,automatic:'1',brand:autoBrand,batch:String(autoBatch),network:gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all',kind:gallery.querySelector('[name=format]')?.value||'all',mode});autoBatch=Number(r.batch)||0;
-   if(r.message)feedback(r.message);if(r.refresh&&Boolean(r.ideas)===(mode==='ideas'))await mergeNewProposals();
+   if(r.message)feedback(r.message);if((r.refresh&&Boolean(r.ideas)===(mode==='ideas'))||(!autoBatch&&mode==='auto'))await mergeNewProposals();
   }catch(err){feedback(err.message);autoBatch=0;}
   finally{autoRunning=false;clearTimeout(autoTimer);autoTimer=setTimeout(proactive,autoBatch?15000:60000);}
  }
