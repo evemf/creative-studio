@@ -10,7 +10,14 @@ echo "Storyboard validates distinct timed scenes\n";
 $local=campaign_reel_local_plan(['title'=>'Automatiza tu negocio','caption'=>'Revisa las tareas repetitivas. Empieza por una tarea sencilla.','visuals'=>'Equipo trabajando'],'Marca de prueba');
 reel_check(count($local)===3&&$local[0]['on_screen_text']==='Automatiza tu negocio'&&$local[1]['on_screen_text']==='Revisa las tareas repetitivas.');
 reel_check(!campaign_reel_local_allowed(['allow_autonomous_render'=>true],['require_motion_clips'=>true]));
-reel_check(!campaign_reel_local_allowed([],[]));
+reel_check(!campaign_reel_local_allowed(['campaign_reel_editorial_fallback'=>false],[]));
+reel_check(!campaign_reel_local_allowed(['campaign_reel_editorial_fallback'=>true],['require_neural_video'=>true]));
+reel_check(!campaign_reel_local_allowed(['campaign_reel_editorial_fallback'=>true,'ffmpeg_binary'=>'/nonexistent/ffmpeg'],[]));
+$renderAvailable=is_executable(production_ffmpeg([]))&&is_executable(production_ffprobe([]));
+reel_check(campaign_reel_local_allowed([],[])===$renderAvailable);
+reel_check(campaign_reel_local_allowed(['allow_autonomous_render'=>false],[])===$renderAvailable);
+$ca=campaign_reel_local_plan(['title'=>'Automatitza les tasques','script'=>'Comença per una tasca. Revisa el resultat.'],'Marca');
+reel_check($ca[0]['on_screen_text']==='Automatitza les tasques'&&$ca[1]['on_screen_text']==='Comença per una tasca.'&&$ca[2]['on_screen_text']==='Revisa el resultat.');
 
 if(in_array('--media',$argv,true)){
  $dir=sys_get_temp_dir().'/campaign-reels-'.bin2hex(random_bytes(6));mkdir($dir);$clips=[];
