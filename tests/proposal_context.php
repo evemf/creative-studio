@@ -10,3 +10,5 @@ if(proposal_public_stock_topic('Desenvolupament web i software')!=='technology'|
 if(content_language_resolve([], 'EveliaX','es','en')!=='ca'||content_language_resolve(['content_language'=>'en'],'EveliaX','ca','es')!=='en'||content_language_resolve([], 'Another brand','en','ca')!=='en')throw new RuntimeException('Invalid content locale precedence');
 if(content_language_explicit_request('Un reel en català')!=='ca'||content_language_explicit_request('Make a post in English')!=='en'||content_language_explicit_request('Un reel "en català"')!==null)throw new RuntimeException('Incorrect explicit language');
 try{content_language_validate('xx');throw new LogicException('Invalid locale accepted');}catch(InvalidArgumentException){}
+
+if(!str_contains(content_language_delivery_rule('ca'),'Català')||content_language_delivery_rule('invalid')!==''||!str_contains(content_creative_delivery_rule(),'not neural footage'))throw new RuntimeException('Invalid creative delivery contract');
