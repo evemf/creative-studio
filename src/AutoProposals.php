@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/DirectProduction.php';
 require_once __DIR__.'/AutoStock.php';
+require_once __DIR__.'/ProposalFeed.php';
 
 const AUTO_PROPOSAL_CHANNELS=['instagram','facebook','tiktok','linkedin'];
 /** Queue an editorial batch, not a publication or paid GPU authorization. */
@@ -168,7 +169,7 @@ function shared_proposal_entries(PDO $db):array {
 }
 
 /** Bounded replenishment; no paid engines or publication authorization. */
-function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all'):array {
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false):array {
  if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
@@ -177,6 +178,10 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ if($automatic){
+  $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE LIMIT 1");$q->execute([$tenant,$brand]);$recent=(bool)$q->fetchColumn();
+  if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed(proposal_feed_inventory($db,$tenant,$brand,$mode,$kind),(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+ }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
  if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');
  $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=$kind==='story'?['instagram','facebook'][$seed%2]:AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');

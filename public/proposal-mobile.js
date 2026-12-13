@@ -34,6 +34,27 @@
   const network=gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all';const result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,brand:bid,network,batch:b.dataset.batch||'0',mode:gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto',kind:gallery.querySelector('[name=format]')?.value||'all'});b.dataset.batch=result.batch||'';b.dataset.batchBrand=result.batch?bid:'';if(result.batch){clearTimeout(b._proposalTimer);b._proposalTimer=setTimeout(()=>{if(!document.hidden&&b.isConnected&&!b.disabled&&b.dataset.batch)b.click();},15000);}const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=result.message;feedback(result.message);b.textContent=result.batch?'Comprobar nuevas propuestas':(gallery.querySelector('[name=templates]')?.value==='1'?'Generar nuevas ideas':'Generar más propuestas');if(result.refresh){const u=new URL(location.href);for(const k of ['page','format','style','goal','art','origin','platform'])u.searchParams.delete(k);u.searchParams.set('templates',result.ideas?'1':'0');u.searchParams.set('brand',bid);location.assign(u.href);}
  }catch(err){feedback(err.message);const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=err.message;}finally{b.disabled=false;}});
 
+ // Proactive refill: preserve filters, existing cards and user edits.
+ let autoRunning=false,autoBatch=0,autoIndex=0,autoTimer=null,autoBrand='';
+ const autoBrands=gallery?.dataset.autoBrand&&gallery.dataset.autoBrand!=='0'?[gallery.dataset.autoBrand]:Object.keys(brands);
+ async function mergeNewProposals(){
+  const res=await fetch(location.href,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar las nuevas propuestas.');
+  const doc=new DOMParser().parseFromString(await res.text(),'text/html');const next=doc.querySelector('[data-proposal-grid]');if(!next)return;
+  let grid=gallery.querySelector('[data-proposal-grid]');if(!grid){const empty=gallery.querySelector('.landing-empty');if(!empty)return;grid=document.createElement('div');grid.className='landing-grid';grid.dataset.proposalGrid='';empty.replaceWith(grid);}
+  const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
+  for(const node of added.reverse()){grid.prepend(node);updateCard(node);}
+  const count=gallery.querySelector('[data-feed-count]');if(count)count.textContent=grid.children.length+' propuestas cargadas';
+ }
+ async function proactive(){
+  if(autoRunning||document.hidden||gallery?.dataset.autoProposals!=='1'||!autoBrands.length)return;autoRunning=true;
+  const mode=gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto';
+  if(!autoBatch)autoBrand=autoBrands[autoIndex++%autoBrands.length];
+  try{const r=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,automatic:'1',brand:autoBrand,batch:String(autoBatch),network:gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all',kind:gallery.querySelector('[name=format]')?.value||'all',mode});autoBatch=Number(r.batch)||0;
+   if(r.message)feedback(r.message);if(r.refresh&&Boolean(r.ideas)===(mode==='ideas'))await mergeNewProposals();
+  }catch(err){feedback(err.message);autoBatch=0;}
+  finally{autoRunning=false;clearTimeout(autoTimer);autoTimer=setTimeout(proactive,autoBatch?15000:60000);}
+ }
+ if(gallery?.dataset.autoProposals==='1'){autoTimer=setTimeout(proactive,0);document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(autoTimer);proactive();}});}
  const brandId=card=>String(card.querySelector('.landing-card-form [name=brand]')?.value??card.dataset.brand??'');
  function updateCard(card){
   syncHeart(card);const n=selected(card);if(!n)return;const bid=brandId(card),name=names[n.value];if(!name)return;
