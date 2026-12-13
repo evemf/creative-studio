@@ -47,6 +47,10 @@ jobs:
 
       - name: Assistant gallery editorial regression
         run: php tests/assistant_gallery.php
+      - name: Proactive proposal policy and context
+        run: |
+          php tests/proposal_feed.php
+          php tests/proposal_context.php
 
       - name: Stock media URL regression
         run: php tests/stock_media.php

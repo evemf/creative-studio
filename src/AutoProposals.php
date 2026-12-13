@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__.'/DirectProduction.php';
 require_once __DIR__.'/AutoStock.php';
+require_once __DIR__.'/ProposalFeed.php';
+require_once __DIR__.'/ProposalContext.php';
 
 const AUTO_PROPOSAL_CHANNELS=['instagram','facebook','tiktok','linkedin'];
 /** Queue an editorial batch, not a publication or paid GPU authorization. */
@@ -121,6 +123,13 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     if($row['mode']==='ideas'){require_once __DIR__.'/ExplorationIdeas.php';exploration_idea_batch($db,$cfg,$row);return 1;}
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){
+     // Use the current brand and real interactions rather than a random stock topic.
+     $memory=proposal_context($db,$t,$b,$u);$plan['language']=$memory['language'];
+     if((int)($row['sequence']??0)>0)$plan['request']='Propuestas editoriales originales para '.$memory['name'].'. Desarrolla temas relevantes para esta marca y el formato solicitado.';
+     $plan['proposal_preferences']=['favorites'=>$memory['favorites'],'recent_publications'=>$memory['recent_publications']];
+     // Keep explicitly requested catalogue themes (sequence zero) intact.
+     if((int)($row['sequence']??0)>0){$hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
+     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']=$hook;$item['social_caption']=$hook.'.';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);}
      // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
@@ -133,8 +142,10 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
        }
        $caption=$refined['items'][$i]['social_caption']??null;
        if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
+       $title=$refined['items'][$i]['title']??null;if(is_string($title)&&mb_strlen(trim($title))>=5&&mb_strlen(trim($title))<=60){$p['title']=$p['subject']=$p['visual_hook']=trim($title);}
       }unset($p);
-     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
+     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');$plan['notes'][]='Modelo de texto no disponible: propuesta base pendiente de personalización.';}
+     unset($plan['proposal_preferences']);
     }
     $order=production_create($db,$t,$b,$u,$plan);
    }
@@ -168,7 +179,7 @@ function shared_proposal_entries(PDO $db):array {
 }
 
 /** Bounded replenishment; no paid engines or publication authorization. */
-function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all'):array {
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false):array {
  if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
@@ -177,9 +188,16 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ if($automatic){
+  $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE LIMIT 1");$q->execute([$tenant,$brand]);$recent=(bool)$q->fetchColumn();
+  if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed(proposal_feed_inventory($db,$tenant,$brand,$mode,$kind),(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+ }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
  if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');
- $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=$kind==='story'?['instagram','facebook'][$seed%2]:AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all'){
+  $preferred=[];if($automatic){$q=$db->prepare('SELECT platform FROM social_connections WHERE tenant_id=? AND brand_id=?');$q->execute([$tenant,$brand]);$preferred=$q->fetchAll(PDO::FETCH_COLUMN);require_once __DIR__.'/BrandKit.php';$profile=brand_profile($db,$tenant,$brand);$preferred=array_merge($preferred,array_column($profile['accounts']??[],'platform'));}
+  $channels=proposal_feed_channels($preferred,$kind);$network=$channels[$seed%count($channels)];
+ }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
  $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
