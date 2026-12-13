@@ -62,3 +62,17 @@ function assistant_gallery_mixed(array $ideas,int $limit=12): array {
     }
     return $result;
 }
+
+/** One visual idea per automatic gallery selection. Manual work is never hidden.
+ * Format filters can still retrieve an alternative crop. No record is deleted. */
+function assistant_gallery_distinct_media(array $entries):array {
+ $chosen=[];$positions=[];$seen=[];
+ foreach($entries as $entry){
+  if(empty($entry['automatic'])||empty($entry['visual_identity'])||!empty($entry['publication'])){$chosen[]=$entry;continue;}
+  $key=(int)$entry['brand_id'].':'.$entry['visual_identity'];
+  $quality=(int)($entry['editorial_revision']??0)*10+(empty($entry['visual_hook'])?1:0);
+  if(!isset($positions[$key])){$positions[$key]=count($chosen);$seen[$key]=$quality;$chosen[]=$entry;}
+  elseif($quality>$seen[$key]){$chosen[$positions[$key]]=$entry;$seen[$key]=$quality;}
+ }
+ return $chosen;
+}

@@ -80,3 +80,6 @@ try{exploration_idea_validate($duplicates,'instagram','post');throw new LogicExc
 echo "Original idea validation OK\n";
 
 if(count(catalogue_complete_pages([['page'=>0,'mime'=>'video/mp4']],'story'))!==1)throw new RuntimeException('Video story rejected');
+
+$media=[['id'=>90,'brand_id'=>1,'automatic'=>true,'visual_identity'=>'resource:7','visual_hook'=>'old','kind'=>'post'],['id'=>91,'brand_id'=>1,'automatic'=>true,'visual_identity'=>'resource:7','editorial_revision'=>2,'kind'=>'story'],['id'=>92,'brand_id'=>2,'automatic'=>true,'visual_identity'=>'resource:7'],['id'=>93,'brand_id'=>1,'automatic'=>false,'visual_identity'=>'resource:7']];
+if(array_column(assistant_gallery_distinct_media($media),'id')!==[91,92,93])throw new RuntimeException('Automatic visual duplicates not grouped correctly');

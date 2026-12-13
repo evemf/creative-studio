@@ -14,11 +14,15 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  $q=$db->prepare("SELECT caption,format,platform FROM publications WHERE tenant_id=? AND brand_id=? AND status IN ('published','scheduled','draft') ORDER BY updated_at DESC,id DESC LIMIT 8");
  $q->execute([$tenant,$brand]);$recent=$q->fetchAll(PDO::FETCH_ASSOC);
  foreach($recent as &$p)$p['caption']=mb_substr((string)$p['caption'],0,400);unset($p);
+ // Include unpublished proposals too, so agents do not repeat the queue.
+ $q=$db->prepare("SELECT i.spec FROM production_items i WHERE i.tenant_id=? AND i.brand_id=? AND i.status IN ('pending','waiting','review','approved','published') ORDER BY i.id DESC LIMIT 24");
+ $q->execute([$tenant,$brand]);$ideas=[];
+ foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400)];}
  // Previous explicit production language for this user and brand, never a generic auto batch.
  $q=$db->prepare("SELECT o.language FROM production_orders o WHERE o.tenant_id=? AND o.brand_id=? AND o.user_id=? AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a WHERE a.tenant_id=o.tenant_id AND a.brand_id=o.brand_id AND a.order_id=o.id) ORDER BY o.id DESC LIMIT 1");
  $q->execute([$tenant,$brand,$actor]);$language=(string)$q->fetchColumn();
  if(!in_array($language,['ca','es','en'],true))$language=BriefInterpreter::language(mb_strtolower($description));
- return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent];
+ return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */

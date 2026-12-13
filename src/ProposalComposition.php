@@ -46,6 +46,46 @@ function proposal_headline_useful(string $text,string $brand=''):bool {
  return !preg_match('/^(descubre|descobreix|discover|conoce|coneix)\s+eveliax$/iu',$s);
 }
 
+/** Normalize copy consistently across history, agents and the gallery. */
+function proposal_copy_key(string $text): string {
+ return trim(preg_replace('/[^\p{L}\p{N}]+/u',' ',mb_strtolower(trim($text),'UTF-8'))??'');
+}
+function proposal_fresh_copy(string $title,string $caption,string $brand,array $seen):bool {
+ $key=proposal_copy_key($title);$copy=proposal_copy_key($caption);
+ if(!proposal_headline_useful($title,$brand)||str_word_count($copy)<6||mb_strlen($caption)>2200||$copy===$key)return false;
+ foreach($seen as $prior){
+  $old=proposal_copy_key((string)($prior['title']??''));$body=proposal_copy_key((string)($prior['caption']??''));
+  if(($old!==''&&$old===$key)||($body!==''&&$body===$copy))return false;
+ }
+ return true;
+}
+/** Inspect the actual crop, not the filename or prompt. A noisy/bright title
+ * zone is not a suitable place for text. Prefer a clean image over a bad overlay.
+ * A cheap bounded luminance/edge sample is not object or face detection. */
+function proposal_zone_score(GdImage $im,array $g):float {
+ $w=imagesx($im);$h=imagesy($im);$samples=[];$edges=0.;$n=0;
+ for($row=0;$row<6;$row++){
+  $previous=null;
+  for($col=0;$col<16;$col++){
+   $x=max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/16)));
+   $y=max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/6)));
+   $c=imagecolorsforindex($im,imagecolorat($im,$x,$y));
+   $v=(.2126*$c['red']+.7152*$c['green']+.0722*$c['blue'])/255;
+   $samples[]=$v;if($previous!==null){$edges+=abs($v-$previous);$n++;}$previous=$v;
+  }
+ }
+ $mean=array_sum($samples)/count($samples);$variance=0.;
+ foreach($samples as $v)$variance+=($v-$mean)**2;
+ return sqrt($variance/count($samples))+.6*$edges/max(1,$n)+.22*$mean;
+}
+function proposal_choose_image_layout(GdImage $im,string $preferred):string {
+ if($preferred==='photo')return 'photo';
+ if($preferred==='paper')return 'paper';
+ $w=imagesx($im);$h=imagesy($im);
+ $scores=[];foreach(['upper','lower'] as $style)$scores[$style]=proposal_zone_score($im,proposal_editorial_geometry($w,$h,$style))+($style===$preferred?0:.025);
+ asort($scores);$best=array_key_first($scores);
+ return $scores[$best]<=.23?$best:'photo';
+}
 /** Rebuild the design from the unflattened original and editable headline/scrim layers. */
 function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower'):array {
  require_once __DIR__.'/DesignStudio.php';

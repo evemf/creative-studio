@@ -12,3 +12,8 @@ echo "Editorial composition OK\n";
 $styles=[];for($i=1;$i<=8;$i++)$styles[]=proposal_editorial_layout($i,'post');
 if(count(array_unique($styles))!==4)throw new RuntimeException('Editorial styles must vary');
 foreach(['upper','lower','paper'] as $style){foreach([[1080,1350],[1080,1920]] as [$w,$h]){$g=proposal_editorial_geometry($w,$h,$style);if($g['y']<0||$g['bottom']>$h*.95||$g['x']+$g['w']>$w*.95)throw new RuntimeException('Unsafe editorial geometry: '.$style);}}
+
+if(proposal_fresh_copy('Descubre EveliaX','Este es un texto de ejemplo para probar','EveliaX',[]))throw new RuntimeException('Generic hook accepted');
+if(proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[['title'=>'Diseño que resuelve problemas!']]))throw new RuntimeException('Repeated title accepted');
+if(!proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[]))throw new RuntimeException('Valid copy rejected');
+if(extension_loaded('gd')){$im=imagecreatetruecolor(400,500);imagefill($im,0,0,0x151515);if(proposal_choose_image_layout($im,'upper')!=='upper')throw new RuntimeException('Clean zone rejected');imagefill($im,0,0,0xffffff);if(proposal_choose_image_layout($im,'photo')!=='photo')throw new RuntimeException('Photo-led choice overwritten');imagedestroy($im);}
