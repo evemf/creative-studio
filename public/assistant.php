@@ -114,7 +114,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  $config=studio_config();$config['generation_free_only']=true;
  $config['ai_execution_policy']='self_hosted';
- $s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name LIMIT 50');$s->execute([$tenant]);
+ $s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name LIMIT 50');$s->execute([$tenant]);
  $brands=$s->fetchAll();
  $brand=(int)($_POST['brand']??0);if($brand!==0&&!in_array($brand,array_map(static fn($b)=>(int)$b['id'],$brands),true))throw new RuntimeException('Marca no autorizada');$sources=$brand?StudioKnowledge::retrieve($db,$tenant,$brand,trim($q)):[];
  $engine=intelligence_engine($db,$tenant,$config);
@@ -126,11 +126,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }catch(InvalidArgumentException | EntitlementExceeded $e){$error=$e->getMessage();}catch(Throwable $e){$error='No hay respuesta disponible. Comprueba los modelos autorizados y sus cuotas.';}
  }
 }
-$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
+$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
 $savedPlan=$_SESSION[$planKey]??null;
 $referenceImages=[];if(is_array($savedPlan)){$s=$db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') ORDER BY id DESC LIMIT 200");$s->execute([$tenant,(int)$savedPlan['brand']]);$referenceImages=$s->fetchAll();}
 $orderView=isset($_GET['order'])?production_order_view($db,$tenant,(int)$_GET['order']):null;
-$s=$db->prepare('SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 8');$s->execute([$tenant]);$recentOrders=$s->fetchAll();
+$s=$db->prepare('SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? AND ".workspace_public_brand_sql('b')." AND ".workspace_private_order_sql('o')." ORDER BY o.id DESC LIMIT 8');$s->execute([$tenant]);$recentOrders=$s->fetchAll();
 $statusText=['planned'=>'Planificado','producing'=>'En producción','review'=>'Listo para revisar','approved'=>'Aprobado','failed'=>'Sin completar','pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','authorization'=>'Pendiente de autorizar coste','published'=>'Publicado'];
 $starts=['reel'=>'Crea un reel de 15 segundos para mi marca. ','post'=>'Crea un post con imagen para mi marca. ','story'=>'Crea una story para mi marca. ','meme'=>'Crea un meme para mi marca. ','carousel'=>'Crea un carrusel educativo de cinco diapositivas para mi marca. '];
 $start=is_string($_GET['start']??null)?$_GET['start']:'';

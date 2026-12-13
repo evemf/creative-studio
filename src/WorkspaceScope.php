@@ -1,0 +1,18 @@
+<?php
+declare(strict_types=1);
+/** Persisted identity of the internal inspiration catalogue. */
+const AUTO_CATALOGUE_NAME='Studio · catálogo editorial interno';
+const AUTO_CATALOGUE_CONTEXT='studio_shared_editorial_v1: generic synthetic samples only; no client facts or assets';
+
+function workspace_public_brand_sql(string $alias=''): string {
+    if($alias!==''&&!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
+    $p=$alias===''?'':$alias.'.';
+    return '(' . $p . "context <> '" . AUTO_CATALOGUE_CONTEXT . "' AND " . $p . "name <> '" . AUTO_CATALOGUE_NAME . "')";
+}
+function workspace_is_catalogue(array $brand): bool {
+    return ($brand['context']??null)===AUTO_CATALOGUE_CONTEXT||($brand['name']??null)===AUTO_CATALOGUE_NAME;
+}
+function workspace_private_order_sql(string $alias): string {
+    if(!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
+    return "NOT EXISTS (SELECT 1 FROM auto_proposal_batches internal_batch WHERE internal_batch.tenant_id={$alias}.tenant_id AND internal_batch.brand_id={$alias}.brand_id AND internal_batch.order_id={$alias}.id AND internal_batch.shared=1)";
+}

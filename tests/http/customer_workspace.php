@@ -16,9 +16,13 @@ $insert("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,
 $insert("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status,scheduled_at) VALUES(?,?,?,'feed','instagram','scheduled','2031-01-01 10:00:00')",[$a,$brandA,'Post '.$mark]);
 $brief=$insert('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief) VALUES(?,?,?,?)',[$a,$brandA,$uid,json_encode(['headline'=>'Design '.$mark])]);
 $insert('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)',[$brief,$a,0,'test',json_encode(['pages'=>[['layers'=>[['type'=>'rect','name'=>'slot:photo']]]]]),json_encode(['name'=>'Proposal '.$mark])]);
+require_once __DIR__.'/../../src/WorkspaceScope.php';
+$internal=$insert('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$a,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);
+$internalOrder=$insert("INSERT INTO production_orders(tenant_id,brand_id,user_id,request,language,plan,status) VALUES(?,?,?,?,'es','{}','producing')",[$a,$internal,$uid,'INTERNAL-CATALOGUE-ONLY']);
+$insert("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status) VALUES(?,?,?,0,'image','{}','pending')",[$internalOrder,$a,$internal]);
 $clientA=new HttpClient($env);$clientA->login('workspace-a@example.test',$pwA);
 foreach(['home.php','contents.php','proposals.php'] as $path){
- $r=$clientA->get($path);check($r['status']===200,"owner reads $path");check(str_contains($r['body'],$mark),"owner sees own records in $path");
+ $r=$clientA->get($path);check($r['status']===200,"owner reads $path");check(str_contains($r['body'],$mark),"owner sees own records in $path");check(!str_contains($r['body'],'INTERNAL-CATALOGUE-ONLY')&&!str_contains($r['body'],AUTO_CATALOGUE_NAME),"catalogue excluded from $path");check(str_contains($r['body'],'data-workspace-mode="client"'),"visible client mode in $path");
 }
 $r=$clientA->get('contents.php?type=pending&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Sin archivo generado'),'gallery labels missing media');
 $r=$clientA->get('proposals.php?templates=1');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');

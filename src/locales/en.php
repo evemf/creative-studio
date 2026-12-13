@@ -7,4 +7,14 @@ return [
     'home.hero.proposals' => 'View proposals',
     'motion.pause' => 'Pause animation',
     'motion.resume' => 'Resume animation',
+
+    'workspace.mode.platform' => 'Platform administrator',
+    'workspace.mode.delegated' => 'Platform administrator · managing client',
+    'workspace.role.owner' => 'Owner',
+    'workspace.role.admin' => 'Client administrator',
+    'workspace.role.editor' => 'Editor',
+    'workspace.role.viewer' => 'Viewer',
+    'workspace.account' => 'My account',
+    'workspace.switch' => 'Switch workspace',
+    'workspace.admin' => 'Platform administration',
 ];

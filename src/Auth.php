@@ -6,6 +6,8 @@ declare(strict_types=1);
  * may act on through auth_context(); a platform admin acts on another tenant
  * only after an explicit, audited switch, and the page shows a banner.
  */
+require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/I18n.php';
 const ROLES = ['owner' => 4, 'admin' => 3, 'editor' => 2, 'viewer' => 1];
 
 function audit(PDO $db, ?int $actor, ?int $tenant, string $action, ?string $target = null, array $detail = []): void {
@@ -81,13 +83,21 @@ function auth_switch_tenant(PDO $db, int $tenant): void {
     audit($db, (int)$ctx['user']['id'], $tenant ?: null, $tenant > 0 ? 'admin.enter_tenant' : 'admin.leave_tenant', 'tenant:'.$tenant);
 }
 
+/** Real authenticated authority, distinct from the workspace currently selected. */
+function auth_workspace_mode(array $ctx): string {
+    return !empty($ctx['user']['platform_admin']) ? (!empty($ctx['acting'])?'delegated':'platform') : 'client';
+}
 function auth_banner(PDO $db): string {
     $ctx = auth_context($db);
-    if (!$ctx || !$ctx['acting']) return '';
+    if (!$ctx) return '';
     $s = $db->prepare('SELECT name FROM tenants WHERE id=?');
     $s->execute([$ctx['tenant']]);
-    return '<div class="admin-acting" role="status">Superadministración actuando en el cliente <strong>'
-        .h((string)$s->fetchColumn()).'</strong> · <a href="workspaces.php">Cambiar espacio o volver al propio</a></div>';
+    $mode=auth_workspace_mode($ctx);
+    $tr=static fn(string $key):string=>h(studio_translate($key));
+    $role=$ctx['user']['role'];
+    $label=$mode==='client'?$tr('workspace.role.'.(isset(ROLES[$role])?$role:'viewer')):$tr('workspace.mode.'.$mode);
+    $links=$mode==='client'?'<a href="account.php">'.$tr('workspace.account').'</a>':'<a href="workspaces.php">'.$tr('workspace.switch').'</a> · <a href="admin.php">'.$tr('workspace.admin').'</a>';
+    return '<div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span><span>'.$links.'</span></div>';
 }
 
 // ---------- login throttling (persistent, independent of the browser session)

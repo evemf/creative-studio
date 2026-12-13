@@ -11,15 +11,14 @@ function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $
  if(!in_array($platform,AUTO_PROPOSAL_CHANNELS,true)||!isset(AUTO_STOCK_TOPICS[$topic])||!in_array($mode,['auto','neural'],true))throw new InvalidArgumentException('Canal, tema o modo no válido');
  $q=$db->prepare('SELECT u.tenant_id,u.role,u.platform_admin FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND t.active=1');$q->execute([$user]);$actor=$q->fetch();
  if(!$actor||($shared&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$tenant||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado');
- $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
+ $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow||workspace_is_catalogue($brandRow)!==$shared)throw new InvalidArgumentException('Marca no disponible para este tipo de encargo');
  // Same channel and workspace: at most one batch per UTC day. Shared assets must be original generations.
  if($shared)$mode='neural';
  $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared) VALUES(?,?,?,UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
  $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared]);return (int)$db->lastInsertId();
 }
 /** Internal generic catalogue workspace; never use a client's brand for shared media. */
-const AUTO_CATALOGUE_NAME='Studio · catálogo editorial interno';
-const AUTO_CATALOGUE_CONTEXT='studio_shared_editorial_v1: generic synthetic samples only; no client facts or assets';
+require_once __DIR__.'/WorkspaceScope.php';
 function auto_catalogue_bootstrap(PDO $db,int $operator):array {
  $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
  if(!$tenant)throw new InvalidArgumentException('Solo la administración puede iniciar el catálogo');
@@ -212,7 +211,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
  $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow)throw new InvalidArgumentException('Marca no disponible.');
- if($automatic&&($brandRow['context']===AUTO_CATALOGUE_CONTEXT||$brandRow['name']===AUTO_CATALOGUE_NAME)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+ if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}

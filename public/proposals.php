@@ -6,7 +6,7 @@ if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];$galleryCanEdit=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
 $_SESSION['csrf']??=bin2hex(random_bytes(32));
 header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
-$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
+$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
 $brand=(int)($_GET['brand']??0);if($brand&&!in_array($brand,array_map('intval',array_column($brandOptions,'id')),true)){http_response_code(404);exit('Marca no encontrada');}
 require_once __DIR__.'/../src/AutoProposals.php';
 $error='';

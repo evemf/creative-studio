@@ -7,4 +7,14 @@ return [
     'home.hero.proposals' => 'Veure propostes',
     'motion.pause' => 'Pausa el moviment',
     'motion.resume' => 'Activa el moviment',
+
+    'workspace.mode.platform' => 'Superadministració',
+    'workspace.mode.delegated' => 'Superadministració · gestionant client',
+    'workspace.role.owner' => 'Propietari/ària',
+    'workspace.role.admin' => 'Administració del client',
+    'workspace.role.editor' => 'Edició',
+    'workspace.role.viewer' => 'Consulta',
+    'workspace.account' => 'El meu compte',
+    'workspace.switch' => 'Canvia d’espai',
+    'workspace.admin' => 'Administració global',
 ];

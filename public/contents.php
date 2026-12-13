@@ -8,7 +8,7 @@ if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];
 $canEdit=!empty($ctx['user']['platform_admin']) || (ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
-$brandsQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+$brandsQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');
 $brandsQuery->execute([$tenant]);$brands=$brandsQuery->fetchAll();
 $brand=max(0,(int)($_GET['brand']??0));
 if($brand && !in_array($brand,array_map('intval',array_column($brands,'id')),true)){http_response_code(404);exit('Marca no encontrada');}
@@ -21,13 +21,13 @@ $union="SELECT 'order' origin,i.id item_id,i.order_id parent_id,i.brand_id,b.nam
  FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id
  JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id
  LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id
- WHERE i.tenant_id=?
+ WHERE i.tenant_id=? AND ".workspace_public_brand_sql('b')." AND ".workspace_private_order_sql('o')."
  UNION ALL
  SELECT 'publication',p.id,p.id,p.brand_id,b.name,p.format,p.status,p.caption,p.updated_at,a.id,a.mime,
  (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id),p.platform
  FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id
  LEFT JOIN publication_assets a ON a.id=(SELECT pa.id FROM publication_assets pa WHERE pa.publication_id=p.id AND pa.tenant_id=p.tenant_id ORDER BY pa.position,pa.id LIMIT 1) AND a.tenant_id=p.tenant_id
- WHERE p.tenant_id=? AND p.status NOT IN ('trashed','purged')";
+ WHERE p.tenant_id=? AND ".workspace_public_brand_sql('b')." AND p.status NOT IN ('trashed','purged')";
 $where=[];$params=[$tenant,$tenant];
 if($brand){$where[]='c.brand_id=?';$params[]=$brand;}
 if($search!==''){$where[]='(LOCATE(?,c.caption)>0 OR LOCATE(?,c.brand_name)>0 OR LOCATE(?,c.format)>0)';array_push($params,$search,$search,$search);}
