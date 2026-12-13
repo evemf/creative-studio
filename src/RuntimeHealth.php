@@ -18,6 +18,6 @@ function runtime_health_status(string $kind,?int $now=null):array {
  $path=runtime_health_path($kind);$raw=is_file($path)?@file_get_contents($path,false,null,0,2048):false;$data=is_string($raw)?json_decode($raw,true):null;
  if(!is_array($data)||!is_int($data['at']??null)||!in_array($data['phase']??null,['started','finished','disabled'],true))return ['state'=>'unknown','detail'=>'Sin evidencia de ejecución reciente'];
  $now??=time();$age=$now-$data['at'];if($age<0||$age>900)return ['state'=>'stale','detail'=>'Última señal: '.gmdate('Y-m-d H:i:s',$data['at']).' UTC'];
- if($data['phase']==='disabled')return ['state'=>'disabled','detail'=>'Proceso ejecutado, publicación desactivada'];
+ if($data['phase']==='disabled')return ['state'=>'disabled','detail'=>$kind==='worker'?'Worker desactivado':'Proceso ejecutado, publicación desactivada'];
  return ['state'=>'recent','detail'=>'Señal reciente: '.gmdate('Y-m-d H:i:s',$data['at']).' UTC · '.($data['phase']==='started'?'inicio de ciclo':'fin de ciclo')];
 }

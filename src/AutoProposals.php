@@ -77,7 +77,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
  if(in_array($platform,['instagram','facebook'],true))$types[]='story_image';
- if(!empty($batch['shared']))$types=in_array($platform,['instagram','facebook'],true)?['post','story_image','reel_video']:['post','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
+ if(!empty($batch['shared']))$types=['post','story_image','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
  foreach($types as $kind){
   $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
@@ -138,8 +138,8 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
   }
   $select="SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued'";
   $row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
-  if(!$row&&auto_proposal_refill($db,$cfg))$row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
   if(!$row&&$includeShared)$row=$db->query($select." AND a.shared=1 ORDER BY a.id LIMIT 1")->fetch();
+  if(!$row&&auto_proposal_refill($db,$cfg))$row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
   if(!$row)return 0;
   $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
   try{
