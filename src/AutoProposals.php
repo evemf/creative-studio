@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/DirectProduction.php';
 require_once __DIR__.'/AutoStock.php';
 require_once __DIR__.'/ProposalFeed.php';
+require_once __DIR__.'/ProposalContext.php';
 
 const AUTO_PROPOSAL_CHANNELS=['instagram','facebook','tiktok','linkedin'];
 /** Queue an editorial batch, not a publication or paid GPU authorization. */
@@ -122,6 +123,12 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     if($row['mode']==='ideas'){require_once __DIR__.'/ExplorationIdeas.php';exploration_idea_batch($db,$cfg,$row);return 1;}
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){
+     // Use the current brand and real interactions rather than a random stock topic.
+     $memory=proposal_context($db,$t,$b,$u);$plan['language']=$memory['language'];
+     $plan['request']='Propuestas editoriales originales para '.$memory['name'].'. Desarrolla temas relevantes para esta marca y el formato solicitado.';
+     $plan['proposal_preferences']=['favorites'=>$memory['favorites'],'recent_publications'=>$memory['recent_publications']];
+     $hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
+     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']=$hook;$item['social_caption']=$hook.'.';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);
      // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
@@ -134,8 +141,10 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
        }
        $caption=$refined['items'][$i]['social_caption']??null;
        if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
+       $title=$refined['items'][$i]['title']??null;if(is_string($title)&&mb_strlen(trim($title))>=5&&mb_strlen(trim($title))<=60){$p['title']=$p['subject']=$p['visual_hook']=trim($title);}
       }unset($p);
-     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
+     }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');$plan['notes'][]='Modelo de texto no disponible: propuesta base pendiente de personalización.';}
+     unset($plan['proposal_preferences']);
     }
     $order=production_create($db,$t,$b,$u,$plan);
    }
