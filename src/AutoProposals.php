@@ -156,7 +156,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
      $plan['proposal_preferences']=['favorites'=>$memory['favorites'],'recent_publications'=>$memory['recent_publications']];
      // Keep explicitly requested catalogue themes (sequence zero) intact.
      if((int)($row['sequence']??0)>0){$hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
-     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']='';$item['social_caption']='';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);}
+     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']='';$item['social_caption']='';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='One purposeful moving shot with an immediately readable action, physical continuity and a deliberate camera angle. Clear subject above the lower third, stable lighting, no text or logos.';}unset($item);}
      // Use the configured text policy (self-hosted by default); stock never receives private context.
      try{
       $llmCfg=$cfg;$llmCfg['ai_execution_policy']=$cfg['ai_execution_policy']??'self_hosted';
@@ -167,6 +167,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
         $art=$p['kind']==='reel_video'?'cinematic observational footage, stable identity and physical geometry':auto_proposal_art_direction($id,$p['kind']);
         $p['image_prompt']=mb_substr(trim($prompt),0,1300).'. Final art direction: '.$art.'. Mobile-first visual hierarchy; keep the key subject and faces above the lower third, leave calm negative space in the lower left for optional typography, no watermark, text or logos.';
        }
+       $motion=$refined['items'][$i]['video_prompt']??null;if(isset($p['video_prompt'])&&is_string($motion)&&mb_strlen(trim($motion))>=20&&mb_strlen($motion)<=1200)$p['video_prompt']=trim($motion);
        $caption=$refined['items'][$i]['social_caption']??null;
        if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
        $title=$refined['items'][$i]['title']??null;require_once __DIR__.'/ProposalComposition.php';if(is_string($title)&&proposal_headline_useful($title,$memory['name'])){$p['title']=$p['subject']=$p['visual_hook']=trim($title);}
