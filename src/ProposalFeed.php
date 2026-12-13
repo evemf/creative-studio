@@ -15,3 +15,10 @@ function proposal_feed_inventory(PDO $db,int $tenant,int $brand,string $mode,str
  $q=$db->prepare("SELECT COUNT(DISTINCT d.id) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND d.brand_id=? AND p.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (p.publication_id IS NULL OR pub.status='draft') AND JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') IS NULL AND (JSON_SEARCH(p.document,'one','image:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL OR p.concept IN ('whiteboard','promo_series','chalkboard')) AND (?='all' OR CASE WHEN JSON_LENGTH(p.document,'$.pages')>1 THEN 'carousel' WHEN JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.format'))='story' THEN 'story' ELSE 'post' END=?)");
  $q->execute([$tenant,$brand,$kind,$kind]);return $n+(int)$q->fetchColumn();
 }
+
+/** Connected or declared social channels steer automatic work; all compatible channels remain usable manually. */
+function proposal_feed_channels(array $preferred,string $kind):array {
+ $allowed=$kind==='story'?['instagram','facebook']:['instagram','facebook','tiktok','linkedin'];
+ $matched=array_values(array_intersect($allowed,$preferred));
+ return $matched?:$allowed;
+}

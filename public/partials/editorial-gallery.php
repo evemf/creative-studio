@@ -56,7 +56,7 @@ if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']==='item'||!empty($e['has_media'])));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&empty($e['has_media'])));
-$actual=array_merge($shared,assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$starterReal);
+$actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
 $concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries(),editorial_template_entries(),$starterTpl);
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
 $gallery=$galleryTemplates?$concepts:$actual;

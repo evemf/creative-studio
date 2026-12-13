@@ -26,3 +26,10 @@ function proposal_brand_hook(string $name,string $language):string {
  $name=mb_substr(trim($name),0,45);
  return match($language){'ca'=>'Descobreix '.$name,'en'=>'Discover '.$name,default=>'Descubre '.$name};
 }
+
+/** Only an allowlisted generic subject may reach external stock search. */
+function proposal_public_stock_topic(string $description):string {
+ $patterns=['coffee'=>'caf[eèé]|coffee','food'=>'restaurant|cocin[aá]|cuina|aliment|food','sport'=>'esport|deporte|billar|billiard|blackball|sport','education'=>'educaci|formaci|escuela|escola|training|education','technology'=>'tecnolog|software|web|programaci|developer','craft'=>'artesan|artesan[ií]a|cer[aàá]mic|ceramic|handmade|costura','nature'=>'naturaleza|natura|forest|bosque|bosc','travel'=>'viaj|viatg|turis|travel','wellness'=>'benestar|bienestar|wellness','sea'=>'ocean|mar[ií]tim|oce[aàá]','work'=>'oficin|office|workspace'];
+ foreach($patterns as $key=>$pattern)if(preg_match('/(?:'.$pattern.')/iu',$description))return $key;
+ return 'design';
+}

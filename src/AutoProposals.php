@@ -125,10 +125,11 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     if(!$row['shared']){
      // Use the current brand and real interactions rather than a random stock topic.
      $memory=proposal_context($db,$t,$b,$u);$plan['language']=$memory['language'];
-     $plan['request']='Propuestas editoriales originales para '.$memory['name'].'. Desarrolla temas relevantes para esta marca y el formato solicitado.';
+     if((int)($row['sequence']??0)>0)$plan['request']='Propuestas editoriales originales para '.$memory['name'].'. Desarrolla temas relevantes para esta marca y el formato solicitado.';
      $plan['proposal_preferences']=['favorites'=>$memory['favorites'],'recent_publications'=>$memory['recent_publications']];
-     $hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
-     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']=$hook;$item['social_caption']=$hook.'.';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);
+     // Keep explicitly requested catalogue themes (sequence zero) intact.
+     if((int)($row['sequence']??0)>0){$hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
+     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']=$hook;$item['social_caption']=$hook.'.';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='Subtle natural motion with a stable subject, consistent lighting and geometry, no added text or logos.';}unset($item);}
      // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
@@ -193,7 +194,10 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
  if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');
- $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=$kind==='story'?['instagram','facebook'][$seed%2]:AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all'){
+  $preferred=[];if($automatic){$q=$db->prepare('SELECT platform FROM social_connections WHERE tenant_id=? AND brand_id=?');$q->execute([$tenant,$brand]);$preferred=$q->fetchAll(PDO::FETCH_COLUMN);require_once __DIR__.'/BrandKit.php';$profile=brand_profile($db,$tenant,$brand);$preferred=array_merge($preferred,array_column($profile['accounts']??[],'platform'));}
+  $channels=proposal_feed_channels($preferred,$kind);$network=$channels[$seed%count($channels)];
+ }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
  $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}

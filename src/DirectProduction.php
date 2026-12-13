@@ -275,6 +275,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         $set = [];
         require_once __DIR__.'/CreativeSources.php';
         $sources=creative_sources($db,$tenant,$brand);
+        $publicStockAllowed=!empty($spec['contextual_auto'])&&in_array('stock',$sources,true);
         if(!empty($spec['contextual_auto']))$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Never send private context to a public stock search.
         elseif(!empty($spec['shared_editorial'])||(!empty($spec['auto_proposal'])&&empty($spec['stock_topic'])))$sources=array_values(array_intersect($sources,['ai']));
         if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
@@ -286,6 +287,7 @@ function production_step(PDO $db, array $config, array $row): bool {
             $pickSources=(!empty($spec['auto_proposal'])||isset($configured['creative_sources']))?$sources:array_values(array_diff($sources,['stock']));
             try{
                 $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources);
+                if(!$picked&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock']);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
             }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}
