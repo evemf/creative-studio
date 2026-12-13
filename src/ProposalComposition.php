@@ -50,9 +50,19 @@ function proposal_headline_useful(string $text,string $brand=''):bool {
 function proposal_copy_key(string $text): string {
  return trim(preg_replace('/[^\p{L}\p{N}]+/u',' ',mb_strtolower(trim($text),'UTF-8'))??'');
 }
+/** A render is not a complete proactive proposal without usable copy.
+ * Drafts and manually requested assets may be edited independently. */
+function proposal_complete_copy(string $title,string $caption,string $brand):bool {
+ $copy=proposal_copy_key($caption);
+ return proposal_headline_useful($title,$brand)&&count(preg_split('/\s+/u',$copy,-1,PREG_SPLIT_NO_EMPTY))>=6&&mb_strlen($caption)<=2200&&$copy!==proposal_copy_key($title)&&!in_array($copy,['texto pendiente de revision','texto a revisar','text pendent de revisió','text pending review'],true);
+}
+function proposal_original_identity(array $row,array $prov):string {
+ $original=(int)($prov['video_resource']??0)?:((int)($prov['image_resource']??0)?:((int)($row['source_resource_id']??0)));
+ return $original?'resource:'.$original:(!empty($row['result_sha256'])?'sha:'.$row['result_sha256']:'resource:'.(int)$row['resource_id']);
+}
 function proposal_fresh_copy(string $title,string $caption,string $brand,array $seen):bool {
  $key=proposal_copy_key($title);$copy=proposal_copy_key($caption);
- if(!proposal_headline_useful($title,$brand)||str_word_count($copy)<6||mb_strlen($caption)>2200||$copy===$key)return false;
+ if(!proposal_complete_copy($title,$caption,$brand))return false;
  foreach($seen as $prior){
   $old=proposal_copy_key((string)($prior['title']??''));$body=proposal_copy_key((string)($prior['caption']??''));
   if(($old!==''&&$old===$key)||($body!==''&&$body===$copy))return false;

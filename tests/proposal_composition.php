@@ -17,3 +17,8 @@ if(proposal_fresh_copy('Descubre EveliaX','Este es un texto de ejemplo para prob
 if(proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[['title'=>'Diseño que resuelve problemas!']]))throw new RuntimeException('Repeated title accepted');
 if(!proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[]))throw new RuntimeException('Valid copy rejected');
 if(extension_loaded('gd')){$im=imagecreatetruecolor(400,500);imagefill($im,0,0,0x151515);if(proposal_choose_image_layout($im,'upper')!=='upper')throw new RuntimeException('Clean zone rejected');imagefill($im,0,0,0xffffff);if(proposal_choose_image_layout($im,'photo')!=='photo')throw new RuntimeException('Photo-led choice overwritten');imagedestroy($im);}
+
+if(proposal_complete_copy('Descubre EveliaX','Una propuesta de ejemplo con un texto completo','EveliaX'))throw new RuntimeException('Generic old proposal must not replenish inventory');
+if(proposal_complete_copy('Disseny amb criteri','Text pendent de revisió','EveliaX'))throw new RuntimeException('Incomplete copy accepted');
+if(!proposal_complete_copy('Disseny amb criteri','Una web clara ajuda a explicar què ofereixes.','EveliaX'))throw new RuntimeException('Valid Catalan caption rejected');
+if(proposal_original_identity(['resource_id'=>42,'source_resource_id'=>9],['image_resource'=>7])!=='resource:7')throw new RuntimeException('Original identity mismatch');

@@ -21,4 +21,15 @@ return [
     'brand.content_language.auto' => 'Automático (preferencia o contexto)',
     'brand.content_language.help' => 'Idioma de generación predeterminado; independiente del idioma de la interfaz.',
     'brand.content_language.save' => 'Guardar idioma',
+
+    'proposal.ready_review' => 'Lista para revisar',
+    'proposal.approved' => 'Aprobada',
+    'proposal.caption' => 'Texto de la publicación',
+    'proposal.example_caption' => 'Texto de ejemplo',
+    'proposal.missing_caption' => 'Falta el texto de la publicación. Completa el borrador antes de enviarlo.',
+    'proposal.complete' => 'Completar publicación',
+    'proposal.prepare' => 'Preparar publicación',
+    'proposal.incomplete_notice' => 'Hay piezas automáticas incompletas que no se muestran como propuestas listas.',
+    'proposal.view_work' => 'Ver mis contenidos',
+    'proposal.save_caption_first' => 'Guarda el texto antes de confirmar el envío.',
 ];
