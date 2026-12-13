@@ -27,7 +27,9 @@ jobs:
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern
-        run: php tests/home_hero_i18n.php
+        run: |
+          php tests/home_hero_i18n.php
+          php tests/proposal_composition.php
       - name: Creative brief regression
         run: php tests/creative_brief.php
 

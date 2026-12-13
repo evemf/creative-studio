@@ -8,3 +8,7 @@ foreach([[1080,1350],[1080,1920],[1080,1080]] as [$w,$h]){
 foreach(['Descubre EveliaX','Descobreix EveliaX','Discover EveliaX'] as $s)if(proposal_headline_useful($s,'EveliaX'))throw new RuntimeException('Generic hook');
 if(!proposal_headline_useful('Diseño que resuelve problemas','EveliaX'))throw new RuntimeException('Specific hook rejected');
 echo "Editorial composition OK\n";
+
+$styles=[];for($i=1;$i<=8;$i++)$styles[]=proposal_editorial_layout($i,'post');
+if(count(array_unique($styles))!==4)throw new RuntimeException('Editorial styles must vary');
+foreach(['upper','lower','paper'] as $style){foreach([[1080,1350],[1080,1920]] as [$w,$h]){$g=proposal_editorial_geometry($w,$h,$style);if($g['y']<0||$g['bottom']>$h*.95||$g['x']+$g['w']>$w*.95)throw new RuntimeException('Unsafe editorial geometry: '.$style);}}

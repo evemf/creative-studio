@@ -9,6 +9,34 @@ function proposal_headline_geometry(int $w,int $h):array {
  $y=$bottom-$height;
  return ['x'=>$x,'y'=>$y,'w'=>(int)round($w*($vertical?.72:.85)),'h'=>$height,'fade_y'=>(int)round($h*($vertical?.53:.57)),'bottom'=>$bottom,'max_size'=>(int)round($w*.054)];
 }
+/** Stable composition choices, with photo-led pieces that need no text on the image. */
+function proposal_editorial_layout(int $batch,string $kind): string {
+    $styles=$kind==='reel_video'?['photo','lower','upper']:['photo','upper','lower','paper'];
+    return $styles[(max(0,$batch)+($kind==='story_image'?1:0))%count($styles)];
+}
+function proposal_editorial_direction(string $style): string {
+    return match($style){
+        'upper'=>'Place the subject below the upper safe area; reserve calm space at upper left for a short editorial headline.',
+        'lower'=>'Place the subject above the lower safe area; leave a calm lower-left text zone.',
+        'paper'=>'Keep the subject within the upper and central region; the bottom editorial margin is reserved for a short title.',
+        default=>'Create a complete image-led composition with no reserved text space; let the image tell the story.'
+    };
+}
+/** Shared geometry for rendering and later editing. */
+function proposal_editorial_geometry(int $w,int $h,string $style): array {
+    $g=proposal_headline_geometry($w,$h);
+    $vertical=$h/$w>1.5;
+    if($style==='upper'){
+        $g['y']=(int)round($h*($vertical?.16:.09));
+        $g['bottom']=$g['y']+$g['h'];
+        $g['fade_y']=(int)round($h*.43);
+    }elseif($style==='paper'){
+        $g['fade_y']=(int)round($h*($vertical?.60:.74));
+        $g['y']=$g['fade_y']+(int)round($w*.045);
+        $g['bottom']=$g['y']+$g['h'];
+    }
+    return $g;
+}
 function proposal_headline_useful(string $text,string $brand=''):bool {
  $s=mb_strtolower(trim(preg_replace('/\s+/u',' ',$text)??''));
  if(mb_strlen($s)<5||mb_strlen($s)>60)return false;
@@ -19,16 +47,22 @@ function proposal_headline_useful(string $text,string $brand=''):bool {
 }
 
 /** Rebuild the design from the unflattened original and editable headline/scrim layers. */
-function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit):array {
+function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower'):array {
  require_once __DIR__.'/DesignStudio.php';
  require_once __DIR__.'/CreativeDirector.php';
  $format=$h/$w>1.5?'story':($h>$w?'portrait':($w>$h?'wide':'square'));
- [$W,$H]=DESIGN_FORMATS[$format];$g=proposal_headline_geometry($W,$H);
+ [$W,$H]=DESIGN_FORMATS[$format];$g=proposal_editorial_geometry($W,$H,$style);
  $roles=cd_brand_roles($kit);
  $layers=[['type'=>'image','name'=>'image:original','resource'=>$resource,'x'=>0,'y'=>0,'w'=>$W,'h'=>$H,'fit'=>'cover']];
- if(trim($hook)!==''){
-  $layers[]=cd_rect('headline-scrim',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['dark'],['fade'=>'down','opacity'=>.93]);
-  $layers[]=cd_fit(cd_text('headline',$hook,$g['x'],$g['y'],$g['w'],$g['h'],$kit['heading_font']??'modern',800,'#ffffff',['lineHeight'=>1.12,'shadow'=>true]),40,$g['max_size']);
+ if(trim($hook)!==''&&$style!=='photo'){
+  if($style==='paper'){
+   $layers[]=cd_rect('editorial-paper',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['light']);
+   $layers[]=cd_rect('editorial-rule',$g['x'],$g['y']-18,(int)round($W*.1),3,$roles['dark']);
+  }else{
+   $upper=$style==='upper';
+   $layers[]=cd_rect('headline-scrim',0,$upper?0:$g['fade_y'],$W,$upper?$g['fade_y']:$H-$g['fade_y'],$roles['dark'],['fade'=>$upper?'up':'down','opacity'=>.92]);
+  }
+  $layers[]=cd_fit(cd_text('headline',$hook,$g['x'],$g['y'],$g['w'],$g['h'],$kit['heading_font']??'modern',$style==='paper'?600:700,$style==='paper'?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff',['lineHeight'=>1.12,'shadow'=>$style!=='paper']),40,$g['max_size']);
  }
  return studio_document(['format'=>$format,'pages'=>[['background'=>$roles['dark'],'layers'=>$layers]]]);
 }
@@ -45,6 +79,6 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  $hook=trim((string)($provenance['visual_hook']??''));if(!proposal_headline_useful($hook,$brandName))$hook='';
  $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
- $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand));
+ $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),(string)($provenance['editorial_layout']??'lower'));
  $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }

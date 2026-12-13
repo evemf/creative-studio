@@ -73,6 +73,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
  $request='Colección creativa multicanal · '.$topic;
+ require_once __DIR__.'/ProposalComposition.php';
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
  if(in_array($platform,['instagram','facebook'],true))$types[]='story_image';
@@ -97,6 +98,8 @@ function auto_proposal_plan(array $batch,array $cfg):array {
    'image_prompt'=>"$direction. Consistent visual style, intentional color harmony, convincing materials, no watermark, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'editorial_multichannel'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
    'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
+  $i['editorial_layout']=proposal_editorial_layout((int)$batch['id'],$kind);
+  $i['image_prompt'].=' '.proposal_editorial_direction($i['editorial_layout']);
   if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="A single coherent shot about $topic with a clear subject action and natural secondary movement; controlled camera motion, consistent identity, lighting and geometry throughout, no abrupt cuts, morphing, flicker, added text or logos.";}
   $items[]=$i;
  }
@@ -155,7 +158,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
      $plan['proposal_preferences']=['favorites'=>$memory['favorites'],'recent_publications'=>$memory['recent_publications']];
      // Keep explicitly requested catalogue themes (sequence zero) intact.
      if((int)($row['sequence']??0)>0){$hook=proposal_brand_hook($memory['name'],$memory['language']);$plan['subject']=$hook;
-     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']='';$item['social_caption']='';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']);if(isset($item['video_prompt']))$item['video_prompt']='One purposeful moving shot with an immediately readable action, physical continuity and a deliberate camera angle. Clear subject above the lower third, stable lighting, no text or logos.';}unset($item);}
+     foreach($plan['items'] as &$item){$item['contextual_auto']=true;$item['stock_topic']=null;$item['public_stock_topic']=$row['mode']==='auto'?proposal_public_stock_topic($memory['description']):null;$item['subject']=$hook;$item['title']=$hook;$item['visual_hook']='';$item['social_caption']='';$item['image_prompt']='Neutral editorial composition, abstract visual storytelling, deliberate light and texture, mobile-first framing, no logos or text, no claim of a real place or person. Art direction: '.auto_proposal_art_direction($id,$item['kind']).'. '.proposal_editorial_direction($item['editorial_layout']??'lower');if(isset($item['video_prompt']))$item['video_prompt']='One purposeful moving shot with an immediately readable action, physical continuity and a deliberate camera angle. Clear subject above the lower third, stable lighting, no text or logos.';}unset($item);}
      // Use the configured text policy (self-hosted by default); stock never receives private context.
      try{
       $llmCfg=$cfg;$llmCfg['ai_execution_policy']=$cfg['ai_execution_policy']??'self_hosted';
@@ -164,7 +167,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
        $prompt=$refined['items'][$i]['image_prompt']??null;
        if(is_string($prompt)&&mb_strlen(trim($prompt))>=10&&mb_strlen($prompt)<=1900){
         $art=$p['kind']==='reel_video'?'cinematic observational footage, stable identity and physical geometry':auto_proposal_art_direction($id,$p['kind']);
-        $p['image_prompt']=mb_substr(trim($prompt),0,1300).'. Final art direction: '.$art.'. Mobile-first visual hierarchy; keep the key subject and faces above the lower third, leave calm negative space in the lower left for optional typography, no watermark, text or logos.';
+        $p['image_prompt']=mb_substr(trim($prompt),0,1300).'. Final art direction: '.$art.'. Mobile-first visual hierarchy, no watermark, text or logos. '.proposal_editorial_direction($p['editorial_layout']??'lower');
        }
        $motion=$refined['items'][$i]['video_prompt']??null;if(isset($p['video_prompt'])&&is_string($motion)&&mb_strlen(trim($motion))>=20&&mb_strlen($motion)<=1200)$p['video_prompt']=trim($motion);
        $caption=$refined['items'][$i]['social_caption']??null;

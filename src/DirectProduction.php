@@ -430,14 +430,14 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
-            if(!empty($spec['visual_hook']))production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds);
+            if(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
             $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, $audioPath !== null, $clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera');
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
         } else {
             if (!$imgPath) throw new RuntimeException('Falta la imagen');
             $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
-            if(!empty($spec['visual_hook'])&&$kind!=='meme')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand));
+            if(!empty($spec['visual_hook'])&&$kind!=='meme'&&($spec['editorial_layout']??'lower')!=='photo')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),(string)($spec['editorial_layout']??'lower'));
             $qa = production_qa_image($out, $w, $h, $layout);
             $label = $kind;
             $mime = 'image/jpeg';
@@ -445,6 +445,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
         if(!empty($spec['visual_hook']))$prov['visual_hook']=$spec['visual_hook'];
+        if(isset($spec['editorial_layout']))$prov['editorial_layout']=$spec['editorial_layout'];
         if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
@@ -742,32 +743,41 @@ function production_order_view(PDO $db, int $tenant, int $order): ?array {
 }
 
 /** A real high-contrast headline overlay; rendered locally with bundled fonts, not baked into inference. */
-function production_hook_canvas(int $w,int $h,string $text,array $kit):array {
+function production_hook_canvas(int $w,int $h,string $text,array $kit,string $style='lower'):array {
  require_once __DIR__.'/CreativeDirector.php';
  require_once __DIR__.'/ProposalComposition.php';
  $text=trim($text);if($text===''||mb_strlen($text)>100)throw new InvalidArgumentException('Gancho visual no válido');
- $roles=cd_brand_roles($kit);$g=proposal_headline_geometry($w,$h);
- $font=studio_font_file($kit['heading_font']??'modern',800);
+ $roles=cd_brand_roles($kit);$g=proposal_editorial_geometry($w,$h,$style);
+ $font=studio_font_file($kit['heading_font']??'modern',$style==='paper'?600:700);
  $fit=production_fit_caption($font,$text,$g['w'],$g['h'],max(40,$g['max_size']));
  if($fit['size']<40)throw new RuntimeException('Gancho demasiado largo para la portada.');
  $im=imagecreatetruecolor($w,$h);imagealphablending($im,false);imagesavealpha($im,true);imagefill($im,0,0,imagecolorallocatealpha($im,0,0,0,127));
- [$r,$g0,$b]=cd_rgb($roles['dark']);$fadeHeight=max(1,$h-$g['fade_y']);
- for($y=$g['fade_y'];$y<$h;$y++){
-  $t=($y-$g['fade_y'])/$fadeHeight;$t=$t*$t*(3-2*$t);
-  imageline($im,0,$y,$w-1,$y,imagecolorallocatealpha($im,$r,$g0,$b,127-(int)round(118*$t)));
+ $upper=$style==='upper';$paper=$style==='paper';
+ [$r,$g0,$b]=cd_rgb($paper?$roles['light']:$roles['dark']);
+ if($paper){
+  imagefilledrectangle($im,0,$g['fade_y'],$w-1,$h-1,imagecolorallocate($im,$r,$g0,$b));
+ }else{
+  $from=$upper?0:$g['fade_y'];$to=$upper?$g['fade_y']:$h;
+  for($y=$from;$y<$to;$y++){
+   $t=($y-$from)/max(1,$to-$from);if($upper)$t=1-$t;
+   $t=$t*$t*(3-2*$t);imageline($im,0,$y,$w-1,$y,imagecolorallocatealpha($im,$r,$g0,$b,127-(int)round(118*$t)));
+  }
  }
- imagealphablending($im,true);$white=imagecolorallocate($im,255,255,255);$shadow=imagecolorallocatealpha($im,0,0,0,45);
- $lineH=(int)ceil($fit['size']*1.22);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
- foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$white,$font,$line);}
- return [$im,['size'=>$fit['size'],'lines'=>count($fit['lines']),'placement'=>'lower-safe-zone','x'=>$g['x'],'y'=>$g['y'],'bottom'=>$g['bottom']]];
+ imagealphablending($im,true);
+ [$tr,$tg,$tb]=cd_rgb($paper?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff');
+ $ink=imagecolorallocate($im,$tr,$tg,$tb);$shadow=imagecolorallocatealpha($im,0,0,45);
+ if($paper)imagefilledrectangle($im,$g['x'],$g['y']-18,$g['x']+(int)round($w*.1),$g['y']-15,$ink);
+ $lineH=(int)ceil($fit['size']*1.12);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
+ foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;if(!$paper)imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$ink,$font,$line);}
+ return [$im,['size'=>$fit['size'],'lines'=>count($fit['lines']),'placement'=>$style==='lower'?'lower-safe-zone':$style,'x'=>$g['x'],'y'=>$g['y'],'bottom'=>$g['bottom']]];
 }
-function production_overlay_hook_still(string $file,int $w,int $h,string $text,array $kit):array {
- [$overlay,$layout]=production_hook_canvas($w,$h,$text,$kit);$im=production_gd_load($file);
+function production_overlay_hook_still(string $file,int $w,int $h,string $text,array $kit,string $style='lower'):array {
+ [$overlay,$layout]=production_hook_canvas($w,$h,$text,$kit,$style);$im=production_gd_load($file);
  try{imagealphablending($im,true);imagecopy($im,$overlay,0,0,0,0,$w,$h);if(!imagejpeg($im,$file,92))throw new RuntimeException('No se pudo componer el gancho.');return $layout;}
  finally{imagedestroy($im);imagedestroy($overlay);}
 }
-function production_overlay_hook_video(array $config,string $file,int $w,int $h,string $text,array $kit,float $seconds):void {
- [$im]=production_hook_canvas($w,$h,$text,$kit);$png=$file.'.hook.png';$tmp=$file.'.hook.mp4';
+function production_overlay_hook_video(array $config,string $file,int $w,int $h,string $text,array $kit,float $seconds,string $style='lower'):void {
+ [$im]=production_hook_canvas($w,$h,$text,$kit,$style);$png=$file.'.hook.png';$tmp=$file.'.hook.mp4';
  try{if(!imagepng($im,$png))throw new RuntimeException('No se pudo preparar el gancho.');
   $end=min(2.5,$seconds);
   media_ffmpeg(production_ffmpeg($config),['-i',$file,'-i',$png,'-filter_complex_threads','1','-filter_complex',"[0:v][1:v]overlay=0:0:enable='lt(t,$end)'[v]",'-map','[v]','-map','0:a?','-c:a','copy','-c:v','libx264','-preset','veryfast','-crf','20','-threads','2','-pix_fmt','yuv420p','-movflags','+faststart',$tmp],(int)ceil(60+$seconds*8));
