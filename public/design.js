@@ -445,7 +445,7 @@ function createSelectedCollage(){
   if(H>W){const top=Math.round((ch-gap)*.58),rest=ch-gap-top,half=Math.round((cw-gap)/2);cells.push([0,0,cw,top],[0,top+gap,half,rest],[half+gap,top+gap,cw-gap-half,rest]);}
   else {const main=Math.round((cw-gap)*.58),rest=cw-gap-main,half=Math.round((ch-gap)/2);cells.push([0,0,main,ch],[main+gap,0,rest,half],[main+gap,half+gap,rest,ch-gap-half]);}
  }else{
-  const cols=H>W?(n===2?1:2):(n===2?2:3),rows=Math.ceil(n/cols);
+  const cols=n===4?2:H>W?(n===2?1:2):(n===2?2:3),rows=Math.ceil(n/cols);
   for(let i=0;i<n;i++){const r=Math.floor(i/cols),c=i%cols,count=Math.min(cols,n-r*cols),x=Math.round(c*(cw+gap)/count),right=Math.round((c+1)*(cw+gap)/count)-gap,y=Math.round(r*(ch+gap)/rows),bottom=Math.round((r+1)*(ch+gap)/rows)-gap;cells.push([x,y,right-x,bottom-y]);}
  }
  remember();doc.pages[page]={background:KIT.colors[2]||'#f4efe5',background2:'',layers:sources.map((source,i)=>{const [x,y,w,h]=cells[i];return make('image',{...source,x:x+gap,y:y+gap,w,h,fit:'cover',focusX:.5,focusY:.5,name:'Photo '+(i+1)});})};

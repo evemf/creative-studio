@@ -287,6 +287,7 @@ function production_step(PDO $db, array $config, array $row): bool {
     $spec = json_decode((string)$row['spec'], true, 512, JSON_THROW_ON_ERROR);
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $user = (int)$row['user_id']; $id = (int)$row['id'];
     $kind = (string)$row['kind'];
+    $editorial=!empty($spec['auto_proposal'])&&($config['campaign_reel_editorial_fallback']??true)===true&&empty($spec['require_neural_video'])&&empty($spec['require_motion_clips'])&&is_executable(production_ffmpeg($config))&&is_executable(production_ffprobe($config));
     if ($row['status'] === 'pending') {
         $set = [];
         require_once __DIR__.'/CreativeSources.php';
@@ -311,10 +312,9 @@ function production_step(PDO $db, array $config, array $row): bool {
             }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}
             if(!$row['source_resource_id']&&!in_array('ai',$sources,true))return production_item_block($db,$id,'No hay un recurso adecuado entre las fuentes permitidas. Añade material o modifica las preferencias de tu marca.');
         }
-        $editorial=!empty($spec['auto_proposal'])&&($config['campaign_reel_editorial_fallback']??true)===true&&empty($spec['require_neural_video'])&&empty($spec['require_motion_clips'])&&is_executable(production_ffmpeg($config))&&is_executable(production_ffprobe($config));
         if(!$editorial&&in_array($kind,PRODUCTION_VIDEO,true)&&in_array($spec['motion']??'',['neural','neural_runpod'],true)&&!in_array('ai',$sources,true)&&($spec['motion']??'')!=='library_clip')return production_item_block($db,$id,'La generación neuronal de vídeo está desactivada para esta marca.');
         // Prefer owned neural routes, then verified budget-controlled RunPod. Never label camera motion neural.
-        if(!empty($spec['auto_proposal'])&&in_array($kind,PRODUCTION_VIDEO,true)&&($spec['motion']??'')!=='library_clip'){
+        if(!empty($spec['auto_proposal'])&&in_array($kind,PRODUCTION_VIDEO,true)&&($spec['motion']??'')!=='library_clip'&&!$row['video_job_id']&&!$row['neural_job_id']){
             if(!in_array('ai',$sources,true)&&!$editorial)return production_item_block($db,$id,'La generación de vídeo con IA no está autorizada para esta marca.');
             $route=in_array('ai',$sources,true)?production_video_route($config):null;
             if($route){$spec['motion']='neural';$spec['video_route']=$route;}
@@ -393,6 +393,10 @@ function production_step(PDO $db, array $config, array $row): bool {
         $s = $db->prepare('SELECT status,resource_id FROM media_generation WHERE id=? AND tenant_id=?');
         $s->execute([$row['video_job_id'], $tenant]);
         $m = $s->fetch();
+        if($editorial&&$image&&$m&&$m['status']==='failed'){
+            $spec['motion']='camera';$spec['editorial_fallback_reason']='Trabajo neuronal finalizado con error; montaje sin nueva solicitud externa.';
+            return production_compose($db,$config,$row,$spec,$image,$audio,null);
+        }
         if (!$m || in_array($m['status'], ['failed', 'uncertain'], true)) return production_item_fail($db, $id, 'El vídeo neuronal no se completó ('.($m['status'] ?? 'perdido').')');
         if ($m['status'] !== 'completed' || !$m['resource_id']) return production_touch($db, $id);
         $clip = (int)$m['resource_id'];
@@ -408,6 +412,10 @@ function production_step(PDO $db, array $config, array $row): bool {
         $nv = neural_job_view($db, $tenant, (int)$row['neural_job_id']);
         if (!$nv) return production_item_fail($db, $id, 'Trabajo de vídeo neuronal perdido');
         if ($nv['status'] === 'authorization') return production_item_block($db, $id, 'Vídeo neuronal: '.($nv['error'] ?? 'pendiente de autorizar el coste'), 'authorization');
+        if($editorial&&$image&&$nv['status']==='failed'){
+            $spec['motion']='camera';$spec['editorial_fallback_reason']='Trabajo neuronal finalizado con error; montaje sin nueva solicitud externa.';
+            return production_compose($db,$config,$row,$spec,$image,$audio,null);
+        }
         if (in_array($nv['status'], ['failed', 'uncertain'], true)) return production_item_fail($db, $id, 'El vídeo neuronal no se pudo generar: '.($nv['error'] ?? $nv['status']));
         if ($nv['status'] !== 'done' || !$nv['resource']) return production_touch($db, $id);
         $clip = (int)$nv['resource'];
@@ -500,13 +508,18 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
-        if(!empty($spec['montage'])){$prov['montage']=$spec['montage'];$prov['motion']='editorial_montage';$prov['rights_review_required']=true;}
+        if(!empty($spec['montage'])){
+            $prov['montage']=$spec['montage'];$prov['motion']='editorial_montage';$prov['rights_review_required']=true;
+            $spec['selected_source']=$spec['selected_source']??['source'=>'editorial_montage'];
+            $spec['selected_source']['review_required']=true;
+        }
+        if(!empty($spec['editorial_fallback_reason']))$prov['editorial_fallback_reason']=$spec['editorial_fallback_reason'];
         if(!empty($spec['visual_hook']))$prov['visual_hook']=$spec['visual_hook'];
         if(isset($spec['editorial_layout']))$prov['editorial_layout']=$spec['editorial_layout'];
         if(isset($spec['editorial_revision']))$prov['editorial_revision']=$spec['editorial_revision'];
         if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
-        return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
+        return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa, $spec);
     } finally {
         @unlink($tmp); @unlink($out);
     }
@@ -677,9 +690,11 @@ function production_store(PDO $db, int $tenant, int $brand, string $path, string
     } catch (Throwable $e) { @unlink($root.'/'.$file); throw $e; }
 }
 
-function production_item_ready(PDO $db, int $id, int $resource, string $sha, array $qa): bool {
-    $db->prepare("UPDATE production_items SET status='review',result_resource_id=?,result_sha256=?,qa=?,error=NULL WHERE id=? AND status='waiting'")
-        ->execute([$resource, $sha, json_encode($qa, JSON_UNESCAPED_UNICODE), $id]);
+function production_item_ready(PDO $db, int $id, int $resource, string $sha, array $qa, ?array $spec=null): bool {
+    $sql="UPDATE production_items SET status='review',result_resource_id=?,result_sha256=?,qa=?,error=NULL".($spec!==null?",spec=?":"")." WHERE id=? AND status='waiting'";
+    $args=[$resource,$sha,json_encode($qa,JSON_UNESCAPED_UNICODE)];
+    if($spec!==null)$args[]=json_encode($spec,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    $args[]=$id;$db->prepare($sql)->execute($args);
     return true;
 }
 function production_item_fail(PDO $db, int $id, string $msg): bool {
@@ -737,7 +752,7 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
 function production_approve(PDO $db, int $tenant, int $user, int $item, bool $rightsConfirmed=false): void {
     $q=$db->prepare("SELECT spec FROM production_items WHERE id=? AND tenant_id=? AND status='review'");$q->execute([$item,$tenant]);$raw=$q->fetchColumn();
     $spec=$raw?json_decode($raw,true):[];
-    if(!empty($spec['selected_source']['review_required'])&&!$rightsConfirmed)throw new InvalidArgumentException('Confirma los derechos y la adecuación del recurso antes de aprobar la pieza.');
+    if((!empty($spec['selected_source']['review_required'])||!empty($spec['montage']))&&!$rightsConfirmed)throw new InvalidArgumentException('Confirma los derechos y la adecuación del recurso antes de aprobar la pieza.');
     $u = $db->prepare("UPDATE production_items SET status='approved' WHERE id=? AND tenant_id=? AND status='review'");
     $u->execute([$item, $tenant]);
     if ($u->rowCount() !== 1) throw new InvalidArgumentException('Solo se aprueban piezas revisables');
