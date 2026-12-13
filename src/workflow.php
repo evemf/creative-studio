@@ -17,4 +17,20 @@ function stage_result(string $stage,array $result):array {
  foreach(academy_check($stage,$result) as $check) if(!$check['pass']) throw new RuntimeException($check['detail']);
  return $result;
 }
-function session_boot():void {ini_set('session.use_strict_mode','1');$instance=getenv('STUDIO_SESSION_NAMESPACE');if(!is_string($instance)||$instance===''){$instance=realpath(__DIR__)?:__DIR__;if(function_exists('studio_setting'))$instance.='|'.(string)studio_setting('dsn','').'|'.(string)studio_setting('public_url','');}session_name('EVELIAX'.substr(hash('sha256',$instance),0,24));session_set_cookie_params(['httponly'=>true,'secure'=>isset($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off','samesite'=>'Lax']);session_start();header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');header("Permissions-Policy: camera=(), geolocation=(), microphone=(self)");if(!headers_sent()&&isset($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')header('Strict-Transport-Security: max-age=31536000');header('Cache-Control: no-store');if(function_exists('auth_banner_buffer'))auth_banner_buffer();}
+/** Trust forwarded TLS only from explicitly listed immediate reverse proxies. */
+function studio_request_https(array $server, array $trustedProxies=[]):bool {
+ $https=strtolower((string)($server['HTTPS']??''));
+ if(in_array($https,['on','1'],true))return true;
+ $remote=(string)($server['REMOTE_ADDR']??'');
+ return filter_var($remote,FILTER_VALIDATE_IP)!==false
+  && in_array($remote,$trustedProxies,true)
+  && strtolower(trim((string)($server['HTTP_X_FORWARDED_PROTO']??'')))==='https';
+}
+function session_boot():void {
+ $trusted=array_values(array_filter(array_map('trim',explode(',',(string)getenv('STUDIO_TRUSTED_PROXIES'))),static fn($ip)=>filter_var($ip,FILTER_VALIDATE_IP)!==false));
+ $secure=studio_request_https($_SERVER,$trusted);
+ if(getenv('STUDIO_REQUIRE_HTTPS')==='1'&&!$secure){http_response_code(403);header('Cache-Control: no-store');exit('Se requiere HTTPS. Comprueba el proxy inverso autorizado.');}
+ ini_set('session.use_only_cookies','1');ini_set('session.use_trans_sid','0');
+ header("Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'none'");
+ if(getenv('STUDIO_CSP_REPORT_ONLY')==='1')header("Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+ ini_set('session.use_strict_mode','1');$instance=getenv('STUDIO_SESSION_NAMESPACE');if(!is_string($instance)||$instance===''){$instance=realpath(__DIR__)?:__DIR__;if(function_exists('studio_setting'))$instance.='|'.(string)studio_setting('dsn','').'|'.(string)studio_setting('public_url','');}session_name('EVELIAX'.substr(hash('sha256',$instance),0,24));session_set_cookie_params(['httponly'=>true,'secure'=>$secure,'samesite'=>'Lax']);session_start();header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');header("Permissions-Policy: camera=(), geolocation=(), microphone=(self)");if(!headers_sent()&&$secure)header('Strict-Transport-Security: max-age=31536000');header('Cache-Control: no-store');if(function_exists('auth_banner_buffer'))auth_banner_buffer();}

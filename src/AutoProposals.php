@@ -55,13 +55,26 @@ function auto_visual_hook(string $topic,string $platform):string {
  $h=$hooks[$topic]??throw new InvalidArgumentException('Tema no válido');
  return $h[in_array($platform,['linkedin','facebook'],true)?1:0];
 }
+/** Stable on retries, different across batches and formats. Art direction, not a random style label. */
+function auto_proposal_art_direction(int $batchId,string $kind):string {
+ $directions=[
+  'documentary editorial photography, candid observational composition, natural window light, subtle grain, believable imperfections',
+  'high-end commercial still life, sculptural arrangement, controlled soft directional light, refined material detail',
+  'cinematic wide-to-close visual storytelling, layered depth, restrained color palette, atmospheric practical light',
+  'contemporary illustrated editorial, expressive hand-crafted shapes, tactile paper texture, deliberate limited palette',
+  'modern graphic editorial, bold geometric crop, striking silhouette, clean contrasting planes, purposeful empty space',
+  'fine-art photographic detail, macro textures, shallow depth of field, intimate perspective, nuanced tonal contrast'
+ ];
+ $offset=match($kind){'story_image'=>2,'reel_video'=>1,default=>0};
+ return $directions[(($batchId%count($directions))+count($directions)+$offset)%count($directions)];
+}
 function auto_proposal_plan(array $batch,array $cfg):array {
  $topic=AUTO_STOCK_TOPICS[$batch['topic']];$platform=$batch['platform'];
  // No brand data in the shared editorial workspace. The generated images have no text or logos.
  $request='Colección creativa multicanal · '.$topic;
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
- if(!empty($batch['shared']))$types=['post','story_image','reel_video'];
+ if(!empty($batch['shared']))$types=['post','story_image','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>['post'],'reel'=>['reel_video'],'story'=>['story_image'],default=>$types};}
  foreach($types as $kind){
   $video=$kind==='reel_video';$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
@@ -74,27 +87,30 @@ function auto_proposal_plan(array $batch,array $cfg):array {
   };
   if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
   if($video)$direction.=', immediate visually distinctive action, cinematic establishing shot, subject suitable for continuous natural motion';
-  $direction.=', one unmistakable focal point readable on a phone, uncluttered negative space for an editable headline, no invented text';
+  $art=auto_proposal_art_direction((int)$batch['id'],$kind);
+  // Motion and image-to-video keep a coherent physical scene; stills can explore illustration.
+  if($video)$art='cinematic observational footage, consistent subject and environment, clear foreground and background depth';
+  $direction.=', final art direction (takes precedence over photographic medium): '.$art.', one unmistakable focal point readable on a phone, deliberate edge-to-edge framing, uncluttered negative space for an editable headline, no invented text';
   $i=['kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
-   'image_prompt'=>"$direction. Real photographic detail, refined color grading, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
+   'image_prompt'=>"$direction. Consistent visual style, intentional color harmony, convincing materials, no watermark, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'editorial_multichannel'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
    'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
-  if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="Natural subtle cinematic movement of $topic, stable composition, no text, no logos.";}
+  if($video){$i['seconds']=8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="A single coherent shot about $topic with a clear subject action and natural secondary movement; controlled camera motion, consistent identity, lighting and geometry throughout, no abrupt cuts, morphing, flicker, added text or logos.";}
   $items[]=$i;
  }
  return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
 }
 /** A single batch per tick. Recover a committed order after interruption; do not duplicate jobs. */
-function auto_proposals_tick(PDO $db,array $cfg):int {
+function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
  if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
  try{
   // Optional daily shared catalogue refresh from a dedicated operator workspace, never from a client.
   $tenant=(int)getenv('STUDIO_SHARED_PROPOSALS_TENANT');$brand=(int)getenv('STUDIO_SHARED_PROPOSALS_BRAND');$user=(int)getenv('STUDIO_SHARED_PROPOSALS_USER');
-  if($tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
+  if($includeShared&&$tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
    $n=(int)floor(time()/86400);$topics=array_keys(AUTO_STOCK_TOPICS);
    auto_proposal_enqueue($db,$tenant,$brand,$user,AUTO_PROPOSAL_CHANNELS[$n%4],$topics[$n%count($topics)],'neural',true);
   }
-  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued' ORDER BY a.id LIMIT 1")->fetch();
+  $row=$db->query("SELECT a.* FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 WHERE a.status='queued'".($includeShared?'':' AND a.shared=0')." ORDER BY a.id LIMIT 1")->fetch();
   if(!$row)return 0;
   $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
   try{
@@ -102,13 +118,22 @@ function auto_proposals_tick(PDO $db,array $cfg):int {
    if(!$order){
     $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$u]);$actor=$auth->fetch();
     if(!$actor||($row['shared']&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$t||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitante ya no autorizado');
+    if($row['mode']==='ideas'){require_once __DIR__.'/ExplorationIdeas.php';exploration_idea_batch($db,$cfg,$row);return 1;}
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){
      // Brand refinement is confined to the self-hosted language model. No client context is sent to stock search.
      try{
       $llmCfg=$cfg;$llmCfg['generation_free_only']=true;$llmCfg['ai_execution_policy']='self_hosted';
       $refine=production_llm($db,$t,$llmCfg,$b);$refined=$refine($plan);
-      foreach($plan['items'] as $i=>&$p){$prompt=$refined['items'][$i]['image_prompt']??null;if(is_string($prompt)&&mb_strlen($prompt)>=10&&mb_strlen($prompt)<=1900)$p['image_prompt']=mb_substr($prompt,0,1550).'. Clear visual focal point, mobile-first framing, uncluttered area for headline, no text or logos.';}unset($p);
+      foreach($plan['items'] as $i=>&$p){
+       $prompt=$refined['items'][$i]['image_prompt']??null;
+       if(is_string($prompt)&&mb_strlen(trim($prompt))>=10&&mb_strlen($prompt)<=1900){
+        $art=$p['kind']==='reel_video'?'cinematic observational footage, stable identity and physical geometry':auto_proposal_art_direction($id,$p['kind']);
+        $p['image_prompt']=mb_substr(trim($prompt),0,1300).'. Final art direction: '.$art.'. Mobile-first visual hierarchy, consistent subject and material detail, uncluttered area for editable headline, no watermark, text or logos.';
+       }
+       $caption=$refined['items'][$i]['social_caption']??null;
+       if(is_string($caption)&&mb_strlen(trim($caption))>=10&&mb_strlen($caption)<=2200)$p['social_caption']=trim($caption);
+      }unset($p);
      }catch(Throwable $e){error_log('Auto proposals: local brand refinement unavailable');}
     }
     $order=production_create($db,$t,$b,$u,$plan);
@@ -140,4 +165,31 @@ function shared_proposal_entries(PDO $db):array {
   $out[]=['source'=>'shared_neural','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
  }
  return $out;
+}
+
+/** Bounded replenishment; no paid engines or publication authorization. */
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all'):array {
+ if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
+ if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
+ $db->beginTransaction();try{
+ $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+ $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+ $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
+ if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
+ $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
+ if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$topics[$seed%count($topics)];if($network==='all')$network=$kind==='story'?['instagram','facebook'][$seed%2]:AUTO_PROPOSAL_CHANNELS[$seed%count(AUTO_PROPOSAL_CHANNELS)];if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+ $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
+ $db->commit();return ['batch'=>$id,'message'=>'Nuevo lote solicitado. El worker utilizará los motores autorizados y los límites gratuitos.','refresh'=>false];
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array {
+ $q=$db->prepare('SELECT a.status,a.order_id,a.error,a.mode,o.status order_status FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.id=? AND a.shared=0');$q->execute([$tenant,$brand,$batch]);$r=$q->fetch();if(!$r)throw new InvalidArgumentException('Encargo no disponible.');
+ if($r['status']==='failed')return ['batch'=>0,'message'=>'El encargo no pudo iniciarse. Revisa los encargos recientes y la configuración del worker.','refresh'=>false];
+ if($r['mode']==='ideas'&&$r['status']==='completed')return ['batch'=>0,'message'=>'Nuevas ideas disponibles.','refresh'=>true,'ideas'=>true];
+ if($r['status']==='queued'||!$r['order_id'])return ['batch'=>$batch,'message'=>'En cola. El worker todavía no ha iniciado este lote.','refresh'=>false];
+ $q=$db->prepare("SELECT COUNT(*) total,SUM(status IN ('review','approved','published')) ready,SUM(status IN ('pending','waiting')) pending FROM production_items WHERE tenant_id=? AND brand_id=? AND order_id=?");$q->execute([$tenant,$brand,$r['order_id']]);$n=$q->fetch();$ready=(int)$n['ready'];$pending=(int)$n['pending'];
+ if($pending)return ['batch'=>$batch,'message'=>$ready.' de '.(int)$n['total'].' piezas disponibles. El resto sigue en producción.','refresh'=>false];
+ return ['batch'=>0,'message'=>$ready?$ready.' nuevas piezas listas para explorar.':'No se han podido completar las piezas. Revisa motores y recursos en los encargos recientes.','refresh'=>$ready>0];
 }

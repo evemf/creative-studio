@@ -9,18 +9,37 @@ require_once __DIR__.'/MediaTools.php';
 /** Validate a configured neural workflow against the actual ComfyUI node catalog.
  * Read-only; never queues a generation. Model files still require a real acceptance run.
  */
-function media_neural_preflight(array $config,string $kind,string $route):array {
+function media_neural_catalog_check(array $graph,array $catalog):array {
+ $missing=[];$models=[];$unknown=[];
+ $loaders=['CheckpointLoaderSimple'=>['ckpt_name'],'UNETLoader'=>['unet_name'],'CLIPLoader'=>['clip_name'],'VAELoader'=>['vae_name'],'CLIPVisionLoader'=>['clip_name']];
+ foreach($graph as $node){
+  $class=$node['class_type']??null;
+  if(!is_string($class)||!isset($catalog[$class])){$missing[]=is_string($class)?$class:'class_type ausente';continue;}
+  foreach($loaders[$class]??[] as $key){
+   $value=$node['inputs'][$key]??null;
+   $spec=$catalog[$class]['input']['required'][$key]??$catalog[$class]['input']['optional'][$key]??[];
+   $options=$spec[0]??null;
+   if(is_array($options)&&array_is_list($options)){
+    if(!is_string($value)||!in_array($value,$options,true))$models[]=$class.': '.(is_string($value)?$value:$key);
+   }else $unknown[]=$class.': '.$key;
+  }
+ }
+ return ['missing_nodes'=>array_values(array_unique($missing)),'missing_models'=>array_values(array_unique($models)),'unverified_model_inputs'=>array_values(array_unique($unknown))];
+}
+function media_neural_preflight(array $config,string $kind,string $route,?callable $fetch=null):array {
  $r=media_generation_config($config,$kind,$route);
  compute_require_zero_charge($r);
  $graph=media_generation_graph($r['workflow']??[],'Neural engine acceptance sample',1);
- $catalog=media_generation_http($r,'/object_info');
- if(!is_array($catalog)||!$catalog)throw new RuntimeException('Catálogo de nodos no disponible');
- $missing=[];
- foreach($graph as $node){
-  $class=$node['class_type']??null;
-  if(!is_string($class)||!isset($catalog[$class]))$missing[]=is_string($class)?$class:'class_type ausente';
+ $fetch??=static fn(string $path)=>media_generation_http($r,$path);
+ $catalog=[];
+ // Query only required node classes; avoid downloading enormous full catalogs.
+ foreach(array_unique(array_column($graph,'class_type')) as $class){
+  if(!is_string($class)||!preg_match('/^[A-Za-z0-9_]{1,120}$/D',$class))throw new RuntimeException('Nombre de nodo inválido');
+  $info=$fetch('/object_info/'.rawurlencode($class));
+  if(is_array($info)&&isset($info[$class]))$catalog[$class]=$info[$class];
  }
- return ['ready_for_test'=>!$missing,'missing_nodes'=>array_values(array_unique($missing)),'route'=>$route,'kind'=>$kind,'generation_verified'=>false];
+ $check=media_neural_catalog_check($graph,$catalog);
+ return ['ready_for_test'=>!$check['missing_nodes']&&!$check['missing_models']&&!$check['unverified_model_inputs'],'route'=>$route,'kind'=>$kind,'generation_verified'=>false]+$check;
 }
 
 function media_generation_config(array $c,string $kind,string $route="legacy"):array {
@@ -105,9 +124,9 @@ function media_generation_enqueue(PDO $db,int $tenant,int $brand,string $kind,st
  media_generation_graph($r['workflow']??[],$prompt,1);
  if($withinTransaction&&!$db->inTransaction())throw new LogicException('Transaction required');if(!$withinTransaction)$db->beginTransaction();try{$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Cliente no disponible');$s=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$s->execute([$brand,$tenant]);if(!$s->fetchColumn())throw new RuntimeException('Marca no disponible');$s=$db->prepare("SELECT COUNT(*) FROM media_generation WHERE tenant_id=? AND (status IN ('queued','submitting','running') OR created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY)");$s->execute([$tenant]);if($s->fetchColumn()>=10)throw new RuntimeException('Límite de 10 encargos diarios o activos');$db->prepare('INSERT INTO media_generation(tenant_id,brand_id,kind,prompt,engine_route,reference_resource_id) VALUES(?,?,?,?,?,?)')->execute([$tenant,$brand,$kind,$prompt,$route,$reference]);$id=(int)$db->lastInsertId();if(!$withinTransaction)$db->commit();return $id;}catch(Throwable $e){if(!$withinTransaction&&$db->inTransaction())$db->rollBack();throw $e;}
 }
-function media_generation_work(PDO $db,array $c,bool $campaignOnly=false):void {
+function media_generation_work(PDO $db,array $c,bool $campaignOnly=false,bool $proposalOnly=false):void {
  if(!$db->query("SELECT GET_LOCK('studio_media_generation',0)")->fetchColumn())return;
- try{$db->exec("UPDATE media_generation SET status='uncertain' WHERE status='submitting' AND updated_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE");$scope=$campaignOnly?" AND EXISTS (SELECT 1 FROM campaign_art_edits a JOIN jobs c ON c.id=a.job_id AND c.tenant_id=a.tenant_id AND c.brand_id=j.brand_id WHERE a.tenant_id=j.tenant_id AND (JSON_UNQUOTE(JSON_EXTRACT(a.document,'$.media_job_id'))=CAST(j.id AS CHAR) OR JSON_UNQUOTE(JSON_EXTRACT(a.document,'$.video_media_job_id'))=CAST(j.id AS CHAR) OR JSON_CONTAINS(JSON_EXTRACT(a.document,'$.reel_scenes'),JSON_OBJECT('video_job_id',j.id)) OR JSON_CONTAINS(JSON_EXTRACT(a.document,'$.reel_scenes'),JSON_OBJECT('owned_image_job_id',j.id))))":'';$j=$db->query("SELECT j.* FROM media_generation j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.engine_route<>'runway-gen45' AND j.status IN ('queued','running')$scope ORDER BY j.updated_at,j.id LIMIT 1")->fetch();if(!$j)return;$id=(int)$j['id'];try{$r=media_generation_config($c,$j['kind'],$j['engine_route']??'legacy');}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=? AND status='queued'")->execute([$id]);$db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);return;}
+ try{$db->exec("UPDATE media_generation SET status='uncertain' WHERE status='submitting' AND updated_at<UTC_TIMESTAMP()-INTERVAL 5 MINUTE");$scope=$campaignOnly?" AND EXISTS (SELECT 1 FROM campaign_art_edits a JOIN jobs c ON c.id=a.job_id AND c.tenant_id=a.tenant_id AND c.brand_id=j.brand_id WHERE a.tenant_id=j.tenant_id AND (JSON_UNQUOTE(JSON_EXTRACT(a.document,'$.media_job_id'))=CAST(j.id AS CHAR) OR JSON_UNQUOTE(JSON_EXTRACT(a.document,'$.video_media_job_id'))=CAST(j.id AS CHAR) OR JSON_CONTAINS(JSON_EXTRACT(a.document,'$.reel_scenes'),JSON_OBJECT('video_job_id',j.id)) OR JSON_CONTAINS(JSON_EXTRACT(a.document,'$.reel_scenes'),JSON_OBJECT('owned_image_job_id',j.id))))":'';if($proposalOnly)$scope.=" AND EXISTS (SELECT 1 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=0 WHERE i.tenant_id=j.tenant_id AND i.brand_id=j.brand_id AND (i.owned_image_job_id=j.id OR i.video_job_id=j.id))";$j=$db->query("SELECT j.* FROM media_generation j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.engine_route<>'runway-gen45' AND j.status IN ('queued','running')$scope ORDER BY j.updated_at,j.id LIMIT 1")->fetch();if(!$j)return;$id=(int)$j['id'];try{$r=media_generation_config($c,$j['kind'],$j['engine_route']??'legacy');}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=? AND status='queued'")->execute([$id]);$db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);return;}
  if($j['status']==='queued'){try{compute_require_zero_charge($r);$graph=media_generation_graph($r['workflow']??[],$j['prompt'],random_int(1,2147483647));if(!empty($j['reference_resource_id'])){if(empty($r['reference_image']))throw new RuntimeException('Ruta modificada');$path=reference_media_path($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['reference_resource_id']);$graph=reference_media_graph($graph,reference_media_upload($r,$path));}}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}$db->prepare("UPDATE media_generation SET status='submitting' WHERE id=?")->execute([$id]);try{$out=media_generation_http($r,'/prompt',['prompt'=>$graph]);$remote=$out['prompt_id']??'';if(!is_string($remote)||!preg_match('/^[a-zA-Z0-9-]{1,80}$/D',$remote))throw new RuntimeException('Respuesta inválida');$db->prepare("UPDATE media_generation SET status='running',remote_id=? WHERE id=?")->execute([$remote,$id]);}catch(Throwable $e){$db->prepare("UPDATE media_generation SET status='uncertain' WHERE id=?")->execute([$id]);throw $e;}return;}
  $db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);$history=media_generation_http($r,'/history/'.rawurlencode($j['remote_id']));$result=$history[$j['remote_id']]??null;if(!$result){if(strtotime($j['created_at'].' UTC')<time()-86400){$db->prepare("UPDATE media_generation SET status='uncertain' WHERE id=?")->execute([$id]);return;}$db->prepare('UPDATE media_generation SET updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$id]);return;}if(($result['status']['status_str']??'')!=='success'){$db->prepare("UPDATE media_generation SET status='failed' WHERE id=?")->execute([$id]);return;}
  $file=null;foreach($result['outputs']??[] as $o)foreach(['images','gifs','videos'] as $k)foreach($o[$k]??[] as $f){if(($f['type']??'')==='output'&&preg_match($j['kind']==='image'?'/\.(png|jpe?g)$/i':'/\.mp4$/i',$f['filename']??'')){$file=$f;break 3;}}

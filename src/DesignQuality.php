@@ -38,6 +38,24 @@ function dq_under(GdImage $plain, float $scale, array $box): array {
 
 function dq_ratio(float $a, float $b): float { return (max($a, $b) + 0.05) / (min($a, $b) + 0.05); }
 
+/** Quality analysis may inspect an incomplete document. Final export remains strict. */
+function dq_plain_document(array $doc,int $pi,?callable $resolve,array &$issues):array {
+    $layers=[];
+    foreach($doc['pages'][$pi]['layers'] as $l){
+        if(!empty($l['hidden'])||in_array($l['type'],['text','sticker'],true))continue;
+        if($l['type']==='image'){
+            if(!$resolve)continue; // structural review with no resolver, not an export
+            try{$path=$resolve($l);$dim=$path&&is_file($path)&&filesize($path)<=50*1024*1024?@getimagesize($path):false;}catch(Throwable){$dim=false;}
+            if(!$dim||$dim[0]<1||$dim[1]<1||$dim[0]*$dim[1]>40000000){
+                $issues[]=dq_issue('error',$pi,$l['name']?:'image','missing_image','La imagen no está disponible o no se puede leer. Sustitúyela en el editor antes de exportar.');
+                continue;
+            }
+        }
+        $layers[]=$l;
+    }
+    $doc['pages'][$pi]['layers']=$layers;return $doc;
+}
+
 /**
  * @param callable|null $resolve image resolver (see design_media_resolver); without it pixel checks use flat colours only
  * @return array{score:int, issues:list<array>, summary:string}
@@ -48,10 +66,19 @@ function design_quality(array $doc, ?callable $resolve = null): array {
     $issues = [];
     $renderer = new DesignRenderer($resolve ?? fn() => null);
     foreach ($doc['pages'] as $pi => $page) {
-        $plainDoc = $doc;
-        $plainDoc['pages'][$pi]['layers'] = array_values(array_filter($page['layers'], fn($l) => !in_array($l['type'], ['text', 'sticker'], true)));
+        $before=count($issues);
+        $plainDoc=dq_plain_document($doc,$pi,$resolve,$issues);
+        $incomplete=count($issues)>$before;
         $scale = 0.25;
-        $plain = $renderer->page($plainDoc, $pi, (int)($W * $scale), 1);
+        try{$plain=$renderer->page($plainDoc,$pi,(int)($W*$scale),1);}
+        catch(RuntimeException $e){
+            // A corrupt image can pass header checks but fail decoding. Keep the
+            // editor usable, report the error, and don't approve a fake render.
+            if(!$resolve)throw $e;
+            $issues[]=dq_issue('error',$pi,'','missing_image','Una imagen no se pudo renderizar. Revisa los recursos de esta página.');
+            $incomplete=true;$unused=[];
+            $plain=$renderer->page(dq_plain_document($doc,$pi,null,$unused),$pi,(int)($W*$scale),1);
+        }
         $texts = []; $sizes = []; $fonts = [];
         foreach ($page['layers'] as $l) {
             if ($l['hidden']) continue;
@@ -78,6 +105,7 @@ function design_quality(array $doc, ?callable $resolve = null): array {
             if ($l['x'] < -1 || $l['y'] < -1 || $l['x'] + $b['widest'] > $W + 1 || $l['y'] + $b['height'] > $H + 1) $issues[] = dq_issue('error', $pi, $name, 'off_canvas', 'El texto se sale del formato.');
             elseif ($l['y'] < $safeTop || $l['y'] + $b['height'] > $safeBottom) $issues[] = dq_issue('warning', $pi, $name, 'safe_zone', $doc['format'] === 'story' ? 'Texto bajo la interfaz de Instagram (zona superior o inferior de la story).' : 'Texto demasiado pegado al borde.');
             // Contrast on real pixels; text with its own background box is measured against that box.
+            if($incomplete&&$l['bg']==='')continue;
             if ($l['bg'] !== '') { $min = dq_ratio(cd_lum($l['color']), cd_lum($l['bg'])); $mean = $min; }
             else { [$m, $lo, $hi] = dq_under($plain, $scale, $box); $t = cd_lum($l['color']); $min = min(dq_ratio($t, $lo), dq_ratio($t, $hi)); $mean = dq_ratio($t, $m); }
             $large = $l['size'] >= 32 || ($l['size'] >= 24 && $l['weight'] >= 600);
@@ -111,7 +139,8 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
     $changes = [];
     for ($round = 0; $round < 3; $round++) {
         $q = design_quality($doc, $resolve);
-        $todo = array_filter($q['issues'], fn($i) => in_array($i['code'], ['overflow', 'word_too_long', 'too_small', 'contrast', 'contrast_uneven', 'safe_zone', 'overlap', 'off_canvas'], true));
+        $missingPages=array_column(array_filter($q['issues'],fn($i)=>$i['code']==='missing_image'),'page');
+        $todo = array_filter($q['issues'], fn($i) => in_array($i['code'], ['overflow', 'word_too_long', 'too_small', 'contrast', 'contrast_uneven', 'safe_zone', 'overlap', 'off_canvas'], true)&&!(in_array($i['page'],$missingPages,true)&&in_array($i['code'],['contrast','contrast_uneven'],true)));
         if (!$todo) break;
         foreach ($todo as $issue) {
             $layers = $doc['pages'][$issue['page']]['layers'];
@@ -155,8 +184,7 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
                     // no scrim yet: same treatment as insufficient contrast
                 case 'contrast':
                     $r = new DesignRenderer($resolve ?? fn() => null);
-                    $plainDoc = $doc;
-                    $plainDoc['pages'][$issue['page']]['layers'] = array_values(array_filter($layers, fn($x) => $x['type'] !== 'text'));
+                    $unused=[];$plainDoc=dq_plain_document($doc,$issue['page'],$resolve,$unused);
                     $plain = $r->page($plainDoc, $issue['page'], (int)($W * 0.25), 1);
                     $b = DesignRenderer::textBlock($l);
                     [$mean, $lo, $hi] = dq_under($plain, 0.25, [$l['x'], $l['y'], $l['w'], $b['height']]);

@@ -26,9 +26,9 @@ require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
-if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['allow-local-worker'])) {
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
     exit(2);
 }
@@ -50,6 +50,20 @@ if(isset($opt['campaign-media'])){
     media_generation_work($db,$config,true);
     runtime_health_mark('worker','finished');
     echo "Ciclo de medios de campaña completado; imágenes procesadas: $done\n";
+    exit(0);
+}
+// Isolated proposal replenishment: no social posting, billing, RunPod or training.
+if(isset($opt['proposals'])){
+    require_once __DIR__.'/../src/RuntimeHealth.php';
+    $config['generation_free_only']=true;
+    runtime_health_mark('worker','started');
+    try{
+        $batches=auto_proposals_tick($db,$config,false);
+        $items=production_tick($db,$config,null,2,true);
+        $images=image_jobs_work($db,$config,1,null,null,false,true);
+        media_generation_work($db,$config,false,true);
+        echo "Propuestas: $batches lotes, $items avances, $images imágenes\n";
+    }finally{runtime_health_mark('worker','finished');}
     exit(0);
 }
 // Isolated image queue: no social collection, publishing, voice or other providers.

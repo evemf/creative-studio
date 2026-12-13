@@ -1,7 +1,7 @@
 {$STUDIO_GPU_DOMAIN} {
     @studio {
         header Authorization "Bearer {$STUDIO_GPU_TOKEN}"
-        path /prompt /history/* /view /upload/image /system_stats /object_info/CheckpointLoaderSimple
+        path /prompt /history/* /view /upload/image /system_stats /object_info/*
     }
     handle @studio {
         request_body {

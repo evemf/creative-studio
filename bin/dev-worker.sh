@@ -4,10 +4,15 @@ cd "$(dirname "$0")/.."
 export STUDIO_DEVELOPMENT_LIGHT=1
 case "${1:-}" in
  --images) exec php -d memory_limit=256M bin/worker.php --images-only --max-tasks=1 ;;
+ --proposals)
+   if [[ "${2:-}" == '--watch' ]]; then
+     echo 'Producción de propuestas (Ctrl+C para detener). No publica ni activa GPU de pago.'
+     while true; do php -d memory_limit=384M bin/worker.php --proposals; sleep 20; done
+   else exec php -d memory_limit=384M bin/worker.php --proposals; fi ;;
  --campaign-media)
    if [[ "${2:-}" == '--watch' ]]; then
      echo 'Producción de campañas (Ctrl+C para detener). No publica ni activa GPU de pago.'
      while true; do php -d memory_limit=256M bin/worker.php --campaign-media; sleep 20; done
    else exec php -d memory_limit=256M bin/worker.php --campaign-media; fi ;;
- *) echo 'Uso: bash bin/dev-worker.sh --images | --campaign-media'; exit 2 ;;
+ *) echo 'Uso: bash bin/dev-worker.sh --images | --campaign-media | --proposals'; exit 2 ;;
 esac
