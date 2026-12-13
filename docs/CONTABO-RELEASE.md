@@ -1,0 +1,18 @@
+# Puesta en servicio en Contabo / Coolify
+
+## Entornos
+- develop: desarrollo e integración.
+- main: preproducción, con proyecto Coolify y volúmenes de datos independientes.
+- production: producción en el dominio público definitivo, con su propia base de datos, almacenamiento y credenciales de integración.
+- Ambas aplicaciones pueden compartir la red privada eveliax-ai y los motores propios. No deben compartir el volumen studio-state ni studio-db. No publicar los puertos de la base de datos ni de los motores.
+- Conservar el servicio y volúmenes actuales; no ejecutar docker compose down -v. Usar un puerto de host diferente para cada entorno si se necesita acceso directo.
+
+## Variables del servicio
+Configurar compose.coolify.yml y las variables privadas existentes, incluida la URL HTTPS exacta de cada entorno. Para producción de propuestas: STUDIO_WORKER_ENABLED=1, STUDIO_PROPOSALS_AUTO_REFILL=1. Para las rutas de texto, STUDIO_AI_EXECUTION_POLICY=self_hosted o auto según disponibilidad y autorización de proveedores. STUDIO_ALLOW_API=1 cuando se quiere usar las rutas habilitadas; STUDIO_MONTHLY_API_CALLS según la cuota elegida. STUDIO_OLLAMA_CONFIRMED=1 solo si la instalación propia realmente está autorizada. STUDIO_GENERATION_FREE_ONLY=0 permite las operaciones previamente autorizadas por SpendGuard y el presupuesto; no crea autorizaciones. STUDIO_ALLOW_PUBLISH=0 durante la aceptación, y 1 al habilitar la publicación real en la cuenta correcta.
+La salud del worker ahora requiere actividad reciente; no basta con que el contenedor esté arrancado.
+
+## Datos
+Antes de actualizar cada entorno, exportar la base de datos de esa instalación y copiar el volumen studio-state. Conservar STUDIO_OAUTH_ENCRYPTION_KEY y STUDIO_MEDIA_SIGNING_KEY de la instalación que se migra; no regenerar las claves al trasladar datos. Si se importa desde el MySQL local 8 a MariaDB, probar primero la restauración en preproducción (collations, JSON y tipos pueden diferir). No copiar una BD local encima de datos de clientes. Tras restaurar, comprobar migraciones y recursos, y que los archivos pertenecen a www-data. El servicio web aplica bin/migrate.php antes de arrancar Apache. No ejecutar bin/install.php en una BD existente.
+
+## Aceptación y promoción
+Desplegar primero main con el código validado de develop; verificar acceso, actividad del worker, cola de producción y una pieza real (crear, editar, descargar). Validar OAuth y publicar una pieza autorizada en la cuenta de aceptación. No considerar apto un entorno solo por el estado HTTP o por pruebas simuladas. Tras la aceptación, promover ese mismo commit a production; no copiar la BD de preproducción a producción. Registrar el SHA desplegado y mantener una copia restaurable de los datos para rollback. Revisar la aprobación de las plataformas sociales para usuarios externos antes de abrir el servicio a clientes.
