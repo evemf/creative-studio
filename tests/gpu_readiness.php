@@ -40,3 +40,13 @@ gpu_check($specs['tts']['payer']==='platform'&&$specs['video']['payer']==='clien
 
 require_once __DIR__.'/../src/ModelAcceptanceGuard.php';
 $ep=['id'=>1,'endpoint_ref'=>'endpoint123'];$quote=['currency'=>'USD','max_total'=>100];$test=['model_id'=>1,'endpoint_ref'=>'endpoint123','currency'=>'USD','max_micros'=>100,'quote_hash'=>spend_quote_hash($quote)];gpu_check(model_acceptance_quote_matches($test,$ep,$quote));gpu_check(!model_acceptance_quote_matches($test,['id'=>2,'endpoint_ref'=>'endpoint123'],$quote));gpu_check(!model_acceptance_quote_matches($test,$ep,['currency'=>'USD','max_total'=>101]));
+
+ // FLUX.1 Schnell's live REST schema rejects seed and size fields.
+ $calls=0;
+ $bytes=image_cf_execute(['account_id'=>str_repeat('a',32)],'test-token',CF_SCHNELL,'generate','Synthetic test',['width'=>512,'height'=>512,'seed'=>7],null,[],static function($method,$url,$headers,$body)use(&$calls){
+     ++$calls;
+     gpu_check($method==='POST'&&str_ends_with($url,CF_SCHNELL));
+     gpu_check(json_decode($body,true)===['prompt'=>'Synthetic test','steps'=>4]);
+     return [200,json_encode(['result'=>['image'=>base64_encode('synthetic')]])];
+ });
+ gpu_check($calls===1&&$bytes==='synthetic');
