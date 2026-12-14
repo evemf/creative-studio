@@ -513,7 +513,6 @@ async function exportPages(all, png) {
 async function attach() {
   if (!D.editable) return;
   if (doc.pages.length > 10) return status('La publicación admite hasta 10 imágenes: reduce el número de páginas.');
-  if (!confirm('¿Preparar las '+doc.pages.length+' páginas para revisión? Se conservarán los originales. No se publicará nada.')) return;
   return prepareDesign();
 }
 

@@ -16,7 +16,7 @@ if(isset($options['help'])){
 try{
     if(count(array_intersect(['template','preview','apply'],array_keys($options)))!==1)throw new InvalidArgumentException('Elige --template, --preview o --apply');
     $db=db();$cfg=studio_config();$guard=new SpendGuard($db);$specs=model_operations_specs();
-    $rows=$db->query("SELECT id,model,capability,endpoint_ref,label,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' AND enabled=1 AND capability IN ('tts','sfx','music','video','video_av') ORDER BY capability,id")->fetchAll(PDO::FETCH_ASSOC);
+    $rows=$db->query("SELECT id,model,capability,endpoint_ref,label,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' AND enabled=1 AND capability IN ('tts','sfx','music','video','video_av','lip_sync') ORDER BY capability,id")->fetchAll(PDO::FETCH_ASSOC);
     if(!$rows)throw new InvalidArgumentException('No hay endpoints habilitados');
     $byId=[];foreach($rows as $r)$byId[(int)$r['id']]=$r;
     if(isset($options['template'])){

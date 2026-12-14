@@ -515,15 +515,17 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         }
         if (in_array($kind, PRODUCTION_VIDEO, true)) {
             $seconds = (float)$spec['seconds'];
-            $montage=[];
+            $montage=[];$clipInfo=[];
             try{
                 $montage=production_proposal_montage($db,$config,$row,$spec,$image,$clip);
+                if($montage&&!array_filter($montage,static fn($s)=>$s['type']==='video'))$montage=[];
                 if($montage)$seconds=proposal_montage_render(production_ffmpeg($config),$montage,$audioPath,$out,$w,$h);
             }catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;$montage=[];$seconds=(float)$spec['seconds'];error_log('Editorial montage unavailable; using original source');}
             if($montage){$spec['montage']=array_map(static fn($s)=>['resource'=>$s['resource'],'type'=>$s['type'],'start'=>$s['start'],'seconds'=>$s['seconds']],$montage);}
             elseif ($clip) {
                 [$clipPath] = production_resource_file($db, $tenant, $brand, $clip, ['video/mp4']);
-                $clipSeconds = media_streams(production_ffprobe($config), $clipPath)['duration'];
+                $clipInfo=media_streams(production_ffprobe($config),$clipPath);$clipSeconds=$clipInfo['duration'];
+                $seconds=min($seconds,(float)$clipSeconds);$spec['seconds']=$seconds;
                 // Proactive reels use the actual available moving footage, not repeated or reversed frames.
                 if(!empty($spec['auto_proposal'])){
                     if($clipSeconds<3.0)throw new RuntimeException('La secuencia es demasiado corta para una propuesta de vídeo.');
@@ -535,14 +537,14 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                     $seconds=min($seconds,(float)$clipSeconds);
                     $spec['seconds']=$seconds;
                 }
-                production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds);
+                production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds, !empty($clipInfo['audio']));
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
                 if(!empty($spec['auto_proposal'])||!empty($spec['require_neural_video'])||!empty($spec['shared_editorial']))throw new RuntimeException('No hay un clip válido para esta propuesta de vídeo. Una foto con zoom no es un reel.');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
             if(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
-            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, $audioPath !== null, !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
+            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
         } else {
@@ -619,16 +621,12 @@ function production_compose_motion(string $ffmpeg, string $image, ?string $audio
 }
 
 /** Neural clip fitted to the format; a shorter clip holds its last frame (reported by QA). */
-function production_compose_clip(string $ffmpeg, string $clip, ?string $audio, string $out, int $w, int $h, float $seconds, ?float $clipSeconds = null): void {
-    $base = "[0:v]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,fps=30,setpts=PTS-STARTPTS";
-    if ($clipSeconds !== null && $clipSeconds > 0.5 && $clipSeconds < $seconds - 0.2) {
-        // Shorter neural clip: forward and reversed ("boomerang") until the piece length, never a frozen frame.
-        $loops = (int)ceil($seconds / (2 * $clipSeconds));
-        $v = "$base,split[f][r0];[r0]reverse[r];[f][r]concat=n=2:v=1:a=0,loop=loop=".max(0, $loops - 1).":size=".(int)ceil($clipSeconds * 60).":start=0,trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
-    } else {
-        $v = "$base,tpad=stop_mode=clone:stop_duration=".ceil($seconds).",trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
-    }
-    production_ffmpeg_av($ffmpeg, ['-i', $clip], $v, $audio, $out, $seconds);
+function production_compose_clip(string $ffmpeg, string $clip, ?string $audio, string $out, int $w, int $h, float $seconds, ?float $clipSeconds = null,bool $sourceAudio=false): void {
+    if(!is_finite($seconds)||$seconds<=0||($clipSeconds!==null&&$seconds>$clipSeconds+.08))throw new InvalidArgumentException('El vídeo es más corto que la duración solicitada. Añade otro plano, no repitas ni inviertas el existente.');
+    $v="[0:v]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,fps=30,setsar=1,trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
+    if($sourceAudio){
+        media_ffmpeg($ffmpeg,['-i',$clip,'-filter_complex_threads','1','-filter_complex',$v,'-map','[v]','-map','0:a:0','-t',(string)$seconds,'-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',$out],min(600,(int)ceil(60+$seconds*8)));
+    }else production_ffmpeg_av($ffmpeg,['-i',$clip],$v,$audio,$out,$seconds);
 }
 
 function production_ffmpeg_av(string $ffmpeg, array $inputs, string $videoFilter, ?string $audio, string $out, float $seconds): void {

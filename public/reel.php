@@ -268,7 +268,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
  <span id="save-state" role="status">Sin cambios</span>
  <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
  <button id="save" class="secondary">Guardar</button>
- <button id="render" class="primary">Exportar vídeo</button><button id="go-publish" class="secondary">Preparar publicación</button>
+ <button id="render" class="primary">Exportar vídeo</button><button id="go-publish" class="secondary">Revisar y programar</button>
 </header>
 <div class="video-body">
  <section class="video-stage">
@@ -313,7 +313,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
    <label class="check"><input type="checkbox" id="subtitles"> Mostrar textos en pantalla</label>
    <label class="check"><input type="checkbox" id="logo"> Logo de la marca en la esquina</label>
    <p class="hint"><a href="brand.php">Editar colores, tipografías y logo de la marca</a></p>
-   <h3>Preparar publicación</h3><p class="hint">Este texto acompaña al vídeo en la red social. Los textos que aparecen dentro del vídeo se editan en cada escena.</p><label>Red de destino<select id="export-platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option><option value="linkedin">LinkedIn</option></select></label><p class="hint" id="network-note"></p>
+   <h3>Texto y destino</h3><p class="hint">Este texto acompaña al vídeo en la red social. Los textos que aparecen dentro del vídeo se editan en cada escena.</p><label>Red de destino<select id="export-platform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option><option value="linkedin">LinkedIn</option></select></label><p class="hint" id="network-note"></p>
    <label>Texto de la publicación<textarea id="export-caption" maxlength="2200" rows="5"></textarea></label>
    <p id="publish-status" class="hint" role="status" aria-live="polite">Al preparar la publicación se renderiza y adjunta el vídeo automáticamente, sin descargarlo.</p><button id="draft-export" <?=$canEdit?'':'disabled'?>>Preparar y revisar publicación</button>
    <a id="draft-link" href="publications.php" hidden>Continuar publicación</a>

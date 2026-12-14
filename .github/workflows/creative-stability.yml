@@ -35,6 +35,11 @@ jobs:
         run: |
           python3 gpu-workers/kandinsky/test_local.py
           python3 gpu-workers/comfyui/test_local.py
+      - name: Lip sync and editorial template contracts
+        run: |
+          python3 gpu-workers/musetalk/test_local.py
+          php tests/avatar_lipsync.php
+          php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern
