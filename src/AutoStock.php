@@ -28,7 +28,7 @@ function auto_stock_rank(array $items,string $query,int $w,int $h):array {
 function auto_stock_usable(string $file,string $kind):bool {
  try{
   if($kind==='image'){$d=@getimagesize($file);return $d&&in_array($d['mime'],['image/jpeg','image/png'],true)&&min($d[0],$d[1])>=480;}
-  $p=media_streams('/usr/bin/ffprobe',$file);return !empty($p['video'])&&min($p['video']['width'],$p['video']['height'])>=480&&$p['duration']>=8;
+  $p=media_streams('/usr/bin/ffprobe',$file);return !empty($p['video'])&&min($p['video']['width'],$p['video']['height'])>=480&&$p['duration']>=3;
  }catch(Throwable $e){return false;}
 }
 function auto_stock_select(PDO $db,array $cfg,int $tenant,int $brand,int $user,string $topic,string $kind,int $w,int $h):?array {
@@ -44,7 +44,7 @@ function auto_stock_select(PDO $db,array $cfg,int $tenant,int $brand,int $user,s
   $rid=campaign_resource_match(['title'=>$query,'visuals'=>''],$rows);
   if($rid)foreach($rows as $r)if((int)$r['id']===$rid&&preg_match('/^[a-f0-9]{48}$/D',$r['filename'])&&is_file(asset_root().'/'.$r['filename'])&&auto_stock_usable(asset_root().'/'.$r['filename'],$kind))return ['resource'=>$rid,'source'=>'library','review_required'=>true];
   require_once __DIR__.'/StockSelection.php';
-  $picked=stock_auto_select($db,$cfg,$tenant,$brand,$user,$query,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720],7.0);
+  $picked=stock_auto_select($db,$cfg,$tenant,$brand,$user,$query,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720,'allow_technical_fallback'=>true],7.0);
   if(!$picked['resource']||!$picked['chosen'])return null;
   $rid=(int)$picked['resource'];$item=$picked['chosen'];
   $q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$rid]);$file=$q->fetchColumn();
