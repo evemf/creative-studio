@@ -21,3 +21,5 @@ foreach([200,503] as $status){
  gpu_check(count($calls)===1&&str_ends_with($calls[0][1],'/cancel/job123456')&&str_contains($msg,$status===200?'aceptada':'no confirmada')&&str_contains($msg,'No reenviar'));
 }
 echo "GPU readiness and cancellation contracts OK (no remote calls)\n";
+
+gpu_check(isset(model_registry()['zipvoice-ca'])&&model_registry()['zipvoice-ca']['status']==='integrated');

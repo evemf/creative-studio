@@ -37,6 +37,7 @@ const MODEL_REGISTRY = [
     'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
     'liveportrait' => ['task' => 'avatar', 'label' => 'LivePortrait', 'repo' => 'KwaiVGI/LivePortrait', 'revision' => '82a4fa6735ca', 'weights' => 'MIT (depende de InsightFace, no comercial)', 'runtime' => '—', 'status' => 'review', 'notes' => 'El detector de caras de InsightFace no permite uso comercial: sustituirlo antes de integrar.'],
     // ---- Voice
+    'zipvoice-ca' => ['task'=>'voice','label'=>'ZipVoice-CA','repo'=>'ebellob/ZipVoice-CA','revision'=>'e895347631e9fea67e6ca40c5f8ce61484d5b0d1','weights'=>'Apache-2.0','runtime'=>'Servicio CPU propio (eveliax-zipvoice)','status'=>'integrated','notes'=>'Clonación catalana por referencia y perfiles privados. El ajuste de pesos usa un endpoint separado voice_finetune. No acredita inferencia.'],
     'piper' => ['task' => 'voice', 'label' => 'Piper (ca_ES-upc_ona, es_ES-davefx, en_US-ljspeech)', 'repo' => 'rhasspy/piper-voices', 'revision' => 'v1.0.0', 'weights' => 'CC BY-SA 3.0 ES · CC0 · dominio público', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'piper-tts GPL-3.0 aislado como servicio de red. deployment/speech'],
     'kokoro' => ['task' => 'voice', 'label' => 'Kokoro 82M', 'repo' => 'hexgrad/Kokoro-82M', 'revision' => 'f3ff3571791e', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/voice)', 'status' => 'integrated', 'notes' => 'Voces predefinidas es/en.'],
     'chatterbox' => ['task' => 'voice', 'label' => 'Chatterbox Multilingual', 'repo' => 'ResembleAI/chatterbox', 'revision' => '5bb1f6ee58e5', 'weights' => 'MIT', 'runtime' => 'RunPod (gpu-workers/voice)', 'status' => 'integrated', 'notes' => 'Clonación con consentimiento; marca de agua PerTh. Sin catalán.'],
@@ -109,19 +110,19 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     };
     $out = [];
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
-    if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
+    if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
     $zip = catalan_voice_service();
     if ($zip) {
         [$st, $body] = $get($zip['url'].'/health', ['Authorization: Bearer '.$zip['token']]);
-        $out['zipvoice'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
+        $out['zipvoice'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
     } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
         [$st, $body] = $get($ollama.'/api/tags');
         $models = $st === 200 ? array_column((array)(json_decode($body, true)['models'] ?? []), 'name') : [];
-        $out['ollama'] = ['ok' => $st === 200 && $models, 'detail' => $st === 200 ? ($models ? implode(', ', $models) : 'sin modelos descargados') : 'HTTP '.$st];
+        $out['ollama'] = ['ok' => $st === 200 && $models, 'state'=>$st===200&&$models?'configured':'error','detail' => $st === 200 ? ($models ? implode(', ', $models) : 'sin modelos descargados') : 'HTTP '.$st];
     } else $out['ollama'] = ['ok' => false, 'detail' => 'No configurado'];
     if (function_exists('image_engine_blocker')) foreach (['cloudflare', 'worker'] as $e) {
         try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
@@ -132,13 +133,21 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
     $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
     $accountReady=$usage['cap']!==null&&$usage['verified']&&($usage['remaining']??0)>0&&($usage['balance_after_verification']??0)>0;
-    foreach (['tts','sfx','music','video','image'] as $cap) {
-        $s=$db->prepare("SELECT enabled,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?");
+    foreach (['tts','sfx','music','video','image','voice_finetune'] as $cap) {
+        $s=$db->prepare("SELECT enabled,price_micros_per_second,model FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?");
         $s->execute([$cap]);
-        $out['runpod:'.$cap]=model_gpu_readiness($s->fetchAll(PDO::FETCH_ASSOC),$free,$hasKey,$accountReady,$stopped);
+        $rows=$s->fetchAll(PDO::FETCH_ASSOC);
+        $out['runpod:'.$cap]=model_gpu_readiness($rows,$free,$hasKey,$accountReady,$stopped);
+        if($out['runpod:'.$cap]['state']==='configured'){
+            $verified=0;foreach($rows as $ep){if(empty($ep['enabled'])||(int)($ep['price_micros_per_second']??0)<=0)continue;try{$guard->profile('runpod',(string)$ep['model'],$cap);++$verified;}catch(Throwable $e){}}
+            if(!$verified)$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Endpoints habilitados; falta tarifa verificada vigente para '.$cap];
+        }
+        if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
         if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]['detail'].=' · opcional, FLUX es una ruta independiente';
     }
     $out['paid_generation']=['ok'=>true,'state'=>$free?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':'Sujeta a autorización, tarifa, saldo y presupuesto'];
+    require_once __DIR__.'/RuntimeHealth.php';
+    $worker=runtime_health_status('worker');$out['worker']=['ok'=>$worker['state']==='recent','state'=>$worker['state']==='recent'?'ready':'protected','detail'=>$worker['detail']];
     return $out;
 }
 
