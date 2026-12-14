@@ -31,7 +31,7 @@ function ollama_timing(array $body,float $wall,int $status,int $errno=0):array {
         if(is_numeric($body[$k]??null)&&$body[$k]>=0)$out[$k.'_seconds']=round((float)$body[$k]/1e9,3);
     }
     foreach(['prompt_eval_count','eval_count'] as $k)if(is_numeric($body[$k]??null)&&$body[$k]>=0)$out[$k]=(int)$body[$k];
-    if(!empty($body['eval_duration'])&&!empty($body['eval_count']))$out['tokens_per_second']=round((float)$body['eval_count']*1e9/(float)$body['eval_duration'],2);
+    if(is_numeric($body['eval_duration']??null)&&(float)$body['eval_duration']>0&&is_numeric($body['eval_count']??null)&&(float)$body['eval_count']>0)$out['tokens_per_second']=round((float)$body['eval_count']*1e9/(float)$body['eval_duration'],2);
     return $out;
 }
 /** Native Ollama transport for confirmed owned routes. No redirects, retries or paid fallback. */
