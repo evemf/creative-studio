@@ -31,7 +31,7 @@ switch ($argv[1] ?? 'list') {
     case 'evaluate':
         if (($argv[2] ?? '') !== 'speech') { fwrite(STDERR, "Evaluaciones disponibles: speech\n"); exit(2); }
         echo "Evaluación real de Piper y Whisper (ca/es/en); se mostrará el resultado al completar cada evaluación conjunta.\n";
-        foreach (model_evaluate_speech($db,$config,0,null,$argv[3]??null) as $lang=>$r){printf("%s WER=%.1f%% rtf=%s\n",$lang,100*$r['wer'],$r['rtf']??'-');foreach($r['samples'] as $s)echo "  REF: ".$s['reference']."\n  ASR: ".$s['heard']."\n  Ediciones: ".$s['edits']."/".$s['words']."\n";}
+        foreach (model_evaluate_speech($db,$config,0,null,$argv[3]??null,$argv[4]??null) as $lang=>$r){printf("%s WER=%.1f%% rtf=%s\n",$lang,100*$r['wer'],$r['rtf']??'-');foreach($r['samples'] as $s)echo "  REF: ".$s['reference']."\n  ASR: ".$s['heard']."\n  Ediciones: ".$s['edits']."/".$s['words']."\n";}
         break;
     default:
         fwrite(STDERR, "Uso: php bin/models.php list|health|check-updates|evaluate speech\n"); exit(2);

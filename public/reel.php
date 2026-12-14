@@ -293,7 +293,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
    <label>Narración de biblioteca<select id="library-narration"><option value="">—</option></select></label><div id="narration-current" class="hint"></div>
    <button id="fit-narration" class="secondary">Ajustar duraciones a la narración</button>
    <label>Volumen de narración<input id="narration-volume" type="range" min="0" max="1" step="0.05"></label>
-   <h3>Música</h3>
+   <h3>Música</h3><p class="hint">Audio propio o con licencia para la red de destino. Las pistas y efectos nativos pueden requerir el acabado en la aplicación oficial.</p><div class="timeline-actions"><a class="creative-link" href="music.php" target="_blank" rel="noopener noreferrer">Crear música original ↗</a><a class="creative-link" href="sound.php" target="_blank" rel="noopener noreferrer">Efectos y ambientes ↗</a><a class="creative-link" href="social-resources.php" target="_blank" rel="noopener noreferrer">Catálogos y licencias ↗</a></div>
    <p class="hint">Usa solo música con licencia para redes sociales.</p>
    <label>Subir música<input type="file" id="music-file" accept="audio/*"></label>
    <label>Música de biblioteca<select id="library-music"><option value="">—</option></select></label><div id="music-current" class="hint"></div>

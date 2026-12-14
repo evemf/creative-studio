@@ -3,6 +3,7 @@ declare(strict_types=1);
 /** External discovery only: a reference never grants a media licence. */
 function social_resource_sources(): array {
  return [
+ 'meta_sound'=>['Ambas','Meta Sound Collection','https://www.facebook.com/sound/collection/','Consultar y descargar únicamente las pistas permitidas para el uso previsto en Meta; conservar la licencia. No es un catálogo de audio integrado por API.'],
  'tiktok_music'=>['TikTok','Música comercial','https://ads.tiktok.com/business/creativecenter/music/pc/en','Seleccionar en TikTok; licencia limitada al uso autorizado.'],
  'tiktok_trends'=>['TikTok','Tendencias','https://ads.tiktok.com/business/creativecenter/','Consultar tendencias y referencias.'],
  'instagram_audio'=>['Instagram','Audio nativo','https://www.instagram.com/','Seleccionar el audio en la aplicación nativa.'],

@@ -169,16 +169,17 @@ function model_check_updates(PDO $db, ?callable $get = null): array {
  * Real evaluation of the speech stack: Piper narration in ca/es/en and Whisper round trip.
  * Metric: word recall of the reference sentence in the transcription (0–1) and synthesis time.
  */
-function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=null,?string $only=null):array {
+function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=null,?string $only=null,?string $voice=null):array {
     $svc=speech_service($config)??throw new RuntimeException('Servicio de voz no configurado');
     $refs=speech_eval_corpus();
+    if($voice!==null&&($only===null||(SPEECH_VOICES[$voice][0]??null)!==$only))throw new InvalidArgumentException('Voz no compatible con idioma');
     if($only!==null){if(!isset($refs[$only]))throw new InvalidArgumentException('Idioma no válido');$refs=[$only=>$refs[$only]];}
     $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
     $report=[];
     foreach($refs as $lang=>$texts){
         $samples=[];$words=0;$edits=0;$duration=0.0;$synth=0.0;
         foreach($texts as $text){
-            $t0=hrtime(true);$r=speech_tts($svc,$text,$lang,1.0,$http);$elapsed=(hrtime(true)-$t0)/1e9;
+            $t0=hrtime(true);$r=speech_tts($svc,$text,$lang,1.0,$http,$voice);$elapsed=(hrtime(true)-$t0)/1e9;
             $tmp=tempnam(sys_get_temp_dir(),'eval-');if($tmp===false)throw new RuntimeException('No se pudo crear audio temporal');
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
             $heard=implode(' ',array_column($tr['segments'],'text'));$d=speech_eval_distance($text,$heard);
@@ -186,10 +187,11 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
             $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice']]+$d;
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
-        $detail=json_encode(['protocol'=>'roundtrip-v2','samples'=>$samples,'words'=>$words,'edits'=>$edits,'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $detail=json_encode(['protocol'=>'roundtrip-v3','samples'=>$samples,'words'=>$words,'edits'=>$edits,'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $task='voice:'.$lang.($voice!==null?':'.$voice:'');
         $db->beginTransaction();try{
-            foreach(['piper','faster-whisper'] as $model)$ins->execute([$model,'voice:'.$lang,'roundtrip_wer_v2',round($wer,3),'ratio',$wer<=0.05?1:0,$detail,$actor]);
-            if($rtf!==null)$ins->execute(['piper','voice:'.$lang,'synthesis_real_time_factor',round($rtf,3),'x',$rtf<1.5?1:0,$detail,$actor]);
+            foreach(['piper','faster-whisper'] as $model)$ins->execute([$model,$task,'roundtrip_wer_v3',round($wer,3),'ratio',$wer<=0.05?1:0,$detail,$actor]);
+            if($rtf!==null)$ins->execute(['piper',$task,'synthesis_real_time_factor',round($rtf,3),'x',$rtf<1.5?1:0,$detail,$actor]);
             $db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
         $report[$lang]=['wer'=>round($wer,3),'recall'=>round($accuracy,3),'rtf'=>$rtf===null?null:round($rtf,3),'heard'=>implode(' | ',array_column($samples,'heard')),'samples'=>$samples];

@@ -8,7 +8,7 @@ verify(speech_eval_distance('el pan y el té','el pan el té')['edits']===1);
 verify(speech_eval_distance('pan té','té pan')['edits']===2);
 verify(speech_eval_distance('pan','pan pan')['edits']===1);
 verify(speech_eval_distance('sí','si')['edits']===1);
-foreach(speech_eval_corpus() as $texts)verify(count($texts)===3);
+foreach(speech_eval_corpus() as $texts)verify(count($texts)===8);
 verify(curation_post('https://instagram.com/p/ABC_123/?utm_source=test')['url']==='https://www.instagram.com/p/ABC_123');
 verify(curation_post('https://www.tiktok.com/@demo/video/1234')['platform']==='tiktok');
 verify(curation_post('https://www.linkedin.com/feed/update/urn:li:activity:123')['platform']==='linkedin');
