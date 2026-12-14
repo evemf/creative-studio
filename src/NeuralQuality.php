@@ -41,6 +41,44 @@ function neural_quality_measure(array $frames):array {
  return ['passed'=>!$failures,'failures'=>$failures,'sample_count'=>count($frames),'spatial_stddev'=>round($maxSpatial,3),
   'max_mean_frame_difference'=>round($maxDifference,3),'max_changed_pixel_fraction'=>round($maxChanged,5),'assessment'=>'sampled_technical_only'];
 }
+/** Conservative motion heuristic: compare sampled luminance after fitting simple pan/zoom.
+ * A high residual in multiple adjacent pairs is evidence of local change, not proof of realism.
+ */
+function neural_quality_local_motion(array $frames):array {
+ $gray=[];foreach($frames as $raw){
+  if(!is_string($raw)||strlen($raw)!==96*96*3)throw new InvalidArgumentException('Muestra neuronal incompleta');
+  $g=[];for($i=0;$i<strlen($raw);$i+=3)$g[]=(ord($raw[$i])*77+ord($raw[$i+1])*150+ord($raw[$i+2])*29)/256;
+  $gray[]=$g;
+ }
+ $pairs=[];$active=0;
+ for($i=1;$i<count($gray);$i++){
+  $before=$gray[$i-1];$after=$gray[$i];$best=[INF,0,1.0,0,0];
+  $compare=static function(float $scale,int $dx,int $dy)use($before,$after):array{
+   $diff=[];$sum=0.0;
+   for($y=16;$y<80;$y+=4)for($x=16;$x<80;$x+=4){
+    $sx=($x-47.5)*$scale+47.5+$dx;$sy=($y-47.5)*$scale+47.5+$dy;
+    if($sx<0||$sy<0||$sx>=95||$sy>=95)continue;
+    $x0=(int)floor($sx);$y0=(int)floor($sy);$fx=$sx-$x0;$fy=$sy-$y0;$at=$y0*96+$x0;
+    $v=(1-$fy)*((1-$fx)*$before[$at]+$fx*$before[$at+1])+$fy*((1-$fx)*$before[$at+96]+$fx*$before[$at+97]);
+    $d=$after[$y*96+$x]-$v;$diff[]=$d;$sum+=$d;
+   }
+   if(count($diff)<200)return [INF,0];
+   $mean=$sum/count($diff);$abs=0.0;$changed=0;
+   foreach($diff as $d){$v=abs($d-$mean);$abs+=$v;if($v>12)$changed++;}
+   return [$abs/count($diff),$changed/count($diff)];
+  };
+  foreach([.88,.94,1.0,1.06,1.12] as $scale)foreach([-8,-4,0,4,8] as $dx)foreach([-8,-4,0,4,8] as $dy){
+   [$mean,$fraction]=$compare($scale,$dx,$dy);if($mean<$best[0])$best=[$mean,$fraction,$scale,$dx,$dy];
+  }
+  $coarse=$best;
+  foreach([$coarse[2]-.03,$coarse[2],$coarse[2]+.03] as $scale)foreach([$coarse[3]-2,$coarse[3],$coarse[3]+2] as $dx)foreach([$coarse[4]-2,$coarse[4],$coarse[4]+2] as $dy){
+   [$mean,$fraction]=$compare($scale,$dx,$dy);if($mean<$best[0])$best=[$mean,$fraction,$scale,$dx,$dy];
+  }
+  if($best[0]>=2.5&&$best[1]>=.06)$active++;
+  $pairs[]=['mean_residual'=>round($best[0],3),'changed_fraction'=>round($best[1],4)];
+ }
+ return ['local_motion_pairs'=>$active,'local_motion_samples'=>$pairs,'motion_assessment'=>'camera_compensated_heuristic'];
+}
 /** Validate actual encoded result, without spending tokens or generating another asset. */
 function neural_quality_inspect(array $config,string $path,string $kind,array $expected=[]):array {
  $ffmpeg=(string)($config['ffmpeg_binary']??'/usr/bin/ffmpeg');
@@ -61,6 +99,7 @@ function neural_quality_inspect(array $config,string $path,string $kind,array $e
  }else throw new InvalidArgumentException('Tipo neuronal no válido');
  if((isset($expected['width'])&&$w!==(int)$expected['width'])||(isset($expected['height'])&&$h!==(int)$expected['height']))throw new RuntimeException('La resolución no coincide con el workflow neuronal');
  $report=neural_quality_measure($frames)+$detail;
+ if($kind==='video'&&!empty($expected['camera_motion_check']))$report+=neural_quality_local_motion($frames);
  if(!$report['passed'])throw new RuntimeException('Control neuronal: '.implode('; ',$report['failures']));
  return $report;
 }

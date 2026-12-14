@@ -88,7 +88,9 @@ jobs:
       - name: Editable motion graphics real MP4 export
         run: php tests/proposal_motion.php
       - name: Neural output admission and temporal sampling
-        run: php tests/neural_quality.php
+        run: |
+          php tests/neural_quality.php
+          php tests/catalogue_admission.php
       - name: Multi-shot campaign reel render
         run: php tests/campaign_reels.php --media
       - name: Newspaper compositions and PNG export
