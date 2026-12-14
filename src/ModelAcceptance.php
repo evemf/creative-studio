@@ -16,9 +16,11 @@ function model_acceptance_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int 
  if((int)($ep['price_micros_per_second']??0)<=0)throw new RuntimeException('Falta precio del endpoint');
  $quote=$guard->quote('runpod',(string)$ep['model'],$cap,$spec['units']);
  if($max!==(int)$quote['max_total']||$currency!==$quote['currency']||!hash_equals($hash,spend_quote_hash($quote)))throw new RuntimeException('La cotización cambió: vuelve a revisar el máximo');
+ if($currency!==(string)studio_setting('billing_currency','USD'))throw new RuntimeException('La moneda de la tarifa no coincide con la facturación');
  $account=$guard->accountUsage('runpod',$currency);
  if(!$account['verified']||($account['remaining']??0)<$max||($account['balance_after_verification']??0)<$max)throw new RuntimeException('Saldo o techo insuficiente');
  if(!model_operations_grant($db,$tenant,$spec['payer'],(string)$ep['model'],$cap,$quote))throw new RuntimeException('Falta una autorización de gasto suficiente');
+ $policy=(new CostEngine($db))->policy($tenant);if($policy['paid_policy']==='block')throw new RuntimeException('La política del cliente bloquea recursos de pago');
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
   $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? AND '.workspace_public_brand_sql());$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');

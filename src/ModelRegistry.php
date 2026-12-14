@@ -118,9 +118,19 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
         $test=image_engine_state($db,$e)['last_test']??null;
         $detail=$why??'Configurado y autorizado';
-        if(is_array($test))$detail.=' · última prueba: '.(!empty($test['ok'])?'superada':'fallida').' ('.substr((string)($test['at']??''),0,10).')';
-        else $detail.=' · sin prueba registrada';
-        $out['image:'.$e] = ['ok' => $why === null, 'state'=>$why===null?'configured':'protected', 'detail'=>$detail];
+        $state=$why===null?'configured':'protected';
+        if(is_array($test)){
+            $detail.=' · última prueba: '.(!empty($test['ok'])?'superada':'fallida').' ('.substr((string)($test['at']??''),0,10).')';
+            $keys=array_values(array_filter((array)($test['model_keys']??[]),static fn($k)=>is_string($k)&&isset(MODEL_REGISTRY[$k])));
+            if($keys)$detail.=' · '.implode(', ',array_map(static fn($k)=>MODEL_REGISTRY[$k]['label'],$keys));
+            $at=strtotime((string)($test['at']??''));
+            if($why===null){
+                if(empty($test['ok']))$state='error';
+                elseif($keys&&$at!==false&&$at<=time()&&$at>=time()-86400)$state='verified';
+            }
+            if($state==='verified')$detail.=' · evidencia técnica de las últimas 24 h, no certifica calidad artística ni los demás modelos';
+        }else $detail.=' · sin prueba registrada';
+        $out['image:'.$e] = ['ok' => $why === null, 'state'=>$state, 'detail'=>$detail];
     }
     $guard=new SpendGuard($db);
     $usage=$guard->accountUsage('runpod','USD');

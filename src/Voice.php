@@ -227,11 +227,21 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
             voice_fail($db, (int)$j['id'], 'El servicio devolvió un audio no válido');
             return;
         }
+        require_once __DIR__.'/Assets.php';require_once __DIR__.'/MediaTools.php';
+        asset_require_space(strlen($audio));
         if (!is_dir($dir = voice_root().'/generated') && !mkdir($dir, 0700, true)) throw new RuntimeException('No se puede crear el directorio de audio');
         $file = bin2hex(random_bytes(24));
         $target = $dir.'/'.$file;
         if (file_put_contents($target, $audio, LOCK_EX) !== strlen($audio)) { @unlink($target); throw new RuntimeException('No se pudo guardar el audio completo'); }
         if (!chmod($target, 0600)) { @unlink($target); throw new RuntimeException('No se pudo proteger el audio'); }
+        try{
+            $info=media_streams((string)studio_setting('ffprobe_binary','/usr/bin/ffprobe'),$target);
+            if(!$info['audio']||$info['video']||!is_finite($info['duration'])||$info['duration']<0.1||$info['duration']>1800)throw new RuntimeException('Pista de audio inválida');
+            if($j['engine']==='chatterbox'){
+                $q=$db->prepare("SELECT 1 FROM voice_profiles WHERE id=? AND tenant_id=? AND brand_id=? AND status='active'");
+                $q->execute([$j['profile_id'],$j['tenant_id'],$j['brand_id']]);if(!$q->fetchColumn())throw new RuntimeException('La autorización de voz fue revocada durante la generación');
+            }
+        }catch(RuntimeException $e){if($e instanceof PDOException){@unlink($target);throw $e;}@unlink($target);voice_settle($db,$j,$actual);voice_fail($db,(int)$j['id'],$e->getMessage(),$actual);return;}
         voice_settle($db, $j, $actual);
         $db->prepare("UPDATE voice_jobs SET status='done',output_file=?,output_mime=?,output_bytes=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")
             ->execute([$file, $mime, strlen($audio), $actual ?? (int)$j['estimated_micros'], $j['id']]);
@@ -383,4 +393,38 @@ function voice_guided_done(PDO $db, int $tenant, int $brand): array {
     $out = [];
     foreach (CATALAN_PROMPTS as $i => $p) if (isset($done[$p])) $out[] = $i;
     return $out;
+}
+
+/** Explicitly reuse a completed voice result in the existing brand library.
+ * No second inference or charge. Never copy a reference recording. */
+function voice_job_to_library(PDO $db,int $tenant,int $brand,int $id,int $actor):int {
+ require_once __DIR__.'/Assets.php';require_once __DIR__.'/MediaTools.php';
+ $db->beginTransaction();$path=null;
+ try{
+  $q=$db->prepare("SELECT * FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND id=? AND status='done' FOR UPDATE");
+  $q->execute([$tenant,$brand,$id]);$j=$q->fetch(PDO::FETCH_ASSOC);if(!$j)throw new InvalidArgumentException('Locución no disponible');
+  if($j['engine']==='chatterbox'){
+   $q=$db->prepare("SELECT 1 FROM voice_profiles WHERE id=? AND tenant_id=? AND brand_id=? AND status='active' FOR UPDATE");
+   $q->execute([$j['profile_id'],$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Perfil revocado: no se crean nuevas copias');
+  }
+  if(!empty($j['library_resource_id'])){
+   $q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$j['library_resource_id']]);$existing=$q->fetchColumn();
+   if(is_string($existing)&&preg_match('/^[a-f0-9]{48}$/D',$existing)&&is_file(asset_root().'/'.$existing)){$db->commit();return (int)$j['library_resource_id'];}
+  }
+  if(!preg_match('/^[a-f0-9]{48}$/D',(string)$j['output_file']))throw new RuntimeException('Archivo no válido');
+  $src=voice_root().'/generated/'.$j['output_file'];$bytes=(int)$j['output_bytes'];
+  if($bytes<=0||$bytes>50*1024*1024||!is_file($src)||filesize($src)!==$bytes)throw new RuntimeException('Locución no disponible en almacenamiento');
+  $probe=media_streams((string)studio_setting('ffprobe_binary','/usr/bin/ffprobe'),$src);
+  if(!$probe['audio']||$probe['video']||!is_finite($probe['duration'])||$probe['duration']<0.1||$probe['duration']>1800)throw new RuntimeException('Locución inválida');
+  $mime=library_asset_type($src);if(!in_array($mime,['audio/mpeg','audio/wav','audio/x-wav'],true))throw new RuntimeException('Formato no admitido');
+  asset_require_space($bytes);$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Biblioteca no disponible');
+  $filename=bin2hex(random_bytes(24));$path=$root.'/'.$filename;
+  if(!copy($src,$path)||filesize($path)!==$bytes||!chmod($path,0600))throw new RuntimeException('No se pudo guardar la locución');
+  $clone=$j['engine']==='chatterbox';
+  $prov=['engine'=>'runpod:'.$j['engine'],'model'=>$clone?'ResembleAI/chatterbox':'hexgrad/Kokoro-82M','license'=>$clone?'MIT':'Apache-2.0','generated'=>true,'ai_generated'=>true,'origin'=>'voice_job:'.$id,'duration'=>round($probe['duration'],2),'language'=>$j['language'],'consent_profile'=>$clone?(int)$j['profile_id']:null];
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$filename,'Locución '.$j['language'].' #'.$id.($mime==='audio/mpeg'?'.mp3':'.wav'),$mime,$bytes,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+  $resource=(int)$db->lastInsertId();$db->prepare('UPDATE voice_jobs SET library_resource_id=? WHERE id=?')->execute([$resource,$id]);
+  audit($db,$actor,$tenant,'voice.library','resource:'.$resource,['job'=>$id]);
+  $db->commit();return $resource;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($path!==null&&is_file($path))@unlink($path);throw $e;}
 }

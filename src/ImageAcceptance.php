@@ -24,12 +24,18 @@ function image_engine_test(PDO $db, array $config, string $engine, int $actor=0,
             $bytes = image_cf_execute($st['settings'] + ['base_url' => $config['cloudflare_api_base'] ?? null], image_engine_secret($db, $config, 'cloudflare'), $model, 'generate', 'a ceramic coffee cup on a marble table, morning light, editorial photograph', ['width' => 512, 'height' => 512, 'seed' => 7], null, [], null);
         } elseif ($engine === 'worker') {
             $secret = image_engine_secret($db, $config, 'worker');
+            $reserve = static function () use ($db, $st): void {
+                if (!image_engine_reserve($db, 'worker', 1, (int)($st['settings']['daily_cap'] ?? 0))) throw new RuntimeException('Tope diario del worker alcanzado');
+            };
+            $reserve();
             $bytes = image_worker_execute($st['settings'], $secret, 'remove_bg', [], $tmp, null);
             $cut = @getimagesizefromstring($bytes);
             if (!$cut || $cut['mime'] !== 'image/png' || $cut[0] !== 256 || $cut[1] !== 256) throw new RuntimeException('Recorte neuronal: formato o dimensiones incorrectos');
+            $reserve();
             $up = @getimagesizefromstring(image_worker_execute($st['settings'], $secret, 'upscale', ['scale' => 2], $tmp, null));
             if (!$up || $up['mime'] !== 'image/png' || $up[0] !== 512 || $up[1] !== 512) throw new RuntimeException('Superresolución: formato o dimensiones incorrectos');
             if (!empty($st['settings']['advanced_retouch'])) {
+                $reserve();
                 $ret = @getimagesizefromstring(image_worker_execute($st['settings'], $secret, 'retouch', [], $tmp, null));
                 if (!$ret || $ret['mime'] !== 'image/png' || $ret[0] !== 256 || $ret[1] !== 256) throw new RuntimeException('Retoque OpenCV: formato o dimensiones incorrectos');
             }
@@ -38,9 +44,9 @@ function image_engine_test(PDO $db, array $config, string $engine, int $actor=0,
         }
         $info = @getimagesizefromstring($bytes);
         if (!$info || !in_array($info['mime'],['image/png','image/jpeg','image/webp'],true) || $info[0]<256 || $info[1]<256) throw new RuntimeException('La respuesta no es una imagen válida');
-        $r = ['ok' => true, 'detail' => ($engine === 'worker' ? 'Recorte + ampliación x2'.(!empty($st['settings']['advanced_retouch']) ? ' + retoque OpenCV' : '').' · ' : '').sprintf('%s %dx%d en %.1f s', $info['mime'], $info[0], $info[1], microtime(true) - $start), 'at' => gmdate('c'), 'sample' => 'data:'.$info['mime'].';base64,'.base64_encode($bytes)];
+        $r = ['ok' => true, 'detail' => ($engine === 'worker' ? 'Recorte + ampliación x2'.(!empty($st['settings']['advanced_retouch']) ? ' + retoque OpenCV' : '').' · ' : '').sprintf('%s %dx%d en %.1f s', $info['mime'], $info[0], $info[1], microtime(true) - $start), 'at' => gmdate('c'), 'model_keys' => image_acceptance_model_keys($engine,$model), 'sample' => 'data:'.$info['mime'].';base64,'.base64_encode($bytes)];
     } catch (Throwable $e) {
-        $r = ['ok' => false, 'detail' => $e->getMessage(), 'at' => gmdate('c')];
+        $r = ['ok' => false, 'detail' => $e->getMessage(), 'at' => gmdate('c'), 'model_keys' => image_acceptance_model_keys($engine,$model)];
     } finally {
         if (is_string($tmp) && is_file($tmp)) unlink($tmp);
     }

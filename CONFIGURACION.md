@@ -492,3 +492,26 @@ Aplicar las migraciones 20261212_003 y 004 (php bin/migrate.php). Los corazones 
 - MySQL/MariaDB no ofrecen el mecanismo RLS de PostgreSQL. Mantener filtros de tenant_id y brand_id en las consultas y validación de roles en servidor, incluyendo colas y recursos. No interpretar un filtro de UI como autorización; comprobar sistemáticamente accesos cruzados con cuentas de prueba.
 - Auditoría: php tests/security_hardening.php; sh bin/test.sh contra la BD desechable. Para SAST, ejecutar el workflow Security audit (opt-in) desde GitHub Actions; para activarlo automáticamente en develop, definir STUDIO_SECURITY_CI_ENABLED=1 en las variables del repositorio solo después de comprobar la cuota de minutos y el presupuesto. El workflow usa Semgrep CLI con métricas desactivadas, no requiere cuenta de Semgrep, y falla si encuentra hallazgos; revisar falsos positivos y corregir los reales. El conjunto OWASP es una guía, no una certificación. No se ha certificado el dominio, las integraciones en vivo ni la ausencia de vulnerabilidades.
 - Propuestas: dirección artística determinista y diversa por lote, instrucciones visuales y movimiento mejorados. El motor de imagen admite perfil y semilla explícitos; el mismo encargo sigue siendo idempotente, una semilla nueva solicita una variante nueva. El límite diario se serializa por cliente y no por marca. Estas mejoras no añaden modelos ni habilitan GPU de pago. La calidad perceptual de imágenes/vídeos aún necesita comparación con outputs reales de motores autorizados.
+
+
+### Aceptación de servicios desde el servidor (sin GPU de pago)
+
+Desde el contenedor **web** o **worker** de Creative Studio, con la configuración real y las migraciones aplicadas:
+
+```sh
+php bin/model-acceptance.php --probe-runpod
+php bin/model-acceptance.php --help
+```
+
+El diagnóstico anterior solo comprueba configuración, salud y conexiones; no genera ni cambia credenciales. Para acreditar inferencia de motores gratuitos o de infraestructura propia, usa un ID de usuario activo de superadministración y elige los motores explícitamente:
+
+```sh
+php bin/model-acceptance.php --actor=ID --run=cloudflare-klein,cloudflare-schnell,image-worker
+php bin/model-acceptance.php --actor=ID --run=speech:ca-ona,zipvoice
+php bin/model-acceptance.php --actor=ID --run=qwen3.5:4b,qwen3.5:9b
+php bin/model-acceptance.php --actor=ID --run=qwen3-embedding:0.6b,qwen3-embedding:4b
+```
+
+Sustituye `ID` por el identificador real. Ejecuta las pruebas de CPU de una en una si el servidor está ocupado. Las pruebas de imagen consumen la cuota autorizada; el worker reserva una petición por cada operación. El diagnóstico no instala pesos ni crea endpoints, no activa facturación, no utiliza material de clientes y no cambia autorizaciones. Un fallo o una configuración ausente requiere revisar el servicio indicado, no forzar un estado verde. Los resultados técnicos se registran en el centro de modelos; no acreditan calidad creativa. La prueba de ZipVoice mide inteligibilidad con una referencia sintética, no el parecido de la voz personal.
+
+RunPod: comprobar primero la conexión, el endpoint compatible, la tarifa, el techo/saldo, el presupuesto y la autorización por cliente. Solicitar después la prueba individual desde **Centro de modelos → GPU · preparación operativa**, con el importe máximo visible. El trabajo pasa por la cola real y SpendGuard. No existe un modo de aceptación masiva facturable. La ruta RunPod de imagen es opcional: FLUX y el worker de retoque son independientes. No desplegar modelos de uso no comercial ni sustituir resultados ausentes por ejemplos ficticios.
