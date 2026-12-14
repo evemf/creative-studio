@@ -15,3 +15,13 @@ foreach([['next_date'=>'2026-02-30'],['platforms'=>['unknown']],['brief'=>"\xff"
 }
 if(array_map([ContentSeries::class,'retryDelay'],[1,2,3,4,5,6,7,32])!==[60,120,240,480,960,1920,3600,3600])throw new RuntimeException('Retry delay not bounded');
 echo "Content series regression OK\n";
+
+
+require_once __DIR__.'/../src/StudioRecipes.php';
+foreach(studio_recipes() as $key=>$recipe){
+ $fields=ContentSeries::fields($recipe+['language'=>'ca','next_date'=>'2026-12-28']);
+ if($fields[3]!==$recipe['style'])throw new RuntimeException('Invalid recipe style '.$key);
+}
+if(count(studio_recipes())<9||studio_recipe('cinematic')['style']!=='cinema')throw new RuntimeException('Creative recipe catalogue incomplete');
+if(!str_contains(ContentSeries::styleRule('cinema'),'No sustituyas')||str_contains(ContentSeries::styleRule('cinema'),'composición sin GPU'))throw new RuntimeException('Cinema policy silently downgrades video');
+echo "Native creative recipes and cinematic production policy OK\n";
