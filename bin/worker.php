@@ -26,9 +26,9 @@ require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
-if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['allow-local-worker'])) {
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['identity']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
     exit(2);
 }
@@ -64,6 +64,13 @@ if(isset($opt['proposals'])){
         $videos=neural_work($db,$config,null,1,true);
         echo "Propuestas: $batches lotes, $items avances, $images imágenes, $videos vídeos neuronales\n";
     }finally{runtime_health_mark('worker','finished');}
+    exit(0);
+}
+if(isset($opt['identity'])){
+    require_once __DIR__.'/../src/RuntimeHealth.php';
+    runtime_health_mark('worker','started');
+    try{ $v=neural_work($db,$config,null,1,false,true);$p=podcast_tick($db,$config,1);echo "Identidad: $v vídeos procesados, $p pódcasts terminados\n"; }
+    finally{runtime_health_mark('worker','finished');}
     exit(0);
 }
 // Isolated image queue: no social collection, publishing, voice or other providers.
