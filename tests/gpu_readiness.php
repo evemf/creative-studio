@@ -23,3 +23,8 @@ foreach([200,503] as $status){
 echo "GPU readiness and cancellation contracts OK (no remote calls)\n";
 
 gpu_check(isset(model_registry()['zipvoice-ca'])&&model_registry()['zipvoice-ca']['status']==='integrated');
+
+foreach(model_registry() as $id=>$model){
+ if($model['status']==='rejected')gpu_check(!empty($model['alternatives']));
+ foreach($model['alternatives']??[] as $alt)gpu_check(isset(model_registry()[$alt])&&model_registry()[$alt]['status']==='integrated');
+}

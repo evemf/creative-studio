@@ -166,6 +166,10 @@ require_once __DIR__.'/../src/SpendOverview.php';
 $overview = $isRoot ? spend_overview_runpod($db, $guard, studio_config()) : null;
 // Pre-filled request for the next validation step; it only becomes a grant after explicit approval below.
 $pre = [];
+$gpuTariff=null;
+if($isRoot&&isset($_GET['gpu_tariff'])){
+ $q=$db->prepare("SELECT id,model,capability,label,price_micros_per_second FROM ai_models WHERE id=? AND provider='runpod' AND kind='gpu'");$q->execute([(int)$_GET['gpu_tariff']]);$gpuTariff=$q->fetch(PDO::FETCH_ASSOC)?:null;
+}
 if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
     $ep = gpu_endpoints($db, 'video')[0] ?? null;
     $q = $overview['next'][0]['quote'] ?? null;
@@ -254,12 +258,12 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
 <?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>
 </tbody></table></div><?php endif ?>
-<details><summary>Añadir o actualizar una tarifa</summary>
+<details <?=$gpuTariff?'open':''?>><summary>Añadir o actualizar una tarifa</summary><?php if($gpuTariff):?><p>Endpoint: <?=h($gpuTariff['label'])?>. Comprueba el precio por segundo y todos los costes adicionales en RunPod antes de guardar. Esto no aprueba un presupuesto.</p><?php endif;?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="profile">
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}"></label><label>Modelo<input name="model" required></label><label>Operación<input name="operation" required></label>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" value="<?=$gpuTariff?'runpod':''?>"></label><label>Modelo<input name="model" required value="<?=h($gpuTariff['model']??'')?>"></label><label>Operación<input name="operation" required value="<?=h($gpuTariff['capability']??'')?>"></label>
 <label>Moneda<input name="currency" required maxlength="3" value="USD"></label>
 <label>Unidad<select name="unit"><?php foreach ($units as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
-<label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019"></label>
+<label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019" value="<?=isset($gpuTariff['price_micros_per_second'])?h(number_format((int)$gpuTariff['price_micros_per_second']/1000000,6,'.','')):''?>"></label>
 <label>Arranque máximo (s)<input name="startup" type="number" min="0" value="0"></label><label>Inactividad (s)<input name="idle" type="number" min="0" value="0"></label>
 <label>Precio por segundo de arranque/inactividad<input name="overhead" inputmode="decimal" value="0"></label>
 <label>Reintentos internos del proveedor<input name="retries" type="number" min="0" max="5" value="0"></label>

@@ -62,7 +62,26 @@ const MODEL_REGISTRY = [
     'qwen25-vl-7b' => ['task' => 'vision', 'label' => 'Qwen2.5-VL 7B', 'repo' => 'Qwen/Qwen2.5-VL-7B-Instruct', 'revision' => 'cc594898137f', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama / GPU', 'status' => 'candidate', 'notes' => 'Lectura de imágenes y PDF escaneados para expertos.'],
 ];
 
-function model_registry(): array { return MODEL_REGISTRY; }
+/** Substitutions preserve the exclusion record; never admit non-commercial weights. */
+function model_replacements(): array {
+    return [
+        'flux2-klein-9b'=>['flux2-klein-4b'],
+        'flux1-dev'=>['flux2-klein-4b','flux1-schnell'],
+        'rmbg2'=>['isnet','realesrgan'],
+        'hunyuanvideo'=>['wan22-ti2v-5b','wan21-i2v-14b','wan21-t2v-1.3b'],
+        'xtts-v2'=>['chatterbox','zipvoice-ca'],
+        'f5-tts'=>['zipvoice-ca','chatterbox'],
+        'stable-audio-open'=>['moss-sfx'],
+        'musicgen'=>['ace-step'],
+        'ltx-video'=>['wan22-ti2v-5b'],
+        'liveportrait'=>[], // image-to-video is not a lip-sync equivalent; no false substitution
+    ];
+}
+function model_registry(): array {
+    $out=MODEL_REGISTRY;
+    foreach(model_replacements() as $key=>$ids)$out[$key]['alternatives']=$ids;
+    return $out;
+}
 
 /** Live, read-only health of the runtimes behind the registry. Never queues work or spends. */
 /** Configuration, connection and inference are separate acceptance stages. */
@@ -126,7 +145,11 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     } else $out['ollama'] = ['ok' => false, 'detail' => 'No configurado'];
     if (function_exists('image_engine_blocker')) foreach (['cloudflare', 'worker'] as $e) {
         try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
-        $out['image:'.$e] = ['ok' => $why === null, 'state'=>$why===null?'configured':'protected', 'detail' => $why ?? 'Configurado y autorizado; consulta la última prueba de inferencia'];
+        $test=image_engine_state($db,$e)['last_test']??null;
+        $detail=$why??'Configurado y autorizado';
+        if(is_array($test))$detail.=' · última prueba: '.(!empty($test['ok'])?'superada':'fallida').' ('.substr((string)($test['at']??''),0,10).')';
+        else $detail.=' · sin prueba registrada';
+        $out['image:'.$e] = ['ok' => $why === null, 'state'=>$why===null?'configured':'protected', 'detail'=>$detail];
     }
     $guard=new SpendGuard($db);
     $usage=$guard->accountUsage('runpod','USD');

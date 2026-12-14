@@ -268,7 +268,7 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <label>Región<input name="region" maxlength="40" placeholder="EU-RO-1" value="<?= h($g['region'] ?? '') ?>"></label>
 <label>Prioridad<input name="priority" type="number" value="<?= (int)($g['priority'] ?? 0) ?>"></label>
 <label class="check"><input type="checkbox" name="enabled" value="1" <?= !empty($g['enabled']) ? 'checked' : '' ?>> Habilitado</label>
-<button><?= $newG ? 'Añadir' : 'Guardar' ?></button></form>
+<button><?= $newG ? 'Añadir' : 'Guardar' ?></button></form><?php if(!$newG):?><p><a href="spend.php?gpu_tariff=<?=(int)$g['id']?>#tarifas">Preparar tarifa verificada de este endpoint →</a></p><?php endif;?>
 <?php if (!$newG): ?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="gpu_test"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>"><button class="secondary">Probar conexión</button></form><?php if($gpuFeedbackId===(int)$g['id']&&$gpuFeedback!==null):?><p class="ac-gpu-result <?=$gpuFeedbackOk?'is-on':'is-error'?>" role="status" id="gpu-result"><?=h($gpuFeedback)?></p><?php endif;?><?php endif; ?></details><?php endforeach; ?>
 </section><?php endif;?>
 <?php if($tab==='budget'):?><section class="panel" id="global_budget"><h2>Presupuesto global</h2>
