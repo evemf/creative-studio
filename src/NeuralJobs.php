@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/GpuJobs.php';
 require_once __DIR__.'/MediaTools.php';
+require_once __DIR__.'/NeuralQuality.php';
 require_once __DIR__.'/Assets.php';
 
 /**
@@ -30,7 +31,7 @@ function neural_wan22_graph(string $prompt, int $seed, string $preset, bool $ver
         '2' => $n('CLIPLoader', ['clip_name' => NEURAL_WAN22['encoder'], 'type' => 'wan', 'device' => 'default']),
         '3' => $n('VAELoader', ['vae_name' => NEURAL_WAN22['vae']]),
         '4' => $n('CLIPTextEncode', ['clip' => ['2', 0], 'text' => trim($prompt)]),
-        '5' => $n('CLIPTextEncode', ['clip' => ['2', 0], 'text' => 'blurry, low quality, distorted faces, extra fingers, watermark, text, subtitles, flicker, static frame']),
+        '5' => $n('CLIPTextEncode', ['clip' => ['2', 0], 'text' => 'blurry, low quality, distorted faces, extra fingers, watermark, text, subtitles, flicker, static frame, temporal warping, sudden scene cuts, inconsistent subject identity, geometry drift, duplicate objects, exposure pumping']),
         '6' => $n('Wan22ImageToVideoLatent', $latent),
         '7' => $n('ModelSamplingSD3', ['model' => ['1', 0], 'shift' => 8.0]),
         '8' => $n('KSampler', ['model' => ['7', 0], 'positive' => ['4', 0], 'negative' => ['5', 0], 'latent_image' => ['6', 0], 'seed' => $seed, 'steps' => $p['steps'], 'cfg' => 5.0,
@@ -135,12 +136,10 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
     if (file_put_contents($path, $bytes, LOCK_EX) !== strlen($bytes)) { @unlink($path); throw new RuntimeException('Escritura incompleta'); }
     try {
         if (asset_type($path) !== 'video/mp4') throw new RuntimeException('no es MP4');
-        $p = media_streams((string)($config['ffprobe_binary'] ?? '/usr/bin/ffprobe'), $path);
         $preset = NEURAL_PRESETS[$j['preset']];
-        $expected = ($preset['frames'] - 1) / $preset['fps'];
-        if (!$p['video'] || $p['video']['codec'] !== 'h264' || abs($p['duration'] - $expected) > 0.6 || $p['video']['width'] < 256) throw new RuntimeException(sprintf('vídeo inesperado (%s, %.2f s)', $p['video']['codec'] ?? '—', $p['duration']));
+        $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps']]);
         $prov = ['engine' => 'runpod:comfyui', 'model' => NEURAL_WAN22['model'], 'license' => NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
-            'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => round($p['duration'], 2), 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
+            'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
         $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'video/mp4',?,?)")
             ->execute([$j['tenant_id'], $j['brand_id'], $name, 'video-neuronal-'.$j['id'].'.mp4', strlen($bytes), json_encode($prov, JSON_UNESCAPED_UNICODE)]);
         return (int)$db->lastInsertId();

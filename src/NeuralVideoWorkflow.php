@@ -13,7 +13,7 @@ final class NeuralVideoWorkflow {
    '2'=>$node('CLIPLoader',['clip_name'=>$encoder,'type'=>'wan','device'=>'default']),
    '3'=>$node('VAELoader',['vae_name'=>$vae]),
    '4'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'__PROMPT__']),
-   '5'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'blurry, distorted anatomy, watermark, flicker']),
+   '5'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'blurry, low quality, distorted anatomy, watermark, text, flicker, static frame, temporal warping, exposure pumping, sudden scene cuts, inconsistent identity, unstable geometry']),
    '6'=>$node('EmptyHunyuanLatentVideo',['width'=>$width,'height'=>$height,'length'=>$frames,'batch_size'=>1]),
    '7'=>$node('ModelSamplingSD3',['model'=>['1',0],'shift'=>8.0]),
    '8'=>$node('KSampler',['model'=>['7',0],'positive'=>['4',0],'negative'=>['5',0],'latent_image'=>['6',0],'seed'=>'__SEED__','steps'=>30,'cfg'=>6.0,'sampler_name'=>'uni_pc','scheduler'=>'simple','denoise'=>1.0]),
