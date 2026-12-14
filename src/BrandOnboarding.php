@@ -39,11 +39,11 @@ function brand_setup_steps(array $brand,array $kit,array $profile,array $statuse
 function brand_setup_next(array $steps):?string {foreach($steps as $key=>$step)if(!$step['done'])return $key;return null;}
 /** Update one profile group without deleting accounts/logos saved in another section. */
 function brand_profile_update_group(PDO $db,int $tenant,int $brand,string $group,array $input,int $actor):void {
- if(!in_array($group,['accounts','identity','sources','language'],true))throw new InvalidArgumentException('Sección inválida');
+ if(!in_array($group,['accounts','identity','sources','language','interests'],true))throw new InvalidArgumentException('Sección inválida');
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
   $old=brand_profile($db,$tenant,$brand);
-  if($group==='language'){$value=content_language_validate($input['content_language']??null);if($value==='')unset($old['content_language']);else $old['content_language']=$value;}elseif($group==='sources'){require_once __DIR__.'/CreativeSources.php';if(!is_array($input['creative_sources']??null))throw new InvalidArgumentException('Selecciona al menos una fuente.');$old['creative_sources']=creative_source_validate($input['creative_sources']);}else{
+  if($group==='interests'){require_once __DIR__.'/EditorialInterests.php';$old['editorial_interests']=editorial_interests_normalize($input['editorial_interests']??null);}elseif($group==='language'){$value=content_language_validate($input['content_language']??null);if($value==='')unset($old['content_language']);else $old['content_language']=$value;}elseif($group==='sources'){require_once __DIR__.'/CreativeSources.php';if(!is_array($input['creative_sources']??null))throw new InvalidArgumentException('Selecciona al menos una fuente.');$old['creative_sources']=creative_source_validate($input['creative_sources']);}else{
   $fields=$group==='accounts'?['accounts']:['logos','slogans'];$patch=[];
   foreach($fields as $f)$patch[$f]=$input[$f]??[];
   $clean=brand_profile_validate($patch,array_map('intval',array_column(brand_images($db,$tenant,$brand),'id')));

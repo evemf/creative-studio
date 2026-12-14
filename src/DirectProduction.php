@@ -767,6 +767,15 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
     $row = $s->fetch();
     if (!$row) throw new InvalidArgumentException('Esta pieza no se puede reintentar');
     $spec = json_decode((string)$row['spec'], true, 512, JSON_THROW_ON_ERROR);
+    // Never detach an unresolved remote request, even when changing the
+    // requested composition. A new job would risk a second paid request.
+    foreach(['audio_job_id'=>'audio_jobs','neural_job_id'=>'neural_jobs','video_job_id'=>'media_generation'] as $field=>$table){
+        if(empty($row[$field]))continue;
+        $check=$db->prepare("SELECT status FROM $table WHERE id=? AND tenant_id=? AND brand_id=?");
+        $check->execute([$row[$field],$tenant,$row['brand_id']]);$state=$check->fetchColumn();
+        if($state==='uncertain')throw new InvalidArgumentException('Confirma primero el estado del encargo remoto antes de repetirlo; puede haber sido facturado.');
+        if(in_array($state,['running','submitted','processing'],true)&&(!empty($change['camera'])||!empty($change['without_audio'])))throw new InvalidArgumentException('El encargo remoto sigue en ejecución. Espera su resolución antes de cambiar la composición.');
+    }
     $resetAudio = false; $resetVideo = false;
     if (!empty($change['without_audio'])) { unset($spec['audio'], $spec['audio_spec']); $spec['audio_declined'] = true; $resetAudio = true; }
     if (!empty($change['camera'])) { $spec['motion'] = 'camera'; $resetVideo = true; }
@@ -775,15 +784,19 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
     $ownedImage=$row['owned_image_job_id']??null;
     if($ownedImage){require_once __DIR__.'/MediaGeneration.php';$v=media_owned_job($db,$tenant,(int)$row['brand_id'],(int)$ownedImage,'image');if($v&&$v['status']==='uncertain')throw new InvalidArgumentException('Confirma primero el estado del encargo remoto antes de repetirlo');if(!$v||$v['status']==='failed')$ownedImage=null;}
     $image = $row['image_job_id']; $audio = $resetAudio ? null : $row['audio_job_id']; $video = $resetVideo ? null : $row['video_job_id'];
+    if ($video) {
+        $s=$db->prepare('SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=?');$s->execute([$video,$tenant,$row['brand_id']]);$state=$s->fetchColumn();
+        if(!$state||$state==='failed')$video=null;
+    }
     if ($image) { $v = image_job_view($db, $tenant, (int)$image); if (!$v || $v['status'] === 'failed') $image = null; }
     if ($audio) {
         $a = audio_job_view($db, $tenant, (int)$audio);
-        if (!$a || in_array($a['status'], ['failed', 'uncertain'], true)) $audio = null;
+        if (!$a || $a['status']==='failed') $audio = null;
         // After the client approved the cost, the same job goes back to the queue (new attempt key in SpendGuard).
         elseif ($a['status'] === 'authorization') $db->prepare("UPDATE audio_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$audio, $tenant]);
     }
     $neural = $resetVideo ? null : $row['neural_job_id'];
-    if ($neural) { $nv = neural_job_view($db, $tenant, (int)$neural); if (!$nv || in_array($nv['status'], ['failed', 'uncertain'], true)) $neural = null; elseif ($nv['status'] === 'authorization') $db->prepare("UPDATE neural_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$neural, $tenant]); }
+    if ($neural) { $nv = neural_job_view($db, $tenant, (int)$neural); if (!$nv || $nv['status']==='failed') $neural = null; elseif ($nv['status'] === 'authorization') $db->prepare("UPDATE neural_jobs SET status='queued',error=NULL WHERE id=? AND tenant_id=? AND status='authorization'")->execute([$neural, $tenant]); }
     $db->prepare("UPDATE production_items SET status='pending',spec=?,image_job_id=?,owned_image_job_id=?,audio_job_id=?,video_job_id=?,neural_job_id=?,error=NULL,attempts=attempts+1 WHERE id=? AND tenant_id=?")
         ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $image, $ownedImage, $audio, $video, $neural, $item, $tenant]);
     production_order_refresh($db, (int)$row['order_id']);

@@ -1,0 +1,21 @@
+<?php
+declare(strict_types=1);
+/** Shared vocabulary for a shot, not a physical camera-control guarantee. */
+function cinematic_camera_options():array {
+ return [
+ 'locked'=>['Cámara fija','locked-off camera, stable frame'],
+ 'tracking'=>['Seguimiento','motivated tracking shot following the subject'],
+ 'dolly_in'=>['Acercamiento físico','slow physical dolly-in with natural parallax'],
+ 'dolly_out'=>['Alejamiento físico','slow physical dolly-out revealing the environment'],
+ 'pan'=>['Panorámica','controlled lateral pan with a stable horizon'],
+ 'orbit'=>['Órbita','gentle partial orbit with consistent perspective']
+ ];
+}
+function cinematic_framing_options():array {
+ return ['auto'=>['Automático','preserve the intended framing'],'wide'=>['Plano general','wide establishing composition'],'medium'=>['Plano medio','medium shot, readable subject'],'close'=>['Primer plano','close-up with deliberate focal point'],'macro'=>['Detalle','macro detail with coherent focus']];
+}
+function cinematic_motion_prompt(string $action,string $camera='locked',string $framing='auto'):string {
+ $action=trim($action);$c=cinematic_camera_options();$f=cinematic_framing_options();
+ if(!preg_match('//u',$action)||mb_strlen($action)<3||mb_strlen($action)>1000||!isset($c[$camera],$f[$framing]))throw new InvalidArgumentException('Describe la acción y selecciona una dirección de cámara válida.');
+ return $action.'. Camera: '.$c[$camera][1].'. Framing: '.$f[$framing][1].'. Independent visible subject action from the opening frame, physically plausible secondary motion, coherent identity, geometry and lighting. Preserve the reference subject. No static photograph, camera-only zoom, slideshow, flicker, added lettering or logos.';
+}

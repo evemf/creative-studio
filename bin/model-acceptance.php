@@ -6,18 +6,20 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/ModelRegistry.php';
 require_once __DIR__.'/../src/ImageAcceptance.php';
 require_once __DIR__.'/../src/OllamaAcceptance.php';
+require_once __DIR__.'/../src/MediaGeneration.php';
 
 $targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...ollama_acceptance_targets()];
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
 $groups=[
     'image'=>['cloudflare-klein','cloudflare-schnell','image-worker'],
-    'voice'=>['speech:ca-ona','speech:es-dave','speech:en-lj','zipvoice'],
+    'voice'=>[...array_map(static fn($v)=>'speech:'.$v,array_keys(SPEECH_VOICES)),'zipvoice'],
     'text'=>['qwen3.5:9b','qwen3-embedding:0.6b','qwen3-embedding:4b'],
 ];
 $groups['core']=array_merge($groups['image'],$groups['voice'],$groups['text']);
-$options = getopt('', ['run:','group:','actor:','probe-runpod','benchmark','help']);
+$options = getopt('', ['run:','group:','actor:','probe-runpod','repair-runpod','probe-neural','benchmark','help']);
 if (isset($options['help'])) {
-    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|core]\n";
+    echo "php bin/model-acceptance.php [--probe-runpod] [--repair-runpod] [--probe-neural] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|core]\n";
+    echo "--repair-runpod: refresh already authorized balance and synchronize existing verified tariffs; no paid jobs or new grants.\n";
     echo "Without --run: read-only configuration/health diagnostic.\n";
     echo "--benchmark: two consecutive chat inferences, no forced unload, with detailed timing.\n";
     echo "Groups: ".implode(', ',array_keys($groups))." (sequential, no paid jobs; 4B chat is an explicit retest).\n";
@@ -49,10 +51,36 @@ try {
     foreach (model_runtime_health($db,$cfg) as $name=>$row) {
         printf("%-23s %-15s %s\n",$name,model_health_label($row),$row['detail']);
     }
+    if(isset($options['repair-runpod'])){
+        require_once __DIR__.'/../src/RuntimeRepair.php';
+        $report=runtime_runpod_repair($db,$cfg,true);
+        echo "\n=== RUNPOD: REPARACIÓN SEGURA ===\n";
+        printf("Saldo actualizado: %s · precios sincronizados: %d\n",$report['balance_refreshed']?'sí':'no',$report['catalogue_synced']);
+        foreach(['account_error','remote_error'] as $field)if($report[$field])echo $report[$field].PHP_EOL;
+        foreach($report['routes'] as $cap=>$r){
+            printf("%s · %s\n",$cap,$r['blockers']?'BLOQUEADO':'PREPARADO ECONÓMICA Y TÉCNICAMENTE (inferencia pendiente)');
+            foreach($r['blockers'] as $why)echo '  - '.$why.PHP_EOL;
+            if($r['quote'])printf("  Máximo de prueba: %.6f %s\n",$r['quote']['max_micros']/1000000,$r['quote']['currency']);
+            if($r['blockers'])$failed=true;
+        }
+    }
     if (isset($options['probe-runpod'])) {
         foreach (model_runpod_probe($db,$cfg) as $row) {
             printf("RunPod %-15s HTTP %d · %s\n",$row['capability'],$row['http'],$row['detail']);
             if ($row['enabled'] && $row['http'] !== 200) $failed = true;
+        }
+    }
+    if(isset($options['probe-neural'])){
+        $routes=media_generation_routes($cfg);
+        if(!$routes){echo "ComfyUI: sin rutas propias autorizadas; no se ha enviado ninguna inferencia.\n";$failed=true;}
+        foreach($routes as $key=>$route){
+            [$kind,$id]=explode(':',$key,2);
+            try{
+                $r=media_neural_preflight($cfg,$kind,$id);
+                printf("ComfyUI %-25s %s\n",$id,$r['ready_for_test']?'PREPARADO PARA PRUEBA (inferencia pendiente)':'FALTAN NODOS O PESOS');
+                foreach(['missing_nodes','missing_models','unverified_model_inputs'] as $field)foreach($r[$field] as $entry)echo "  ".$field.": ".$entry."\n";
+                if(!$r['ready_for_test'])$failed=true;
+            }catch(Throwable){printf("ComfyUI %-25s SIN RESPUESTA O CONFIGURACIÓN INVÁLIDA\n",$id);$failed=true;}
         }
     }
     $results=[];
@@ -73,7 +101,7 @@ try {
                 $voice = substr($target,7);
                 $lang = SPEECH_VOICES[$voice][0];
                 $r = model_evaluate_speech($db,$cfg,$actor,null,$lang,$voice)[$lang];
-                $ok = $r['wer']<=0.05; $detail = 'WER '.round($r['wer']*100,1).'%';
+                $ok = $r['passed']??($r['wer']<=0.05); $detail = 'WER '.round($r['wer']*100,1).'%';
             } else {
                 $r=model_evaluate_ollama($db,$cfg,$actor,$target,isset($options['benchmark'])&&!str_starts_with($target,'qwen3-embedding:')?2:1);
                 $ok=$r['ok'];$detail=$r['detail'];

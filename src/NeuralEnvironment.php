@@ -30,6 +30,21 @@ function studio_neural_environment(array $env):array {
    }
   }
  }
+ $valid=static fn(string $s):bool=>preg_match('/^[A-Za-z0-9_.-]+\\.safetensors$/D',$s)===1;
+ // Opt in after GPU and native node/model checks; no automatic paid route.
+ if($get('STUDIO_WAN_A14B_OWNED_READY')==='1'&&$get('STUDIO_WAN_A14B_LICENSE_CONFIRMED')==='1'){
+  $common=['encoder'=>$get('STUDIO_WAN_A14B_ENCODER'),'vae'=>$get('STUDIO_WAN_A14B_VAE')];
+  foreach(['I2V','T2V'] as $mode){
+   $models=$common+['high'=>$get('STUDIO_WAN_A14B_'.$mode.'_HIGH'),'low'=>$get('STUDIO_WAN_A14B_'.$mode.'_LOW')];
+   if(count(array_filter($models,$valid))!==4||$models['high']===$models['low'])continue;
+   $ref=$mode==='I2V';$key=strtolower($mode);
+   $routes['wan22-a14b-'.$key]=$base+['kind'=>'video','label'=>'Wan 2.2 A14B · '.($ref?'imagen a vídeo':'texto a vídeo'),'workflow_builder'=>'wan22_a14b_'.$key,'models'=>$models,'width'=>720,'height'=>1280,'frames'=>81,'fps'=>16,'steps'=>30,'quality_score'=>99,'speed_score'=>20,'reference_image'=>$ref];
+  }
+ }
+ if($get('STUDIO_QWEN_EDIT_OWNED_READY')==='1'&&$get('STUDIO_QWEN_EDIT_LICENSE_CONFIRMED')==='1'){
+  $models=['unet'=>$get('STUDIO_QWEN_EDIT_UNET'),'encoder'=>$get('STUDIO_QWEN_EDIT_ENCODER'),'vae'=>$get('STUDIO_QWEN_EDIT_VAE')];
+  if(count(array_filter($models,$valid))===3)$routes['qwen-edit-2511']=$base+['kind'=>'image','label'=>'Qwen Image Edit 2511 · edición por instrucciones','workflow_builder'=>'qwen_edit_2511','models'=>$models,'steps'=>40,'quality_score'=>98,'speed_score'=>25,'reference_image'=>true];
+ }
  if($routes)$out['media_routes']=$routes;
  return $out;
 }

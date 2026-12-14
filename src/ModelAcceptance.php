@@ -32,6 +32,7 @@ function model_acceptance_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int 
    'tts'=>voice_job_create($db,$tenant,$brand,$actor,['engine'=>'kokoro','voice'=>'ef_dora','language'=>'es','text'=>MODEL_TEST_VOICE_TEXT,'speed'=>1]),
    'sfx'=>audio_job_enqueue($db,$tenant,$brand,$actor,'sfx','Soft rain falling on a garden path, natural ambience, no music',3,null,$nonce),
    'music'=>audio_job_enqueue($db,$tenant,$brand,$actor,'music','Original warm instrumental ambient cue, gentle piano and soft percussion, no vocals',5,null,$nonce),
+   'video_av'=>neural_job_enqueue($db,$tenant,$brand,$actor,'A close shot of a metal spoon gently stirring ice cubes in a glass of sparkling water. Visible rotation and bubbles, crisp synchronized clinks, no music or text.','draft',null,$nonce,NEURAL_KANDINSKY),
    'video'=>neural_job_enqueue($db,$tenant,$brand,$actor,'Vertical editorial shot of a ceramic cup on a wooden table, morning light, slow camera push-in, natural steam, no text','draft',null,$nonce),
   };
   $db->prepare('INSERT INTO model_acceptance_runs(tenant_id,brand_id,user_id,capability,job_table,job_id,model_id,endpoint_ref,quote_hash,max_micros,currency,nonce) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$actor,$cap,$table,$id,$ep['id'],$ep['endpoint_ref'],$hash,$max,$currency,$nonce]);

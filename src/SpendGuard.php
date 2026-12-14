@@ -166,6 +166,10 @@ final class SpendGuard {
         $this->db->prepare('INSERT INTO spend_price_profiles(provider,model,operation,profile,source_url,verified_at,verified_by) VALUES(?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE profile=VALUES(profile),source_url=VALUES(source_url),verified_at=VALUES(verified_at),verified_by=VALUES(verified_by)')
             ->execute([$provider, $model, $operation, json_encode($profile, JSON_THROW_ON_ERROR), $sourceUrl, $verifiedAt, $actor]);
+        // Keep the catalogue estimate in sync with the verified rate, not an old manual value.
+        if($provider==='runpod'&&$profile['currency']==='USD'&&$profile['unit']==='second'){
+            $this->db->prepare("UPDATE ai_models SET price_micros_per_second=? WHERE provider='runpod' AND kind='gpu' AND model=? AND capability=?")->execute([intdiv($profile['micros_per_munit']+999999,1000000),$model,$operation]);
+        }
         audit($this->db, $actor, null, 'spend.profile', "$provider/$model/$operation", ['source' => $sourceUrl, 'verified_at' => $verifiedAt]);
     }
 
@@ -607,6 +611,19 @@ final class SpendGuard {
             $this->db->prepare("UPDATE spend_grants SET status='suspended',status_reason='Cargos sin explicar en la conciliación' WHERE provider=? AND status='approved'")->execute([$provider]);
             $this->notify(null, 'admin', 'error', 'spend_unexplained', sprintf('%d cargo(s) de %s sin operación asociada. Autorizaciones suspendidas hasta revisarlos.',
                 count($report['unexplained']) + count($report['currency_mismatch']), $provider), null);
+        }
+        // Idempotent follow-up for known terminal RunPod jobs, even if a previous
+        // reconciliation stopped after matching the provider charge.
+        if($provider==='runpod'){
+            require_once __DIR__.'/CostEngine.php';
+            $cost=new CostEngine($this->db);
+            foreach(['voice_jobs','audio_jobs','neural_jobs'] as $table){
+                $rows=$this->db->query("SELECT j.id,j.reservation_id,o.actual_micros FROM $table j JOIN spend_operations o ON o.id=j.spend_operation_id AND o.tenant_id=j.tenant_id WHERE o.provider='runpod' AND o.status='settled' AND j.status IN ('done','failed') AND j.reservation_id IS NOT NULL AND EXISTS (SELECT 1 FROM provider_charges c WHERE c.operation_id=o.id)")->fetchAll();
+                foreach($rows as $j){
+                    $actual=(int)$j['actual_micros'];$cost->reconcileInvoice((int)$j['reservation_id'],$actual);
+                    $this->db->prepare("UPDATE $table SET cost_micros=? WHERE id=?")->execute([$actual,(int)$j['id']]);
+                }
+            }
         }
         $p = $this->db->prepare("SELECT id,status,remote_ref,max_micros FROM spend_operations WHERE provider=? AND status IN ('submitted','uncertain')");
         $p->execute([$provider]);

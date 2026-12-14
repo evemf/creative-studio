@@ -87,6 +87,19 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
   $r['workflow']=NeuralVideoWorkflow::wan22($r['models']??[],(int)($r['width']??704),(int)($r['height']??1280),(int)($r['frames']??121),(int)($r['fps']??24),(int)($r['steps']??30),$ref);
   $r['reference_image']=$ref;
  }
+ if(in_array($r['workflow_builder']??'',['wan22_a14b_i2v','wan22_a14b_t2v'],true)){
+  if($kind!=='video')throw new RuntimeException('Wan A14B requiere vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $ref=$r['workflow_builder']==='wan22_a14b_i2v';
+  $r['workflow']=NeuralVideoWorkflow::wan22A14B($r['models']??[],(int)($r['width']??720),(int)($r['height']??1280),(int)($r['frames']??81),(int)($r['fps']??16),(int)($r['steps']??30),$ref);
+  $r['reference_image']=$ref;
+ }
+ if(($r['workflow_builder']??'')==='qwen_edit_2511'){
+  if($kind!=='image')throw new RuntimeException('Qwen requiere imagen');
+  require_once __DIR__.'/NeuralImageWorkflow.php';
+  $r['workflow']=NeuralImageWorkflow::qwenEdit($r['models']??[],(int)($r['steps']??40));
+  $r['reference_image']=true;
+ }
  $r['url']=$url;return $r;
 }
 function media_generation_routes(array $c):array {

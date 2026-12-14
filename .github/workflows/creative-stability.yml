@@ -24,6 +24,12 @@ jobs:
           STUDIO_BILLING_WEBHOOK_SECRET: ci-placeholder
           STUDIO_PUBLIC_URL: http://localhost:8095
         run: docker compose -f compose.coolify.yml config --quiet
+      - name: Social connection checks
+        run: php tests/social_connections.php
+      - name: Advanced GPU installer syntax
+        run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
+      - name: Kandinsky worker contract
+        run: python3 gpu-workers/kandinsky/test_local.py
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern
@@ -70,6 +76,8 @@ jobs:
           php tests/providers.php
       - name: GPU readiness and cancellation contracts
         run: php tests/gpu_readiness.php
+      - name: RunPod multi-pool tariff safety
+        run: php tests/runpod_pool_tariffs.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
       - name: Speech benchmark and curation contracts
@@ -92,6 +100,7 @@ jobs:
       - name: Neural output admission and temporal sampling
         run: |
           php tests/neural_quality.php
+          php tests/advanced_neural_workflows.php
           php tests/catalogue_admission.php
       - name: Multi-shot campaign reel render
         run: php tests/campaign_reels.php --media
@@ -136,6 +145,8 @@ jobs:
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
         run: php tests/integration/spend_guard.php
+      - name: Production remote retry safety
+        run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation
         run: php tests/integration/curation_calendar.php
       - name: Install campaign rendering dependencies

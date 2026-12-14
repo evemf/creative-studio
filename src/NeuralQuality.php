@@ -99,7 +99,8 @@ function neural_quality_inspect(array $config,string $path,string $kind,array $e
  }else throw new InvalidArgumentException('Tipo neuronal no válido');
  if((isset($expected['width'])&&$w!==(int)$expected['width'])||(isset($expected['height'])&&$h!==(int)$expected['height']))throw new RuntimeException('La resolución no coincide con el workflow neuronal');
  $report=neural_quality_measure($frames)+$detail;
- if($kind==='video'&&!empty($expected['camera_motion_check']))$report+=neural_quality_local_motion($frames);
+ if($kind==='video'&&(!empty($expected['camera_motion_check'])||!empty($expected['require_local_motion'])))$report+=neural_quality_local_motion($frames);
+ if(!empty($expected['require_local_motion'])&&($report['local_motion_pairs']??0)<2){$report['passed']=false;$report['failures'][]='Movimiento local insuficiente para un avatar animado; no basta con desplazar la cámara';}
  if(!$report['passed'])throw new RuntimeException('Control neuronal: '.implode('; ',$report['failures']));
  return $report;
 }

@@ -26,6 +26,10 @@ const MODEL_REGISTRY = [
     'wan21-i2v-14b' => ['task' => 'video', 'label' => 'Wan 2.1 I2V 14B 480p', 'repo' => 'Wan-AI/Wan2.1-I2V-14B-480P', 'revision' => '6b73f84e6637', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_i2v)', 'status' => 'integrated', 'notes' => 'Imagen a vídeo; src/NeuralVideoWorkflow.php. Pendiente de despliegue con GPU.'],
     'wan21-t2v-1.3b' => ['task' => 'video', 'label' => 'Wan 2.1 T2V 1.3B', 'repo' => 'Wan-AI/Wan2.1-T2V-1.3B', 'revision' => '37ec512624d6', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_t2v)', 'status' => 'integrated', 'notes' => 'Texto a vídeo ligero (8 GB VRAM).'],
     'wan22-ti2v-5b' => ['task' => 'video', 'label' => 'Wan 2.2 TI2V 5B', 'repo' => 'Wan-AI/Wan2.2-TI2V-5B', 'revision' => '921dbaf3f167', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod Serverless (gpu-workers/comfyui)', 'status' => 'integrated', 'notes' => 'Texto e imagen a vídeo en un modelo; src/NeuralJobs.php. Pendiente de despliegue y autorización de gasto.'],
+    'wan22-a14b-i2v' => ['task'=>'video','label'=>'Wan 2.2 I2V A14B','repo'=>'Wan-AI/Wan2.2-I2V-A14B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Workflow dual high/low noise. Configuración de pesos, preflight e inferencia real pendientes.'],
+    'wan22-a14b-t2v' => ['task'=>'video','label'=>'Wan 2.2 T2V A14B','repo'=>'Wan-AI/Wan2.2-T2V-A14B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Dos etapas de denoise. No acredita inferencia.'],
+    'qwen-image-edit-2511' => ['task'=>'image_edit','label'=>'Qwen Image Edit 2511','repo'=>'Qwen/Qwen-Image-Edit-2511','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Edición por instrucciones con referencia privada. Preflight e inferencia pendientes.'],
+    'kandinsky6-lite-distill'=>['task'=>'video','label'=>'Kandinsky 6 Lite · vídeo y sonido','repo'=>'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers','revision'=>null,'weights'=>'MIT','runtime'=>'RunPod · worker video_av','status'=>'integrated','notes'=>'Adaptador y prueba real por separado de Wan. Requiere despliegue, pesos y autorización; no acredita inferencia.'],
     // ---- Avatars
     'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
     // ---- Voice
@@ -98,14 +102,61 @@ function model_evidence_state(array $evaluations,string $metric='technical_infer
     if(!$rows)return 'pending';
     usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
     $at=strtotime((string)$rows[0]['created_at'].' UTC');
-    if($at===false||$at<time()-86400||$at>time()+60)return 'pending';
-    return empty($rows[0]['passed'])?'failed':'passed';
+    if($at===false||$at>time()+60)return 'pending';
+    if(empty($rows[0]['passed']))return 'failed';
+    return $at<time()-86400?'pending':'passed';
 }
 function model_evidence_summary(array $keys,array $evals,string $metric='technical_inference_v1'):array {
     $states=[];$labels=[];
     foreach($keys as $key=>$label){$state=model_evidence_state($evals[$key]??[],$metric);$states[]=$state;$labels[]=$label.': '.match($state){'passed'=>'verificado','failed'=>'prueba fallida',default=>'pendiente'};}
     $passed=count(array_filter($states,static fn($s)=>$s==='passed'));
     return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed===0&&in_array('failed',$states,true)?'error':'configured'),'detail'=>implode(' · ',$labels)];
+}
+/** Piper/Whisper round-trip evidence belongs to the actual voice, not the last language tested. */
+function model_speech_voice_evidence(array $evaluations,string $voice):array {
+    $lang=SPEECH_VOICES[$voice][0]??null;
+    if($lang===null)return [];
+    return array_values(array_filter($evaluations['piper']??[],static function($e)use($voice,$lang){
+        if(($e['metric']??'')!=='roundtrip_wer_v3')return false;
+        if(($e['task']??'')==='voice:'.$lang.':'.$voice)return true;
+        if(($e['task']??'')!=='voice:'.$lang)return false;
+        $detail=json_decode((string)($e['detail']??''),true);
+        $samples=$detail['samples']??[];
+        return $samples&&count(array_filter($samples,static fn($s)=>($s['voice']??null)===$voice))===count($samples);
+    }));
+}
+function model_speech_summary(array $evaluations):array {
+    $keys=[];$per=[];
+    foreach(SPEECH_VOICES as $id=>$v){$keys[$id]=$v[1].' ('.$v[0].')';$per[$id]=model_speech_voice_evidence($evaluations,$id);}
+    return model_evidence_summary($keys,$per,'roundtrip_wer_v3');
+}
+
+/** Configuration and billing are independent from a successful inference. Use
+ * the actual first-priority endpoint, as the job admission path does. */
+function model_gpu_primary_readiness(array $rows,bool $free,bool $key,array $account,bool $stopped,?array $profile):array {
+    $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
+    $primary=$enabled[0]??null;
+    $base=model_gpu_readiness($primary?[$primary]:$rows,$free,$key,true,$stopped);
+    $why=[];
+    if(!$rows)$why[]='Registrar endpoint';
+    elseif(!$primary)$why[]='Habilitar endpoint principal';
+    if(!$key)$why[]='Configurar credencial RunPod';
+    if($free)$why[]='Desactivar modo exclusivamente gratuito solo si se autoriza GPU de pago';
+    if($stopped)$why[]='Parada de emergencia activa';
+    if(($account['cap']??null)===null)$why[]='Configurar techo de cuenta';
+    elseif(empty($account['verified']))$why[]='Verificar saldo y recarga automática desactivada';
+    elseif(($account['remaining']??0)<=0)$why[]='Techo mensual agotado';
+    elseif(($account['balance_after_verification']??0)<=0)$why[]='Saldo disponible agotado';
+    if($primary){
+        if(!preg_match('/^[a-z0-9]{6,40}$/D',(string)($primary['endpoint_ref']??'')))$why[]='Identificador de endpoint inválido';
+        if($profile===null)$why[]='Guardar tarifa verificada vigente del endpoint principal';
+        else{
+            try{spend_profile_validate($profile);if($profile['currency']!=='USD'||$profile['unit']!=='second'||$profile['micros_per_munit']<1)throw new RuntimeException('Tarifa incompatible');}
+            catch(Throwable){$why[]='Corregir perfil de tarifa GPU';}
+            if((int)($primary['price_micros_per_second']??0)<=0)$why[]='Sincronizar precio del catálogo con tarifa verificada';
+        }
+    }
+    return ['ok'=>!$why,'state'=>!$rows?'not_configured':($why?'protected':'configured'),'detail'=>$why?implode(' · ',$why):'Endpoint principal y requisitos económicos configurados; conexión e inferencia real pendientes de comprobación','blockers'=>$why];
 }
 function model_runtime_health(PDO $db, array $config, ?callable $get = null): array {
     $get ??= static function (string $url, array $headers = []): array {
@@ -126,8 +177,8 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $out['zipvoice'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
     } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
     if(!empty($out['speech']['ok'])){
-        $ev=model_evidence_summary(['piper'=>'Piper','faster-whisper'=>'Whisper'],$evaluations,'roundtrip_wer_v3');
-        $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (evaluación conjunta, última voz probada)';
+        $ev=model_speech_summary($evaluations);
+        $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (Piper + Whisper, por voz)';
     }
     if(!empty($out['zipvoice']['ok'])){
         $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v1');
@@ -186,21 +237,17 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $usage=$guard->accountUsage('runpod','USD');
     $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
     $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
-    $accountReady=$usage['cap']!==null&&$usage['verified']&&($usage['remaining']??0)>0&&($usage['balance_after_verification']??0)>0;
-    foreach (['tts','sfx','music','video','image','voice_finetune'] as $cap) {
-        $s=$db->prepare("SELECT enabled,price_micros_per_second,model FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?");
-        $s->execute([$cap]);
-        $rows=$s->fetchAll(PDO::FETCH_ASSOC);
-        $out['runpod:'.$cap]=model_gpu_readiness($rows,$free,$hasKey,$accountReady,$stopped);
-        if($out['runpod:'.$cap]['state']==='configured'){
-            $verified=0;foreach($rows as $ep){if(empty($ep['enabled'])||(int)($ep['price_micros_per_second']??0)<=0)continue;try{$guard->profile('runpod',(string)$ep['model'],$cap);++$verified;}catch(Throwable $e){}}
-            if(!$verified)$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Endpoints habilitados; falta tarifa verificada vigente para '.$cap];
-        }
+    foreach (['tts','sfx','music','video','video_av','image','voice_finetune'] as $cap) {
+        $rows=gpu_endpoints($db,$cap,false);
+        $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
+        $primary=$enabled[0]??null;$profile=null;
+        if($primary)try{$profile=$guard->profile('runpod',(string)$primary['model'],$cap)['profile'];}catch(Throwable){}
+        $out['runpod:'.$cap]=model_gpu_primary_readiness($rows,$free,$hasKey,$usage,$stopped,$profile);
         if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
         if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]=['ok'=>false,'state'=>'optional','detail'=>'Ruta adicional no instalada; no bloquea la generación de imágenes mediante FLUX'];
     }
     $readyCaps=[];$pendingCaps=[];foreach(['tts','sfx','music','video'] as $cap){if(!empty($out['runpod:'.$cap]['ok']))$readyCaps[]=$cap;else $pendingCaps[]=$cap;}
-    $out['paid_generation']=['ok'=>!$free&&(bool)$readyCaps,'state'=>$free||!$readyCaps?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':('Preparación económica: '.count($readyCaps).'/4 rutas con conexión/configuración y tarifa. '.($pendingCaps?'Pendientes: '.implode(', ',$pendingCaps).'. ':'').'Autorización y presupuesto por cliente se comprueban antes del envío.')];
+    $out['paid_generation']=['ok'=>!$free&&(bool)$readyCaps,'state'=>$free||!$readyCaps?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':('Preparación económica: '.count($readyCaps).'/4 rutas con configuración local y tarifa. '.($pendingCaps?'Pendientes: '.implode(', ',$pendingCaps).'. ':'').'Autorización y presupuesto por cliente se comprueban antes del envío.')];
     require_once __DIR__.'/RuntimeHealth.php';
     $worker=runtime_health_status('worker');$out['worker']=['ok'=>$worker['state']==='recent','state'=>$worker['state']==='recent'?'ready':'protected','detail'=>$worker['detail']];
     return $out;
@@ -258,7 +305,7 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
             if($rtf!==null)$ins->execute(['piper',$task,'synthesis_real_time_factor',round($rtf,3),'x',$rtf<1.5?1:0,$detail,$actor]);
             $db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
-        $report[$lang]=['wer'=>round($wer,3),'recall'=>round($accuracy,3),'rtf'=>$rtf===null?null:round($rtf,3),'heard'=>implode(' | ',array_column($samples,'heard')),'samples'=>$samples];
+        $report[$lang]=['passed'=>$wer<=0.05,'wer'=>round($wer,3),'recall'=>round($accuracy,3),'rtf'=>$rtf===null?null:round($rtf,3),'heard'=>implode(' | ',array_column($samples,'heard')),'samples'=>$samples];
     }
     return $report;
 }

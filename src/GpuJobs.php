@@ -94,7 +94,10 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
     $body = $r['body'];
     $state = $r['status'] === 200 ? (string)($body['status'] ?? '') : '';
     $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
-    $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
+    // Execution/delay are not a bill: the selected GPU, startup, idle and
+    // additional charges are not reliably itemised. Keep the approved maximum
+    // until invoice reconciliation rather than releasing funds prematurely.
+    $actual = null;
     if ($r['status'] === 404 && (int)$job['age'] > 120) {
         $message='RunPod no encuentra el trabajo remoto (HTTP 404). Comprueba el endpoint y concilia el coste; no se reenvía automáticamente.';
         if(!empty($job['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$job['spend_operation_id'],$message);
@@ -108,14 +111,14 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
             if (!empty($out['error'])) throw new RuntimeException((string)$out['error']);
             $resource = $store($out);
         } catch (Throwable $e) {
-            gpu_job_fail($db, $table, (int)$job['id'], 'Resultado de la GPU no válido: '.mb_substr($e->getMessage(), 0, 200), $actual);
+            gpu_job_fail($db, $table, (int)$job['id'], 'Resultado de la GPU no válido: '.mb_substr($e->getMessage(), 0, 200), $actual ?? (int)$job['estimated_micros']);
             return;
         }
         $db->prepare("UPDATE $table SET status='done',result_resource_id=?,cost_micros=?,error=NULL WHERE id=? AND status='running'")->execute([$resource, $actual ?? (int)$job['estimated_micros'], $job['id']]);
     } elseif (in_array($state, ['FAILED', 'CANCELLED', 'TIMED_OUT'], true)) {
         gpu_job_settle($db, $job, $actual);
         $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
-        gpu_job_fail($db, $table, (int)$job['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
+        gpu_job_fail($db, $table, (int)$job['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual ?? (int)$job['estimated_micros']);
     } elseif ((int)$job['age'] > $maxAgeSeconds) {
         $message=gpu_cancel_pending($client,(string)$ep['endpoint_ref'],(string)$job['remote_id']);
         if(!empty($job['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$job['spend_operation_id'],$message);
