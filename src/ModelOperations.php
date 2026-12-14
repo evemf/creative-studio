@@ -28,7 +28,7 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
     $q=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros FROM $table j WHERE j.tenant_id=? AND j.model_id=?$filter ORDER BY j.id DESC LIMIT 1");
     $q->execute($params);$latest=$q->fetch(PDO::FETCH_ASSOC)?:null;
     if($table==='voice_jobs'){
-        $q=$db->prepare("SELECT j.id,j.output_file filename,j.output_bytes bytes,j.updated_at,j.cost_micros,j.engine FROM voice_jobs j WHERE j.tenant_id=? AND j.model_id=? AND j.status='done' AND j.remote_id IS NOT NULL AND j.spend_operation_id IS NOT NULL ORDER BY j.id DESC LIMIT 20");
+        $q=$db->prepare("SELECT j.id,j.output_file filename,j.output_bytes bytes,j.updated_at,j.cost_micros,j.engine,j.library_resource_id FROM voice_jobs j WHERE j.tenant_id=? AND j.model_id=? AND j.status='done' AND j.remote_id IS NOT NULL AND j.spend_operation_id IS NOT NULL ORDER BY j.id DESC LIMIT 20");
     }else{
         $q=$db->prepare("SELECT j.id,r.id resource_id,r.filename,r.bytes,j.updated_at,j.cost_micros,r.mime FROM $table j JOIN brand_resources r ON r.id=j.result_resource_id AND r.tenant_id=j.tenant_id AND r.brand_id=j.brand_id WHERE j.tenant_id=? AND j.model_id=?$filter AND j.status='done' AND j.remote_id IS NOT NULL AND j.spend_operation_id IS NOT NULL ORDER BY j.id DESC LIMIT 20");
     }
@@ -38,7 +38,7 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
         if(!preg_match('/^[a-f0-9]{48}$/D',(string)$r['filename']))continue;
         $path=($table==='voice_jobs'?voice_root().'/generated':asset_root()).'/'.$r['filename'];
         if(!is_file($path)||filesize($path)!==(int)$r['bytes']||(int)$r['bytes']<=0)continue;
-        $output=['job'=>(int)$r['id'],'at'=>$r['updated_at'],'cost'=>$r['cost_micros'],'url'=>$table==='voice_jobs'?'voice.php?output='.(int)$r['id']:'resources.php?file='.(int)$r['resource_id'],'library'=>$table!=='voice_jobs'];
+        $output=['job'=>(int)$r['id'],'at'=>$r['updated_at'],'cost'=>$r['cost_micros'],'url'=>$table==='voice_jobs'?'voice.php?output='.(int)$r['id']:'resources.php?file='.(int)$r['resource_id'],'library'=>$table!=='voice_jobs'||!empty($r['library_resource_id'])];
         break;
     }
     return ['latest'=>$latest,'output'=>$output];
@@ -74,7 +74,7 @@ function model_operations(PDO $db,array $cfg,int $tenant,array $health):array {
             if($quote!==null){
                 $grant=model_operations_grant($db,$tenant,$spec['payer'],(string)$ep['model'],$cap,$quote);
                 $max=(int)$quote['max_total'];
-                $budget=$policy['paid_policy']!=='block'&&($budgets[0]??0)>=$max&&($budgets[$tenant]??0)>=$max;
+                $budget=$quote['currency']===(string)studio_setting('billing_currency','USD')&&$policy['paid_policy']!=='block'&&($budgets[0]??0)>=$max&&($budgets[$tenant]??0)>=$max;
             }
             $evidence=model_operations_evidence($db,$tenant,(int)$ep['id'],$cap);
         }

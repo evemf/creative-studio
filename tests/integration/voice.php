@@ -27,9 +27,10 @@ $intel = new IntelligenceEngine($db, $cost, ['provider_keys' => ['runpod' => 'x'
 check($intel->candidates($t1, 'copy') === [], 'GPU rows never used as text models');
 
 // Fake RunPod.
+$fixture=tempnam(sys_get_temp_dir(),'voice-test-');media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=440:duration=1','-f','mp3',$fixture]);$fixtureAudio=(string)file_get_contents($fixture);unlink($fixture);
 $remote = [];
 $lastPolicy = null; $failNext = 0;
-$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext) {
+$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext,$fixtureAudio) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
     if (str_ends_with($url, '/run') && $failNext) { $failNext = 0; $remote['lost'.count($remote).'xyz'] = $body['input']; return ['status' => 502, 'body' => []]; }
     if (str_ends_with($url, '/run')) { $lastPolicy = $body['policy']; $id = 'job'.count($remote).'abcdef'; $remote[$id] = $body['input']; return ['status' => 200, 'body' => ['id' => $id, 'status' => 'IN_QUEUE']]; }
@@ -37,7 +38,7 @@ $http = function (string $method, string $url, string $key, ?array $body) use (&
         $in = $remote[$m[1]] ?? null;
         if (!$in) return ['status' => 404, 'body' => []];
         if (str_contains($in['text'], 'FALLA')) return ['status' => 200, 'body' => ['status' => 'FAILED', 'error' => 'CUDA OOM', 'executionTime' => 3000]];
-        return ['status' => 200, 'body' => ['status' => 'COMPLETED', 'executionTime' => 9000, 'delayTime' => 1000, 'output' => ['audio_b64' => base64_encode('ID3'.str_repeat("\0", 200)), 'format' => 'mp3']]];
+        return ['status' => 200, 'body' => ['status' => 'COMPLETED', 'executionTime' => 9000, 'delayTime' => 1000, 'output' => ['audio_b64' => base64_encode($fixtureAudio), 'format' => 'mp3']]];
     }
     return ['status' => 200, 'body' => []];
 };
@@ -99,7 +100,12 @@ $b = $cost->budget($t1);
 check((int)$b['spent_micros'] === 2000 && (int)$b['reserved_micros'] === 0, 'budget reconciled');
 check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === 2000, 'operator grant settled with real seconds');
 
-// Uncertain submission (gateway error after sending): never resent, maximum kept until reconciliation.
+$resource=voice_job_to_library($db,$t1,$b1,$j2,1);
+check($resource>0&&voice_job_to_library($db,$t1,$b1,$j2,1)===$resource,'library reuse is idempotent');
+expect(InvalidArgumentException::class,fn()=>voice_job_to_library($db,$t2,$b2,$j2,1),'other tenant cannot copy generated audio');
+$q=$db->prepare('SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=?');$q->execute([$resource,$t1,$b1]);$rr=$q->fetch();
+check($rr&&is_file(asset_root().'/'.$rr['filename'])&&$rr['mime']==='audio/mpeg','real playable audio in library');
+ // Uncertain submission (gateway error after sending): never resent, maximum kept until reconciliation.
 $cost->setPolicy($t1, 'auto_within_budget', 5_000_000, 0);
 $failNext = 1;
 $ju = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'ef_dora', 'text' => 'Incierto']);

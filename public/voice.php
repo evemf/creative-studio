@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(409);header('Content-Type: application/json');echo json_encode(['error'=>'Fes servir el nou estudi La meva veu en català per validar i desar les preses.','url'=>'catalan-voice.php?brand='.$brand]);exit;
         }
         if (in_array($a, ['sample', 'sample_delete', 'profile', 'revoke', 'character'], true) && !$canManage) throw new InvalidArgumentException('Tu rol no permite gestionar voces');
-        if (in_array($a, ['generate', 'local_generate', 'cancel', 'retry'], true) && !$canCreate) throw new InvalidArgumentException('Tu rol no permite generar audio');
+        if (in_array($a, ['generate', 'local_generate', 'cancel', 'retry','library'], true) && !$canCreate) throw new InvalidArgumentException('Tu rol no permite generar audio');
         switch ($a) {
             case 'character':
                 $avatar = filter_var($_POST['avatar'] ?? null, FILTER_VALIDATE_INT);
@@ -122,6 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = voice_job_create($db, $tenant, $brand, $uid, $_POST);
                 $flash = 'Narración en cola (#'.$id.'). Puedes cerrar la página: seguirá procesándose.';
                 break;
+            case 'library': $resource=voice_job_to_library($db,(int)$tenant,$brand,(int)$_POST['id'],$uid);header('Location: resources.php?brand='.$brand);exit;
             case 'cancel': voice_job_cancel($db, $tenant, (int)$_POST['id']); $flash = 'Encargo cancelado.'; break;
             case 'retry': voice_job_retry($db, $tenant, (int)$_POST['id']); $flash = 'Encargo reintentado.'; break;
             default: throw new InvalidArgumentException('Acción no válida');
@@ -212,7 +213,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 <p><?= h(mb_strimwidth($j['text'], 0, 180, '…')) ?></p>
 <?php if ($j['error']): ?><p class="note-warning"><?= h($j['error']) ?></p><?php endif; ?>
 <small>Coste <?= $j['cost_micros'] !== null ? h(money((int)$j['cost_micros'])) : ($j['estimated_micros'] !== null ? 'estimado '.h(money((int)$j['estimated_micros'])) : 'pendiente de calcular') ?></small></div>
-<?php if ($j['status'] === 'done'): ?><audio controls preload="none" src="voice.php?output=<?= (int)$j['id'] ?>"></audio><a class="button secondary" href="voice.php?output=<?= (int)$j['id'] ?>&amp;download=1">Descargar</a><?php endif; ?>
+<?php if ($j['status'] === 'done'): ?><audio controls preload="none" src="voice.php?output=<?= (int)$j['id'] ?>"></audio><a class="button secondary" href="voice.php?output=<?= (int)$j['id'] ?>&amp;download=1">Descargar</a><?php if($canCreate):?><form method="post" class="plain-form inline"><?= $t() ?><input type="hidden" name="id" value="<?=(int)$j['id']?>"><button class="secondary" name="action" value="library">Guardar en biblioteca</button></form><?php endif;?><?php endif; ?>
 <?php if ($j['status'] === 'authorization'): ?><a class="button" href="consumo.php">Autorizar coste</a><?php endif; ?>
 <?php if ($canCreate && in_array($j['status'], ['queued', 'authorization', 'failed'], true)): ?><form method="post" class="plain-form inline"><?= $t() ?><input type="hidden" name="id" value="<?= (int)$j['id'] ?>"><?php if ($j['status'] === 'failed'): ?><button name="action" value="retry">Reintentar</button><?php endif; ?><button class="secondary" name="action" value="cancel">Cancelar</button></form><?php endif; ?>
 </article><?php endforeach; ?>

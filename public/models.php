@@ -87,7 +87,7 @@ foreach ($registry as $k => $m) {
 <li><?= $op['budget']?'✓':'○' ?> Presupuesto mensual y política</li>
 <?php endif;?>
 <li><?= $ev['output']?'✓':'○' ?> Resultado real conservado en este espacio</li>
-<?php if($ev['output']):?><li><?= $ev['output']['library']?'✓ En biblioteca':'✓ Audio descargable' ?> · <?=h($ev['output']['at'])?></li><?php endif;?>
+<?php if($ev['output']):?><li><?= $ev['output']['library']?'✓ Guardado en biblioteca':'✓ Audio descargable' ?> · <?=h($ev['output']['at'])?></li><?php endif;?>
 </ul>
 <?php if($ev['latest']):?><p>Último encargo #<?=(int)$ev['latest']['id']?> · <?=h($ev['latest']['status'])?><?php if($ev['latest']['error']):?> · <?=h($ev['latest']['error'])?><?php endif;?></p><?php endif;?>
 <?php if(!$isTraining&&$q&&$op['grant']&&$op['budget']&&!empty($runtime['ok'])&&!empty($testBrands)&&empty($ctx['acting'])):?>

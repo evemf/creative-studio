@@ -16,6 +16,7 @@ function model_acceptance_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int 
  if((int)($ep['price_micros_per_second']??0)<=0)throw new RuntimeException('Falta precio del endpoint');
  $quote=$guard->quote('runpod',(string)$ep['model'],$cap,$spec['units']);
  if($max!==(int)$quote['max_total']||$currency!==$quote['currency']||!hash_equals($hash,spend_quote_hash($quote)))throw new RuntimeException('La cotización cambió: vuelve a revisar el máximo');
+ if($currency!==(string)studio_setting('billing_currency','USD'))throw new RuntimeException('La moneda de la tarifa no coincide con la facturación');
  $account=$guard->accountUsage('runpod',$currency);
  if(!$account['verified']||($account['remaining']??0)<$max||($account['balance_after_verification']??0)<$max)throw new RuntimeException('Saldo o techo insuficiente');
  if(!model_operations_grant($db,$tenant,$spec['payer'],(string)$ep['model'],$cap,$quote))throw new RuntimeException('Falta una autorización de gasto suficiente');
