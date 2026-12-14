@@ -41,3 +41,15 @@ if(in_array('--media',$argv,true)){
 
  }finally{foreach(glob("$dir/*") as $p)unlink($p);rmdir($dir);}
 }
+
+
+$story=campaign_reel_plan($scenes);
+$story[1]['continuity']='continue';$story[0]['resource']=11;$story[1]['resource']=22;$story[1]['continuity_reference']=23;$story[2]['resource']=33;
+$rev=campaign_reel_revision($story);
+$changed=campaign_reel_revise($story,0,'Chef gently places herbs on a white plate','macro tracking');
+reel_check(campaign_reel_revision_indices($story,0)===[0,1]);
+reel_check(!isset($changed[0]['resource'],$changed[1]['continuity_reference'])&&$changed[0]['regenerate_requested']&&$changed[1]['regenerate_requested']);
+reel_check($changed[2]===$story[2]&&campaign_reel_revision($changed)!==$rev);
+reel_check($story[0]['resource']===11&&$story[1]['resource']===22);
+try{campaign_reel_revise($story,0,$story[2]['visual'],'wide');throw new LogicException('Expected duplicate shot rejection');}catch(InvalidArgumentException){}
+echo "Selective storyboard revisions preserve independent assets and invalidate continuity descendants\n";

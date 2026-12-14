@@ -3,7 +3,20 @@ declare(strict_types=1);
 require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/MediaGeneration.php';
 require_once __DIR__.'/CreativeSources.php';
+require_once __DIR__.'/CampaignReels.php';
 
+function campaign_video_route_available_for_revision(array $config,array $scenes,int $index):bool {
+    $routes=media_generation_routes($config);
+    foreach(campaign_reel_revision_indices($scenes,$index) as $i){
+        $continuation=($scenes[$i]['continuity']??'cut')==='continue';
+        $available=false;
+        foreach($continuation?[true]:[false,true] as $ref){
+            try{creative_route_select($routes,'video',$ref,'quality','self_hosted');$available=true;break;}catch(RuntimeException){}
+        }
+        if(!$available)return false;
+    }
+    return true;
+}
 function campaign_art_routes(array $config): array {
     return array_filter(media_generation_routes($config),static fn(array $r):bool=>$r['kind']==='image'&&empty($r['reference']));
 }
@@ -11,7 +24,8 @@ function campaign_art_routes(array $config): array {
 /** Persist the editorial edit and its owned generation request atomically. */
 function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece,array $input): void {
     $action=$input['action']??'';
-    if(!in_array($action,['save','generate','auto'],true))throw new InvalidArgumentException('Acción no válida.');
+    $sceneIndex=null;if(is_string($action)&&preg_match('/^regenerate_scene:([0-7])$/D',$action,$m)){$sceneIndex=(int)$m[1];$action='regenerate_scene';}
+    if(!in_array($action,['save','generate','auto','regenerate_scene'],true))throw new InvalidArgumentException('Acción no válida.');
     $selection=filter_var($input['image_id']??0,FILTER_VALIDATE_INT);
     if($selection===false||$selection< -1)throw new InvalidArgumentException('Selecciona una imagen válida.');
     $doc=campaign_edit_validate($input);
@@ -25,6 +39,35 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
         $brand=(int)$j['brand_id'];
         $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=?');
         $q->execute([$tenant,$job,$piece]);$old=json_decode((string)$q->fetchColumn(),true)?:[];
+        if($action==='regenerate_scene'){
+            $scenes=$old['reel_scenes']??[];
+            if(!is_array($scenes)||!isset($scenes[$sceneIndex]))throw new InvalidArgumentException('Plano no disponible.');
+            $revision=$input['storyboard_revision']??null;
+            if(!is_string($revision)||!hash_equals(campaign_reel_revision($scenes),$revision))throw new InvalidArgumentException('El montaje ha cambiado. Recarga antes de regenerar.');
+            if(!in_array($j['status'],['queued','review','done','authorization'],true))throw new InvalidArgumentException('Esta campaña no admite regeneración.');
+            $q=$db->prepare("SELECT p.status FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND m.piece=? FOR UPDATE");
+            $q->execute([$tenant,$job,$piece]);$linked=$q->fetchColumn();
+            if($linked!==false&&!in_array($linked,['purged','cancelled'],true))throw new InvalidArgumentException('La pieza ya tiene una publicación vinculada. Conserva el borrador o cancela su vínculo antes de regenerar.');
+            if(empty($config['campaign_auto_images'])||!in_array('ai',creative_sources($db,$tenant,$brand),true))throw new InvalidArgumentException('Activa la generación neuronal autorizada para esta marca.');
+            if(!campaign_video_route_available_for_revision($config,$scenes,$sceneIndex))throw new InvalidArgumentException('Falta un motor neuronal propio autorizado para este plano y sus continuaciones.');
+            foreach(campaign_reel_revision_indices($scenes,$sceneIndex) as $idx){
+                foreach(['owned_image_job_id'=>'image','video_job_id'=>'video','image_job_id'=>'legacy'] as $key=>$kind){
+                    if(empty($scenes[$idx][$key]))continue;
+                    $q=$db->prepare($kind==='legacy'?'SELECT status FROM image_jobs WHERE id=? AND tenant_id=? AND brand_id=? FOR UPDATE':'SELECT status FROM media_generation WHERE id=? AND tenant_id=? AND brand_id=? AND kind=? FOR UPDATE');
+                    $q->execute($kind==='legacy'?[$scenes[$idx][$key],$tenant,$brand]:[$scenes[$idx][$key],$tenant,$brand,$kind]);$status=$q->fetchColumn();
+                    if($status===false||!in_array($status,['completed','failed','cancelled'],true))throw new InvalidArgumentException('Hay un plano afectado en producción o pendiente de conciliación. No se repite.');
+                }
+            }
+            $visual=$input['scene_visual'][$sceneIndex]??null;$shot=$input['scene_shot'][$sceneIndex]??null;
+            if(!is_string($visual)||!is_string($shot))throw new InvalidArgumentException('Completa la dirección visual del plano.');
+            $old['reel_scenes']=campaign_reel_revise($scenes,$sceneIndex,$visual,$shot);
+            // Old montage remains in the library, never presented as the new revision.
+            $old['video_id']=0;$old['media_manual_none']=false;$old['creative_state']='reel_producing';$old['reel_next_at']=0;
+            $old['media_retry']=(int)($old['media_retry']??0)+1;
+            unset($old['creative_error'],$old['reel_qa'],$old['video_media_job_id']);
+            $db->prepare('UPDATE campaign_art_edits SET document=? WHERE tenant_id=? AND job_id=? AND piece=?')->execute([json_encode($old,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant,$job,$piece]);
+            $db->commit();return;
+        }
         $previous=(int)($old['media_job_id']??0);
         // Text edits do not change the production graph or cancel pending assets.
         if($action==='save'&&(!array_key_exists('image_id',$input)||$selection===-1)){
