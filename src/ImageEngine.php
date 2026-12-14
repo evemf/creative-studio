@@ -493,7 +493,7 @@ function image_cf_execute(array $settings, string $token, string $model, string 
     $h = $op === 'outpaint' ? $p['target'][1] : $p['height'];
     if ($op === 'edit' || $op === 'inpaint') { $im = getimagesize((string)$src); [$w, $h] = image_fit_dims($im[0], $im[1], 1024); }
     if ($model === CF_SCHNELL) {
-        [$status, $body] = $http('POST', $url, array_merge($auth, ['Content-Type: application/json']), json_encode(['prompt' => mb_substr($prompt, 0, 2048), 'steps' => 4, 'seed' => $p['seed']]));
+        [$status, $body] = $http('POST', $url, array_merge($auth, ['Content-Type: application/json']), json_encode(['prompt' => mb_substr($prompt, 0, 2048), 'steps' => 4]));
     } else {
         $instruction = match ($op) {
             'edit' => 'Edit the input image: '.$prompt.'. Keep everything else identical: framing, identity, products, colours and lighting.',
