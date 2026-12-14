@@ -28,6 +28,13 @@ $jpeg = function (int $seed) use ($faces): string {   // reference portraits (sy
 expect(InvalidArgumentException::class, fn() => avatar_create($db, $A, $brand, $ua, 'Eva', 'Eva M.', false), 'no consent, no identity');
 $av = avatar_create($db, $A, $brand, $ua, 'Eva', 'Eva M.', true);
 foreach (['front', 'left', 'right', 'three_quarter'] as $i => $pose) avatar_save_reference($db, $A, $brand, $av, $ua, $pose, $jpeg($i));
+require_once TEST_ROOT.'/src/AvatarVideo.php';
+$db->prepare("UPDATE users SET role='editor' WHERE id=?")->execute([$ua]);
+$videoRef=avatar_video_reference($db,$A,$brand,$av,$ua);
+check(is_file($videoRef['path']),'avatar video uses private reference');
+expect(InvalidArgumentException::class,fn()=>avatar_video_reference($db,$A,$brand,$av,$ua2),'other account cannot animate avatar');
+expect(InvalidArgumentException::class,fn()=>avatar_video_reference($db,$B,$brand,$av,$ua),'other tenant cannot animate avatar');
+expect(InvalidArgumentException::class,fn()=>avatar_video_reference($db,$A,$brand,$av,$ua,str_repeat('0',64)),'changed reference rejected');
 $refs = avatar_job_references($db, $A, $brand, $av);
 check($refs['poses'] === ['front', 'left', 'right', 'three_quarter'] && count($refs['paths']) === 4, 'references with their poses');
 expect(InvalidArgumentException::class, fn() => avatar_owned($db, $A, $brand, $av, $ua2), 'another user of the same tenant cannot use the identity');
@@ -96,6 +103,7 @@ check(image_identity_note(['status' => 'checked', 'match' => true]) === '', 'not
 check(str_starts_with(image_identity_note(['status' => 'error', 'reason' => 'x']), 'Revisión'), 'note: worker errors block placement');
 expect(InvalidArgumentException::class, fn() => image_job_enqueue($db, $config, $B, $brand, $ua, ['operation' => 'reference', 'prompt' => 'Retrat', 'width' => 512, 'height' => 512], $av), 'another tenant cannot generate the identity');
 avatar_revoke($db, $A, $brand, $av, $ua);
+expect(InvalidArgumentException::class,fn()=>avatar_video_reference($db,$A,$brand,$av,$ua),'revoked reference cannot be animated');
 $j7 = (int)$db->query("SELECT id FROM image_jobs WHERE tenant_id=$A ORDER BY id DESC LIMIT 1")->fetchColumn();
 $db->prepare("UPDATE image_jobs SET status='queued', result_resource_id=NULL WHERE id=?")->execute([$j7]);
 image_job_run($db, $config, $j7, $http);

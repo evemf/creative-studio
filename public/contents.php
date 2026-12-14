@@ -8,7 +8,7 @@ if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];
 $canEdit=!empty($ctx['user']['platform_admin']) || (ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
-$brandsQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+$brandsQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');
 $brandsQuery->execute([$tenant]);$brands=$brandsQuery->fetchAll();
 $brand=max(0,(int)($_GET['brand']??0));
 if($brand && !in_array($brand,array_map('intval',array_column($brands,'id')),true)){http_response_code(404);exit('Marca no encontrada');}
@@ -17,18 +17,13 @@ $type=is_string($_GET['type']??null)?$_GET['type']:'';
 if(!in_array($type,['','image','video','audio','pending'],true))$type='';
 $page=max(1,min(100000,(int)($_GET['page']??1)));$size=24;
 // No generation, publication or provider calls: only existing tenant-owned records.
-$union="SELECT 'order' origin,i.id item_id,i.order_id parent_id,i.brand_id,b.name brand_name,i.kind format,i.status,o.request caption,i.updated_at,r.id asset_id,r.mime,0 asset_count,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.platform')) platform
- FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id
- JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id
- LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id
- WHERE i.tenant_id=?
- UNION ALL
- SELECT 'publication',p.id,p.id,p.brand_id,b.name,p.format,p.status,p.caption,p.updated_at,a.id,a.mime,
- (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id),p.platform
+require_once __DIR__.'/../src/ContentLanguage.php';require_once __DIR__.'/../src/LanguageDetect.php';
+$union="SELECT 'publication' origin,p.id item_id,p.id parent_id,p.brand_id,b.name brand_name,p.format,p.status,p.caption,p.updated_at,a.id asset_id,a.mime,
+ (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id) asset_count,p.platform,p.content_language,(EXISTS(SELECT 1 FROM studio_documents sd WHERE sd.publication_id=p.id AND sd.tenant_id=p.tenant_id)) has_design
  FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id
  LEFT JOIN publication_assets a ON a.id=(SELECT pa.id FROM publication_assets pa WHERE pa.publication_id=p.id AND pa.tenant_id=p.tenant_id ORDER BY pa.position,pa.id LIMIT 1) AND a.tenant_id=p.tenant_id
- WHERE p.tenant_id=? AND p.status NOT IN ('trashed','purged')";
-$where=[];$params=[$tenant,$tenant];
+ WHERE p.tenant_id=? AND ".workspace_public_brand_sql('b')." AND ".workspace_own_publication_sql('p');
+$where=[];$params=[$tenant];
 if($brand){$where[]='c.brand_id=?';$params[]=$brand;}
 if($search!==''){$where[]='(LOCATE(?,c.caption)>0 OR LOCATE(?,c.brand_name)>0 OR LOCATE(?,c.format)>0)';array_push($params,$search,$search,$search);}
 if($type==='pending')$where[]='c.asset_id IS NULL';
@@ -47,18 +42,18 @@ function gallery_page(int $page,int $brand,string $search,string $type): string{
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mis contenidos · Eveliax Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=1"><script src="studio.js?v=26" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body>
 <main class="content-library" id="workspace-main"><?=auth_banner($db)?>
-<header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Encuentra tus encargos y publicaciones, revisa los archivos y continúa donde lo dejaste.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
-<nav class="content-links" aria-label="Otras colecciones"><a href="index.php">Propuestas y proyectos</a><a href="resources.php">Biblioteca de recursos</a><a href="publications.php">Publicaciones</a></nav>
+<header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Tus borradores y publicaciones ya publicadas, en un solo lugar.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
+<nav class="content-links" aria-label="Otras colecciones"><a href="proposals.php">Propuestas</a><a href="calendar.php">Calendario</a><a href="resources.php">Biblioteca de recursos</a><a href="publications.php">Publicaciones</a></nav>
 <form method="get" class="content-filters" role="search"><label>Marca<select name="brand"><option value="0">Todas las marcas</option><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
 <label>Buscar<input type="search" name="q" value="<?=h($search)?>" placeholder="Texto, formato o marca"></label>
 <label>Archivo<select name="type"><?php foreach([''=>'Todos','image'=>'Imágenes','video'=>'Vídeos','audio'=>'Audio','pending'=>'Sin archivo disponible'] as $k=>$label):?><option value="<?=h($k)?>" <?=$type===$k?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><button>Filtrar</button><a href="contents.php">Limpiar</a></form>
 <?php if($unavailable):?><p role="alert">No se pudo consultar la colección. Comprueba que las migraciones estén aplicadas.</p>
 <?php else:?><p class="content-count" role="status"><?=$total?> registros · más recientes primero</p>
-<?php if(!$rows):?><section class="content-empty"><h2>No hay contenidos en esta selección</h2><p><?=($search!==''||$type!==''||$brand)?'Prueba otros filtros.':'Tus encargos y publicaciones aparecerán aquí cuando existan.'?></p></section><?php endif;?>
+<?php if(!$rows):?><section class="content-empty"><h2>No hay contenidos en esta selección</h2><p><?=($search!==''||$type!==''||$brand)?'Prueba otros filtros.':'Guarda una propuesta como borrador o publica contenido para verlo aquí.'?></p></section><?php endif;?>
 <section class="content-grid" aria-label="Colección de contenidos"><?php foreach($rows as $r):
 $direct=$r['origin']==='order';$asset=(int)$r['asset_id'];$mime=(string)$r['mime'];
 $url=$direct?'resources.php?file='.$asset:'assets.php?id='.$asset;
-$detail=$direct?'assistant.php?order='.(int)$r['parent_id'].'#order':'publications.php#post-'.(int)$r['parent_id'];
+$detail='journey.php?id='.(int)$r['parent_id'];
 $format=$formats[$r['format']]??$r['format'];$status=$statuses[$r['status']]??$r['status'];
 ?><article class="content-card">
 <div class="content-preview"><?php if($asset&&str_starts_with($mime,'image/')):?><img loading="lazy" decoding="async" src="<?=h($url)?>" alt="<?=h($format.' · '.$r['brand_name'])?>">
@@ -67,7 +62,7 @@ $format=$formats[$r['format']]??$r['format'];$status=$statuses[$r['status']]??$r
 <?php else:?><div class="content-no-preview"><?=$asset?'Archivo disponible para descargar':'Sin archivo generado'?></div><?php endif;?>
 <?php if((int)$r['asset_count']>1):?><span class="content-multiple"><?=(int)$r['asset_count']?> archivos</span><?php endif;?></div>
 <div class="content-body"><div class="content-meta"><?php if(!empty($r['platform'])):?><?=platform_badge($r['platform'])?><?php endif;?><span><?=h($format)?></span><span class="content-status"><?=h($status)?></span></div>
-<h2><?=h($r['brand_name'])?></h2><p><?=h(mb_strimwidth((string)$r['caption'],0,180,'…'))?></p>
+<h2><?=h($r['brand_name'])?></h2><small>Idioma: <?=h(STUDIO_CONTENT_LANGUAGES[$r['content_language']??studio_detect_language((string)$r['caption'])??'']??'Sin identificar')?></small><?php if(!empty($r['has_design'])):?><a class="cw-secondary" href="content-variant.php?source=publication&amp;id=<?=(int)$r['item_id']?>">Cambiar idioma</a><?php endif;?><p><?=h(mb_strimwidth((string)$r['caption'],0,180,'…'))?></p>
 <small><?=h((string)$r['updated_at'])?> UTC · <?=$direct?'Encargo':'Publicación'?> #<?=(int)$r['parent_id']?></small>
 <div class="content-actions"><?php if(!$direct||$canEdit):?><a href="<?=h($detail)?>">Abrir <?=$direct?'encargo':'publicación'?></a><?php endif;?><?php if($asset):?><a href="<?=h($url.'&download=1')?>">Descargar<?=$r['asset_count']>1?' portada':''?></a><?php endif;?></div></div></article><?php endforeach;?></section>
 <?php $pages=(int)ceil($total/$size);if($pages>1):?><nav class="content-pagination" aria-label="Paginación"><?php if($page>1):?><a href="<?=h(gallery_page($page-1,$brand,$search,$type))?>">Anterior</a><?php endif;?><span>Página <?=$page?> de <?=$pages?></span><?php if($page<$pages):?><a href="<?=h(gallery_page($page+1,$brand,$search,$type))?>">Siguiente</a><?php endif;?></nav><?php endif;?>

@@ -13,7 +13,7 @@ final class NeuralVideoWorkflow {
    '2'=>$node('CLIPLoader',['clip_name'=>$encoder,'type'=>'wan','device'=>'default']),
    '3'=>$node('VAELoader',['vae_name'=>$vae]),
    '4'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'__PROMPT__']),
-   '5'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'blurry, distorted anatomy, watermark, flicker']),
+   '5'=>$node('CLIPTextEncode',['clip'=>['2',0],'text'=>'blurry, low quality, distorted anatomy, watermark, text, flicker, static frame, temporal warping, exposure pumping, sudden scene cuts, inconsistent identity, unstable geometry']),
    '6'=>$node('EmptyHunyuanLatentVideo',['width'=>$width,'height'=>$height,'length'=>$frames,'batch_size'=>1]),
    '7'=>$node('ModelSamplingSD3',['model'=>['1',0],'shift'=>8.0]),
    '8'=>$node('KSampler',['model'=>['7',0],'positive'=>['4',0],'negative'=>['5',0],'latent_image'=>['6',0],'seed'=>'__SEED__','steps'=>30,'cfg'=>6.0,'sampler_name'=>'uni_pc','scheduler'=>'simple','denoise'=>1.0]),
@@ -21,5 +21,21 @@ final class NeuralVideoWorkflow {
    '10'=>$node('CreateVideo',['images'=>['9',0],'fps'=>$fps]),
    '11'=>$node('SaveVideo',['video'=>['10',0],'filename_prefix'=>'studio/wan','format'=>'mp4','codec'=>'h264'])
   ];
+ }
+
+ /** Wan 2.2 TI2V 5B has its own VAE and latent node. Share the graph with RunPod. */
+ public static function wan22(array $models,int $width,int $height,int $frames,int $fps,int $steps,bool $reference):array {
+  if($width%32||$height%32||$steps<16||$steps>50)throw new InvalidArgumentException('Perfil Wan 2.2 inválido');
+  $g=self::wan((string)($models['unet']??''),(string)($models['encoder']??''),(string)($models['vae']??''),$width,$height,$frames,$fps);
+  $g['6']=['class_type'=>'Wan22ImageToVideoLatent','inputs'=>['vae'=>['3',0],'width'=>$width,'height'=>$height,'length'=>$frames,'batch_size'=>1]];
+  $g['8']['inputs']['steps']=$steps;
+  $g['8']['inputs']['cfg']=5.0;
+  $g['11']['inputs']['filename_prefix']='studio/wan22';
+  if($reference){
+   $g['12']=['class_type'=>'LoadImage','inputs'=>['image'=>'__REFERENCE_IMAGE__']];
+   $g['13']=['class_type'=>'ImageScale','inputs'=>['image'=>['12',0],'upscale_method'=>'lanczos','width'=>$width,'height'=>$height,'crop'=>'center']];
+   $g['6']['inputs']['start_image']=['13',0];
+  }
+  return $g;
  }
 }

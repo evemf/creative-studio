@@ -11,11 +11,36 @@ function editorial_presets():array {
  'comparison'=>['name'=>'Comparativa · antes y después','title'=>'Del caos a la claridad','kind'=>'carousel','format'=>'portrait','goal'=>'educativo','style'=>'data'],
  'launch'=>['name'=>'Lanzamiento · cartel tipográfico','title'=>'Una nueva etapa empieza aquí','kind'=>'story','format'=>'story','goal'=>'comercial','style'=>'typography'],
  'case-study'=>['name'=>'Caso práctico · ficha de proyecto','title'=>'Un problema. Una solución.','kind'=>'carousel','format'=>'portrait','goal'=>'informativo','style'=>'data'],
+ ]+editorial_extended_presets();
+}
+function editorial_extended_presets():array {
+ // Curated art direction and copy structure, not merely recoloured duplicates.
+ $rows=[
+ ['brand-manifesto','Manifiesto de marca','Lo que nos mueve','post','branding','swiss_grid','paper','post','Escribe una convicción que distingue a tu negocio.',[],'Conoce nuestra filosofía'],
+ ['announcement-poster','Anuncio tipográfico','Una fecha para recordar','post','informativo','type_poster','pop','announcement','Presenta la novedad con sus datos confirmados.',[],'Consulta los detalles'],
+ ['original-quote','Frase de autor','Las pequeñas decisiones importan','post','branding','quote_mark','tonal','quote','Añade una frase propia y su contexto.',[],'Comparte tu reflexión'],
+ ['bauhaus-tip','Ilustración geométrica','Una idea, muchas posibilidades','post','educativo','geo_illustration','pop','post','Explica un consejo útil para tu público.',[],'Ponlo en práctica'],
+ ['story-countdown','Cuenta atrás editorial','El momento se acerca','story','comercial','type_poster','deep','announcement','Añade fecha y hora confirmadas.',[],'Activa tu recordatorio'],
+ ['story-faq','Pregunta frecuente','¿Cómo podemos ayudarte?','story','educativo','lesson_notes','tonal','educational','Responde una duda real.', ['Explica la pregunta','Aclara la respuesta'],'Envíanos tu consulta'],
+ ['story-event','Agenda de evento','Nos vemos muy pronto','story','informativo','airport_board','deep','announcement','Añade lugar, fecha y horario.',[],'Consulta la agenda'],
+ ['story-community','Conversación con tu comunidad','Queremos escucharte','story','branding','geo_illustration','paper','post','Plantea una pregunta abierta para tu audiencia.',[],'Cuéntanos qué opinas'],
+ ['carousel-checklist','Lista de comprobación','Antes de empezar','carousel','educativo','lesson_notes','paper','educational','',['Define el objetivo','Reúne lo necesario','Comprueba el resultado'],'Guarda esta lista'],
+ ['carousel-guide','Guía paso a paso','De la intención a la acción','carousel','educativo','steps_path','tonal','educational','',['Identifica el primer paso','Aplica el método','Evalúa lo aprendido'],'Consulta la guía'],
+ ['carousel-collection','Colección promocional','Una selección con intención','carousel','comercial','promo_series','deep','promo','',['Presenta la primera opción','Explica la segunda alternativa','Ayuda a elegir según la necesidad'],'Descubre la colección'],
+ ['carousel-news','Resumen de actualidad','Lo que necesitas saber','carousel','informativo','newspaper','paper','announcement','',['Explica el hecho confirmado','Describe el contexto','Resume los próximos pasos'],'Lee más información'],
  ];
+ $out=[];foreach($rows as [$id,$name,$title,$kind,$goal,$concept,$strategy,$piece,$body,$points,$cta]){
+  $out[$id]=['name'=>$name,'title'=>$title,'kind'=>$kind,'format'=>$kind==='story'?'story':'portrait','goal'=>$goal,'style'=>cd_concepts()[$concept]['family'],'art_direction'=>['concept'=>$concept,'strategy'=>$strategy],'piece'=>$piece,'body'=>$body,'points'=>$points,'cta'=>$cta];
+ }return $out;
 }
 function editorial_preset_document(string $id,array $kit=[],?string $format=null):array {
  $p=editorial_presets()[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  $format??=$p['format'];if(!isset(DESIGN_FORMATS[$format]))throw new InvalidArgumentException('Formato no disponible');
+ if(isset($p['art_direction'])){
+  $brief=cd_brief(['platform'=>'instagram','piece'=>$p['piece'],'format'=>$p['kind']==='carousel'?($format==='story'?'vertical_carousel':'carousel'):$format,'headline'=>$p['title'],'body'=>$p['body'],'points'=>$p['points'],'cta'=>$p['cta'],'image_mode'=>'none']);
+  $proposals=cd_proposals($brief,['kit'=>$kit,'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0,'art_direction'=>$p['art_direction']]);
+  return $proposals[0]['document'];
+ }
  if(str_starts_with($id,'newspaper-')){
   [$w,$h]=DESIGN_FORMATS[$format];$frame=$format==='wide'?['format'=>'wide','W'=>$w,'H'=>$h,'m'=>80,'top'=>80,'bottom'=>$h-80]:cd_frame($format);
   $pal=cd_newspaper_palette(cd_palette(cd_brand_roles($kit),'paper'),'paper');
@@ -46,5 +71,5 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  return studio_document(['format'=>$format,'pages'=>$pages]);
 }
 function editorial_template_entries():array {
- $out=[];foreach(editorial_presets() as $id=>$p){$out[]=['source'=>'editorial_preset','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Diseño editorial','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'editorial-preview.php?id='.$id,'mime'=>'image/png','pages'=>$p['kind']==='carousel'?($id==='case-study'?4:3):1,'pending'=>0,'publication'=>0,'edit'=>'design.php?template='.$id,'status'=>'Plantilla editable','has_media'=>false,'style'=>$p['style'],'goal'=>$p['goal']];}return $out;
+ $out=[];foreach(editorial_presets() as $id=>$p){$out[]=['source'=>'editorial_preset','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Diseño editorial','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'editorial-preview.php?id='.$id,'mime'=>'image/png','pages'=>$p['kind']==='carousel'?(isset($p['points'])?count($p['points'])+2:($id==='case-study'?4:3)):1,'pending'=>0,'publication'=>0,'edit'=>'design.php?template='.$id,'status'=>'Plantilla editable','has_media'=>false,'style'=>$p['style'],'goal'=>$p['goal']];}return $out;
 }

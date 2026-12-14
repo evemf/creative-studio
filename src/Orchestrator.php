@@ -424,7 +424,7 @@ final class Orchestrator {
     /** Context for an executor: run input, feedback and the outputs of all ancestors keyed by capability. */
     public function context(int $taskId): array {
         $t = $this->task($taskId);
-        $s = $this->db->prepare('SELECT r.input,r.brand_id,b.name,b.context FROM orch_runs r JOIN brands b ON b.id=r.brand_id AND b.tenant_id=r.tenant_id WHERE r.id=?');
+        $s = $this->db->prepare('SELECT r.input,r.brand_id,r.tenant_id,b.name,b.context FROM orch_runs r JOIN brands b ON b.id=r.brand_id AND b.tenant_id=r.tenant_id WHERE r.id=?');
         $s->execute([$t['run_id']]);
         $r = $s->fetch();
         $previous = [];
@@ -433,7 +433,10 @@ final class Orchestrator {
             if ($a['output'] !== null) $previous[$a['capability']] = json_decode((string)$a['output'], true);
         }
         $input = json_decode((string)$t['input'], true) ?: [];
-        return ['brand' => $r['name'], 'brand_id' => (int)$r['brand_id'], 'context' => $r['context'], 'brief' => (string)(json_decode((string)$r['input'], true)['brief'] ?? ''),
+        require_once __DIR__.'/ContentLanguage.php';require_once __DIR__.'/BrandKit.php';require_once __DIR__.'/BriefInterpreter.php';
+        $brief=(string)(json_decode((string)$r['input'],true)['brief']??'');
+        $locale=content_language_explicit_request($brief)??content_language_resolve(brand_profile($this->db,(int)$r['tenant_id'],(int)$r['brand_id']),(string)$r['name'],'',BriefInterpreter::language(mb_strtolower((string)$r['context'])));
+        return ['brand' => $r['name'], 'brand_id' => (int)$r['brand_id'], 'context' => $r['context'], 'brief' => $brief,'content_language'=>$locale,
             'previous' => $previous, 'feedback' => (string)($input['feedback'] ?? ''), 'previous_output' => $input['previous_output'] ?? null, 'task_ref' => self::ref($t)];
     }
 

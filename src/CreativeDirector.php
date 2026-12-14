@@ -207,7 +207,7 @@ function cd_stack_once(array $c, float $x, float $y, float $w, float $h, array $
         $probe = cd_text('body', $copy['body'], 0, 0, $w * ($opt['measure'] ?? 0.92), 10, $f['body'], 400, '#000000', ['lineHeight' => 1.35]);
         $bodyNeed = DesignRenderer::textBlock($probe, (float)$bodySize)['height'] + $gap;
     }
-    $reserve = $bodyNeed + ($copy['cta'] !== '' && ($opt['cta'] ?? true) ? $bodySize * 1.9 + $gap : 0);
+    $reserve = $bodyNeed + ($copy['cta'] !== '' && ($opt['cta'] ?? true) ? max(76, $bodySize * 2.2) + $gap : 0);
     $headH = max($bodySize * 2.4, $h - ($cursor - $y) - $reserve);
     $head = cd_fit(cd_text('headline', $copy['headline'], $x, $cursor, $w, $headH, $f['head'], $opt['head_weight'] ?? 800, $ink, ['align' => $align, 'lineHeight' => $opt['head_lh'] ?? 1.06, 'uppercase' => $opt['uppercase'] ?? false, 'letterSpacing' => $opt['tracking'] ?? 0]), (int)($bodySize * 1.5), (int)($opt['head_max'] ?? ($story ? 150 : 128)));
     $head['h'] = (int)ceil(DesignRenderer::textBlock($head)['height']);
@@ -219,7 +219,7 @@ function cd_stack_once(array $c, float $x, float $y, float $w, float $h, array $
         $layers[] = $body; $cursor += $body['h'] + $gap;
     }
     if ($copy['cta'] !== '' && ($opt['cta'] ?? true)) {
-        $cta = cd_text('cta', $copy['cta'], $x, $cursor + $bodySize * 0.35, $w, $bodySize * 1.4, $f['accent'], 800, $opt['cta_ink'] ?? $p['on_accent'], ['bg' => $opt['cta_bg'] ?? $p['accent'], 'size' => (int)round($bodySize * 0.82), 'uppercase' => true, 'letterSpacing' => 2, 'radius' => 60, 'lineHeight' => 1.2, 'align' => $align]);
+        $cta = cd_text('cta', $copy['cta'], $x, $cursor + $bodySize * 0.35, $w, max(60, $bodySize * 1.6), 'modern', 700, $opt['cta_ink'] ?? $p['on_accent'], ['bg' => $opt['cta_bg'] ?? $p['accent'], 'size' => max(36, $bodySize), 'uppercase' => false, 'letterSpacing' => 0, 'radius' => 14, 'lineHeight' => 1.2, 'align' => $align]);
         $layers[] = $cta;
     }
     return $layers;
@@ -640,7 +640,8 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
             $layers = array_merge($layers, cd_signature($c, $p['muted'], 'left', $f['bottom'] + 16));
             break;
         case 'type_poster':
-            $layers[] = cd_rect('band', 0, $f['bottom'] - ($f['format'] === 'story' ? 330 : 250), $W, $H, $p['ink']);
+            $bandY = $f['bottom'] - ($f['format'] === 'story' ? 330 : 250);
+            $layers[] = cd_rect('band', 0, $bandY, $W, $H - $bandY, $p['ink']);
             $words = preg_split('/\s+/u', $copy['headline']) ?: [$copy['headline']];
             $stacked = implode("\n", count($words) <= 6 ? $words : [$copy['headline']]);
             $headH = $f['bottom'] - $f['top'] - ($f['format'] === 'story' ? 420 : 330);
@@ -648,7 +649,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
             $layers[] = $head;
             $by = $f['bottom'] - ($f['format'] === 'story' ? 290 : 215);
             if ($copy['body'] !== '') $layers[] = cd_fit(cd_text('body', $copy['body'], $m, $by, $inner * 0.7, 140, $c['fonts']['body'], 400, $p['bg']), 26, 34);
-            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m + $inner * 0.62, $by + 150, $inner * 0.38, 56, $c['fonts']['accent'], 800, $p['ink'], ['bg' => $p['bg'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'align' => 'right']);
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m + $inner * 0.62, $by + 150, $inner * 0.38, 56, 'modern', 700, $p['ink'], ['bg' => $p['bg'], 'size' => 40, 'uppercase' => false, 'radius' => 14, 'align' => 'right']);
             $layers = array_merge($layers, cd_signature($c, $p['bg'], 'left', $H - ($f['format'] === 'story' ? 300 : 70)));
             break;
         case 'offer_burst':
@@ -659,7 +660,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
             $layers[] = cd_circle('badge', $W - $m - $d, $f['top'] + ($hasImg ? 180 : 330), $d, $p['ink']);
             $layers[] = cd_fit(cd_text('offer', $offer, $W - $m - $d + 30, $f['top'] + ($hasImg ? 180 : 330) + $d * 0.3, $d - 60, $d * 0.4, $c['fonts']['head'], 800, $p['bg'], ['align' => 'center', 'lineHeight' => 1]), 40, 150);
             $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 10, $inner * 0.62, $hasImg ? $H * 0.36 - $f['top'] - 30 : $f['bottom'] - $f['top'] - 60, ['head_max' => $hasImg ? 84 : 120, 'body_on' => !$hasImg, 'cta' => !$hasImg]));
-            if ($hasImg && $copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 80, $inner, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 32, 'uppercase' => true, 'radius' => 60, 'letterSpacing' => 2]);
+            if ($hasImg && $copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 80, $inner, 60, 'modern', 700, $p['on_accent'], ['bg' => $p['accent'], 'size' => 40, 'uppercase' => false, 'radius' => 14, 'letterSpacing' => 0]);
             if (!$hasImg) $layers[] = cd_circle('decor', -180, $H - 520, 640, $p['soft']);
             break;
         case 'stats_board':
@@ -699,7 +700,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
                 $pt = preg_replace('/\s*\|\s*/u', ' — ', $pt);
                 $layers[] = cd_fit(cd_text('point:'.$k, $pt, $m + 110, $ry + 6, $inner - 110, max(60, $rowH - 26), $c['fonts']['body'], 600, $p['ink'], ['lineHeight' => 1.25]), 26, $f['format'] === 'story' ? 52 : 44);
             }
-            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 70, $inner, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'letterSpacing' => 2]);
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $m, $f['bottom'] - 70, $inner, 60, 'modern', 700, $p['on_accent'], ['bg' => $p['accent'], 'size' => 40, 'uppercase' => false, 'radius' => 14, 'letterSpacing' => 0]);
             break;
         case 'quote_mark':
             $layers[] = cd_text('quote-mark', '“', $m - 10, $f['top'] - 40, 400, 360, 'display', 400, $p['accent'], ['size' => 380, 'lineHeight' => 1]);
@@ -732,7 +733,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
             $layers = array_merge($layers, cd_stack($c2, $m, $f['top'], $inner, $H * 0.3 - $f['top'] - 20, ['align' => 'center', 'head_max' => 84, 'cta' => false]));
             $by = $H * 0.3 + $d * 0.86 + 60;
             if ($copy['offer'] !== '') $layers[] = cd_text('offer', $copy['offer'], $m, $by, $inner, 80, $c['fonts']['head'], 800, $p['accent'], ['size' => 64, 'align' => 'center']);
-            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $W / 2 - 220, $by + ($copy['offer'] !== '' ? 100 : 0), 440, 60, $c['fonts']['accent'], 800, $p['on_accent'], ['bg' => $p['accent'], 'size' => 30, 'uppercase' => true, 'radius' => 60, 'align' => 'center']);
+            if ($copy['cta'] !== '') $layers[] = cd_text('cta', $copy['cta'], $W / 2 - 220, $by + ($copy['offer'] !== '' ? 100 : 0), 440, 60, 'modern', 700, $p['on_accent'], ['bg' => $p['accent'], 'size' => 40, 'uppercase' => false, 'radius' => 14, 'align' => 'center']);
             break;
     }
     return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $concept === 'editorial_cover' ? '#ffffff' : $p['ink']))];

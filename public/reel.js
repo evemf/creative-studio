@@ -47,6 +47,7 @@ function drawWave(bar,url,offset,length,loop=false){
  });
 }
 let assetSearch='',assetType='all',assetOrigin='all';
+const EL=D.editorLabels||{};let montageMode=false,montageBusy=false;const montageSelection=new Set();
 let doc = D.document, rev = D.revision, sel = 0, undo = [], redo = [], dirty = false, saving = false;
 let exportSnapshot=null, preparing=false;
 const visualSnapshot=()=>JSON.stringify([{...doc,caption:undefined,platform:undefined},audioRevision]);
@@ -327,6 +328,35 @@ canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.b
 canvas.addEventListener('pointermove',e=>{if(!layerDrag||e.pointerId!==layerDrag.id)return;const r=canvas.getBoundingClientRect();layerDrag.pose.x=Math.max(0,Math.min(100,layerDrag.ox+(e.clientX-r.left)/r.width*100-layerDrag.x));layerDrag.pose.y=Math.max(0,Math.min(100,layerDrag.oy+(e.clientY-r.top)/r.height*100-layerDrag.y));draw();});
 function endLayerDrag(e){if(!layerDrag||e.pointerId!==layerDrag.id)return;const old=layerDrag.snapshot;layerDrag=null;if(old!==JSON.stringify(doc))commit('',old);refresh();}
 canvas.addEventListener('pointerup',endLayerDrag);canvas.addEventListener('pointercancel',endLayerDrag);
+function montageClipDuration(id){
+ return new Promise((resolve,reject)=>{
+  const v=document.createElement('video');v.preload='metadata';let settled=false;
+  const finish=(ok,value)=>{if(settled)return;settled=true;clearTimeout(timer);v.removeAttribute('src');v.load();ok?resolve(value):reject(new Error(EL.invalid));};
+  const timer=setTimeout(()=>finish(false),8000);
+  v.onloadedmetadata=()=>{const d=v.duration;finish(Number.isFinite(d)&&d>=.75,d);};v.onerror=()=>finish(false);
+  v.src='resources.php?file='+encodeURIComponent(id);
+ });
+}
+async function assembleSelected(){
+ if(!D.canEdit||exporting||montageBusy||montageSelection.size<2)return;
+ const ids=[...montageSelection],snapshot=JSON.stringify(doc),oldSel=sel;
+ const assets=ids.map(id=>D.assets.find(a=>+a.id===id));if(assets.some(a=>!a))return status(EL.invalid);
+ if((doc.narration||doc.music)&&!confirm(EL.audio))return;
+ montageBusy=true;status(EL.metadata);
+ try{
+  const scenes=[];
+  for(const a of assets){
+   const video=a.mime.startsWith('video/');let duration=3,start=0;
+   if(video){const length=await montageClipDuration(+a.id);duration=Math.min(4,Math.floor((length-.1)*2)/2);if(duration<.5)throw new Error(EL.invalid);start=Math.max(0,Math.floor((length-duration)*.35*10)/10);}
+   scenes.push(newScene({asset:+a.id,duration,sourceStart:start,motion:video?'none':'zoom-in',transition:'cut',text:'',clipVolume:0}));
+  }
+  if(JSON.stringify(doc)!==snapshot||sel!==oldSel||exporting||!D.canEdit)return status(EL.changed);
+  const old=doc.scenes[0];const blank=doc.scenes.length===1&&!old.asset&&!old.text&&!old.visual&&!(old.overlays||[]).length;
+  if((blank?0:doc.scenes.length)+scenes.length>60||(blank?0:total())+scenes.reduce((n,s)=>n+s.duration,0)>180)return status(EL.limit);
+  pause();commit();if(blank){doc.scenes=scenes;sel=0;}else{doc.scenes.splice(sel+1,0,...scenes);sel++;}
+  montageSelection.clear();montageMode=false;seek(doc.scenes.slice(0,sel).reduce((n,s)=>n+s.duration,0));refresh();status(EL.done);
+ }catch(e){status(e.message||EL.invalid);}finally{montageBusy=false;}
+}
 function renderScenePanel() {
   const pane = document.querySelector('[data-pane=scene]'); pane.replaceChildren();
   const s = doc.scenes[sel]; if (!s) return;
@@ -361,13 +391,17 @@ function renderScenePanel() {
   const found=el('small',{className:'hint'});
   function filterAssets(){let n=0;for(const b of grid.querySelectorAll('[data-asset-name]')){const name=b.dataset.assetName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();const term=assetSearch.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();b.hidden=!(name.includes(term)&&(assetType==='all'||b.dataset.assetType===assetType)&&(assetOrigin==='all'||b.dataset.assetOrigin===assetOrigin));if(!b.hidden)n++;}found.textContent=n+' recursos';}
   search.oninput=()=>{assetSearch=search.value;filterAssets();};tools.append(search,types,origins,found);pane.append(tools);
+  if(D.canEdit){
+   const toggle=el('button',{type:'button',textContent:montageMode?EL.cancel:EL.select});toggle.onclick=()=>{if(montageBusy||exporting)return;montageMode=!montageMode;montageSelection.clear();renderScenePanel();};pane.append(toggle);
+   if(montageMode){const go=el('button',{type:'button',textContent:EL.montage+' ('+montageSelection.size+')',disabled:montageSelection.size<2||montageBusy});go.onclick=assembleSelected;pane.append(go,el('small',{className:'hint',textContent:EL.pick+' '+EL.safe}));}
+  }
 
-  const none = el('button', { type: 'button', className: 'asset' + (!s.asset ? ' on' : ''), textContent: 'Color' }); none.style.background = s.color; none.onclick = () => update('asset', 0, true); grid.append(none);
+  const none = el('button', { type: 'button', className: 'asset' + (!s.asset ? ' on' : ''), textContent: 'Color' }); none.style.background = s.color; none.onclick = () => {if(!montageMode)update('asset',0,true);};if(!montageMode)grid.append(none);
   for (const a of D.assets) {
     const b = el('button', { type: 'button', className: 'asset' + (+s.asset === +a.id ? ' on' : ''), title: a.original_name });
     b.dataset.assetName=a.original_name;b.dataset.assetType=a.mime.split('/')[0];b.dataset.assetOrigin=a.origin||'unknown';
     if (a.mime.startsWith('image/')) b.append(el('img', { src: 'resources.php?file=' + a.id, alt: a.original_name, loading: 'lazy' })); else b.append(el('span', { textContent: '▶ ' + a.original_name.slice(0, 14) }));
-    b.onclick = () => update('asset', +a.id, true); b.draggable=!!D.canEdit&&!exporting;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('application/x-studio-reel-asset',String(a.id));e.dataTransfer.effectAllowed='copy';});grid.append(b);
+    if(montageMode){b.classList.toggle('on',montageSelection.has(+a.id));b.setAttribute('aria-pressed',String(montageSelection.has(+a.id)));b.onclick=()=>{if(montageBusy||exporting)return;if(montageSelection.has(+a.id))montageSelection.delete(+a.id);else if(montageSelection.size<6)montageSelection.add(+a.id);else return status(EL.pick);renderScenePanel();};}else b.onclick = () => update('asset', +a.id, true); b.draggable=!!D.canEdit&&!exporting&&!montageMode;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('application/x-studio-reel-asset',String(a.id));e.dataTransfer.effectAllowed='copy';});grid.append(b);
   }
   pane.append(grid);filterAssets();
   if (!D.assets.length) pane.append(el('p', { className: 'hint', innerHTML: 'Sube fotos y vídeos de la marca en <a href="resources.php">Recursos</a>.' }));

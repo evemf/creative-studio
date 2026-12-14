@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($_POST['action'] ?? '') === 'edit') {
             $turns = [];
             foreach ((array)($_POST['text'] ?? []) as $i => $t) if (trim((string)$t) !== '') $turns[] = ['speaker' => ($_POST['speaker'][$i] ?? 'A') === 'B' ? 'B' : 'A', 'text' => (string)$t];
-            podcast_edit_script($db, $tenant, (int)$_POST['id'], ['title' => (string)($_POST['title'] ?? ''), 'turns' => $turns]);
+            podcast_edit_script($db, $tenant, (int)$_POST['id'], ['title' => (string)($_POST['title'] ?? ''), 'turns' => $turns],$uid);
             header('Location: podcasts.php?id='.(int)$_POST['id']); exit;
         }
     } catch (InvalidArgumentException | RuntimeException $e) { $error = $e->getMessage(); }
@@ -47,7 +47,7 @@ $langs = ['ca' => 'Català', 'es' => 'Castellano', 'en' => 'English'];
 <?php if ($view['resource_id']): ?><audio controls preload="metadata" src="resources.php?file=<?= (int)$view['resource_id'] ?>"></audio> <a class="button secondary" href="resources.php?file=<?= (int)$view['resource_id'] ?>&amp;download">Descargar MP3</a><?php endif ?>
 <?php if ($script): ?><form method="post" class="podcast-script"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="<?= (int)$view['id'] ?>">
 <label>Título<input name="title" maxlength="120" value="<?=h($script['title'])?>"></label>
-<?php $tr = json_decode((string)$view['transcript'], true) ?: []; foreach ($script['turns'] as $i => $t): ?><div class="podcast-turn"><select name="speaker[<?=$i?>]" aria-label="Voz"><option value="A" <?= $t['speaker'] === 'A' ? 'selected' : '' ?>><?=h(SPEECH_VOICES[json_decode($view['voices'], true)[0]][1])?></option><option value="B" <?= $t['speaker'] === 'B' ? 'selected' : '' ?>><?=h(SPEECH_VOICES[json_decode($view['voices'], true)[1]][1])?></option></select>
+<?php $tr = json_decode((string)$view['transcript'], true) ?: []; foreach ($script['turns'] as $i => $t): ?><div class="podcast-turn"><select name="speaker[<?=$i?>]" aria-label="Voz"><option value="A" <?= $t['speaker'] === 'A' ? 'selected' : '' ?>><?=h(podcast_voice_label(json_decode($view['voices'],true)[0]))?></option><option value="B" <?= $t['speaker'] === 'B' ? 'selected' : '' ?>><?=h(podcast_voice_label(json_decode($view['voices'],true)[1]))?></option></select>
 <textarea name="text[<?=$i?>]" rows="2" maxlength="700"><?=h($t['text'])?></textarea><small><?= isset($tr[$i]) ? gmdate('i:s', (int)$tr[$i]['start']) : '' ?></small></div><?php endforeach ?>
 <button <?= in_array($view['status'], ['done', 'failed'], true) ? '' : 'disabled' ?>>Guardar y volver a grabar</button></form><?php endif ?>
 <?php if ($sources): ?><details><summary>Fuentes citadas (<?= count($sources) ?>)</summary><ul><?php foreach ($sources as $src): ?><li><code>[<?=h($src['citation'])?>]</code> <?=h($src['title'])?><?= $src['heading'] ? ' › '.h($src['heading']) : '' ?> — <small><?=h($src['excerpt'])?></small></li><?php endforeach ?></ul></details><?php endif ?>
@@ -59,7 +59,7 @@ $langs = ['ca' => 'Català', 'es' => 'Castellano', 'en' => 'English'];
 <label>Idioma<select name="language"><?php foreach ($langs as $k => $l): ?><option value="<?=$k?>"><?=$l?></option><?php endforeach ?></select></label>
 <label>Duración<select name="minutes"><?php foreach ([1, 3, 5, 10, 15] as $m): ?><option value="<?=$m?>" <?= $m === 3 ? 'selected' : '' ?>><?=$m?> min</option><?php endforeach ?></select></label>
 <label class="check"><input type="checkbox" name="grounded" value="1" checked> Solo con datos de mis documentos (citados)</label>
-<?php require_once __DIR__.'/../src/PersonalVoice.php'; $pv = personal_voice_status($db, $tenant, $uid); $voiceOpts = ['' => 'Por defecto del idioma'] + array_map(fn($v) => $langs[$v[0]].' · '.$v[1], SPEECH_VOICES) + ($pv['ok'] ? ['ca-personal' => 'Català · Veu personal de la titular'] : []); ?>
+<?php require_once __DIR__.'/../src/PersonalVoice.php'; $pv = personal_voice_status($db, $tenant, $uid); $voiceOpts = ['' => 'Por defecto del idioma'] + array_map(fn($v) => $langs[$v[0]].' · '.$v[1], SPEECH_VOICES) + ($pv['ok'] ? ['ca-personal' => 'Català · Veu personal de la titular'] : []); foreach(private_voice_profiles($db,$tenant,$uid) as $v)$voiceOpts['ca-private:'.$v['id']]='Català · '.$v['label'].' ('.$v['brand_name'].')'; ?><p><a href="private-voice.php">Crear mi voz privada</a>. Selecciona la misma marca que el perfil.</p>
 <label>Voz presentadora A<select name="voice_a"><?php foreach ($voiceOpts as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
 <label>Voz B (la misma para un pódcast de una sola persona)<select name="voice_b"><?php foreach ($voiceOpts as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
 <p class="wide muted">Voces por defecto: <?php foreach (PODCAST_DEFAULT_VOICES as $l => $vs): ?><?=h($langs[$l])?>: <?=h(SPEECH_VOICES[$vs[0]][1].' y '.SPEECH_VOICES[$vs[1]][1])?>. <?php endforeach ?><?= $pv['ok'] ? '' : ' Veu personal en català: '.h($pv['reason']).'.' ?></p>

@@ -1,0 +1,29 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/ProposalComposition.php';
+foreach([[1080,1350],[1080,1920],[1080,1080]] as [$w,$h]){
+ $g=proposal_headline_geometry($w,$h);
+ if($g['y']<$h*.6||$g['bottom']>$h*.93||$g['x']+$g['w']>$w*.95||$g['max_size']>60)throw new RuntimeException('Mobile safe geometry');
+}
+foreach(['Descubre EveliaX','Descobreix EveliaX','Discover EveliaX'] as $s)if(proposal_headline_useful($s,'EveliaX'))throw new RuntimeException('Generic hook');
+if(!proposal_headline_useful('Diseño que resuelve problemas','EveliaX'))throw new RuntimeException('Specific hook rejected');
+echo "Editorial composition OK\n";
+
+$styles=[];for($i=1;$i<=8;$i++)$styles[]=proposal_editorial_layout($i,'post');
+if(count(array_unique($styles))!==4)throw new RuntimeException('Editorial styles must vary');
+foreach(['upper','lower','paper'] as $style){foreach([[1080,1350],[1080,1920]] as [$w,$h]){$g=proposal_editorial_geometry($w,$h,$style);if($g['y']<0||$g['bottom']>$h*.95||$g['x']+$g['w']>$w*.95)throw new RuntimeException('Unsafe editorial geometry: '.$style);}}
+
+if(proposal_fresh_copy('Descubre EveliaX','Este es un texto de ejemplo para probar','EveliaX',[]))throw new RuntimeException('Generic hook accepted');
+if(proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[['title'=>'Diseño que resuelve problemas!']]))throw new RuntimeException('Repeated title accepted');
+if(!proposal_fresh_copy('Diseño que resuelve problemas','Texto original con una idea útil para tu negocio','EveliaX',[]))throw new RuntimeException('Valid copy rejected');
+if(extension_loaded('gd')){$im=imagecreatetruecolor(400,500);imagefill($im,0,0,0x151515);if(proposal_choose_image_layout($im,'upper')!=='upper')throw new RuntimeException('Clean zone rejected');imagefill($im,0,0,0xffffff);if(proposal_choose_image_layout($im,'photo')!=='photo')throw new RuntimeException('Photo-led choice overwritten');imagedestroy($im);}
+
+if(proposal_complete_copy('Descubre EveliaX','Una propuesta de ejemplo con un texto completo','EveliaX'))throw new RuntimeException('Generic old proposal must not replenish inventory');
+if(proposal_complete_copy('Disseny amb criteri','Text pendent de revisió','EveliaX'))throw new RuntimeException('Incomplete copy accepted');
+if(!proposal_complete_copy('Disseny amb criteri','Una web clara ajuda a explicar què ofereixes.','EveliaX'))throw new RuntimeException('Valid Catalan caption rejected');
+if(proposal_original_identity(['resource_id'=>42,'source_resource_id'=>9],['image_resource'=>7])!=='resource:7')throw new RuntimeException('Original identity mismatch');
+
+$spec=['title'=>'Disseny amb criteri','social_caption'=>'Una web clara ajuda a explicar què ofereixes. Revisa si els botons es poden llegir i tocar des del mòbil.'];
+if(!proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption']))throw new RuntimeException('Useful auto copy excluded');
+$spec['visual_review']=['status'=>'reviewed','recommendation'=>'improve'];
+if(proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption'])||!proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption'],true))throw new RuntimeException('Visual review admission policy incorrect');

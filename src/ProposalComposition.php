@@ -1,0 +1,147 @@
+<?php
+declare(strict_types=1);
+/** Editorial geometry in actual canvas pixels, excluding mobile chrome and the visual centre. */
+function proposal_headline_geometry(int $w,int $h):array {
+ $vertical=$h/$w>1.5;
+ $x=(int)round($w*.075);
+ $bottom=(int)round($h*($vertical?.77:.92));
+ $height=(int)round($w*.145);
+ $y=$bottom-$height;
+ return ['x'=>$x,'y'=>$y,'w'=>(int)round($w*($vertical?.72:.85)),'h'=>$height,'fade_y'=>(int)round($h*($vertical?.53:.57)),'bottom'=>$bottom,'max_size'=>(int)round($w*.054)];
+}
+/** Stable composition choices, with photo-led pieces that need no text on the image. */
+function proposal_editorial_layout(int $batch,string $kind): string {
+    $styles=$kind==='reel_video'?['photo','lower','upper']:['photo','upper','lower','paper'];
+    return $styles[(max(0,$batch)+($kind==='story_image'?1:0))%count($styles)];
+}
+function proposal_editorial_direction(string $style): string {
+    return match($style){
+        'upper'=>'Place the subject below the upper safe area; reserve calm space at upper left for a short editorial headline.',
+        'lower'=>'Place the subject above the lower safe area; leave a calm lower-left text zone.',
+        'paper'=>'Keep the subject within the upper and central region; the bottom editorial margin is reserved for a short title.',
+        default=>'Create a complete image-led composition with no reserved text space; let the image tell the story.'
+    };
+}
+/** Shared geometry for rendering and later editing. */
+function proposal_editorial_geometry(int $w,int $h,string $style): array {
+    $g=proposal_headline_geometry($w,$h);
+    $vertical=$h/$w>1.5;
+    if($style==='upper'){
+        $g['y']=(int)round($h*($vertical?.16:.09));
+        $g['bottom']=$g['y']+$g['h'];
+        $g['fade_y']=(int)round($h*.43);
+    }elseif($style==='paper'){
+        $g['fade_y']=(int)round($h*($vertical?.60:.74));
+        $g['y']=$g['fade_y']+(int)round($w*.045);
+        $g['bottom']=$g['y']+$g['h'];
+    }
+    return $g;
+}
+function proposal_headline_useful(string $text,string $brand=''):bool {
+ $s=mb_strtolower(trim(preg_replace('/\s+/u',' ',$text)??''));
+ if(mb_strlen($s)<5||mb_strlen($s)>60)return false;
+ $b=mb_strtolower(trim($brand));
+ $s=rtrim($s,'.!?');
+ if($b!==''&&($s===$b||in_array($s,['descubre '.$b,'descobreix '.$b,'discover '.$b,'conoce '.$b,'coneix '.$b],true)))return false;
+ return !preg_match('/^(descubre|descobreix|discover|conoce|coneix)\s+eveliax$/iu',$s);
+}
+
+/** Normalize copy consistently across history, agents and the gallery. */
+function proposal_copy_key(string $text): string {
+ return trim(preg_replace('/[^\p{L}\p{N}]+/u',' ',mb_strtolower(trim($text),'UTF-8'))??'');
+}
+/** A render is not a complete proactive proposal without usable copy.
+ * Drafts and manually requested assets may be edited independently. */
+function proposal_complete_copy(string $title,string $caption,string $brand):bool {
+ $copy=proposal_copy_key($caption);
+ return proposal_headline_useful($title,$brand)&&count(preg_split('/\s+/u',$copy,-1,PREG_SPLIT_NO_EMPTY))>=6&&mb_strlen($caption)<=2200&&$copy!==proposal_copy_key($title)&&!in_array($copy,['texto pendiente de revision','texto a revisar','text pendent de revisió','text pending review'],true);
+}
+/** A single admission policy for inventory and visible automatic proposals.
+ * Old material stays accessible in Contents; an explicit human approval can override visual advice. */
+function proposal_auto_ready(array $spec,array $prov,string $brand,string $caption,bool $approved=false):bool {
+ $title=(string)($spec['title']??$spec['subject']??'');
+ if(!proposal_complete_copy($title,$caption,$brand))return false;
+ if(!empty($prov['visual_hook'])&&!proposal_headline_useful((string)$prov['visual_hook'],$brand))return false;
+ if($approved)return true;
+ if(isset($spec['editorial_quality'])&&empty($spec['editorial_quality']['passed']))return false;
+ if(count(preg_split('/\s+/u',proposal_copy_key($caption),-1,PREG_SPLIT_NO_EMPTY))<15)return false;
+ if(preg_match('/^(descubre|descobreix|discover|conoce|coneix|unlock|transforma|revoluciona)\b/u',proposal_copy_key($title)))return false;
+ if(($spec['visual_review']['status']??'')==='reviewed'&&($spec['visual_review']['recommendation']??'')==='improve')return false;
+ return true;
+}
+function proposal_original_identity(array $row,array $prov):string {
+ $original=(int)($prov['video_resource']??0)?:((int)($prov['image_resource']??0)?:((int)($row['source_resource_id']??0)));
+ return $original?'resource:'.$original:(!empty($row['result_sha256'])?'sha:'.$row['result_sha256']:'resource:'.(int)$row['resource_id']);
+}
+function proposal_fresh_copy(string $title,string $caption,string $brand,array $seen):bool {
+ $key=proposal_copy_key($title);$copy=proposal_copy_key($caption);
+ if(!proposal_complete_copy($title,$caption,$brand))return false;
+ foreach($seen as $prior){
+  $old=proposal_copy_key((string)($prior['title']??''));$body=proposal_copy_key((string)($prior['caption']??''));
+  if(($old!==''&&$old===$key)||($body!==''&&$body===$copy))return false;
+ }
+ return true;
+}
+/** Inspect the actual crop, not the filename or prompt. A noisy/bright title
+ * zone is not a suitable place for text. Prefer a clean image over a bad overlay.
+ * A cheap bounded luminance/edge sample is not object or face detection. */
+function proposal_zone_score(GdImage $im,array $g):float {
+ $w=imagesx($im);$h=imagesy($im);$samples=[];$edges=0.;$n=0;
+ for($row=0;$row<6;$row++){
+  $previous=null;
+  for($col=0;$col<16;$col++){
+   $x=max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/16)));
+   $y=max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/6)));
+   $c=imagecolorsforindex($im,imagecolorat($im,$x,$y));
+   $v=(.2126*$c['red']+.7152*$c['green']+.0722*$c['blue'])/255;
+   $samples[]=$v;if($previous!==null){$edges+=abs($v-$previous);$n++;}$previous=$v;
+  }
+ }
+ $mean=array_sum($samples)/count($samples);$variance=0.;
+ foreach($samples as $v)$variance+=($v-$mean)**2;
+ return sqrt($variance/count($samples))+.6*$edges/max(1,$n)+.22*$mean;
+}
+function proposal_choose_image_layout(GdImage $im,string $preferred):string {
+ if($preferred==='photo')return 'photo';
+ if($preferred==='paper')return 'paper';
+ $w=imagesx($im);$h=imagesy($im);
+ $scores=[];foreach(['upper','lower'] as $style)$scores[$style]=proposal_zone_score($im,proposal_editorial_geometry($w,$h,$style))+($style===$preferred?0:.025);
+ asort($scores);$best=array_key_first($scores);
+ return $scores[$best]<=.23?$best:'photo';
+}
+/** Rebuild the design from the unflattened original and editable headline/scrim layers. */
+function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower'):array {
+ require_once __DIR__.'/DesignStudio.php';
+ require_once __DIR__.'/CreativeDirector.php';
+ $format=$h/$w>1.5?'story':($h>$w?'portrait':($w>$h?'wide':'square'));
+ [$W,$H]=DESIGN_FORMATS[$format];$g=proposal_editorial_geometry($W,$H,$style);
+ $roles=cd_brand_roles($kit);
+ $layers=[['type'=>'image','name'=>'image:original','resource'=>$resource,'x'=>0,'y'=>0,'w'=>$W,'h'=>$H,'fit'=>'cover']];
+ if(trim($hook)!==''&&$style!=='photo'){
+  if($style==='paper'){
+   $layers[]=cd_rect('editorial-paper',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['light']);
+   $layers[]=cd_rect('editorial-rule',$g['x'],$g['y']-18,(int)round($W*.1),3,$roles['dark']);
+  }else{
+   $upper=$style==='upper';
+   $layers[]=cd_rect('headline-scrim',0,$upper?0:$g['fade_y'],$W,$upper?$g['fade_y']:$H-$g['fade_y'],$roles['dark'],['fade'=>$upper?'up':'down','opacity'=>.92]);
+  }
+  $layers[]=cd_fit(cd_text('headline',$hook,$g['x'],$g['y'],$g['w'],$g['h'],$kit['heading_font']??'modern',$style==='paper'?600:700,$style==='paper'?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff',['lineHeight'=>1.12,'shadow'=>$style!=='paper']),40,$g['max_size']);
+ }
+ return studio_document(['format'=>$format,'pages'=>[['background'=>$roles['dark'],'layers'=>$layers]]]);
+}
+/** Read the verified original, never the flattened composite, when making a draft editable. */
+function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $publication,array $provenance):void {
+ $id=(int)($provenance['image_resource']??0);if(!$id)return;
+ require_once __DIR__.'/LicenseRegistry.php';
+ $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+ $q->execute([$id,$tenant,$brand]);$r=$q->fetch();if(!$r)return;
+ studio_license_assert_sources([studio_license_resource($r)]);
+ $name=$r['filename'];
+ if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file(asset_root().'/'.$name))return;
+ $q=$db->prepare('SELECT name FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);$brandName=(string)$q->fetchColumn();
+ $hook=trim((string)($provenance['visual_hook']??''));if(!proposal_headline_useful($hook,$brandName))$hook='';
+ $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
+ if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
+ $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),(string)($provenance['editorial_layout']??'lower'));
+ $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+}

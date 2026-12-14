@@ -26,6 +26,10 @@ jobs:
         run: docker compose -f compose.coolify.yml config --quiet
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Home hero translations and shared brand pattern
+        run: |
+          php tests/home_hero_i18n.php
+          php tests/proposal_composition.php
       - name: Creative brief regression
         run: php tests/creative_brief.php
 
@@ -51,6 +55,8 @@ jobs:
         run: |
           php tests/proposal_feed.php
           php tests/proposal_context.php
+          php tests/content_locale_variants.php
+          php tests/proposal_editorial.php
 
       - name: Stock media URL regression
         run: php tests/stock_media.php
@@ -69,6 +75,12 @@ jobs:
           fi
           ffmpeg -version
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Mixed video and image proposal montage
+        run: php tests/proposal_montage.php
+      - name: Editable motion graphics real MP4 export
+        run: php tests/proposal_motion.php
+      - name: Neural output admission and temporal sampling
+        run: php tests/neural_quality.php
       - name: Multi-shot campaign reel render
         run: php tests/campaign_reels.php --media
       - name: Newspaper compositions and PNG export

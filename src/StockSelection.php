@@ -67,7 +67,8 @@ function stock_commons_candidates(string $query, string $kind, int $limit = 24, 
         if ($kind === 'image' && !in_array($mime, ['image/jpeg', 'image/png'], true)) continue;
         if ($kind === 'video' && !in_array($mime, ['video/webm', 'application/ogg', 'video/ogg', 'video/mp4'], true)) continue;
         $media = stock_clean_url((string)($ii['url'] ?? '')); $thumb = stock_clean_url((string)($ii['thumburl'] ?? '')); $source = stock_clean_url((string)($ii['descriptionurl'] ?? ''));
-        if (!stock_url('commons', $media, 'media') || !stock_url('commons', $source, 'source') || !stock_url('commons', $thumb, 'thumb')) continue;
+        if (!stock_url('commons', $media, 'media') || !stock_url('commons', $source, 'source')) continue;
+        if (!stock_url('commons', $thumb, 'thumb')) { if($kind==='image')continue; $thumb=''; }
         $policy = stock_license_policy((string)($meta['License']['value'] ?? ''), (string)($meta['Restrictions']['value'] ?? ''));
         if ($policy['auto'] && (rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim($policy['url'], '/') && rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim(str_replace('https:', 'http:', $policy['url']), '/'))) $policy['auto'] = false;
         $out[] = ['provider' => 'commons', 'id' => (string)$p['pageid'], 'kind' => $kind, 'title' => mb_substr(trim(html_entity_decode(strip_tags((string)($meta['ObjectName']['value'] ?? $p['title'])))) ?: (string)$p['title'], 0, 180),
@@ -119,6 +120,8 @@ function stock_keywords(PDO $db, array $config, string $need): string {
       'computer keyboard'=>['teclado','keyboard','ordinador','computer','tecnologia','technology','tecnología','automatiza','automatización','chatbot','software','inteligencia artificial','artificial intelligence'],
       'green leaves'=>['bienestar','wellness','benestar','hojas','fulles','green leaves'],
       'abstract texture'=>['textura','texture','abstract'],
+      'silent film'=>['silent film','cine mudo','cinema mut'],
+      'archival footage'=>['archival footage','archivo audiovisual','arxiu audiovisual','historic footage','film archive'],
       'ocean waves'=>['oceano','océano','oceà','ocean','playa','platja','waves']];
     $text=mb_strtolower($need); $selected=[];
     foreach($topics as $query=>$terms) foreach($terms as $term) if(str_contains($text,$term)){$selected[]=$query;break;}
@@ -147,7 +150,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
-    foreach (['commons','openverse'] as $src) {
+    foreach (($opt['auto_only'] ?? true) ? ['commons','openverse'] : ['commons','openverse','pexels','pixabay'] as $src) {
         if ($src === 'openverse' && $kind !== 'image') continue;
         try {
             $found = match ($src) { 'commons' => stock_commons_candidates($query, $kind, 15, $http), 'openverse' => stock_openverse_candidates($query, $http), default => $http ? [] : stock_keyed_candidates($db, $config, $src, $query, $kind) };
@@ -172,12 +175,20 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     }
     $thumbs = []; $ok = [];
     foreach ($top as $i => $c) {
+        if(empty($c['thumb']))continue;
         try { $bytes = stock_http($c['provider'] === 'openverse' ? 'openverse' : $c['provider'], $c['thumb'], [], $c['provider'] === 'commons' ? 'thumb' : 'media', 8 * 1024 * 1024); }
         catch (Throwable) { continue; }
         if ($c['provider'] === 'openverse') { $bytes = vision_thumb_bytes($bytes, 480); }
         $thumbs[] = $bytes; $ok[] = $c;
     }
-    $rank = $thumbs ? vision_rank($db, ['_public_visual_review'=>true]+$config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : [];
+    try { $rank = $thumbs ? vision_rank($db, ['_public_visual_review'=>true]+$config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : []; }
+    catch (Throwable $e) { $rank = []; $errors[] = 'Revisión visual no disponible'; }
+    // Free fallback: only licence-approved, relevant, technically suitable material.
+    // No invented visual scores: imported assets still require human rights and visual review.
+    if (!$rank && !empty($opt['allow_technical_fallback'])) {
+        $fallback=[]; foreach($top as $c) { if (!$c['license']['auto'] || $c['overlap'] < 1 || $c['tech'] < 8 || min($c['width'],$c['height']) < $minEdge) continue; $c['visual']=null; $c['reason']='Selección técnica sin revisión visual; requiere revisión humana'; $c['score']=round(min(10,$c['tech']*.8+min(2,$c['overlap'])),2); $fallback[]=$c; }
+        usort($fallback,fn($a,$b)=>$b['score']<=>$a['score']); return ['keywords'=>$keywords,'candidates'=>$fallback,'units'=>0,'considered'=>count($pool)+count($rejected),'rejected'=>array_slice($rejected,0,20),'errors'=>$errors,'visual_ranking'=>false];
+    }
     $units = 0;
     foreach ($ok as $i => &$c) {
         $c['visual'] = $rank[$i]['score'] ?? null; $c['reason'] = $rank[$i]['reason'] ?? ''; $units = max($units, (int)($rank[$i]['units'] ?? 0));
@@ -214,7 +225,7 @@ function stock_fetch_candidate(array $c, int $maxVideoSeconds = 60): array {
             '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-threads', '2', $out], 600);
         $q = media_streams('/usr/bin/ffprobe', $out);
         if (($q['video']['codec'] ?? '') !== 'h264') throw new RuntimeException('Conversión de vídeo no válida');
-    } finally { @unlink($tmp); }
+    } catch (Throwable $e) { @unlink($out); throw $e; } finally { @unlink($tmp); }
     return [$out, 'video/mp4'];
 }
 

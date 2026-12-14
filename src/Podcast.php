@@ -6,6 +6,11 @@ require_once __DIR__.'/IntelligenceEngine.php';
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/LanguageDetect.php';
+require_once __DIR__.'/PrivateVoice.php';
+
+function podcast_voice_label(string $v):string {
+ return SPEECH_VOICES[$v][1]??(private_voice_id($v)?'Voz privada':'Voz personal');
+}
 
 /**
  * Two-host podcast grounded in the company's knowledge (NotebookLM-style):
@@ -24,6 +29,10 @@ function podcast_create(PDO $db, int $tenant, ?int $brand, int $user, string $to
     $voices = array_values($voices ?: PODCAST_DEFAULT_VOICES[$language]);
     if (count($voices) !== 2) throw new InvalidArgumentException('Elige dos voces');
     foreach ($voices as $v) {
+        if (private_voice_id($v)) {
+            if($language!=='ca'||!$brand||!catalan_voice_service()||!private_voice_model($db,$tenant,$brand,$user,private_voice_id($v)))throw new InvalidArgumentException('Voz privada no disponible para esta marca e idioma.');
+            continue;
+        }
         if ($v === 'ca-personal') {   // owner's personal voice: Catalan only, explicit authorisation, never replaced by another voice
             require_once __DIR__.'/PersonalVoice.php';
             if ($language !== 'ca') throw new InvalidArgumentException('La veu personal només parla català');
@@ -72,7 +81,7 @@ function podcast_write_script(PDO $db, array $config, array $p, ?IntelligenceEng
     $engine ??= intelligence_engine($db, $tenant, $cfg);
     $lang = ['ca' => 'català', 'es' => 'castellano', 'en' => 'English'][$p['language']];
     $voices = json_decode((string)$p['voices'], true);
-    $names = [SPEECH_VOICES[$voices[0]][1], SPEECH_VOICES[$voices[1]][1]];
+    $names = array_map('podcast_voice_label',$voices);
     $words = (int)$p['minutes'] * 150;
     $system = "Eres guionista de pódcast divulgativo. Escribe en $lang una conversación natural entre dos presentadores: A ({$names[0]}) y B ({$names[1]}). "
         ."Unas $words palabras en total. A abre presentando el tema; B pregunta, matiza y resume; alternan con frases habladas, sin acotaciones ni efectos. "
@@ -133,10 +142,11 @@ function podcast_tick(PDO $db, array $config, int $max = 1, ?IntelligenceEngine 
             }
             $voices = json_decode((string)$p['voices'], true);
             $podTts = $tts;
-            if (!$podTts && in_array('ca-personal', $voices, true)) {
+            if (!$podTts && (in_array('ca-personal', $voices, true)||array_filter($voices,'private_voice_id'))) {
                 require_once __DIR__.'/PersonalVoice.php';
                 $svc = speech_service($config);
                 $podTts = function (string $text, string $lang, string $voice) use ($db, $p, $svc): array {
+                    if(private_voice_id($voice))return private_voice_synthesize($db,(int)$p['tenant_id'],(int)$p['brand_id'],(int)$p['user_id'],private_voice_id($voice),$text);
                     if ($voice === 'ca-personal') return personal_voice_synthesize($db, (int)$p['tenant_id'], (int)$p['user_id'], $text);
                     if (!$svc) throw new RuntimeException('Servicio de voz propio no configurado para la segunda voz');
                     return speech_tts($svc, $text, $lang, 1.0, null, $voice);
@@ -144,12 +154,13 @@ function podcast_tick(PDO $db, array $config, int $max = 1, ?IntelligenceEngine 
             }
             [$mp3, $transcript, $secs] = podcast_render_audio($config, json_decode((string)$p['script'], true), $p['language'], $voices, $podTts);
             try {
+                foreach($voices as $v)if(private_voice_id($v)&&!private_voice_model($db,(int)$p['tenant_id'],(int)$p['brand_id'],(int)$p['user_id'],private_voice_id($v)))throw new InvalidArgumentException('Voz privada revocada durante el pódcast.');
                 $bytes = (string)file_get_contents($mp3);
                 asset_require_space(strlen($bytes));
                 $root = asset_root(); if (!is_dir($root)) mkdir($root, 0700, true);
                 $name = bin2hex(random_bytes(24));
                 file_put_contents("$root/$name", $bytes);
-                $prov = ['origin' => 'podcast:'.$id, 'engine' => in_array('ca-personal', $voices, true) ? (count(array_unique($voices)) > 1 ? 'piper + ZipVoice-CA (veu personal)' : 'ZipVoice-CA (veu personal)') : 'piper', 'voices' => json_decode((string)$p['voices'], true), 'generated' => true, 'grounded' => (bool)$p['grounded']];
+                $prov = ['origin' => 'podcast:'.$id, 'engine' => array_filter($voices,'private_voice_id')?'ZipVoice-CA / voces autorizadas':(in_array('ca-personal', $voices, true) ? (count(array_unique($voices)) > 1 ? 'piper + ZipVoice-CA (veu personal)' : 'ZipVoice-CA (veu personal)') : 'piper'), 'voices' => json_decode((string)$p['voices'], true), 'generated' => true, 'grounded' => (bool)$p['grounded']];
                 $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'audio/mpeg',?,?)")
                     ->execute([$p['tenant_id'], $p['brand_id'] ?: podcast_default_brand($db, (int)$p['tenant_id']), $name, 'podcast-'.$id.'.mp3', strlen($bytes), json_encode($prov)]);
                 $rid = (int)$db->lastInsertId();
@@ -170,9 +181,10 @@ function podcast_default_brand(PDO $db, int $tenant): int {
 }
 
 /** Replace the script by an edited one and render it again. */
-function podcast_edit_script(PDO $db, int $tenant, int $id, array $script): void {
+function podcast_edit_script(PDO $db, int $tenant, int $id, array $script,?int $actor=null): void {
     $s = $db->prepare("SELECT * FROM podcasts WHERE id=? AND tenant_id=? AND status IN ('done','failed','rendering')"); $s->execute([$id, $tenant]);
     $p = $s->fetch() ?: throw new InvalidArgumentException('Pódcast no editable ahora');
+    if(array_filter(json_decode((string)$p['voices'],true)?:[],'private_voice_id')&&$actor!==(int)$p['user_id'])throw new InvalidArgumentException('Solo la persona titular puede volver a sintetizar su voz privada.');
     $valid = podcast_validate_script($script, array_column(json_decode((string)$p['sources'], true) ?: [], 'citation'), $p['language'], (bool)$p['grounded']);
     $db->prepare("UPDATE podcasts SET script=?,status='rendering',attempts=0,error=NULL WHERE id=?")->execute([json_encode($valid, JSON_UNESCAPED_UNICODE), $id]);
 }

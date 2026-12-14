@@ -63,7 +63,7 @@ function campaign_reel_local_image_clip(array $cfg,string $image,string $out,flo
  try{
   if(file_put_contents($file,educational_scene_text(['on_screen_text'=>$text]))===false)throw new RuntimeException('No se pudo preparar el texto.');
   $bg='0x'.substr($color,1);$font=media_font_file();
-  $filter="scale=1200:1400:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1440:2560:(ow-iw)/2:140:color=$bg,zoompan=z='min(1.04,1+on*0.00015)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=".(int)ceil($seconds*25).":s=720x1280:fps=25,drawbox=x=0:y=850:w=720:h=430:color=black@0.65:t=fill,drawtext=fontfile=$font:fontsize=36:fontcolor=white:textfile=$file:expansion=none:line_spacing=8:x=(w-text_w)/2:y=900,drawtext=fontfile=$font:fontsize=20:fontcolor=white:text=$index:x=48:y=1200,fade=t=in:st=0:d=0.2";
+  $filter="scale=1200:1400:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1440:2560:(ow-iw)/2:140:color=$bg,zoompan=z='min(1.04,1+on*0.00015)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=".(int)ceil($seconds*25).":s=720x1280:fps=25,drawbox=x=0:y=850:w=720:h=430:color=black@0.65:t=fill,drawtext=fontfile=$font:fontsize=36:fontcolor=white:textfile=$file:expansion=none:line_spacing=8:x=(w-text_w)/2:y=900,fade=t=in:st=0:d=0.2";
   media_ffmpeg(production_ffmpeg($cfg),['-i',$image,'-t',(string)$seconds,'-filter_threads','1','-vf',$filter,'-an','-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p','-f','mp4',$out],90);
  }finally{@unlink($file);}
 }

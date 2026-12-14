@@ -35,7 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $pub=0;
     if(!empty($it['publication_id'])){$q=$db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND brand_id=? AND platform=? AND status='draft'");$q->execute([$it['publication_id'],$tenant,$it['brand_id'],$network]);$pub=(int)$q->fetchColumn();}
     if(!$pub)$pub=catalogue_prepare_draft($db,$tenant,(int)$it['brand_id'],$uid,'item',(string)$id,$network);
-    if($op==='edit'){header('Location: journey.php?id='.$pub);exit;}
+    if($op==='edit'){$q=$db->prepare('SELECT 1 FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$pub,$tenant]);header('Location: '.($q->fetchColumn()?'design.php':'journey.php').'?id='.$pub);exit;}
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
   }catch(DomainException $e){$_SESSION['proposal_gallery_notice']='El diseño necesita revisión. Ábrelo en el editor para corregirlo.';header('Location: proposals.php#gallery-title');exit;}
@@ -114,7 +114,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  $config=studio_config();$config['generation_free_only']=true;
  $config['ai_execution_policy']='self_hosted';
- $s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name LIMIT 50');$s->execute([$tenant]);
+ $s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name LIMIT 50');$s->execute([$tenant]);
  $brands=$s->fetchAll();
  $brand=(int)($_POST['brand']??0);if($brand!==0&&!in_array($brand,array_map(static fn($b)=>(int)$b['id'],$brands),true))throw new RuntimeException('Marca no autorizada');$sources=$brand?StudioKnowledge::retrieve($db,$tenant,$brand,trim($q)):[];
  $engine=intelligence_engine($db,$tenant,$config);
@@ -126,11 +126,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }catch(InvalidArgumentException | EntitlementExceeded $e){$error=$e->getMessage();}catch(Throwable $e){$error='No hay respuesta disponible. Comprueba los modelos autorizados y sus cuotas.';}
  }
 }
-$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
+$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$s->execute([$tenant]);$brandOptions=$s->fetchAll();
 $savedPlan=$_SESSION[$planKey]??null;
 $referenceImages=[];if(is_array($savedPlan)){$s=$db->prepare("SELECT id,original_name,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','video/mp4') ORDER BY id DESC LIMIT 200");$s->execute([$tenant,(int)$savedPlan['brand']]);$referenceImages=$s->fetchAll();}
 $orderView=isset($_GET['order'])?production_order_view($db,$tenant,(int)$_GET['order']):null;
-$s=$db->prepare('SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? ORDER BY o.id DESC LIMIT 8');$s->execute([$tenant]);$recentOrders=$s->fetchAll();
+$s=$db->prepare("SELECT o.id,o.request,o.status,o.created_at,b.name brand FROM production_orders o JOIN brands b ON b.id=o.brand_id AND b.tenant_id=o.tenant_id WHERE o.tenant_id=? AND ".workspace_public_brand_sql('b')." AND ".workspace_private_order_sql('o')." ORDER BY o.id DESC LIMIT 8");$s->execute([$tenant]);$recentOrders=$s->fetchAll();
 $statusText=['planned'=>'Planificado','producing'=>'En producción','review'=>'Listo para revisar','approved'=>'Aprobado','failed'=>'Sin completar','pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','authorization'=>'Pendiente de autorizar coste','published'=>'Publicado'];
 $starts=['reel'=>'Crea un reel de 15 segundos para mi marca. ','post'=>'Crea un post con imagen para mi marca. ','story'=>'Crea una story para mi marca. ','meme'=>'Crea un meme para mi marca. ','carousel'=>'Crea un carrusel educativo de cinco diapositivas para mi marca. '];
 $start=is_string($_GET['start']??null)?$_GET['start']:'';
@@ -153,7 +153,7 @@ if(!$error&&isset($_GET['campaign'],$_GET['piece'])&&$_SERVER['REQUEST_METHOD']=
 }
 if(!$error&&isset($_GET['shared'])&&$_SERVER['REQUEST_METHOD']==='GET'){require_once __DIR__.'/../src/AutoProposals.php';require_once __DIR__.'/../src/NetworkProfiles.php';$sharedId=(int)$_GET['shared'];foreach(shared_proposal_entries($db) as $entry){if($entry['id']!==$sharedId)continue;$kind=studio_proposal_kind($entry['kind'],$entry['platform'],$entry['mime']);$network=is_string($_GET['network']??null)?$_GET['network']:$entry['platform'];if(!in_array($network,studio_proposal_networks($kind),true))$network=studio_proposal_networks($kind)[0];$initialPrompt=mb_substr('Crea '.($kind==='reel'?'un vídeo':'una publicación visual').' para '.studio_network($network)['name'].' inspirada en esta idea: '.$entry['title'].'. '.studio_network_copy_hint($network).' Adapta al contexto de la marca sin inventar datos.',0,2000);break;}}
 $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=5"><link rel="stylesheet" href="assistant-landing.css?v=20261211m"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"><link rel="stylesheet" href="proposal-mobile.css?v=5"><script src="proposal-mobile.js?v=9" defer></script></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asistente creativo · Eveliax Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="assistant-workspace.css?v=4"><link rel="stylesheet" href="creative-workspace-v3.css?v=5"><link rel="stylesheet" href="assistant-landing.css?v=20261211m"><script src="studio.js?v=26" defer></script><script src="production.js?v=1" defer></script><script src="assistant-ui.js?v=2" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"><link rel="stylesheet" href="proposal-mobile.css?v=6"><script src="proposal-mobile.js?v=14" defer></script></head><body class="creative-workspace"><main class="assistant-workspace"><?=auth_banner($db)?>
 <header class="cw-header"><div><p class="landing-kicker">TU ESTUDIO CREATIVO</p><h1>¿Qué publicamos hoy?</h1><p class="landing-subtitle">Ideas, contenidos y publicaciones para tu marca, en un solo lugar.</p></div><a class="cw-secondary" href="contents.php">Mis contenidos <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></header>
 <?php if($error):?><p class="assistant-error" role="alert"><?=h($error)?></p><?php endif;?>
 <div class="cw-creator"><section class="cw-compose-area"><h2 class="cw-compose-title">Crea algo nuevo</h2><form method="post" class="assistant-composer" id="creative-composer"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><?php if(isset($_GET['campaign'],$_GET['piece'])):?><input type="hidden" name="campaign_origin[job]" value="<?=(int)$_GET['campaign']?>"><input type="hidden" name="campaign_origin[piece]" value="<?=(int)$_GET['piece']?>"><?php endif;?>

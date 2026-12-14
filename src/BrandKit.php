@@ -96,6 +96,6 @@ function brand_profile_validate(array $p,array $allowed):array {
 }
 function brand_profile_save(PDO $db,int $tenant,int $brand,array $p,int $user):void {
  $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
- $doc=brand_profile_validate($p,array_map('intval',array_column(brand_images($db,$tenant,$brand),'id')));
+ $doc=brand_profile_validate($p,array_map('intval',array_column(brand_images($db,$tenant,$brand),'id')))+brand_profile($db,$tenant,$brand);
  $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);audit($db,$user,$tenant,'brand.profile_saved','brand:'.$brand);
 }

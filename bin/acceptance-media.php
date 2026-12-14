@@ -44,8 +44,8 @@ try{
     $detail=media_probe((string)($c['ffprobe_binary']??'/usr/bin/ffprobe'),$tmp);
     if($detail['codec']!=='h264'||!is_finite($detail['duration'])||$detail['duration']<1)continue;
    }
-   if((isset($r['width'])&&$detail['width']!==(int)$r['width'])||(isset($r['height'])&&$detail['height']!==(int)$r['height']))throw new RuntimeException('Dimensiones distintas del workflow');
-   echo json_encode(['generation_verified'=>true,'route'=>$route,'kind'=>$kind,'bytes'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'media'=>$detail],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE).PHP_EOL;
+   $quality=neural_quality_inspect($c,$tmp,$kind,$r);
+   echo json_encode(['generation_verified'=>true,'route'=>$route,'kind'=>$kind,'bytes'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'media'=>$detail,'neural_quality'=>$quality],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE).PHP_EOL;
    if(is_file($tmp))unlink($tmp);if(is_string($ref)&&is_file($ref))unlink($ref);
    exit(0);
   }finally{if(is_file($tmp))unlink($tmp);}

@@ -81,7 +81,7 @@ function art_direction_llm_rules(): string {
     return 'Write each image_prompt as a shot specification in English, 60–120 words: subject and action; real setting with foreground, mid-ground and background; '
         .'camera and lens; light (direction, quality, time of day); materials and textures; colour palette; composition. Never ask for an empty or single-colour background '
         .'unless the request does. Never include text, letters, logos or watermarks. For products use commercial photography; for illustrations name a concrete technique; '
-        .'for merchandise or packaging describe a realistic mockup of the physical object in use.';
+        .'for merchandise or packaging describe a realistic mockup of the physical object in use. Choose a deliberate visual hierarchy and composition that survives mobile crops. For moving shots specify shot scale, motivated camera movement, consistent screen direction and lighting, and one action per shot. Reserve text-safe space; avoid generic stock-photo clichés, implausible anatomy, and gratuitous effects.';
 }
 
 /** Art-directed advertising scene, with an empty physical surface for exact artwork placement later. */

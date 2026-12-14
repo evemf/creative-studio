@@ -26,9 +26,9 @@ require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
-if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['allow-local-worker'])) {
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['identity']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
     exit(2);
 }
@@ -52,18 +52,25 @@ if(isset($opt['campaign-media'])){
     echo "Ciclo de medios de campaña completado; imágenes procesadas: $done\n";
     exit(0);
 }
-// Isolated proposal replenishment: no social posting, billing, RunPod or training.
+// Isolated proposal production: existing provider policies and budgets remain authoritative.
 if(isset($opt['proposals'])){
     require_once __DIR__.'/../src/RuntimeHealth.php';
-    $config['generation_free_only']=true;
     runtime_health_mark('worker','started');
     try{
-        $batches=auto_proposals_tick($db,$config,false);
+        $batches=auto_proposals_tick($db,$config,true);
         $items=production_tick($db,$config,null,2,true);
         $images=image_jobs_work($db,$config,1,null,null,false,true);
         media_generation_work($db,$config,false,true);
-        echo "Propuestas: $batches lotes, $items avances, $images imágenes\n";
+        $videos=neural_work($db,$config,null,1,true);
+        echo "Propuestas: $batches lotes, $items avances, $images imágenes, $videos vídeos neuronales\n";
     }finally{runtime_health_mark('worker','finished');}
+    exit(0);
+}
+if(isset($opt['identity'])){
+    require_once __DIR__.'/../src/RuntimeHealth.php';
+    runtime_health_mark('worker','started');
+    try{ $v=neural_work($db,$config,null,1,false,true);$p=podcast_tick($db,$config,1);echo "Identidad: $v vídeos procesados, $p pódcasts terminados\n"; }
+    finally{runtime_health_mark('worker','finished');}
     exit(0);
 }
 // Isolated image queue: no social collection, publishing, voice or other providers.
@@ -85,7 +92,8 @@ try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("seri
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
-foreach ([fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db, $config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
+// Replenish and advance proposal orders before unrelated queues can delay them.
+foreach ([fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;

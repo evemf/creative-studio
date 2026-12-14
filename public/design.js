@@ -7,6 +7,7 @@
 const D = JSON.parse(document.getElementById('design-data').textContent);
 const $ = id => document.getElementById(id);
 const FONTS = D.fonts, KIT = D.kit, DIMS = D.formats;
+const EL=D.editorLabels||{};let collageMode=false;const collageSelection=new Map();
 const canvas = $('art'), ctx = canvas.getContext('2d');
 const imgs = new Map();
 let doc = D.document || { format: 'story', pages: [blankPage()] };
@@ -430,15 +431,37 @@ canvas.addEventListener('drop', e => {
   else if (data.startsWith('resource:')) l = imgLayer({ resource: +data.slice(9) });
   else if (data.startsWith('text:')) l = textPreset(data.slice(5));
   else if (data.startsWith('sticker:')) l = sticker(data.slice(8));
+  else if (/^element:\d+$/.test(data)) { const item = elements[Number(data.slice(8))]; if (item) l = make(item[1], {name:item[0], ...item[2]}); }
   if (l) { l.x = Math.round(x - l.w / 2); l.y = Math.round(y - l.h / 2); add(l); }
 });
 
 // ---------- library panels
+function createSelectedCollage(){
+ if(!D.editable||preview||collageSelection.size<2)return;
+ const sources=[...collageSelection.values()],n=sources.length,[W,H]=dims();
+ if(P().layers.length&&!confirm(EL.replace))return;
+ const gap=Math.round(Math.min(W,H)*.022),cw=W-2*gap,ch=H-2*gap;
+ const cells=[];
+ if(n===3){
+  if(H>W){const top=Math.round((ch-gap)*.58),rest=ch-gap-top,half=Math.round((cw-gap)/2);cells.push([0,0,cw,top],[0,top+gap,half,rest],[half+gap,top+gap,cw-gap-half,rest]);}
+  else {const main=Math.round((cw-gap)*.58),rest=cw-gap-main,half=Math.round((ch-gap)/2);cells.push([0,0,main,ch],[main+gap,0,rest,half],[main+gap,half+gap,rest,ch-gap-half]);}
+ }else{
+  const cols=n===4?2:H>W?(n===2?1:2):(n===2?2:3),rows=Math.ceil(n/cols);
+  for(let i=0;i<n;i++){const r=Math.floor(i/cols),c=i%cols,count=Math.min(cols,n-r*cols),x=Math.round(c*(cw+gap)/count),right=Math.round((c+1)*(cw+gap)/count)-gap,y=Math.round(r*(ch+gap)/rows),bottom=Math.round((r+1)*(ch+gap)/rows)-gap;cells.push([x,y,right-x,bottom-y]);}
+ }
+ remember();doc.pages[page]={background:KIT.colors[2]||'#f4efe5',background2:'',layers:sources.map((source,i)=>{const [x,y,w,h]=cells[i];return make('image',{...source,x:x+gap,y:y+gap,w,h,fit:'cover',focusX:.5,focusY:.5,name:'Photo '+(i+1)});})};
+ sel=-1;collageMode=false;collageSelection.clear();refresh();renderMedia();status(EL.collageDone);
+}
 function renderMedia() {
   const ag = $('asset-grid'), rg = $('resource-grid'); ag.replaceChildren(); rg.replaceChildren();
+  let toolbar=$('collage-selection-tools');if(!toolbar){toolbar=h('div',{id:'collage-selection-tools',className:'hint'});ag.before(toolbar);}toolbar.replaceChildren();
+  if(D.editable){const toggle=h('button',{type:'button',textContent:collageMode?EL.cancel:EL.select});toggle.onclick=()=>{collageMode=!collageMode;collageSelection.clear();renderMedia();};toolbar.append(toggle);
+  if(collageMode){const go=h('button',{type:'button',textContent:EL.collage+' ('+collageSelection.size+')',disabled:collageSelection.size<2});go.onclick=createSelectedCollage;toolbar.append(go,h('p',{textContent:EL.pick+' '+EL.safe}));}}
+  function choose(key,source){if(!collageMode){add(imgLayer(source));return;}if(!D.editable)return;if(collageSelection.has(key))collageSelection.delete(key);else if(collageSelection.size<6)collageSelection.set(key,source);else return status(EL.pick);renderMedia();}
+  function selectedTile(b,key){if(collageMode){const active=collageSelection.has(key);b.setAttribute('aria-pressed',String(active));b.style.outline=active?'2px solid currentColor':'';b.draggable=false;}}
   const tile = (src, data, alt) => { const b = h('button', { type: 'button', draggable: true, title: 'Añadir al diseño' }, h('img', { src, alt, loading: 'lazy' })); b.addEventListener('dragstart', e => e.dataTransfer.setData('application/x-studio', data)); return b; };
-  for (const a of D.assets) { const b = tile('assets.php?id=' + a.id, 'asset:' + a.id, 'Imagen ' + a.position); b.onclick = () => add(imgLayer({ asset: a.id })); ag.append(b); }
-  for (const r of D.resources) { const b = tile('resources.php?file=' + r.id, 'resource:' + r.id, r.original_name); b.onclick = () => add(imgLayer({ resource: +r.id })); rg.append(b); }
+  for (const a of D.assets) { const b = tile('assets.php?id=' + a.id, 'asset:' + a.id, 'Imagen ' + a.position); b.onclick = () => choose('asset:'+a.id,{asset:+a.id}); selectedTile(b,'asset:'+a.id);ag.append(b); }
+  for (const r of D.resources) { const b = tile('resources.php?file=' + r.id, 'resource:' + r.id, r.original_name); b.onclick = () => choose('resource:'+r.id,{resource:+r.id});selectedTile(b,'resource:'+r.id);rg.append(b); }
   if (!D.assets.length) ag.append(h('p', { className: 'hint', textContent: 'Sube imágenes con el botón de arriba o arrástralas al lienzo.' }));
   if (!D.resources.length) rg.append(h('p', { className: 'hint', textContent: 'La biblioteca de la marca está vacía.' }));
 }
@@ -577,8 +600,8 @@ on('carousel-kit', carouselKit);
 on('auto-caption',()=>autoDesign(false));on('auto-carousel',()=>autoDesign(true));
 $('template-search').addEventListener('input',renderTemplates);$('template-category').addEventListener('change',renderTemplates);
 on('focus-mode',()=>{const active=document.body.classList.toggle('focus-canvas');$('focus-mode').setAttribute('aria-pressed',String(active));fitPhone();});
-const elements=[['Botón CTA','text',{text:'Tu llamada a la acción',bg:'#f4d45a',color:'#123d30',radius:10,w:560,h:100,size:38,align:'center',weight:800}],['Fila de panel','rect',{color:'#205443',w:820,h:100,radius:5}],['Etiqueta de estado','text',{text:'ESTADO',bg:'#f4d45a',color:'#123d30',w:260,h:70,size:30,align:'center',radius:8,weight:800}],['Separador tiza','line',{w:820,h:4,color:'#f8f6e8'}],['Avión','text',{text:'✈',font:'modern',size:100,w:160,h:130}],['Dirección','text',{text:'↗',size:100,w:150,h:130}],['Aviso','text',{text:'!',size:110,w:100,h:140,color:'#f4d45a',weight:800}],['Marco','rect',{color:C(2),stroke:C(0),strokeWidth:12,radius:20}],['Píldora','rect',{radius:150,h:140,color:C(1)}],['Punto','circle',{w:90,h:90,color:C(1)}],['Anillo','circle',{w:240,h:240,color:C(2),stroke:C(0),strokeWidth:16}],['Separador','line',{h:8,color:C(0)}],['Tarjeta','rect',{h:320,radius:30,color:'#ffffff'}],['Flecha','text',{text:'→',size:160,w:240,h:200}],['Estrella','text',{text:'✦',size:160,w:220,h:200}],['Comillas','text',{text:'“',font:'editorial',size:200,w:240,h:240}],['Check','text',{text:'✓',size:130,w:200,h:180}],['Número','text',{text:'01',size:140,w:260,h:200}],['Etiqueta','text',{text:'NUEVO',size:48,w:360,h:100,bg:C(1),align:'center'}]];
-for(const [label,type,props] of elements){const b=h('button',{type:'button',disabled:!D.editable},h('span',{textContent:props.text||({rect:'▰',circle:'●',line:'━'}[type])}),h('small',{textContent:label}));b.onclick=()=>add(make(type,{name:label,...props}));$('element-catalog').append(b);}
+const elements=[['Botón CTA','text',{text:'Tu llamada a la acción',bg:C(0),color:'#ffffff',font:'modern',radius:14,w:700,h:112,size:48,align:'center',weight:700}],['Fila de panel','rect',{color:'#205443',w:820,h:100,radius:5}],['Etiqueta de estado','text',{text:'ESTADO',bg:'#f4d45a',color:'#123d30',w:260,h:70,size:30,align:'center',radius:8,weight:800}],['Separador tiza','line',{w:820,h:4,color:'#f8f6e8'}],['Avión','text',{text:'✈',font:'modern',size:100,w:160,h:130}],['Dirección','text',{text:'↗',size:100,w:150,h:130}],['Aviso','text',{text:'!',size:110,w:100,h:140,color:'#f4d45a',weight:800}],['Marco','rect',{color:C(2),stroke:C(0),strokeWidth:12,radius:20}],['Píldora','rect',{radius:150,h:140,color:C(1)}],['Punto','circle',{w:90,h:90,color:C(1)}],['Anillo','circle',{w:240,h:240,color:C(2),stroke:C(0),strokeWidth:16}],['Separador','line',{h:8,color:C(0)}],['Tarjeta','rect',{h:320,radius:30,color:'#ffffff'}],['Flecha','text',{text:'→',size:160,w:240,h:200}],['Estrella','text',{text:'✦',size:160,w:220,h:200}],['Comillas','text',{text:'“',font:'editorial',size:200,w:240,h:240}],['Check','text',{text:'✓',size:130,w:200,h:180}],['Número','text',{text:'01',size:140,w:260,h:200}],['Etiqueta','text',{text:'NUEVO',size:48,w:360,h:100,bg:C(1),align:'center'}]];
+for(const [index,[label,type,props]] of elements.entries()){const b=h('button',{type:'button',disabled:!D.editable,draggable:D.editable},h('span',{textContent:props.text||({rect:'▰',circle:'●',line:'━'}[type])}),h('small',{textContent:label}));b.onclick=()=>add(make(type,{name:label,...props}));b.addEventListener('dragstart',e=>{if(D.editable)e.dataTransfer.setData('application/x-studio','element:'+index);});$('element-catalog').append(b);}
 
 $('upload').onchange = e => { upload(e.target.files); e.target.value = ''; };
 on('duplicate', () => { if (L()) add({ ...clone(L()), x: L().x + 30, y: L().y + 30, locked: false }); });

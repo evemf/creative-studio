@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit(1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/RuntimeHealth.php';
 $lock = fopen('/state/locks/runtime-worker.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) exit(1);
 $stop = false;
@@ -9,15 +10,16 @@ if (function_exists('pcntl_async_signals')) {
     pcntl_async_signals(true);
     foreach ([SIGTERM, SIGINT] as $signal) pcntl_signal($signal, function () use (&$stop) { $stop = true; });
 }
-$jobs = ['worker'=>['worker.php','--seconds=45'], 'publish'=>['publish.php'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
+$jobs = ['publish'=>['publish.php'], 'worker'=>['worker.php','--seconds=10'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
 $interval = ['worker'=>60,'publish'=>60,'metrics'=>3600,'billing'=>86400];
 $next = array_fill_keys(array_keys($jobs), 0);
 while (!$stop) {
-    if (getenv('STUDIO_WORKER_ENABLED') !== '1') { sleep(5); continue; }
+    if (getenv('STUDIO_WORKER_ENABLED') !== '1') { runtime_health_mark('worker','disabled'); error_log('Runtime: worker desactivado (STUDIO_WORKER_ENABLED=0)'); sleep(60); continue; }
     foreach ($jobs as $name=>$args) {
         if ($stop || time() < $next[$name]) continue;
         $c = studio_config();
-        if (($name==='publish' && empty($c['allow_publish'])) || ($name==='metrics' && empty($c['allow_metrics'])) || ($name==='billing' && empty($c['runtime_billing_enabled']))) { $next[$name]=time()+$interval[$name]; continue; }
+        if ($name==='publish' && empty($c['allow_publish'])) { runtime_health_mark('publisher','disabled'); $next[$name]=time()+$interval[$name]; continue; }
+        if ( ($name==='metrics' && empty($c['allow_metrics'])) || ($name==='billing' && empty($c['runtime_billing_enabled']))) { $next[$name]=time()+$interval[$name]; continue; }
         // Do not admit a new batch under disk or memory pressure. Existing jobs are not deleted.
         if ($name === 'worker') {
             $free = disk_free_space('/state');
@@ -29,14 +31,13 @@ while (!$stop) {
                 && (float)trim($current) / (float)trim($limit) >= 0.85;
             $total = disk_total_space('/state');
             $meminfo = @file_get_contents('/proc/meminfo');
-            $hostMemoryLow = !is_string($meminfo) || !preg_match('/^MemAvailable:\s+(\d+)\s+kB/m', $meminfo, $match)
-                || (float)$match[1] < 5 * 1024 * 1024;
-            $cpuPressure = @file_get_contents('/proc/pressure/cpu');
-            $cpuHigh = !is_string($cpuPressure) || !preg_match('/^some avg10=([0-9.]+)/m', $cpuPressure, $cpuMatch)
-                || (float)$cpuMatch[1] >= 25;
-            if ($free === false || $total === false || $total <= 0 || $free < 10 * 1024 * 1024 * 1024
-                || $free / $total < 0.15 || $memoryHigh || $hostMemoryLow || $cpuHigh) {
-                error_log('Runtime: new worker batch deferred due to resource pressure');
+            // CPU saturation alone is not a reason to starve the queue: the worker
+            // has a CPU quota and remote requests spend most of their time waiting.
+            $hostMemoryLow = is_string($meminfo) && preg_match('/^MemAvailable:\s+(\d+)\s+kB/m', $meminfo, $match)
+                && (float)$match[1] < 1024 * 1024;
+            $diskLow = $free === false || $total === false || $total <= 0 || $free < 5 * 1024 * 1024 * 1024 || $free / $total < 0.05;
+            if ($diskLow || $memoryHigh || $hostMemoryLow) {
+                error_log('Runtime: worker aplazado: '.implode(', ',array_keys(array_filter(['disco insuficiente'=>$diskLow,'memoria del contenedor'=>$memoryHigh,'memoria del servidor'=>$hostMemoryLow]))));
                 $next[$name] = time() + 60;
                 continue;
             }

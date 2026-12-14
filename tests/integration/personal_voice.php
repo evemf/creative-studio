@@ -41,6 +41,16 @@ $clone = function (string $text, array $m) use (&$asked, $tmp): string {
 };
 putenv('STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000'); putenv('STUDIO_ZIPVOICE_TOKEN='.str_repeat('t', 40));
 
+require_once TEST_ROOT.'/src/PrivateVoice.php';
+@mkdir(private_voice_root(),0700,true);$privateName=bin2hex(random_bytes(24));copy("$tmp/take.wav",private_voice_root().'/'.$privateName);
+$db->prepare("INSERT INTO private_voice_profiles(tenant_id,brand_id,owner_user_id,label,filename,transcript,sha256,metrics,consent_at) VALUES(?,?,?,?,?,?,?,'{}',UTC_TIMESTAMP())")->execute([$C,$cb,$cu,'Private',$privateName,'Bon dia a tothom.',hash_file('sha256',private_voice_root().'/'.$privateName)]);$privateId=(int)$db->lastInsertId();
+check(private_voice_model($db,$C,$cb,$cu,$privateId)!==null,'private owner can use profile');
+check(private_voice_model($db,$C,$cb,$xu,$privateId)===null&&private_voice_model($db,$O,$ob,$owner,$privateId)===null,'other user and tenant cannot use private profile');
+require_once TEST_ROOT.'/src/Podcast.php';
+$privatePodcast=podcast_create($db,$C,$cb,$cu,'Un tema de prova','ca',1,['ca-private:'.$privateId,'ca-private:'.$privateId]);check($privatePodcast>0,'private voice selectable in podcast');
+$privateAudio=private_voice_synthesize($db,$C,$cb,$cu,$privateId,'Bon dia a tothom.',[],$clone);check($privateAudio['voice']==='ca-private:'.$privateId,'private voice provenance');
+private_voice_revoke($db,$C,$cb,$cu,$privateId);check(private_voice_model($db,$C,$cb,$cu,$privateId)===null,'revoked private voice cannot synthesize');
+$db->prepare('DELETE FROM podcasts WHERE id=?')->execute([$privatePodcast]);$asked=[];
 check(!personal_voice_status($db, $O, $owner)['ok'], 'no active version: personal voice unavailable');
 expect(InvalidArgumentException::class, fn() => personal_voice_synthesize($db, $O, $owner, 'Hola a tothom.', [], $clone), 'no version means no synthesis (no fallback voice)');
 $v1 = voice_model_create_reference($db, $O, $ob, $take, $owner);

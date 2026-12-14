@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/PrivateVoice.php';
+require_once __DIR__.'/../src/PersonalVoice.php';
+session_boot();$db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];
+header("Content-Security-Policy: default-src 'self'; media-src 'self'; frame-ancestors 'none'; form-action 'self'");header('Cache-Control: no-store');
+$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
+$brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));$error='';$result=[];
+if($_SERVER['REQUEST_METHOD']==='POST'){
+ try{
+  if(!hash_equals($csrf,(string)($_POST['csrf']??''))||!private_voice_actor($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Marca o sesión inválida.');
+  $action=$_POST['action']??'';$id=(int)($_POST['profile']??0);
+  if($action==='create')private_voice_create($db,$tenant,$brand,$actor,(string)($_POST['label']??''),(string)($_POST['transcript']??''),$_FILES['sample']??[],($_POST['consent']??'')==='yes');
+  elseif($action==='revoke')private_voice_revoke($db,$tenant,$brand,$actor,$id);
+  elseif($action==='synthesize'){$r=private_voice_synthesize($db,$tenant,$brand,$actor,$id,(string)($_POST['text']??''),['mp3'=>true]);$result=personal_voice_store($db,$tenant,$brand,$r,'Voz privada');}
+  else throw new InvalidArgumentException('Acción no válida.');
+  if(!$result){header('Location: private-voice.php?brand='.$brand);exit;}
+ }catch(InvalidArgumentException|RuntimeException $e){$error=$e->getMessage();}
+}
+$profiles=private_voice_profiles($db,$tenant,$actor,$brand);$token=fn()=>'<input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="brand" value="'.$brand.'">';
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi voz privada · Creative Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="voice.css"></head><body><main class="voice-workspace"><?=auth_banner($db)?><header class="voice-heading"><div><h1>Mi voz privada</h1><p>Clonación por referencia en catalán. Tus grabaciones no se comparten con otros clientes.</p></div><a href="voice.php">Volver a voces</a></header>
+<?php if($error):?><p role="alert"><?=h($error)?></p><?php endif;?>
+<form method="get"><label>Marca<select name="brand"><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label><button>Seleccionar</button></form>
+<?php if($brand&&private_voice_actor($db,$tenant,$brand,$actor)):?>
+<section class="panel"><h2>Crear perfil de voz</h2><form method="post" enctype="multipart/form-data"><?=$token()?><input type="hidden" name="action" value="create"><label>Nombre<input name="label" required maxlength="100"></label><label>Grabación en catalán (3–30 segundos)<input type="file" name="sample" accept="audio/*" required></label><label>Transcripción exacta<textarea name="transcript" maxlength="400" required rows="3"></textarea></label><label><input type="checkbox" name="consent" value="yes" required> <?=h(PRIVATE_VOICE_CONSENT)?></label><button>Crear voz</button></form></section>
+<section class="panel"><h2>Mis voces</h2><p><?=catalan_voice_service()?'Motor configurado; pendiente de verificar mediante síntesis.':'Servicio privado ZipVoice-CA no configurado.'?></p>
+<?php foreach($profiles as $v):?><article><h3><?=h($v['label'])?></h3><form method="post"><?=$token()?><input type="hidden" name="profile" value="<?=(int)$v['id']?>"><input type="hidden" name="action" value="synthesize"><label>Texto en catalán<textarea name="text" maxlength="2000" rows="4" required></textarea></label><button <?=catalan_voice_service()?'':'disabled'?>>Generar WAV y MP3</button></form><form method="post"><?=$token()?><input type="hidden" name="profile" value="<?=(int)$v['id']?>"><input type="hidden" name="action" value="revoke"><button>Revocar y eliminar referencia</button></form></article><?php endforeach;?>
+<?php if($result):?><p>Audio generado.</p><audio controls src="resources.php?file=<?=(int)$result['wav']?>"></audio><a href="resources.php?file=<?=(int)$result['mp3']?>&amp;download=1">Descargar MP3</a><?php endif;?>
+<p><a href="podcasts.php">Crear un pódcast con mi voz →</a></p></section><?php endif;?></main></body></html>

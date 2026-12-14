@@ -68,3 +68,8 @@ body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-thumb:hover {
   body.app-layout .studio-sidebar,
   body.app-layout .studio-sidebar .studio-nav { scrollbar-color: auto; }
 }
+
+/* Explicit authority and active workspace; not an impersonation. */
+body.app-layout .studio-workspace-context{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding:7px 12px;margin:0 0 10px;background:#f2ecdf;color:#493b25;border:1px solid #e3d7be;border-radius:6px;font-size:12px;line-height:1.45}
+body.app-layout .studio-workspace-context a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+body.app-layout .studio-workspace-context[data-workspace-mode="delegated"]{background:#292520;color:#fff4db;border-color:#292520}

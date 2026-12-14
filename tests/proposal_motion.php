@@ -1,0 +1,19 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/DirectProduction.php';
+$cfg=['ffmpeg_binary'=>'/usr/bin/ffmpeg','ffprobe_binary'=>'/usr/bin/ffprobe'];
+$spec=['title'=>'Diseño que resuelve problemas','social_caption'=>'Una composición clara ayuda a explicar una idea de manera visual.','contextual_auto'=>true];
+$scenes=proposal_motion_scenes($spec,'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7'],'heading_font'=>'modern']);
+if(count($scenes)!==3)throw new RuntimeException('Missing original motion scenes');
+$doc=creative_project_test($scenes);
+function creative_project_test(array $scenes):array{require_once __DIR__.'/../src/CreativeProject.php';return creative_project(['scenes'=>$scenes,'aspect'=>'9:16'],[]);}
+if(count($doc['scenes'])!==3)throw new RuntimeException('Not editable');
+if(proposal_motion_allowed($cfg,$spec+['require_neural_video'=>true],'reel_video'))throw new RuntimeException('Explicit neural request must not be substituted');
+if(is_executable('/usr/bin/ffmpeg')&&is_executable('/usr/bin/ffprobe')){
+ $out=sys_get_temp_dir().'/proposal-motion-test-'.bin2hex(random_bytes(6)).'.mp4';
+ try{$duration=proposal_motion_render($cfg,$scenes,$out,720,1280);$p=media_streams('/usr/bin/ffprobe',$out);if(!production_qa_video($p,720,1280,$duration,false,'motion_graphics')['passed'])throw new RuntimeException('Invalid real export');}finally{@unlink($out);}
+}
+echo "Motion graphics: original editable scenes and MP4 OK\n";
+
+$withCta=proposal_motion_scenes($spec+['editorial_cta'=>'Prueba una composición.'],'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7'],'heading_font'=>'modern']);
+if($withCta[2]['text']!=='Prueba una composición.')throw new RuntimeException('Editorial closing lost');

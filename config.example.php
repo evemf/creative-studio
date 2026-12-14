@@ -15,6 +15,7 @@ return [
     'oauth_encryption_key' => '',   // base64 de 32 bytes: cifra tokens y claves del panel
 
     // IA de texto: desactivada por defecto. Las claves van aquí o en Superadministración → Servicios
+    'proposals_auto_refill' => true, // reposición automática de propuestas de marcas activas
     'generation_free_only' => true, // bloquea nuevas operaciones facturables, incluso con permisos anteriores
     'ollama_owned_hardware_confirmed' => false,
     'allow_api' => false,
