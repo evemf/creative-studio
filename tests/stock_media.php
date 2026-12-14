@@ -26,3 +26,11 @@ if(count($rank)!==2||$rank[0]['id']!=='7')throw new RuntimeException('Orientatio
 $clip=$commons;$clip['imageinfo'][0]['mime']='video/mp4';$clip['imageinfo'][0]['url']='https://upload.wikimedia.org/wikipedia/commons/a/aa/Forest.mp4';
 if(count(stock_results('commons','video',['query'=>['pages'=>[$clip]]],'forest landscape'))!==1)throw new RuntimeException('CC0 video route missing');
 echo "Autonomous CC0 selection regression OK\n";
+
+
+require_once __DIR__.'/../src/StockSelection.php';
+if(stock_meme_query('EveliaX: error al desplegar el proyecto privado')!=='frustrated person'||stock_meme_query('Cliente secreto, meme de sorpresa')!=='surprised expression'||stock_meme_query('Marca privada sin contexto')!=='confused expression')throw new RuntimeException('Meme safe query mapping');
+$restricted=$commons;$restricted['imageinfo'][0]['extmetadata']['Restrictions']=['value'=>'Personality rights'];
+$attribution=$commons;$attribution['imageinfo'][0]['extmetadata']['AttributionRequired']=['value'=>'true'];
+if(stock_results('commons','image',['query'=>['pages'=>[$restricted,$attribution]]],'forest'))throw new RuntimeException('Restricted external resource admitted');
+echo "Safe meme reaction queries and external licence restrictions OK\n";

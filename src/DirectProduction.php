@@ -322,12 +322,12 @@ function production_step(PDO $db, array $config, array $row): bool {
         elseif($privateEditorial)$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Only allowlisted public topics can reach stock services.
         elseif(!empty($spec['auto_proposal'])&&empty($spec['stock_topic']))$sources=array_values(array_intersect($sources,['ai']));
         if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
-            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??'')];
+            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??''),'meme'=>$kind==='meme'];
             if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
             $kindMedia=in_array($kind,PRODUCTION_VIDEO,true)?'video':'image';
             // Explicit direct requests retain their normal engine unless brand sources were saved.
             $configured=brand_profile($db,$tenant,$brand);
-            $pickSources=(!empty($spec['auto_proposal'])||isset($configured['creative_sources']))?$sources:array_values(array_diff($sources,['stock']));
+            $pickSources=(!empty($spec['auto_proposal'])||isset($configured['creative_sources'])||$kind==='meme')?$sources:array_values(array_diff($sources,['stock']));
             $fresh=!empty($spec['auto_proposal']);$used=$fresh?production_recent_visuals($db,$tenant,$brand,$id):[];
             try{
                 $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources,$used,$fresh);
@@ -340,6 +340,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                     try{[$gw,$gh]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$gw,$gh]=[768,1360];$neuralReady=production_owned_if_better($db,$config,media_owned_image_route($config,$gw,$gh))!==null;if(!$neuralReady){image_engine_route($db,$config,'generate');$neuralReady=true;}}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;}
                     if($neuralReady&&$kindMedia==='video')$neuralReady=production_video_route($config)!==null||neural_video_blocker($db,$config,'draft')===null;
                 }
+                if(!$picked&&$publicStockAllowed&&$kind==='meme')$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,'image',(int)$spec['width'],(int)$spec['height'],['stock'],$used,true);
                 if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}

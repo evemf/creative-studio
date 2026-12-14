@@ -144,8 +144,9 @@ function campaign_art_save(PDO $db,array $config,int $tenant,int $job,int $piece
 }
 
 function image_resource_path_for_campaign(PDO $db,int $tenant,int $brand,int $resource): void {
-    $q=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
-    $q->execute([$resource,$tenant,$brand]);$name=$q->fetchColumn();
+    $q=$db->prepare("SELECT filename,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+    $q->execute([$resource,$tenant,$brand]);$r=$q->fetch();$name=$r['filename']??null;
+    if($r&&studio_license_resource($r)['state']==='blocked')throw new InvalidArgumentException('La licencia del recurso no permite su uso.');
     if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file(asset_root().'/'.$name))throw new InvalidArgumentException('Imagen no disponible para esta marca.');
 }
 

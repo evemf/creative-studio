@@ -46,6 +46,7 @@ function stock_results(string $provider,string $kind,array $data,string $query):
    $f=$r['imageinfo'][0]??[];$m=$f['extmetadata']??[];
    // Only explicit CC0 from the original repository. Other rights still require editorial review.
    if(!in_array(strtolower(trim((string)($m['LicenseShortName']['value']??''))),['cc0','cc0 1.0','cc0 1.0 universal'],true)||!in_array(rtrim((string)($m['LicenseUrl']['value']??''),'/'),['https://creativecommons.org/publicdomain/zero/1.0','http://creativecommons.org/publicdomain/zero/1.0'],true))continue;
+   if(trim(strip_tags((string)($m['Restrictions']['value']??'')))!==''||in_array(strtolower(trim((string)($m['AttributionRequired']['value']??''))),['true','1','yes'],true))continue;
    $mime=$f['mime']??'';$id=(string)($r['pageid']??'');$src=(string)($f['descriptionurl']??'');$media=(string)($f['url']??'');
    if(!preg_match('/^[0-9]{1,20}$/D',$id)||!stock_url($provider,$src,'source')||!stock_url($provider,$media,'media'))continue;
    if($kind==='video'?$mime!=='video/mp4':!in_array($mime,['image/jpeg','image/png'],true))continue;
@@ -89,7 +90,7 @@ function stock_results(string $provider,string $kind,array $data,string $query):
 /** Cache public search responses for 24h, including empty results. */
 function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $query,int $page=1,?callable $http=null):array {
  if(!isset(STOCK_PROVIDERS[$provider])||!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Proveedor o formato inválido');
- $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v3',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
+ $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v4',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
  if($provider==='openverse'&&$kind!=='image')throw new InvalidArgumentException('Openverse CC0 admite imágenes en esta integración');
  $key=in_array($provider,['commons','openverse'],true)?'':service_key($db,$cfg,$provider);if(!in_array($provider,['commons','openverse'],true)&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
  $q=$db->prepare('SELECT document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$hash]);$cached=$q->fetchColumn();
