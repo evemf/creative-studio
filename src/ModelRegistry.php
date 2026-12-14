@@ -73,7 +73,7 @@ function model_gpu_readiness(array $rows, bool $freeOnly, bool $hasKey, bool $ac
     return ['ok'=>!$why,'state'=>$why?'protected':'configured','detail'=>$prefix.($why?' · '.implode('; ',$why):' · requiere tarifa verificada, autorización por cliente e inferencia real')];
 }
 function model_health_label(array $row): string {
-    return ['ready'=>'OK','configured'=>'CONFIG','not_configured'=>'PEND','protected'=>'BLOQ','error'=>'FALLA','verified'=>'OK'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
+    return ['ready'=>'ACTIVO','configured'=>'POR VALIDAR','not_configured'=>'SIN CONFIGURAR','protected'=>'BLOQUEADO','error'=>'ERROR','verified'=>'VERIFICADO'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
 }
 /** Explicit, read-only provider probes. Never submits, starts or retries a job. */
 function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {

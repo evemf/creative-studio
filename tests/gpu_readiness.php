@@ -33,3 +33,7 @@ gpu_check(image_acceptance_model_keys('cloudflare',CF_KLEIN)===['flux2-klein-4b'
 gpu_check(image_acceptance_model_keys('cloudflare',CF_SCHNELL)===['flux1-schnell']);
 gpu_check(image_acceptance_model_keys('worker',CF_KLEIN)===['isnet','realesrgan']);
 gpu_check(image_acceptance_model_keys('local',CF_KLEIN)===[]);
+
+require_once __DIR__.'/../src/ModelOperations.php';
+$specs=model_operations_specs();foreach($specs as $cap=>$spec){gpu_check(is_file(__DIR__.'/../public/'.explode('?',$spec['url'])[0]));gpu_check(in_array($spec['table'],['voice_jobs','audio_jobs','neural_jobs',null],true));gpu_check($spec['units']===null||$spec['units']>0);}
+gpu_check($specs['tts']['payer']==='platform'&&$specs['video']['payer']==='client');

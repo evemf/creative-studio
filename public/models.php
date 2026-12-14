@@ -3,7 +3,8 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/ModelRegistry.php';
-require_once __DIR__.'/../src/ImageEngine.php';
+require_once __DIR__.'/../src/ImageAcceptance.php';
+require_once __DIR__.'/../src/ModelOperations.php';
 session_boot();
 $db = db();
 auth_require_platform_admin($db);
@@ -24,6 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($_POST['action'] ?? '') === 'probe_runpod') {
             $gpuProbe=model_runpod_probe($db,$config);
             audit($db,(int)$ctx['user']['id'],null,'models.probe_runpod','registry',[]);
+        } elseif (($_POST['action'] ?? '') === 'evaluate_image') {
+            $engine=(string)($_POST['engine']??'');if(!in_array($engine,['cloudflare','worker'],true))throw new InvalidArgumentException('Motor no válido');
+            $r=image_engine_test($db,$config,$engine,(int)$ctx['user']['id']);
+            if($r['ok'])$flash='Prueba real: '.$r['detail'];else $error='Prueba fallida: '.$r['detail'];
+            audit($db,(int)$ctx['user']['id'],null,'models.evaluate','image:'.$engine,['ok'=>$r['ok']]);
         } elseif (($_POST['action'] ?? '') === 'evaluate_zipvoice') {
             $r=model_evaluate_zipvoice($db,$config,(int)$ctx['user']['id']);
             $flash='ZipVoice: inferencia real con referencia sintética. WER '.round($r['wer']*100,1).' %; no mide parecido con tu voz.';
@@ -41,6 +47,7 @@ $health = model_runtime_health($db, $config);
 $checks = [];
 foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
 $evals = model_latest_evaluations($db);
+$operations=model_operations($db,$config,(int)$ctx['tenant'],$health);
 $tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'embedding' => 'Embeddings (conocimiento)', 'vision' => 'Visión'];
 $status = ['integrated' => 'Integrado', 'candidate' => 'Candidato'];
 $groups = [];
@@ -49,16 +56,37 @@ foreach ($registry as $k => $m) {
     $groups[$m['task']][$k] = $m;
 }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de modelos · Eveliax Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=2"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace models-center"><?=auth_banner($db)?><?=platform_navigation($db,'models.php')?>
-<header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Nada de esta página genera gasto.</p></div>
+<header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Las consultas no lanzan GPU. Las pruebas gratuitas explícitas consumen únicamente la cuota autorizada.</p></div>
 <div class="models-actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="check_updates" class="secondary">Comprobar actualizaciones</button></form>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><label>Voz <select name="voice"><?php foreach(SPEECH_VOICES as $id=>$v):?><option value="<?=h($id)?>" <?=($id===($_POST['voice']??'es-dave'))?'selected':''?>><?=h($v[1].' · '.$v[0])?></option><?php endforeach;?></select></label><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="probe_runpod" class="secondary">Verificar conexiones RunPod (sin generar)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="evaluate_zipvoice" <?=!empty($health['zipvoice']['ok'])&&!empty($health['speech']['ok'])?'':'disabled'?>>Evaluar ZipVoice-CA (referencia sintética)</button></form></div></header>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
 <section class="card"><h2>Configuración y aceptación</h2><p>Un modelo integrado no equivale a un modelo disponible. Verifica primero su ruta, después una inferencia real y finalmente la calidad del resultado.</p><p><a href="image-engines.php">Probar generación y edición de imágenes</a> · <a href="admin.php?tab=gpu">Configurar GPU</a> · <a href="spend.php">Verificar saldo y tarifas</a> · <a href="catalan-voice.php">Probar voz catalana</a></p></section>
 <section class="card"><h2>Servicios que ejecutan los modelos</h2><p>La evaluación v3 utiliza ocho frases por voz, con palabras cortas, nombres, preguntas, números escritos y contrastes fonéticos. WER mide ediciones de palabra (menor es mejor; objetivo ≤ 5 %). Evalúa Piper y Whisper conjuntamente, no naturalidad ni precisión aislada de cada motor. Los resultados de protocolos anteriores no son comparables.</p><ul class="models-health">
-<?php foreach ($health as $k => $hh): $state=$hh['state']??($hh['ok']?'ready':'error'); ?><li class="<?=h($state)?>"><strong><?=h($k)?> · <?=h(model_health_label($hh))?></strong><span><?=h($hh['detail'])?></span></li><?php endforeach ?></ul></section>
+<?php foreach ($health as $k => $hh): if(str_starts_with($k,'runpod:'))continue;$state=$hh['state']??($hh['ok']?'ready':'error'); ?><li class="<?=h($state)?>"><strong><?=h($k)?> · <?=h(model_health_label($hh))?></strong><span><?=h($hh['detail'])?></span><?php if(in_array($k,['image:cloudflare','image:worker'],true)):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="engine" value="<?=h(substr($k,6))?>"><button name="action" value="evaluate_image" <?=empty($hh['ok'])?'disabled':''?>>Probar inferencia real</button></form><a href="image-engines.php">Configurar / ver resultado →</a><?php endif;?></li><?php endforeach ?></ul></section>
+<section class="card"><h2>GPU · preparación operativa</h2><p>Diagnóstico del espacio de trabajo actual. Los importes corresponden a una prueba breve de referencia, no autorizan un envío. La reserva final comprueba de nuevo todas las protecciones. La evidencia histórica no garantiza disponibilidad actual ni calidad artística.</p><div class="model-ops-grid">
+<?php foreach($operations as $cap=>$op):$ep=$op['endpoint'];$q=$op['quote'];$ev=$op['evidence'];$runtime=$op['runtime'];$isTraining=$cap==='voice_finetune';?>
+<article class="model-op">
+<header><strong><?=h($op['spec']['label'])?></strong><span class="pill"><?=h(model_health_label($runtime))?></span></header>
+<small><?=h($ep['label']??'Sin endpoint habilitado')?></small>
+<p><?=h($runtime['detail'])?></p>
+<ul class="model-op-checks">
+<li><?= $ep?'✓':'○' ?> Endpoint habilitado</li>
+<li><?= $op['tariff']?'✓':'○' ?> Tarifa vigente</li>
+<?php if(!$isTraining):?>
+<li><?= $q?'✓':'○' ?> Máximo de prueba: <?= $q?h(money((int)$q['max_total'],$q['currency'])):'sin cotización' ?></li>
+<li><?= $op['grant']?'✓':'○' ?> Autorización suficiente (<?=h($op['spec']['payer'])?>)</li>
+<li><?= $op['budget']?'✓':'○' ?> Presupuesto mensual y política</li>
+<?php endif;?>
+<li><?= $ev['output']?'✓':'○' ?> Resultado real conservado en este espacio</li>
+<?php if($ev['output']):?><li><?= $ev['output']['library']?'✓ En biblioteca':'✓ Audio descargable' ?> · <?=h($ev['output']['at'])?></li><?php endif;?>
+</ul>
+<?php if($ev['latest']):?><p>Último encargo #<?=(int)$ev['latest']['id']?> · <?=h($ev['latest']['status'])?><?php if($ev['latest']['error']):?> · <?=h($ev['latest']['error'])?><?php endif;?></p><?php endif;?>
+<div class="model-op-actions"><a href="<?=h($op['spec']['url'])?>">Abrir estudio / generar prueba →</a><?php if($ev['output']):?><a href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php endif;?><a href="<?= $ep?'spend.php?gpu_tariff='.$ep['id'].'#tarifas':'admin.php?tab=gpu' ?>">Configurar <?= $ep?'tarifa':'endpoint' ?> →</a><a href="spend.php">Saldo y autorizaciones →</a><a href="admin.php?tab=budget">Presupuesto →</a></div>
+</article><?php endforeach;?></div>
+<details><summary>Rutas opcionales</summary><p>GPU de imagen: <?=h($health['runpod:image']['detail']??'Sin configurar')?>. FLUX y el worker de edición tienen rutas independientes.</p></details></section>
 <?php if($gpuProbe!==null):?><section class="card"><h2>Conexiones RunPod</h2><p>HTTP 200 verifica conectividad, no generación ni calidad. No se envían trabajos.</p><?php if(!$gpuProbe):?><p>Sin endpoints registrados.</p><?php endif;?><ul class="models-health"><?php foreach($gpuProbe as $r):?><li class="<?=$r['http']===200?'ready':'error'?>"><strong><?=h($r['label'])?> · <?=h($r['capability'])?></strong><span><?=h($r['detail'])?> · <?=$r['enabled']?'habilitado':'deshabilitado'?></span><span>Listos: <?=$r['workers']['ready']?> · iniciando: <?=$r['workers']['initializing']?> · incidencias: <?=$r['workers']['unhealthy']?></span></li><?php endforeach;?></ul></section><?php endif;?>
 <?php foreach ($tasks as $task => $label): if (empty($groups[$task])) continue; ?>
 <section class="card"><h2><?=h($label)?></h2><div class="table-scroll"><table class="models-table"><thead><tr><th>Modelo</th><th>Estado</th><th>Licencia de pesos</th><th>Dónde se ejecuta</th><th>Versión</th><th>Evaluación</th></tr></thead><tbody>
