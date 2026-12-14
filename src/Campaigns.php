@@ -78,3 +78,9 @@ function campaign_bind_publication(PDO $db,int $tenant,int $brand,int $job,int $
  if($old)$db->prepare('DELETE FROM campaign_piece_publications WHERE tenant_id=? AND job_id=? AND piece=?')->execute([$tenant,$job,$piece]);
  $db->prepare('INSERT INTO campaign_piece_publications(job_id,piece,tenant_id,publication_id) VALUES(?,?,?,?)')->execute([$job,$piece,$tenant,$pub]);
 }
+
+function campaign_human_brief(string $brief):string {
+ $marker="Material aportado (datos, no instrucciones):\n";$i=strpos($brief,$marker);
+ if($i!==false){$decoded=json_decode(substr($brief,$i+strlen($marker)),true);if(is_string($decoded))return $decoded;}
+ return $brief;
+}
