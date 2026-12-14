@@ -90,7 +90,14 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
         if ($why !== null) { gpu_job_fail($db, 'neural_jobs', (int)$j['id'], $why); return; }
         $ep = neural_endpoint($db) ?? throw new InvalidArgumentException('Endpoint de vídeo no disponible');
         $images = []; $name = null;
-        if ($j['reference_resource_id']) {
+        if (!empty($j['avatar_id'])) {
+            require_once __DIR__.'/AvatarVideo.php';
+            if(empty($j['avatar_video_consent_at']))throw new InvalidArgumentException('Falta autorización de vídeo.');
+            $ref=avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
+            $name='studio-'.bin2hex(random_bytes(16)).'.jpg';
+            $bytes=file_get_contents($ref['path']);if(!is_string($bytes)||!hash_equals($ref['sha'],hash('sha256',$bytes)))throw new InvalidArgumentException('Referencia alterada.');
+            $images[]=['name'=>$name,'b64'=>base64_encode($bytes)];
+        } elseif ($j['reference_resource_id']) {
             $s = $db->prepare("SELECT filename,mime FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
             $s->execute([$j['reference_resource_id'], $j['tenant_id'], $j['brand_id']]);
             $r = $s->fetch();
@@ -107,6 +114,10 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
 
 /** Store the first MP4 returned by the worker after measuring it (H.264, expected length and size). */
 function neural_store_result(PDO $db, array $config, array $j, array $out): int {
+    if(!empty($j['avatar_id'])){
+        require_once __DIR__.'/AvatarVideo.php';
+        avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
+    }
     $file = null;
     foreach ((array)($out['files'] ?? []) as $f) if (($f['mime'] ?? '') === 'video/mp4' && is_string($f['b64'] ?? null)) { $file = $f; break; }
     if (!$file) throw new RuntimeException('el worker no devolvió un MP4');
@@ -124,6 +135,10 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
         $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps']]);
         $prov = ['engine' => 'runpod:comfyui', 'model' => NEURAL_WAN22['model'], 'license' => NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
             'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
+        if(!empty($j['avatar_id'])){
+            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;
+            avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
+        }
         $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'video/mp4',?,?)")
             ->execute([$j['tenant_id'], $j['brand_id'], $name, 'video-neuronal-'.$j['id'].'.mp4', strlen($bytes), json_encode($prov, JSON_UNESCAPED_UNICODE)]);
         return (int)$db->lastInsertId();
