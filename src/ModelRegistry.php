@@ -91,6 +91,21 @@ function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {
     }
     return $out;
 }
+/** Latest evidence is not a permanent guarantee; report individual models, not the last provider call. */
+function model_evidence_state(array $evaluations,string $metric='technical_inference_v1'):string {
+    $rows=array_values(array_filter($evaluations,static fn($e)=>$e['metric']===$metric));
+    if(!$rows)return 'pending';
+    usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+    $at=strtotime((string)$rows[0]['created_at'].' UTC');
+    if($at===false||$at<time()-86400||$at>time()+60)return 'pending';
+    return empty($rows[0]['passed'])?'failed':'passed';
+}
+function model_evidence_summary(array $keys,array $evals,string $metric='technical_inference_v1'):array {
+    $states=[];$labels=[];
+    foreach($keys as $key=>$label){$state=model_evidence_state($evals[$key]??[],$metric);$states[]=$state;$labels[]=$label.': '.match($state){'passed'=>'verificado','failed'=>'prueba fallida',default=>'pendiente'};}
+    $passed=count(array_filter($states,static fn($s)=>$s==='passed'));
+    return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed===0&&in_array('failed',$states,true)?'error':'configured'),'detail'=>implode(' · ',$labels)];
+}
 function model_runtime_health(PDO $db, array $config, ?callable $get = null): array {
     $get ??= static function (string $url, array $headers = []): array {
         $ch = curl_init($url);
@@ -99,6 +114,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         return [$status, is_string($body) ? $body : ''];
     };
     $out = [];
+    $evaluations=model_latest_evaluations($db);
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
     if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
@@ -108,12 +124,33 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         [$st, $body] = $get($zip['url'].'/health', ['Authorization: Bearer '.$zip['token']]);
         $out['zipvoice'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
     } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
+    if(!empty($out['speech']['ok'])){
+        $ev=model_evidence_summary(['piper'=>'Piper','faster-whisper'=>'Whisper'],$evaluations,'roundtrip_wer_v3');
+        $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (evaluación conjunta, última voz probada)';
+    }
+    if(!empty($out['zipvoice']['ok'])){
+        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations);
+        $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · referencia sintética; no verifica parecido';
+    }
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
-        [$st, $body] = $get($ollama.'/api/tags');
+        $headers=[];if(!empty($config['ollama_gateway_token']))$headers[]='Authorization: Bearer '.$config['ollama_gateway_token'];
+        [$st, $body] = $get($ollama.'/api/tags',$headers);
         $models = $st === 200 ? array_column((array)(json_decode($body, true)['models'] ?? []), 'name') : [];
         $out['ollama'] = ['ok' => $st === 200 && $models, 'state'=>$st===200&&$models?'configured':'error','detail' => $st === 200 ? ($models ? implode(', ', $models) : 'sin modelos descargados') : 'HTTP '.$st];
-    } else $out['ollama'] = ['ok' => false, 'detail' => 'No configurado'];
+        if(!empty($out['ollama']['ok'])){
+            require_once __DIR__.'/ComputeSafety.php';
+            if(!studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$config)){
+                $out['ollama']['state']='protected';$out['ollama']['ok']=false;$out['ollama']['detail']='Ollama accesible, pero falta autorización de infraestructura propia (STUDIO_OLLAMA_CONFIRMED=1 en Coolify).';
+            }else{
+                $keys=['qwen3.5:4b'=>'qwen35-4b','qwen3.5:9b'=>'qwen35-9b','qwen3-embedding:0.6b'=>'qwen3-embedding-0.6b','qwen3-embedding:4b'=>'qwen3-embedding-4b'];
+                $installed=[];$missing=[];foreach($keys as $tag=>$key){if(in_array($tag,$models,true))$installed[$key]=$tag;else $missing[]=$tag;}
+                $ev=model_evidence_summary($installed,$evaluations);
+                $out['ollama']['state']=$missing&&$ev['state']==='verified'?'configured':$ev['state'];
+                $out['ollama']['detail']=($ev['detail']?:'Sin modelos del catálogo instalados').($missing?' · No descargados: '.implode(', ',$missing):'');
+            }
+        }
+    } else $out['ollama'] = ['ok' => false, 'state'=>'not_configured','detail' => 'No configurado'];
     if (function_exists('image_engine_blocker')) foreach (['cloudflare', 'worker'] as $e) {
         try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
         $test=image_engine_state($db,$e)['last_test']??null;
@@ -130,6 +167,13 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
             }
             if($state==='verified')$detail.=' · evidencia técnica de las últimas 24 h, no certifica calidad artística ni los demás modelos';
         }else $detail.=' · sin prueba registrada';
+        if($why===null&&$e==='cloudflare'){
+            $ev=model_evidence_summary(['flux2-klein-4b'=>'FLUX.2 Klein','flux1-schnell'=>'FLUX.1 Schnell'],$evaluations);
+            // Older failures were only recorded at engine level; apply them to that model alone.
+            $detail='Configurado y autorizado · '.$ev['detail'];
+            if(is_array($test)&&empty($test['ok']))$detail.=' · última petición fallida: '.implode(', ',(array)($test['model_keys']??[]));
+            $state=$ev['state'];
+        }
         $out['image:'.$e] = ['ok' => $why === null, 'state'=>$state, 'detail'=>$detail];
     }
     $guard=new SpendGuard($db);
