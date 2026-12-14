@@ -97,6 +97,7 @@ function spend_overview_runpod(PDO $db, SpendGuard $guard, array $config): array
     }
     $o = spend_overview_build($usage, $snapshot, $grants, $profiles, $endpoints, $next);
     $o['error'] = $error;
+    $o['endpoint_config'] = $endpoints; // live scaling data, also for endpoints without a verified tariff
     // Registered endpoints must remain visible even if the provider or tariff API is unavailable.
     $o['registered']=$db->query("SELECT label,model,capability,enabled,endpoint_ref,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,id")->fetchAll(PDO::FETCH_ASSOC);
     $o['free_only']=studio_free_only($config);
