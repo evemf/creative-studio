@@ -25,6 +25,10 @@ $c->login('flow@example.test', $pw);
 $c->post('index.php', ['action' => 'job', 'formats' => ['reel'], 'language' => 'es', 'brand' => $brand, 'brief' => 'Campaña de cinco reels para enero']);
 $job = (int)$db->query("SELECT id FROM jobs WHERE tenant_id=$t")->fetchColumn();
 check($job > 0, 'campaña creada desde la interfaz');
+$list=$c->get('index.php')['body'];
+check(str_contains($list,'Crear una publicación')&&str_contains($list,'Automatizar contenido recurrente')&&str_contains($list,'Campañas puntuales'),'distinción de flujos');
+check(str_contains($list,'id="campaign-'.$job.'"'),'campaña puntual visible');
+check(!str_contains($c->get('index.php?origin=series')['body'],'id="campaign-'.$job.'"'),'campaña puntual separada de encargos recurrentes');
 
 $worker = function () use ($env): void {
     $out = []; exec('STUDIO_CONFIG='.escapeshellarg($env->configFile).' '.escapeshellarg(PHP_BINARY).' '.escapeshellarg(TEST_ROOT.'/bin/worker.php').' --max-tasks=20 --seconds=30 2>&1', $out, $code);

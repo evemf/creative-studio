@@ -4,6 +4,7 @@ declare(strict_types=1);
 // change requests to a specific professional, version history and events.
 require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/Worker.php';
+require_once __DIR__.'/../src/Campaigns.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'");
 $db = db();
@@ -113,11 +114,11 @@ $eventLabel = ['run.created' => 'Campaña creada', 'task.started' => 'Empieza', 
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Campaña <?= $jobId ?> · Creative Studio</title>
 <link rel="icon" href="studio-eveliax.webp" type="image/webp"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="campaign.css?v=1"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="campaign-room"><?= auth_banner($db) ?>
-<header class="workspace-heading"><div><small><?= h($job['brand']) ?> · CAMPAÑA #<?= $jobId ?></small><h1>Equipo de la campaña</h1><p><?= h(mb_strimwidth($job['brief'], 0, 240, '…')) ?></p></div>
+<header class="workspace-heading"><div><small><?= h($job['brand']) ?> · CAMPAÑA #<?= $jobId ?></small><h1>Equipo y producción</h1><p><?= h(mb_strimwidth(campaign_human_brief($job['brief']), 0, 240, '…')) ?></p></div>
 <span class="state"><?= h(in_array('waiting_approval', array_column($tasks, 'status'), true) ? 'Pendiente de tu aprobación' : orch_status_label($run['status'] ?? $job['status'])) ?></span></header>
 <?php if ($flash): ?><p class="notice" role="status"><?= h($flash) ?></p><?php endif; ?>
 <?php if ($next): ?><p class="next-step"><strong>Siguiente paso:</strong> <?= h($next) ?></p><?php endif; ?>
-<nav class="workspace-links compact"><a href="index.php#campaign-<?= $jobId ?>">Calendario de contenidos</a><a href="editor.php?id=<?= $jobId ?>">Guion</a><a href="reel.php?id=<?= $jobId ?>">Vídeo</a><a href="design.php?id=<?= $jobId ?>">Diseño</a><a href="subtitles.php?id=<?= $jobId ?>">Subtítulos (SRT)</a><a href="consumo.php">Consumo y autorizaciones</a></nav>
+<nav class="workspace-links compact"><?php $originQuery=$db->prepare("SELECT 1 FROM content_series_batches sb JOIN content_series cs ON cs.id=sb.series_id WHERE sb.job_id=? AND cs.tenant_id=? LIMIT 1");$originQuery->execute([$jobId,$tenant]);?><a href="index.php?origin=<?=$originQuery->fetchColumn()?'series':'campaign'?>#campaign-<?= $jobId ?>">Volver a los contenidos</a><a href="calendar.php">Calendario de publicación</a><a href="editor.php?id=<?= $jobId ?>">Guion</a><a href="reel.php?id=<?= $jobId ?>">Vídeo</a><a href="design.php?id=<?= $jobId ?>">Diseño</a><a href="subtitles.php?id=<?= $jobId ?>">Subtítulos (SRT)</a><a href="consumo.php">Consumo y autorizaciones</a></nav>
 <?php if (!$run): ?><p>Esta campaña se creó como proyecto manual o ya estaba terminada antes del equipo automático. Sus contenidos siguen disponibles en los editores.</p>
 <?php else: ?>
 <ol class="task-flow">
