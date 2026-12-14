@@ -66,3 +66,12 @@
 .pm-phone:not([data-vertical=true]) .pm-media>img,.pm-phone:not([data-vertical=true]) .pm-media>video{width:100%;height:auto;max-height:none;object-fit:contain}
 .pm-phone[data-network=linkedin] .pm-top{font-weight:700;color:#0a66c2}.pm-phone[data-network=facebook] .pm-top{font-weight:700;color:#0866ff}
 .pm-phone[data-vertical=true] .pm-media>video{z-index:0}.pm-phone[data-vertical=true] .pm-context,.pm-phone[data-vertical=true] .pm-overlay{z-index:1}
+
+/* Inline media navigation: compact, accessible and separate from the favorite. */
+.creative-workspace .landing-preview .card-slide-nav{position:absolute;z-index:4;bottom:8px;left:8px;right:8px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.creative-workspace .landing-preview .card-slide-nav[hidden]{display:none}
+.creative-workspace .landing-preview .card-slide-nav button{pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;min-width:34px;min-height:34px;padding:0;margin:0;border:1px solid #fff9;border-radius:50%;background:#151515cf;color:white;font:24px/1 system-ui;box-shadow:none}
+.creative-workspace .landing-preview .card-slide-nav button:disabled{opacity:.35;cursor:default}
+.creative-workspace .landing-preview .card-slide-nav button:focus-visible{outline:2px solid white;outline-offset:2px}
+.card-slide-nav [data-card-position]{background:#151515cf;color:white;border-radius:12px;padding:4px 9px;font:11px/1.2 system-ui}
+@media(pointer:coarse){.creative-workspace .landing-preview .card-slide-nav button{width:44px;height:44px;min-width:44px;min-height:44px}}
