@@ -9,17 +9,29 @@ require_once __DIR__.'/../src/OllamaAcceptance.php';
 
 $targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...ollama_acceptance_targets()];
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
-$options = getopt('', ['run:','actor:','probe-runpod','benchmark','help']);
+$groups=[
+    'image'=>['cloudflare-klein','cloudflare-schnell','image-worker'],
+    'voice'=>['speech:ca-ona','speech:es-dave','speech:en-lj','zipvoice'],
+    'text'=>['qwen3.5:9b','qwen3-embedding:0.6b','qwen3-embedding:4b'],
+];
+$groups['core']=array_merge($groups['image'],$groups['voice'],$groups['text']);
+$options = getopt('', ['run:','group:','actor:','probe-runpod','benchmark','help']);
 if (isset($options['help'])) {
-    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark]\n";
+    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|core]\n";
     echo "Without --run: read-only configuration/health diagnostic.\n";
     echo "--benchmark: two consecutive chat inferences, no forced unload, with detailed timing.\n";
+    echo "Groups: ".implode(', ',array_keys($groups))." (sequential, no paid jobs; 4B chat is an explicit retest).\n";
     echo "Targets: ".implode(', ', $targets)."\n";
     exit(0);
 }
 $run = $options['run'] ?? '';
 if (!is_string($run)) { fwrite(STDERR,"Indica una sola lista de motores.\n"); exit(2); }
 $requested = $run === '' ? [] : array_values(array_unique(explode(',', $run)));
+if(isset($options['group'])){
+    $group=$options['group'];
+    if($requested||!is_string($group)||!isset($groups[$group])){fwrite(STDERR,"Grupo no válido o combinado con --run. Consulta --help.\n");exit(2);}
+    $requested=$groups[$group];
+}
 if (array_diff($requested, $targets)) { fwrite(STDERR,"Motor no admitido; consulta --help.\n"); exit(2); }
 try {
     $db = db();
@@ -43,7 +55,9 @@ try {
             if ($row['enabled'] && $row['http'] !== 200) $failed = true;
         }
     }
+    $results=[];
     foreach ($requested as $target) {
+        printf("\n=== %s ===\n",$target);
         try {
             $ok = false;
             $detail = '';
@@ -65,12 +79,20 @@ try {
                 $ok=$r['ok'];$detail=$r['detail'];
             }
             printf("%s %s · %s\n",$ok?'PASS':'FAIL',$target,$detail);
+            $results[$target]=$ok?'PASS':'FAIL';
             if (!$ok) $failed = true;
         } catch (Throwable $e) {
             // Do not print request bodies, credentials or provider responses.
             printf("FAIL %s · %s\n",$target,$e instanceof InvalidArgumentException?'Configuración inválida':'Prueba no completada; revisa servicio y registros del servidor.');
+            $results[$target]='FAIL';
             $failed = true;
         }
+    }
+    if($requested){
+        echo "\n=== RESUMEN DE PRUEBAS ===\n";
+        foreach($results as $target=>$state)printf("%-26s %s\n",$target,$state);
+        echo "\n=== ESTADO DESPUÉS DE LAS PRUEBAS ===\n";
+        foreach(model_runtime_health($db,$cfg) as $name=>$row)printf("%-23s %-15s %s\n",$name,model_health_label($row),$row['detail']);
     }
     echo "No se han enviado trabajos a RunPod ni se han modificado autorizaciones de gasto.\n";
     exit($failed?1:0);
