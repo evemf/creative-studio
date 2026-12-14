@@ -236,7 +236,9 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
  if($automatic){
   $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE LIMIT 1");$q->execute([$tenant,$brand]);$recent=(bool)$q->fetchColumn();
-  if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed(proposal_feed_inventory($db,$tenant,$brand,$mode,$kind),(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+  $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind);
+  if($mode==='auto'&&$kind==='all'&&$inventory>=3&&proposal_feed_inventory($db,$tenant,$brand,'auto','reel')===0){$kind='reel';$inventory=0;}
+  if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed($inventory,(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
  if($mode==='auto'&&$kind==='carousel')throw new InvalidArgumentException('Para crear un carrusel completo, explora una idea y ábrela en el estudio gráfico. Selecciona Ideas y plantillas para generar nuevos conceptos de carrusel.');

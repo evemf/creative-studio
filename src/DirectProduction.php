@@ -12,6 +12,7 @@ require_once __DIR__.'/WhiteboardVideo.php';
 require_once __DIR__.'/NeuralJobs.php';
 require_once __DIR__.'/ProposalComposition.php';
 require_once __DIR__.'/ProposalMontage.php';
+require_once __DIR__.'/ProposalMotion.php';
 
 /**
  * Direct production: a request typed in the assistant becomes finished files.
@@ -255,6 +256,7 @@ function production_tick(PDO $db, array $config, ?int $tenant = null, int $max =
             production_order_refresh($db, (int)$row['order_id']);
         }
     }
+    if($changed<$max)$changed+=production_recover_motion($db,$config,$tenant);
     return $changed;
 }
 
@@ -310,6 +312,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
             }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}
+            if(!$row['source_resource_id']&&!in_array('ai',$sources,true)&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
             if(!$row['source_resource_id']&&!in_array('ai',$sources,true))return production_item_block($db,$id,'No hay un recurso adecuado entre las fuentes permitidas. Añade material o modifica las preferencias de tu marca.');
         }
         if(!$editorial&&in_array($kind,PRODUCTION_VIDEO,true)&&in_array($spec['motion']??'',['neural','neural_runpod'],true)&&!in_array('ai',$sources,true)&&($spec['motion']??'')!=='library_clip')return production_item_block($db,$id,'La generación neuronal de vídeo está desactivada para esta marca.');
@@ -320,6 +323,7 @@ function production_step(PDO $db, array $config, array $row): bool {
             if($route){$spec['motion']='neural';$spec['video_route']=$route;}
             else {
                 $why=in_array('ai',$sources,true)?neural_video_blocker($db,$config,'draft'):'Generación con IA desactivada';
+                if($why!==null&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
                 if($why!==null&&!$editorial)return production_item_block($db,$id,'Vídeo: '.$why);
                 $spec['motion']=$why===null?'neural_runpod':'camera';$spec['video_route']=null;
                 if($why!==null)$spec['editorial_fallback_reason']='Sin ruta neuronal autorizada; composición con recursos reales o imágenes animadas.';
@@ -335,6 +339,8 @@ function production_step(PDO $db, array $config, array $row): bool {
                 if($owned)production_enqueue_owned_image($db,$config,$row,$spec,$owned);
                 else $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => $w, 'height' => $h, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]);
             } catch (RuntimeException $e) {
+                if($e instanceof PDOException)throw $e;
+                if(proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
                 return production_item_block($db, $id, 'Imagen: '.$e->getMessage());
             }
         }
@@ -360,11 +366,13 @@ function production_step(PDO $db, array $config, array $row): bool {
     if (!empty($row['owned_image_job_id'])) {
         require_once __DIR__.'/MediaGeneration.php';
         $v=media_owned_job($db,$tenant,$brand,(int)$row['owned_image_job_id'],'image');
+        if($v&&$v['status']==='failed'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
         if(!$v||in_array($v['status'],['failed','uncertain'],true))return production_item_fail($db,$id,'Generación propia: '.($v['status']??'perdida'));
         if($v['status']!=='completed'||!$v['resource'])$pending=true;else $image=(int)$v['resource'];
     } elseif ($row['image_job_id']) {
         $v = image_job_view($db, $tenant, (int)$row['image_job_id']);
         if (!$v) return production_item_fail($db, $id, 'Trabajo de imagen perdido');
+        if ($v['status'] === 'failed'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
         if ($v['status'] === 'failed' && $kind !== 'whiteboard_video') return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
         if ($v['status'] === 'failed') $image = null;
         elseif ($v['status'] !== 'completed' || !$v['resource']) $pending = true; else $image = (int)$v['resource'];
