@@ -22,12 +22,12 @@ final class Embedder {
     /** @var callable(array $payload): array{status:int,body:array} */
     private $http;
 
-    public function __construct(public readonly string $model, public readonly int $dims, ?callable $http = null, string $base = '') {
+    public function __construct(public readonly string $model, public readonly int $dims, ?callable $http = null, string $base = '', string $gatewayToken = '') {
         if (!isset(EMBEDDING_MODELS[$model])) throw new InvalidArgumentException('Modelo de embeddings no admitido');
         if (!in_array($dims, EMBEDDING_MODELS[$model]['allowed'], true)) throw new InvalidArgumentException("Dimensión $dims no admitida para $model");
-        $this->http = $http ?? static function (array $payload) use ($base): array {
+        $this->http = $http ?? static function (array $payload) use ($base,$gatewayToken): array {
             $ch = curl_init($base.'/api/embed');
-            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'],$gatewayToken!==''?['Authorization: Bearer '.$gatewayToken]:[]),
                 CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 180,
                 CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS]);
             $raw = curl_exec($ch);
@@ -47,7 +47,7 @@ final class Embedder {
         }
         if (!isset(EMBEDDING_MODELS[$model])) throw new EmbeddingsUnavailable('Modelo de embeddings no admitido: '.$model);
         $dims = (int)($config['embedding_dimensions'] ?? EMBEDDING_MODELS[$model]['native']);
-        return new self($model, $dims, $http, $base);
+        return new self($model, $dims, $http, $base, (string)($config['ollama_gateway_token']??''));
     }
 
     /** @param list<string> $texts @return list<list<float>> L2-normalised vectors */
