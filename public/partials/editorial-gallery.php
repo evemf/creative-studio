@@ -26,13 +26,13 @@ $galleryGoal=is_string($_GET['goal']??null)&&isset($galleryGoals[$_GET['goal']])
 $galleryArt=['all'=>'Todas las composiciones']+array_map(fn($v)=>$v['name'],cd_concepts());
 $galleryDirection=is_string($_GET['art']??null)&&isset($galleryArt[$_GET['art']])?$_GET['art']:'all';
 $galleryOrigin=is_string($_GET['origin']??null)&&in_array($_GET['origin'],['all','mine','shared'],true)?$_GET['origin']:(($galleryFull&&!$brandOptions)?'shared':'all');
+if($galleryFull&&$galleryOrigin==='shared'&&!isset($_GET['language'])){$galleryLanguage='all';$galleryEffectiveLanguage='all';}
 $galleryRoute=$galleryFull?'proposals.php':'assistant.php';
 $galleryLink=static fn(array $extra=[])=>$galleryRoute.'?'.http_build_query(array_merge(['brand'=>$galleryBrand,'format'=>$galleryKind,'platform'=>$galleryPlatform,'style'=>$galleryStyle,'goal'=>$galleryGoal,'art'=>$galleryDirection,'origin'=>$galleryOrigin,'language'=>$galleryLanguage,'templates'=>($_GET['templates']??'')==='1'?1:0],$extra)).'#gallery-title';
 $gallery=[];$galleryError=false;$incompleteAuto=0;
 $galleryTr=static fn(string $key):string=>h(studio_translate($key));
 $galleryTemplates=($_GET['templates']??'')==='1';
 $galleryMode=$galleryTemplates?'concepts':'media';
-if($galleryFull&&$galleryOrigin==='shared'&&!isset($_GET['language'])){$galleryLanguage='all';$galleryEffectiveLanguage='all';}
 $galleryCanGenerate=$galleryFull&&$galleryCanEdit&&$brandOptions&&$galleryOrigin!=='shared';
 $galleryCanGenerateGeneric=$galleryFull&&$galleryOrigin==='shared'&&!$galleryTemplates&&!empty($ctx['user']['platform_admin']);
 require_once __DIR__.'/../../src/SavedProposals.php';
