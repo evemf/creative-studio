@@ -1,0 +1,34 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/ProposalEditorial.php';
+function editorial_assert(bool $ok,string $why):void{if(!$ok)throw new RuntimeException($why);}
+$slots=['piece_1'=>['kind'=>'post'],'piece_2'=>['kind'=>'reel_video'],'piece_3'=>['kind'=>'story_image']];
+$memory=['name'=>'EveliaX','language'=>'ca'];
+$local=proposal_editorial_library('technology','ca');
+editorial_assert(count($local)>=3,'Missing Catalan editorial concepts');
+foreach(['ca','es','en'] as $lang){
+ foreach(['technology','coffee','craft','design'] as $sector)foreach(proposal_editorial_library($sector,$lang) as $c){
+  $report=proposal_editorial_quality($c,['name'=>'Example','language'=>$lang],[],'reel_video');
+  editorial_assert($report['passed'],$lang.'/'.$sector.': '.implode(',',$report['failures']));
+ }
+}
+editorial_assert(proposal_editorial_sector('Desenvolupadora web i IA')==='technology','Wrong brand sector');
+editorial_assert(proposal_editorial_sector('Marca sense context')===null,'Random sector chosen');
+$invalid=$local[0];$invalid['title']='Descobreix EveliaX';
+editorial_assert(!proposal_editorial_quality($invalid,$memory,[],'post')['passed'],'Generic title accepted');
+editorial_assert(!proposal_editorial_quality(proposal_editorial_library('technology','es')[0],$memory,[],'post')['passed'],'Wrong language accepted');
+editorial_assert(!proposal_editorial_quality($local[0],$memory,[['title'=>$local[0]['title'],'caption'=>$local[0]['social_caption']]],'post')['passed'],'Repeated proposal accepted');
+$calls=[];
+$r=proposal_editorial_resolve($slots,$memory,[],function($pending,$attempt)use(&$calls,$local){
+ $calls[]=array_keys($pending);
+ if($attempt===0)return ['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0],['slot'=>'piece_2','kind'=>'story_image']+$local[1]]];
+ return ['items'=>[['slot'=>'piece_2','kind'=>'reel_video']+$local[1]]];
+},$local);
+editorial_assert($calls===[['piece_1','piece_2','piece_3'],['piece_2','piece_3']],'Accepted pieces regenerated');
+editorial_assert(count($r['accepted'])===3&&$r['accepted']['piece_1']['origin']==='model'&&$r['accepted']['piece_2']['origin']==='model_repair'&&$r['accepted']['piece_3']['origin']==='local_editorial','Partial recovery failed');
+$calls=0;
+$r=proposal_editorial_resolve($slots,$memory,[],function()use(&$calls){$calls++;throw new RuntimeException('Unavailable');},$local);
+editorial_assert($calls===1&&count($r['accepted'])===3,'Offline recovery retried provider or lost candidates');
+$r=proposal_editorial_resolve($slots,$memory,[],static function(){throw new RuntimeException('Unavailable');},[]);
+editorial_assert(!$r['accepted']&&count($r['unfilled'])===3,'Invented fallback');
+echo "Editorial quality, localized recovery, distinct slots and bounded repairs OK\n";
