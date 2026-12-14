@@ -13,7 +13,7 @@ function control_table(array $rows,array $columns,array $money=[]): void {
  echo '<div class="table-wrap"><table><thead><tr>';foreach($columns as $label)echo '<th>'.h($label).'</th>';echo '</tr></thead><tbody>';
  foreach($rows as $r){echo '<tr>';foreach($columns as $key=>$label){$v=$r[$key]??'';echo '<td>'.h(in_array($key,$money,true)?money((int)$v,(string)$r['currency']):(string)$v).'</td>';}echo '</tr>';}echo '</tbody></table></div>';
 }
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de control · Eveliax Studio</title><link rel="stylesheet" href="control.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=1"></head><body><main>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de control · Eveliax Studio</title><link rel="stylesheet" href="control.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=2"></head><body><main>
 <?=auth_banner($db)?>
 <header><div><h1>Centro de control</h1><p>Estado registrado · Sin llamadas externas</p></div><a href="index.php">Volver al estudio</a></header>
 <?=platform_navigation($db,'control.php')?>

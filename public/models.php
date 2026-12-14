@@ -42,7 +42,7 @@ $status = ['integrated' => 'Integrado', 'candidate' => 'Candidato', 'review' => 
 $groups = [];
 foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de modelos · Eveliax Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace models-center"><?=auth_banner($db)?><?=platform_navigation($db,'models.php')?>
 <header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Nada de esta página genera gasto.</p></div>
 <div class="models-actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="check_updates" class="secondary">Comprobar actualizaciones</button></form>

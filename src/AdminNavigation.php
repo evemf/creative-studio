@@ -23,16 +23,18 @@ function platform_nav_groups(bool $voiceOwner=false):array {
 }
 function platform_nav_render(?array $ctx,string $current,bool $voiceOwner=false):string {
     if(empty($ctx['user']['platform_admin']))return '';
-    $html='<nav class="platform-nav" aria-label="Menú de superadministración">';
+    $html='<nav class="platform-nav" aria-label="Menú de superadministración"><div class="platform-nav-bar">';
     foreach(platform_nav_groups($voiceOwner) as $group=>$links){
         $active=array_key_exists($current,$links);
-        $html.='<div class="platform-nav-group'.($active?' is-current':'').'"><div class="platform-nav-title">'.h($group).'</div><div class="platform-nav-links">';
+        $html.='<details class="platform-nav-group'.($active?' is-current':'').'" name="platform-nav-section"><summary class="platform-nav-title">'.h($group).'<span class="platform-nav-chevron" aria-hidden="true"></span></summary><div class="platform-nav-links">';
         foreach($links as $href=>$label){
             $html.='<a href="'.h($href).'"'.($href===$current?' aria-current="page"':'').'>'.h($label).'</a>';
         }
-        $html.='</div></div>';
+        $html.='</div></details>';
     }
-    return $html.'</nav>';
+    $label='';$section='';
+    foreach(platform_nav_groups($voiceOwner) as $group=>$links)if(isset($links[$current])){$label=$links[$current];$section=$group;break;}
+    return $html.'</div>'.($label!==''?'<div class="platform-nav-location"><span>'.h($section).'</span><span aria-hidden="true">/</span><strong>'.h($label).'</strong></div>':'').'</nav>';
 }
 function platform_navigation(PDO $db,string $current):string {
     $ctx=auth_context($db);

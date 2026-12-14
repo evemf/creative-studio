@@ -218,7 +218,7 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
 <header class="ac-heading"><div><h1>Superadministración</h1><p>Clientes, motores, infraestructura y economía en un único espacio.</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>

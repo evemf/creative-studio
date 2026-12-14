@@ -93,7 +93,7 @@ $p = $e ? json_decode($e['parameters'], true) : ['temperature' => 0.7, 'top_p' =
 $caseLines = $e ? implode("\n", array_map(fn($c) => implode(' | ', [$c['prompt'], $c['language'], $c['max_words'] ?: '', implode(';', $c['must_include']), implode(';', $c['must_avoid'])]), json_decode((string)$e['eval_cases'], true) ?: [])) : '';
 $statusLabel = ['draft' => 'Borrador', 'active' => 'Activo', 'retired' => 'Retirado', 'building' => 'Construyendo', 'failed' => 'Fallida', 'superseded' => 'Anterior'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Modelos personalizados · Eveliax Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace ai-config"><?=auth_banner($db)?><?=platform_navigation($db,'custom-models.php')?>
 <header class="workspace-heading"><div><small><?= $platform ? 'PLATAFORMA' : 'TU EMPRESA' ?> · INTELIGENCIA</small><h1>Modelos personalizados</h1>
 <p>Especializa un modelo abierto del servidor propio con instrucciones, parámetros y, más adelante, conocimiento. <strong>No es un reentrenamiento:</strong> cada versión es un Modelfile que reutiliza los pesos del modelo base.</p></div>
