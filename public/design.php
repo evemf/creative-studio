@@ -6,6 +6,8 @@ require __DIR__.'/../src/DesignStudio.php';
 require_once __DIR__.'/../src/DesignProposals.php';
 require_once __DIR__.'/../src/EditorialPresets.php';
 require_once __DIR__.'/../src/NetworkProfiles.php';
+require_once __DIR__.'/../src/ContentLanguage.php';
+require_once __DIR__.'/../src/LanguageDetect.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -143,7 +145,7 @@ $payload = ['editorLabels'=>$editorLabels,'id' => $id, 'brand' => $brand, 'csrf'
 <link rel="icon" href="favicon.ico"><link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="design.css?v=12"><link rel="stylesheet" href="identity.css?v=10"><script src="design-quality.js?v=1" defer></script><script src="design.js?v=compact-18" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="creative-workbench.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"></head>
 <body class="design-app">
 <script type="application/json" id="design-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
-<header class="top"><a class="brand" href="design.php"><img src="studio-eveliax.webp" alt="Volver a Design Studio"></a><span class="crumb">/ Design / #<?= $id ?></span><span class="grow"></span>
+<header class="top"><a class="brand" href="design.php"><img src="studio-eveliax.webp" alt="Volver a Design Studio"></a><span class="crumb">/ Design / #<?= $id ?> · <?=h(STUDIO_CONTENT_LANGUAGES[$post['content_language']??studio_detect_language((string)$post['caption'])??'']??'Idioma sin identificar')?></span><?php if($canEdit&&$saved):?><a class="cw-secondary" href="content-variant.php?source=publication&amp;id=<?=$id?>">Cambiar idioma</a><?php endif;?><span class="grow"></span>
 <span id="status" role="status"><?=h($_SESSION['proposal_editor_notice']??'Listo')?></span><?php unset($_SESSION['proposal_editor_notice']);?>
 <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
 <button id="save">Guardar</button><button id="attach" class="primary" title="Prepara las páginas y conserva los originales; no publica">Preparar publicación</button>

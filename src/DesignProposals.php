@@ -8,6 +8,8 @@ require_once __DIR__.'/Campaigns.php';
 require_once __DIR__.'/CreativeSources.php';
 require_once __DIR__.'/NetworkProfiles.php';
 require_once __DIR__.'/LicenseRegistry.php';
+require_once __DIR__.'/ContentLanguage.php';
+require_once __DIR__.'/LanguageDetect.php';
 
 /**
  * Graphic department workflow, end to end:
@@ -172,7 +174,7 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
             $q->execute([$tenant,$p['brand_id'],$brief['platform']??'instagram',(string)$proposal,$brief['format']]);
             if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
         }
-        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $p['brand_id'], $caption??design_caption($brief), $brief['platform']??'instagram', $pubFormat]);
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status,content_language) VALUES(?,?,?,?,?,'draft',?)")->execute([$tenant, $p['brand_id'], $caption??design_caption($brief), $brief['platform']??'instagram', $pubFormat, $caption===null?($brief['content_language']??studio_detect_language(design_caption($brief))):studio_detect_language($caption)]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub, $tenant, json_encode($doc, JSON_UNESCAPED_UNICODE)]);
         if(!$adapted&&isset($brief['campaign_origin']))campaign_bind_publication($db,$tenant,(int)$p['brand_id'],(int)$brief['campaign_origin']['job'],(int)$brief['campaign_origin']['piece'],$pub);

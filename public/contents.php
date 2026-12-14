@@ -17,8 +17,9 @@ $type=is_string($_GET['type']??null)?$_GET['type']:'';
 if(!in_array($type,['','image','video','audio','pending'],true))$type='';
 $page=max(1,min(100000,(int)($_GET['page']??1)));$size=24;
 // No generation, publication or provider calls: only existing tenant-owned records.
+require_once __DIR__.'/../src/ContentLanguage.php';require_once __DIR__.'/../src/LanguageDetect.php';
 $union="SELECT 'publication' origin,p.id item_id,p.id parent_id,p.brand_id,b.name brand_name,p.format,p.status,p.caption,p.updated_at,a.id asset_id,a.mime,
- (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id) asset_count,p.platform
+ (SELECT COUNT(*) FROM publication_assets n WHERE n.publication_id=p.id AND n.tenant_id=p.tenant_id) asset_count,p.platform,p.content_language,(EXISTS(SELECT 1 FROM studio_documents sd WHERE sd.publication_id=p.id AND sd.tenant_id=p.tenant_id)) has_design
  FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id
  LEFT JOIN publication_assets a ON a.id=(SELECT pa.id FROM publication_assets pa WHERE pa.publication_id=p.id AND pa.tenant_id=p.tenant_id ORDER BY pa.position,pa.id LIMIT 1) AND a.tenant_id=p.tenant_id
  WHERE p.tenant_id=? AND ".workspace_public_brand_sql('b')." AND ".workspace_own_publication_sql('p');
@@ -61,7 +62,7 @@ $format=$formats[$r['format']]??$r['format'];$status=$statuses[$r['status']]??$r
 <?php else:?><div class="content-no-preview"><?=$asset?'Archivo disponible para descargar':'Sin archivo generado'?></div><?php endif;?>
 <?php if((int)$r['asset_count']>1):?><span class="content-multiple"><?=(int)$r['asset_count']?> archivos</span><?php endif;?></div>
 <div class="content-body"><div class="content-meta"><?php if(!empty($r['platform'])):?><?=platform_badge($r['platform'])?><?php endif;?><span><?=h($format)?></span><span class="content-status"><?=h($status)?></span></div>
-<h2><?=h($r['brand_name'])?></h2><p><?=h(mb_strimwidth((string)$r['caption'],0,180,'…'))?></p>
+<h2><?=h($r['brand_name'])?></h2><small>Idioma: <?=h(STUDIO_CONTENT_LANGUAGES[$r['content_language']??studio_detect_language((string)$r['caption'])??'']??'Sin identificar')?></small><?php if(!empty($r['has_design'])):?><a class="cw-secondary" href="content-variant.php?source=publication&amp;id=<?=(int)$r['item_id']?>">Cambiar idioma</a><?php endif;?><p><?=h(mb_strimwidth((string)$r['caption'],0,180,'…'))?></p>
 <small><?=h((string)$r['updated_at'])?> UTC · <?=$direct?'Encargo':'Publicación'?> #<?=(int)$r['parent_id']?></small>
 <div class="content-actions"><?php if(!$direct||$canEdit):?><a href="<?=h($detail)?>">Abrir <?=$direct?'encargo':'publicación'?></a><?php endif;?><?php if($asset):?><a href="<?=h($url.'&download=1')?>">Descargar<?=$r['asset_count']>1?' portada':''?></a><?php endif;?></div></div></article><?php endforeach;?></section>
 <?php $pages=(int)ceil($total/$size);if($pages>1):?><nav class="content-pagination" aria-label="Paginación"><?php if($page>1):?><a href="<?=h(gallery_page($page-1,$brand,$search,$type))?>">Anterior</a><?php endif;?><span>Página <?=$page?> de <?=$pages?></span><?php if($page<$pages):?><a href="<?=h(gallery_page($page+1,$brand,$search,$type))?>">Siguiente</a><?php endif;?></nav><?php endif;?>
