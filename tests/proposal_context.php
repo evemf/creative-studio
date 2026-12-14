@@ -13,3 +13,11 @@ if(content_language_explicit_request('Un reel en català')!=='ca'||content_langu
 try{content_language_validate('xx');throw new LogicException('Invalid locale accepted');}catch(InvalidArgumentException){}
 
 if(!str_contains(content_language_delivery_rule('ca'),'Català')||content_language_delivery_rule('invalid')!==''||!str_contains(content_creative_delivery_rule(),'not neural footage'))throw new RuntimeException('Invalid creative delivery contract');
+
+$ev=creative_evidence_for_slot('instagram','carousel',2);
+if(($ev['id']??'')!=='ig-save'||creative_evidence_for_slot('linkedin','post',1)!==[]||creative_evidence_for_slot('tiktok','carousel',1)!==[])throw new RuntimeException('Invalid cross-format evidence');
+$rows=[];foreach([100,200,600] as $i=>$v)$rows[]=['id'=>$i+1,'platform'=>'instagram','format'=>'reel','metric'=>'views','value'=>$v];
+$rows[]=['id'=>9,'platform'=>'facebook','format'=>'reel','metric'=>'views','value'=>99999];
+$rank=creative_evidence_rank($rows);
+if(count($rank)!==1||$rank[0]['publication_id']!==3||$rank[0]['relative_to_median']!==3.0||$rank[0]['sample']!==3||creative_evidence_rank(array_slice($rows,0,2))!==[])throw new RuntimeException('Invalid performance baseline');
+echo "Evidence routing and same-format baseline OK\n";

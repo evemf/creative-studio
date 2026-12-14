@@ -24,6 +24,7 @@ return array_replace(require '/app/config.example.php', [
     'visual_review_enabled'=>getenv('STUDIO_VISUAL_REVIEW_ENABLED') === '1',
     'visual_review_model'=>getenv('STUDIO_VISUAL_REVIEW_MODEL') ?: 'qwen3.5:4b',
     'allow_api'=>getenv('STUDIO_ALLOW_API') === '1',
+    'allow_metrics'=>getenv('STUDIO_ALLOW_METRICS') === '1',
     'monthly_api_calls'=>max(0,min(1000,(int)getenv('STUDIO_MONTHLY_API_CALLS'))),
     'provider_keys'=>array_filter(['groq'=>(string)getenv('STUDIO_GROQ_API_KEY'),'cloudflare'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY'),'cloudflare_ai'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY')]),
     'cloudflare_account_id'=>(string)getenv('STUDIO_CLOUDFLARE_ACCOUNT_ID'),
