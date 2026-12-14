@@ -20,7 +20,7 @@ function proposal_feed_inventory(PDO $db,int $tenant,int $brand,string $mode,str
   if(!proposal_auto_ready($spec,$prov,$row['brand_name'],(string)($row['pub_caption']??$spec['social_caption']??''),$row['status']==='approved'))continue;
   $key=proposal_original_identity($row,$prov);if(!isset($unique[$key])){$unique[$key]=true;$n++;}
  }
- $q=$db->prepare("SELECT COUNT(DISTINCT d.id) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND d.brand_id=? AND p.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (p.publication_id IS NULL OR pub.status='draft') AND JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') IS NULL AND (JSON_SEARCH(p.document,'one','image:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL OR p.concept IN ('whiteboard','promo_series','chalkboard')) AND (?='all' OR CASE WHEN JSON_LENGTH(p.document,'$.pages')>1 THEN 'carousel' WHEN JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.format'))='story' THEN 'story' ELSE 'post' END=?)");
+ $q=$db->prepare("SELECT COUNT(DISTINCT d.id) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND d.brand_id=? AND p.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (p.publication_id IS NULL OR pub.status='draft') AND JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') IS NULL AND (JSON_SEARCH(p.document,'one','image:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL OR p.concept IN ('whiteboard','promo_series','chalkboard') OR JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_carousel'))='true') AND (?='all' OR CASE WHEN JSON_LENGTH(p.document,'$.pages')>1 THEN 'carousel' WHEN JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.format'))='story' THEN 'story' ELSE 'post' END=?)");
  $q->execute([$tenant,$brand,$kind,$kind]);return $n+(int)$q->fetchColumn();
 }
 
@@ -32,7 +32,7 @@ function proposal_feed_channels(array $preferred,string $kind):array {
 }
 
 /** A balanced reserve: stories are short-lived and need more editorial variety. */
-const PROPOSAL_FORMAT_TARGETS=['story'=>4,'reel'=>3,'post'=>2];
+const PROPOSAL_FORMAT_TARGETS=['story'=>4,'reel'=>4,'post'=>4,'carousel'=>4];
 function proposal_feed_next_format(array $inventory,string $network='all'):?string {
  $best=null;$deficit=0.0;
  foreach(PROPOSAL_FORMAT_TARGETS as $kind=>$target){
