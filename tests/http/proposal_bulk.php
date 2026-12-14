@@ -14,6 +14,14 @@ $items=[];foreach(['Primera idea de cerámica','Segunda idea de cerámica'] as $
  $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,source_license) VALUES(?,?,?,'o.jpg','image/jpeg',?,'CC0')")->execute([$a,$brand,$name,filesize($path)]);$rid=(int)$db->lastInsertId();
  $spec=json_encode(['title'=>$title,'social_caption'=>'Texto de prueba para la propuesta '.$n.' del taller.','platform'=>'instagram','content_language'=>'es'],JSON_UNESCAPED_UNICODE);
  $db->prepare("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status,result_resource_id,result_sha256) VALUES(?,?,?,?,'post',?,'review',?,?)")->execute([$order,$a,$brand,$n,$spec,$rid,hash_file('sha256',$path)]);$items[]='item:'.$db->lastInsertId();}
+// Finished vector design (no placeholder slot, reviewed without errors) is a real proposal; one with errors stays an idea.
+$design=function(string $name,int $score,int $errors)use($db,$a,$brand,$actor):int{$db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief) VALUES(?,?,?,?)')->execute([$a,$brand,$actor,json_encode(['headline'=>$name,'platform'=>'instagram','format'=>'portrait','content_language'=>'es'])]);$bid=(int)$db->lastInsertId();
+ $db->prepare('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,0,?,?,?)')->execute([$bid,$a,'swiss_grid',json_encode(['format'=>'portrait','pages'=>[['background'=>'#fff','layers'=>[['type'=>'text','name'=>'headline','text'=>$name,'x'=>80,'y'=>80,'w'=>900,'h'=>200,'size'=>80,'color'=>'#111','font'=>'modern']]]]]),json_encode(['name'=>$name,'quality'=>['score'=>$score,'errors'=>$errors]])]);return (int)$db->lastInsertId();};
+$ready=$design('Diseño vectorial terminado',86,0);$broken=$design('Diseño con avisos',90,2);
+$page=$c->get('proposals.php?brand='.$brand);
+check(str_contains($page['body'],'value="design:'.$ready.'"')&&!str_contains($page['body'],'value="design:'.$broken.'"'),'finished vector design shown as a proposal, flawed one kept out');
+check(str_contains($c->get('proposals.php?brand='.$brand.'&templates=1')['body'],'Diseño con avisos'),'flawed design stays in ideas and templates');
+$db->exec('DELETE FROM design_proposals');$db->exec('DELETE FROM design_briefs');
 $page=$c->get('proposals.php?brand='.$brand);
 check($page['status']===200&&substr_count($page['body'],'data-select value="item:')===2&&str_contains($page['body'],'data-bulkbar'),'cards selectable with a bulk bar');
 check(str_contains($page['body'],'data-generate-more')&&str_contains($page['body'],'Genéricas')&&str_contains($page['body'],'Ideas y plantillas'),'generation action and four collections');

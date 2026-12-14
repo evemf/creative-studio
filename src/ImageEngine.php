@@ -503,7 +503,7 @@ function image_cf_execute(array $settings, string $token, string $model, string 
             'reference' => $prompt.' Use the subjects and products from the reference images exactly as they look (same identity, shape, materials and colours).',
             default => $prompt,
         };
-        $form = ['prompt' => mb_substr($instruction, 0, 2048), 'width' => (string)$w, 'height' => (string)$h, 'seed' => (string)$p['seed']];
+        $form = ['prompt' => mb_substr($instruction, 0, 2048), 'width' => (string)$w, 'height' => (string)$h, 'seed' => (string)($p['seed'] ?? random_int(1, 2147483647))];
         $inputs = [];
         if ($op === 'outpaint') $inputs[] = image_outpaint_canvas((string)$src, $p['target']);
         elseif ($src) $inputs[] = image_fit_bytes($src, 512);

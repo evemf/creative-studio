@@ -66,8 +66,11 @@ $starterReal=assistant_gallery_ideas(array_values(array_filter($starter,static f
 $starterTpl=starter_template_entries();
 if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.php';$q=$db->prepare('SELECT context FROM brands WHERE id=? AND tenant_id=?');$q->execute([$galleryBrand,$tenant]);$starterReal=starter_library_rank_for_brand($starterReal,(string)$q->fetchColumn());}
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
-$actual=array_values(array_filter($gallery,static fn($e)=>$e['source']==='item'||!empty($e['has_media'])));
-$templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&empty($e['has_media'])));
+// A finished vector/typographic design (no placeholder slot, reviewed without errors)
+// is a real proposal; only incomplete or unreviewed designs stay as editable ideas.
+$designReady=static fn($e)=>!empty($e['has_media'])||(empty($e['pending'])&&(int)($e['quality_errors']??1)===0&&(int)($e['quality_score']??0)>=70);
+$actual=array_values(array_filter($gallery,static fn($e)=>$e['source']!=='design'||$designReady($e)));
+$templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&!$designReady($e)));
 $actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
 $concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries(),editorial_template_entries(),$starterTpl);
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
