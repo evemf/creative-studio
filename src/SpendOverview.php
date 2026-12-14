@@ -20,16 +20,8 @@ function runpod_endpoint_config(string $key, ?callable $post = null): array {
         finally{curl_close($ch);}
         return $status===200&&is_string($r)?json_decode($r,true):null;
     };
-    $r = $post('{"query":"query { myself { endpoints { id name gpuIds workersMin workersMax idleTimeout } } }"}');
-    $out = [];
-    foreach ($r['data']['myself']['endpoints'] ?? [] as $e) {
-        if(!is_array($e)||!is_string($e['id']??null)||!is_string($e['name']??null)||!isset($e['gpuIds'])||!is_numeric($e['workersMin']??null)||!is_numeric($e['workersMax']??null)||!is_numeric($e['idleTimeout']??null))continue;
-        $ids = array_map('trim', explode(',', (string)$e['gpuIds']));
-        $out[$e['id']] = ['name' => (string)$e['name'], 'pools' => array_values(array_filter($ids, fn($g) => $g !== '' && $g[0] !== '-')),
-            'excluded' => array_values(array_map(fn($g) => substr($g, 1), array_filter($ids, fn($g) => $g !== '' && $g[0] === '-'))),
-            'workers_min' => (int)$e['workersMin'], 'workers_max' => (int)$e['workersMax'], 'idle_timeout' => (int)$e['idleTimeout']];
-    }
-    return $out;
+    $r = $post('{"query":"query { myself { endpoints { id name gpuIds gpuCount workersMin workersMax idleTimeout } } }"}');
+    return runpod_endpoint_rows(is_array($r)?$r:[]);
 }
 
 /** Pure: assemble the overview from ledger rows, snapshot and endpoint config (testable without network). */
@@ -44,6 +36,7 @@ function spend_overview_build(array $usage, ?array $snapshot, array $grants, arr
         if ($cfg && $cfg['workers_min'] !== 0) $warn[] = 'Tiene '.$cfg['workers_min'].' worker(s) activos permanentes: facturan aunque no haya trabajos';
         if ($cfg && $cfg['workers_max'] > 1) $warn[] = 'Máximo de '.$cfg['workers_max'].' workers: para validar conviene 1';
         if ($cfg && $cfg['excluded']) $warn[] = 'Excluye '.implode(', ', $cfg['excluded']).': menos GPU disponibles y más espera';
+        if($cfg)try{runpod_assert_tariff_covers($p['profile'],$cfg);}catch(InvalidArgumentException $e){$warn[]=$e->getMessage();}
         if (!$cfg && $ep) $warn[] = 'Endpoint no encontrado en la cuenta';
         $rows[] = ['operation' => $p['operation'], 'endpoint' => $ep, 'name' => $cfg['name'] ?? '', 'pools' => $cfg['pools'] ?? [], 'excluded' => $cfg['excluded'] ?? [],
             'workers_min' => $cfg['workers_min'] ?? null, 'workers_max' => $cfg['workers_max'] ?? null, 'idle_timeout' => $cfg['idle_timeout'] ?? null,

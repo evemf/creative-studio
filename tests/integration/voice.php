@@ -23,17 +23,18 @@ $sealed = (string)$db->query("SELECT sealed FROM service_credentials WHERE servi
 check(!str_contains($sealed, 'rp_secret') && service_key($db, $config, 'runpod') === 'rp_secret_key_123', 'key sealed and recoverable');
 expect(RuntimeException::class, fn() => service_key($db, ['oauth_encryption_key' => base64_encode(random_bytes(32))], 'runpod'), 'other key cannot decrypt');
 
-// GPU endpoint: 0.72 USD/h = 200 micros/s.
-$db->exec("INSERT INTO ai_models(provider,model,label,cost_class,kind,capability,endpoint_ref,price_micros_per_second,enabled) VALUES('runpod','gpu:abc123xyz','Voz UE','infra','gpu','tts','abc123xyz',200,1)");
+// GPU endpoint: 0.75 USD/h rounded upward = 209 micros/s.
+$db->exec("INSERT INTO ai_models(provider,model,label,cost_class,kind,capability,endpoint_ref,price_micros_per_second,enabled) VALUES('runpod','gpu:abc123xyz','Voz UE','infra','gpu','tts','abc123xyz',209,1)");
 $intel = new IntelligenceEngine($db, $cost, ['provider_keys' => ['runpod' => 'x']]);
 check($intel->candidates($t1, 'copy') === [], 'GPU rows never used as text models');
 
 // Fake RunPod.
 $fixture=tempnam(sys_get_temp_dir(),'voice-test-');media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=440:duration=1','-f','mp3',$fixture]);$fixtureAudio=(string)file_get_contents($fixture);unlink($fixture);
 $remote = [];
-$lastPolicy = null; $failNext = 0;
-$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext,$fixtureAudio) {
+$lastPolicy = null; $failNext = 0; $gpuPools='AMPERE_24';
+$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext,$fixtureAudio,&$gpuPools) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
+    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'abc123xyz','name'=>'Voice fixture','gpuIds'=>$gpuPools,'gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
     if (str_ends_with($url, '/run') && $failNext) { $failNext = 0; $remote['lost'.count($remote).'xyz'] = $body['input']; return ['status' => 502, 'body' => []]; }
     if (str_ends_with($url, '/run')) { $lastPolicy = $body['policy']; $id = 'job'.count($remote).'abcdef'; $remote[$id] = $body['input']; return ['status' => 200, 'body' => ['id' => $id, 'status' => 'IN_QUEUE']]; }
     if (preg_match('#/status/(\w+)$#', $url, $m)) {
@@ -51,10 +52,10 @@ voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error FROM voice_jobs WHERE id=$j0")->fetch();
 check($row['status'] === 'failed' && str_contains($row['error'], 'tarifa') && $remote === [], 'no tariff, no remote call');
 
-// Verified tariff: 200 micros/s, 30 s max cold start, 5 s idle, no tax (prices of the fake endpoint).
+// Verified tariff: 209 micros/s, 30 s max cold start, 5 s idle, no tax (prices of the fake endpoint).
 $guard = new SpendGuard($db);
-$guard->setProfile('runpod', 'gpu:abc123xyz', 'tts', ['currency' => 'USD', 'unit' => 'second', 'micros_per_munit' => 200_000_000, 'startup_max_seconds' => 30,
-    'idle_seconds' => 5, 'overhead_micros_per_second' => 200, 'provider_retries' => 0, 'storage_micros_per_request' => 0, 'transfer_micros_per_request' => 0,
+$guard->setProfile('runpod', 'gpu:abc123xyz', 'tts', ['currency' => 'USD', 'unit' => 'second', 'micros_per_munit' => 209_000_000, 'startup_max_seconds' => 30,
+    'idle_seconds' => 5, 'overhead_micros_per_second' => 209, 'provider_retries' => 0, 'storage_micros_per_request' => 0, 'transfer_micros_per_request' => 0,
     'tax_rate_bp' => 0, 'max_units' => 600], 'https://www.runpod.io/pricing', gmdate('Y-m-d'), 1);
 
 // No operator grant: blocked before any client approval, nothing sent.
@@ -97,11 +98,15 @@ check($db->query("SELECT status FROM spend_operations WHERE remote_ref=(SELECT r
 voice_work($db, $config, null, $http);
 $row = $db->query("SELECT * FROM voice_jobs WHERE id=$j2")->fetch();
 check($row['status'] === 'done' && $row['output_mime'] === 'audio/mpeg' && is_file(voice_root().'/generated/'.$row['output_file']), 'audio stored');
-check((int)$row['cost_micros'] === 2000, 'billed 10 GPU-seconds × 200 = 2000 micros, got '.$row['cost_micros']);
+check((int)$row['cost_micros'] === 65*209, 'conservative maximum until provider invoice');
 $b = $cost->budget($t1);
-check((int)$b['spent_micros'] === 2000 && (int)$b['reserved_micros'] === 0, 'budget reconciled');
-check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === 2000, 'operator grant settled with real seconds');
+check((int)$b['spent_micros'] === 65*209 && (int)$b['reserved_micros'] === 0, 'budget reconciled');
+check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === 65*209, 'operator grant retains conservative maximum');
 
+$remoteRef=(string)$row['remote_id'];
+$guard->importCharges('runpod',[['external_ref'=>'voice-invoice-1','remote_ref'=>$remoteRef,'amount_micros'=>2400,'currency'=>'USD','occurred_at'=>gmdate('Y-m-d H:i:s')]],'invoice',1);
+$guard->reconcile('runpod',1);$guard->reconcile('runpod',1);
+check((int)$db->query("SELECT cost_micros FROM voice_jobs WHERE id=$j2")->fetchColumn()===2400&&(int)$cost->budget($t1)['spent_micros']===2400,'invoice corrects both ledgers and job exactly once');
 $resource=voice_job_to_library($db,$t1,$b1,$j2,1);
 check($resource>0&&voice_job_to_library($db,$t1,$b1,$j2,1)===$resource,'library reuse is idempotent');
 expect(InvalidArgumentException::class,fn()=>voice_job_to_library($db,$t2,$b2,$j2,1),'other tenant cannot copy generated audio');
@@ -143,7 +148,7 @@ check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action IN ('voice.pr
 $j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 voice_work($db, $config, null, $http); voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error,cost_micros FROM voice_jobs WHERE id=$j5")->fetch();
-check($row['status'] === 'failed' && str_contains($row['error'], 'CUDA OOM') && (int)$row['cost_micros'] === 600, 'failure billed 3 s and explained');
+check($row['status'] === 'failed' && str_contains($row['error'], 'CUDA OOM') && (int)$db->query("SELECT actual_micros FROM spend_operations WHERE id=(SELECT spend_operation_id FROM voice_jobs WHERE id=$j5)")->fetchColumn() === 65*209, 'failure retains maximum pending invoice');
 expect(InvalidArgumentException::class, fn() => voice_job_retry($db, $t1, $j5), 'billed remote job cannot be retried');
 $j5 = voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'em_alex', 'text' => 'FALLA aquí']);
 
@@ -159,6 +164,14 @@ voice_job_retry($db, $t1, $j5);
 voice_work($db, $config, null, $http);
 check($db->query("SELECT status FROM voice_jobs WHERE id=$j5")->fetchColumn() === 'running', 'retry after pre-submission failure is sent');
 
+// A provider-side pool change cannot silently use an old, cheaper price.
+$gpuPools='AMPERE_24,ADA_24,AMPERE_48';
+$drift=voice_job_create($db,$t1,$b1,1,['engine'=>'kokoro','language'=>'es','voice'=>'ef_dora','text'=>'Nueva GPU']);
+$before=count($remote);
+voice_work($db,$config,null,$http);
+$r=$db->query("SELECT status,error FROM voice_jobs WHERE id=$drift")->fetch();
+check($r['status']==='failed'&&str_contains($r['error'],'no cubre todas las GPU')&&count($remote)===$before,'expanded GPU pool blocked before run with previous tariff');
+$gpuPools='AMPERE_24';
 // Validation.
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'de', 'voice' => 'ef_dora', 'text' => 'x']), 'voice/language mismatch');
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'ef_dora', 'text' => str_repeat('a', 5001)]), 'text too long');

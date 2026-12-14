@@ -27,7 +27,9 @@ try{
             $e=$live[$r['endpoint_ref']]??null;
             $p=['currency'=>'USD','unit'=>'second','micros_per_munit'=>$rate===null?null:$rate*1000000,'startup_max_seconds'=>null,'idle_seconds'=>$e['idle_timeout']??null,'overhead_micros_per_second'=>$rate,'provider_retries'=>null,'storage_micros_per_request'=>null,'transfer_micros_per_request'=>null,'tax_rate_bp'=>null,'max_units'=>null];
             try{$old=$guard->profile('runpod',(string)$r['model'],(string)$r['capability']);$p=$old['profile'];}catch(SpendQuoteUnavailable $ex){}
-            $out['endpoints'][]=['id'=>(int)$r['id'],'model'=>$r['model'],'operation'=>$r['capability'],'label'=>$r['label'],'remote_configuration'=>$e,'profile'=>$p];
+            $suggestionError=null;
+            try{if(!$e)throw new InvalidArgumentException('Configuración remota no disponible');$p=runpod_tariff_suggestion($p,$e);}catch(InvalidArgumentException $ex){$suggestionError=$ex->getMessage();}
+            $out['endpoints'][]=['pricing_warning'=>$suggestionError,'id'=>(int)$r['id'],'model'=>$r['model'],'operation'=>$r['capability'],'label'=>$r['label'],'remote_configuration'=>$e,'profile'=>$p];
         }
         echo json_encode($out,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES).PHP_EOL;exit(0);
     }
@@ -39,6 +41,9 @@ try{
     if(!is_string($source)||!preg_match('~^https://[^\s]{4,490}$~D',$source))throw new InvalidArgumentException('Indica la URL oficial de precios verificada');
     $d=is_string($date)?DateTimeImmutable::createFromFormat('!Y-m-d',$date,new DateTimeZone('UTC')):false;
     if(!$d||$d->format('Y-m-d')!==$date||$date>gmdate('Y-m-d')||$d->getTimestamp()<strtotime('-'.SPEND_PROFILE_MAX_AGE_DAYS.' days UTC')-86400)throw new InvalidArgumentException('Fecha de verificación no válida o caducada');
+    // Never trust the configuration copied into the input JSON: read it again.
+    $key=service_key($db,$cfg,'runpod');
+    $live=$key!==''?runpod_endpoint_config($key):[];
     $plan=[];$seen=[];
     foreach($in['endpoints'] as $entry){
         if(!is_array($entry)||!is_int($entry['id']??null))throw new InvalidArgumentException('ID de endpoint no válido');
@@ -47,6 +52,8 @@ try{
         $seen[$id]=true;
         if(!is_array($entry['profile']??null))throw new InvalidArgumentException('Falta el perfil de '.$r['capability']);
         $p=spend_profile_validate($entry['profile']);
+        if(!isset($live[$r['endpoint_ref']]))throw new InvalidArgumentException('No se pudo verificar configuración de '.$r['label']);
+        runpod_assert_tariff_covers($p,$live[$r['endpoint_ref']]);
         if($p['currency']!=='USD'||$p['unit']!=='second'||$p['micros_per_munit']<1||$p['provider_retries']>5||$p['max_units']>3600||$p['startup_max_seconds']>3600||$p['idle_seconds']>3600)throw new InvalidArgumentException('Perfil GPU fuera de límites: '.$r['capability']);
         // Bound arithmetic before building the maximum quote.
         foreach(['micros_per_munit','overhead_micros_per_second','storage_micros_per_request','transfer_micros_per_request'] as $field)if($p[$field]>1000000000000)throw new InvalidArgumentException('Importe fuera de límites');

@@ -51,6 +51,7 @@ $tmpMp4 = sys_get_temp_dir().'/neural-'.getmypid().'.mp4';
 media_ffmpeg('/usr/bin/ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=size=544x960:rate=24', '-frames:v', '73', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', $tmpMp4]);
 $http = function (string $method, string $url, string $key, ?array $body) use (&$remote, $tmpMp4) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
+    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'vid123abc','name'=>'Video fixture','gpuIds'=>'AMPERE_24,ADA_24,AMPERE_48','gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
     if (str_ends_with($url, '/run')) { $id = 'vid'.count($remote).'abcdef'; $remote[$id] = $body; return ['status' => 200, 'body' => ['id' => $id]]; }
     if (preg_match('#/status/(\w+)$#', $url, $m) && isset($remote[$m[1]])) return ['status' => 200, 'body' => ['status' => 'COMPLETED', 'executionTime' => 200000, 'delayTime' => 40000,
         'output' => ['files' => [['filename' => 'wan22_00001_.mp4', 'mime' => 'video/mp4', 'b64' => base64_encode((string)file_get_contents($tmpMp4))]]]]];
@@ -87,7 +88,7 @@ check(preg_match('/^studio-[a-f0-9]{32}\.jpg$/', $sent['input']['images'][0]['na
 check($sent['policy']['executionTimeout'] === 420 * 1000, 'hard execution timeout for the draft preset');
 neural_work($db, $cfg, $http);
 $nj = $db->query('SELECT * FROM neural_jobs WHERE id='.(int)$item['neural_job_id'])->fetch();
-check($nj['status'] === 'done' && (int)$nj['cost_micros'] === 240 * 500, 'clip stored and billed by real GPU seconds: '.json_encode($nj));
+check($nj['status'] === 'done' && (int)$nj['cost_micros'] === (420+120+5)*500, 'clip stored and maximum retained pending invoice: '.json_encode($nj));
 $prov = json_decode((string)$db->query('SELECT provenance FROM brand_resources WHERE id='.(int)$nj['result_resource_id'])->fetchColumn(), true);
 check($prov['model'] === 'Wan-AI/Wan2.2-TI2V-5B' && $prov['license'] === 'Apache-2.0', 'provenance with model and licence');
 production_tick($db, $cfg, $A);

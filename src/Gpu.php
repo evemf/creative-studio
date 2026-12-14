@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/ComputeSafety.php';
+require_once __DIR__.'/RunPodTariffs.php';
 
 /**
  * RunPod Serverless client. Endpoints are rows of ai_models with kind='gpu'.
@@ -18,7 +19,7 @@ function gpu_execution_timeout(string $engine, string $text): int {
 }
 
 function gpu_endpoints(PDO $db, string $capability, bool $enabledOnly = true): array {
-    $s = $db->prepare("SELECT * FROM ai_models WHERE kind='gpu' AND capability=?".($enabledOnly ? ' AND enabled=1' : '').' ORDER BY priority DESC, id');
+    $s = $db->prepare("SELECT * FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?".($enabledOnly ? ' AND enabled=1' : '').' ORDER BY priority DESC, id');
     $s->execute([$capability]);
     return $s->fetchAll();
 }
@@ -64,6 +65,16 @@ final class RunPod {
         if (!preg_match('/^[a-z0-9]{6,40}$/D', $id)) throw new InvalidArgumentException('Endpoint de RunPod no válido');
         return self::BASE.$id;
     }
+    /** Read actual configuration before any paid submission. No provider mutation. */
+    public function endpointConfiguration(string $endpoint): array {
+        self::endpoint($endpoint);
+        $r=($this->http)('POST','https://api.runpod.io/graphql',$this->key,['query'=>'query { myself { endpoints { id name gpuIds gpuCount workersMin workersMax idleTimeout } } }']);
+        if($r['status']===401)throw new SpendBlocked('Clave de RunPod rechazada al verificar el endpoint');
+        if($r['status']===403)throw new SpendBlocked('RunPod denegó la lectura de la configuración del endpoint; no se ha enviado el trabajo');
+        $rows=$r['status']===200?runpod_endpoint_rows($r['body']):[];
+        if(!isset($rows[$endpoint]))throw new SpendBlocked('No se pudo verificar la configuración GPU real de RunPod; no se ha enviado el trabajo');
+        return $rows[$endpoint];
+    }
     public function health(string $endpoint): array { return ($this->http)('GET', self::endpoint($endpoint).'/health', $this->key, null); }
     /**
      * Sends a job only with a live SpendGuard ticket. The execution timeout sent to RunPod
@@ -71,6 +82,18 @@ final class RunPod {
      * Throws RemoteOutcomeUncertain when the job may have been created (timeout, 5xx).
      */
     public function submit(string $endpoint, array $input, PDO $db, SpendTicket $ticket, int $ttlMs = 900000): string {
+        compute_require_external_authorization('RunPod', $db, $ticket);
+        // Re-read the current verified profile and compare its quote to the immutable
+        // reservation. A changed tariff or expanded GPU pool cannot reuse an old ticket.
+        $q=$ticket->quote;
+        if(($q['model']??null)!=='gpu:'.$endpoint)throw new SpendBlocked('El endpoint no coincide con la cotización autorizada');
+        $guard=new SpendGuard($db);
+        $profile=$guard->profile('runpod',$q['model'],$q['operation']);
+        $fresh=$guard->quote('runpod',$q['model'],$q['operation'],(int)$q['units']);
+        if(!hash_equals(spend_quote_hash($q),spend_quote_hash($fresh)))throw new SpendBlocked('La tarifa cambió después de la reserva; no se ha enviado el trabajo');
+        try{runpod_assert_tariff_covers($profile['profile'],$this->endpointConfiguration($endpoint));}
+        catch(InvalidArgumentException $e){throw new SpendBlocked($e->getMessage(),0,$e);}
+        // Check again after the network round trip, in case the operator stopped spend.
         compute_require_external_authorization('RunPod', $db, $ticket);
         $timeout = $ticket->executionTimeoutSeconds();
         if ($timeout === null || $timeout < 1) throw new SpendBlocked('El ticket de RunPod no fija un tiempo máximo de ejecución');
