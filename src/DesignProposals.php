@@ -84,10 +84,14 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
 
 /** Replace slot:<name> placeholders by the generated image, in the proposal and in its draft if already chosen. */
 function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $slot, int $resource): void {
-    $replace = function (array $doc) use ($slot, $resource): array {
+    $focusPath = null;
+    $replace = function (array $doc) use ($slot, $resource, &$focusPath): array {
         $hit = false;
         foreach ($doc['pages'] as &$pg) foreach ($pg['layers'] as &$l) if ($l['type'] === 'rect' && $l['name'] === 'slot:'.$slot) {
             $l = array_merge($l, ['type' => 'image', 'name' => 'image:'.$slot, 'resource' => $resource, 'asset' => 0, 'color' => '#ffffff']);
+            if ($focusPath && ($l['fit'] ?? 'cover') === 'cover') {
+                $l = array_merge($l, image_auto_focus($focusPath, (float)$l['w'], (float)$l['h']));
+            }
             $hit = true;
         }
         unset($pg, $l);
@@ -99,9 +103,11 @@ function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $
         $s->execute([$proposal, $tenant]);
         $p = $s->fetch();
         if (!$p) { $db->commit(); return; }
-        $asset = $db->prepare("SELECT id FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+        $asset = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
         $asset->execute([$resource,$tenant,(int)$p['brand_id']]);
-        if (!$asset->fetchColumn()) throw new InvalidArgumentException('La imagen no pertenece a la marca de la propuesta');
+        $filename=$asset->fetchColumn();
+        if (!$filename) throw new InvalidArgumentException('La imagen no pertenece a la marca de la propuesta');
+        if (is_string($filename) && preg_match('/^[a-f0-9]{48}$/D',$filename)) $focusPath=asset_root().'/'.$filename;
         [$doc, $hit] = $replace(json_decode($p['document'], true));
         $resolve = design_media_resolver($db, $tenant, (int)$p['brand_id']);
         if ($hit) {

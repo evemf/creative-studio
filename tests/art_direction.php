@@ -25,3 +25,19 @@ require __DIR__.'/creative_packs.php';
 require __DIR__.'/reel_sound_effects.php';
 
 require __DIR__.'/reel_layers.php';
+
+require_once __DIR__.'/../src/ImageOps.php';
+if (extension_loaded('gd')) {
+    $tmp = tempnam(sys_get_temp_dir(), 'focus-');
+    try {
+        $im=imagecreatetruecolor(400,200);
+        imagefill($im,0,0,0x777777);
+        imagepng($im,$tmp);
+        $ok(image_auto_focus($tmp,100,100)===['focusX'=>0.5,'focusY'=>0.5],'flat image stays centred');
+        for($i=0;$i<8;$i++) imagefilledrectangle($im,310+$i*8,30,313+$i*8,170,$i%2?0xffffff:0x000000);
+        imagepng($im,$tmp);
+        imagedestroy($im);
+        $focus=image_auto_focus($tmp,100,100);
+        $ok($focus['focusX']>0.6 && $focus['focusY']===0.5,'right hand detail preserved in portrait crop');
+    } finally { @unlink($tmp); }
+}

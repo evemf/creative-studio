@@ -9,6 +9,8 @@ declare(strict_types=1);
  */
 
 function image_ops_load(string $path, int $maxSide = 3000): GdImage {
+    $info = @getimagesize($path);
+    if (!$info || $info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > 40000000 || filesize($path) > 50 * 1024 * 1024) throw new InvalidArgumentException('Imagen inválida o demasiado grande');
     $im = @imagecreatefromstring((string)file_get_contents($path));
     if (!$im) throw new InvalidArgumentException('Imagen ilegible');
     imagepalettetotruecolor($im);
@@ -204,4 +206,48 @@ function image_composite_outpaint(string $srcPath, string $generated, array $tar
         imagesetpixel($out, $x + $i, $y + $j, ($r << 16) | ($gg << 8) | $b);
     }
     return image_ops_jpeg($out, 93);
+}
+
+/** Detail-aware cover crop for new automatic image slots. This is a pixel
+ * heuristic, not semantic subject detection. Flat images stay centred. */
+function image_auto_focus(string $path, float $frameW, float $frameH): array {
+    $center = ['focusX'=>0.5,'focusY'=>0.5];
+    if ($frameW <= 0 || $frameH <= 0) return $center;
+    $info = @getimagesize($path);
+    if (!$info || $info[0] < 2 || $info[1] < 2 || $info[0]*$info[1] > 16000000 || filesize($path)>25*1024*1024) return $center;
+    $ratio = $info[0]/$info[1]; $target = $frameW/$frameH;
+    if (abs(log($ratio/$target)) < 0.1) return $center;
+    $src = @imagecreatefromstring((string)file_get_contents($path));
+    if (!$src) return $center;
+    $w=max(2,(int)round(96*min(1,$ratio))); $h=max(2,(int)round(96*min(1,1/$ratio)));
+    $im=imagecreatetruecolor($w,$h);
+    imagefill($im,0,0,imagecolorallocate($im,128,128,128));
+    imagecopyresampled($im,$src,0,0,0,0,$w,$h,imagesx($src),imagesy($src));
+    imagedestroy($src);
+    $l=[];
+    for($y=0;$y<$h;$y++)for($x=0;$x<$w;$x++){
+        $v=imagecolorat($im,$x,$y);
+        $l[$y][$x]=0.2126*(($v>>16)&255)+0.7152*(($v>>8)&255)+0.0722*($v&255);
+    }
+    imagedestroy($im);
+    $horizontal=$ratio>$target;
+    $n=$horizontal?$w:$h;
+    $window=max(1,min($n-1,(int)round($n*min($target/$ratio,$ratio/$target))));
+    $weights=array_fill(0,$n,0.0);
+    for($y=1;$y<$h;$y++)for($x=1;$x<$w;$x++){
+        $e=abs($l[$y][$x]-$l[$y][$x-1])+abs($l[$y][$x]-$l[$y-1][$x]);
+        $weights[$horizontal?$x:$y]+=min(80.0,$e);
+    }
+    $total=array_sum($weights);
+    if($total < $w*$h*0.5) return $center;
+    $best=-INF;$bestAt=($n-$window)/2;
+    for($i=0;$i<=$n-$window;$i++){
+        $focus=$i/($n-$window);
+        $score=array_sum(array_slice($weights,$i,$window))/$total-0.12*abs($focus-0.5);
+        if($score>$best+1e-8 || (abs($score-$best)<1e-8&&abs($focus-0.5)<abs($bestAt/($n-$window)-0.5))){
+            $best=$score;$bestAt=$i;
+        }
+    }
+    $focus=round($bestAt/($n-$window),3);
+    return $horizontal?['focusX'=>$focus,'focusY'=>0.5]:['focusX'=>0.5,'focusY'=>$focus];
 }
