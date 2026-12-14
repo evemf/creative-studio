@@ -166,6 +166,10 @@ final class SpendGuard {
         $this->db->prepare('INSERT INTO spend_price_profiles(provider,model,operation,profile,source_url,verified_at,verified_by) VALUES(?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE profile=VALUES(profile),source_url=VALUES(source_url),verified_at=VALUES(verified_at),verified_by=VALUES(verified_by)')
             ->execute([$provider, $model, $operation, json_encode($profile, JSON_THROW_ON_ERROR), $sourceUrl, $verifiedAt, $actor]);
+        // Keep the catalogue estimate in sync with the verified rate, not an old manual value.
+        if($provider==='runpod'&&$profile['currency']==='USD'&&$profile['unit']==='second'){
+            $this->db->prepare("UPDATE ai_models SET price_micros_per_second=? WHERE provider='runpod' AND kind='gpu' AND model=? AND capability=?")->execute([intdiv($profile['micros_per_munit']+999999,1000000),$model,$operation]);
+        }
         audit($this->db, $actor, null, 'spend.profile', "$provider/$model/$operation", ['source' => $sourceUrl, 'verified_at' => $verifiedAt]);
     }
 

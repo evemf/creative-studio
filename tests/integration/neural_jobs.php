@@ -51,6 +51,7 @@ $tmpMp4 = sys_get_temp_dir().'/neural-'.getmypid().'.mp4';
 media_ffmpeg('/usr/bin/ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=size=544x960:rate=24', '-frames:v', '73', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', $tmpMp4]);
 $http = function (string $method, string $url, string $key, ?array $body) use (&$remote, $tmpMp4) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
+    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'vid123abc','name'=>'Video fixture','gpuIds'=>'AMPERE_24,ADA_24,AMPERE_48','gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
     if (str_ends_with($url, '/run')) { $id = 'vid'.count($remote).'abcdef'; $remote[$id] = $body; return ['status' => 200, 'body' => ['id' => $id]]; }
     if (preg_match('#/status/(\w+)$#', $url, $m) && isset($remote[$m[1]])) return ['status' => 200, 'body' => ['status' => 'COMPLETED', 'executionTime' => 200000, 'delayTime' => 40000,
         'output' => ['files' => [['filename' => 'wan22_00001_.mp4', 'mime' => 'video/mp4', 'b64' => base64_encode((string)file_get_contents($tmpMp4))]]]]];

@@ -201,7 +201,7 @@ function voice_finetune_work(PDO $db, array $config, ?RunPod $client = null): vo
         if (!in_array($state, ['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'], true)) continue;
         $ep = gpu_endpoints($db, 'voice_finetune')[0] ?? null;
         $seconds = (int)ceil(((int)($r['body']['executionTime'] ?? 0) + (int)($r['body']['delayTime'] ?? 0)) / 1000);
-        $actual = $ep && $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
+        $actual = null; // Only the invoice establishes actual cost; retain the maximum.
         $guard->settle((int)$m['spend_operation_id'], $actual);
         $metrics = json_decode((string)$m['metrics'], true) ?: [];
         $metrics['settled'] = ['state' => $state, 'gpu_seconds' => $seconds, 'cost_micros' => $actual, 'worker' => $r['body']['output'] ?? null];
