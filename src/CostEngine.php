@@ -266,6 +266,27 @@ final class CostEngine {
         $this->checkThresholds((int)$r['tenant_id']);
     }
 
+    /** Correct a provider-billed reservation after importing verified invoice data. */
+    public function reconcileInvoice(int $reservationId,int $actual):void {
+        if($actual<0)throw new InvalidArgumentException('Coste negativo');
+        $this->retryTransaction(function()use($reservationId,$actual){
+            $this->db->beginTransaction();
+            try{
+                $this->lockReservationBudgets($reservationId);
+                $s=$this->db->prepare("SELECT * FROM cost_reservations WHERE id=? AND status='committed' FOR UPDATE");
+                $s->execute([$reservationId]);$r=$s->fetch();
+                if($r){
+                    $delta=$actual-(int)$r['actual_micros'];
+                    if($delta!==0){
+                        $this->db->prepare('UPDATE budgets SET spent_micros=GREATEST(0,spent_micros+?) WHERE tenant_id IN (0,?) AND period=?')->execute([$delta,$r['tenant_id'],$r['period']]);
+                        $this->db->prepare('UPDATE cost_reservations SET actual_micros=? WHERE id=?')->execute([$actual,$reservationId]);
+                    }
+                }
+                $this->db->commit();
+            }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+        });
+    }
+
     public function release(int $reservationId): void {
         $this->retryTransaction(fn()=> $this->releaseOnce($reservationId));
     }

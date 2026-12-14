@@ -612,6 +612,19 @@ final class SpendGuard {
             $this->notify(null, 'admin', 'error', 'spend_unexplained', sprintf('%d cargo(s) de %s sin operación asociada. Autorizaciones suspendidas hasta revisarlos.',
                 count($report['unexplained']) + count($report['currency_mismatch']), $provider), null);
         }
+        // Idempotent follow-up for known terminal RunPod jobs, even if a previous
+        // reconciliation stopped after matching the provider charge.
+        if($provider==='runpod'){
+            require_once __DIR__.'/CostEngine.php';
+            $cost=new CostEngine($this->db);
+            foreach(['voice_jobs','audio_jobs','neural_jobs'] as $table){
+                $rows=$this->db->query("SELECT j.id,j.reservation_id,o.actual_micros FROM $table j JOIN spend_operations o ON o.id=j.spend_operation_id AND o.tenant_id=j.tenant_id WHERE o.provider='runpod' AND o.status='settled' AND j.status IN ('done','failed') AND j.reservation_id IS NOT NULL AND EXISTS (SELECT 1 FROM provider_charges c WHERE c.operation_id=o.id)")->fetchAll();
+                foreach($rows as $j){
+                    $actual=(int)$j['actual_micros'];$cost->reconcileInvoice((int)$j['reservation_id'],$actual);
+                    $this->db->prepare("UPDATE $table SET cost_micros=? WHERE id=?")->execute([$actual,(int)$j['id']]);
+                }
+            }
+        }
         $p = $this->db->prepare("SELECT id,status,remote_ref,max_micros FROM spend_operations WHERE provider=? AND status IN ('submitted','uncertain')");
         $p->execute([$provider]);
         $report['pending_without_charge'] = $p->fetchAll();

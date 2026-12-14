@@ -31,10 +31,10 @@ check($intel->candidates($t1, 'copy') === [], 'GPU rows never used as text model
 // Fake RunPod.
 $fixture=tempnam(sys_get_temp_dir(),'voice-test-');media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=440:duration=1','-f','mp3',$fixture]);$fixtureAudio=(string)file_get_contents($fixture);unlink($fixture);
 $remote = [];
-$lastPolicy = null; $failNext = 0;
-$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext,$fixtureAudio) {
+$lastPolicy = null; $failNext = 0; $gpuPools='AMPERE_24';
+$http = function (string $method, string $url, string $key, ?array $body) use (&$remote, &$lastPolicy, &$failNext,$fixtureAudio,&$gpuPools) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
-    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'abc123xyz','name'=>'Voice fixture','gpuIds'=>'AMPERE_24','gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
+    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'abc123xyz','name'=>'Voice fixture','gpuIds'=>$gpuPools,'gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
     if (str_ends_with($url, '/run') && $failNext) { $failNext = 0; $remote['lost'.count($remote).'xyz'] = $body['input']; return ['status' => 502, 'body' => []]; }
     if (str_ends_with($url, '/run')) { $lastPolicy = $body['policy']; $id = 'job'.count($remote).'abcdef'; $remote[$id] = $body['input']; return ['status' => 200, 'body' => ['id' => $id, 'status' => 'IN_QUEUE']]; }
     if (preg_match('#/status/(\w+)$#', $url, $m)) {
@@ -103,6 +103,10 @@ $b = $cost->budget($t1);
 check((int)$b['spent_micros'] === 65*209 && (int)$b['reserved_micros'] === 0, 'budget reconciled');
 check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === 65*209, 'operator grant retains conservative maximum');
 
+$remoteRef=(string)$row['remote_id'];
+$guard->importCharges('runpod',[['external_ref'=>'voice-invoice-1','remote_ref'=>$remoteRef,'amount_micros'=>2400,'currency'=>'USD','occurred_at'=>gmdate('Y-m-d H:i:s')]],'invoice',1);
+$guard->reconcile('runpod',1);$guard->reconcile('runpod',1);
+check((int)$db->query("SELECT cost_micros FROM voice_jobs WHERE id=$j2")->fetchColumn()===2400&&(int)$cost->budget($t1)['spent_micros']===2400,'invoice corrects both ledgers and job exactly once');
 $resource=voice_job_to_library($db,$t1,$b1,$j2,1);
 check($resource>0&&voice_job_to_library($db,$t1,$b1,$j2,1)===$resource,'library reuse is idempotent');
 expect(InvalidArgumentException::class,fn()=>voice_job_to_library($db,$t2,$b2,$j2,1),'other tenant cannot copy generated audio');
@@ -160,6 +164,14 @@ voice_job_retry($db, $t1, $j5);
 voice_work($db, $config, null, $http);
 check($db->query("SELECT status FROM voice_jobs WHERE id=$j5")->fetchColumn() === 'running', 'retry after pre-submission failure is sent');
 
+// A provider-side pool change cannot silently use an old, cheaper price.
+$gpuPools='AMPERE_24,ADA_24,AMPERE_48';
+$drift=voice_job_create($db,$t1,$b1,1,['engine'=>'kokoro','language'=>'es','voice'=>'ef_dora','text'=>'Nueva GPU']);
+$before=count($remote);
+voice_work($db,$config,null,$http);
+$r=$db->query("SELECT status,error FROM voice_jobs WHERE id=$drift")->fetch();
+check($r['status']==='failed'&&str_contains($r['error'],'no cubre todas las GPU')&&count($remote)===$before,'expanded GPU pool blocked before run with previous tariff');
+$gpuPools='AMPERE_24';
 // Validation.
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'de', 'voice' => 'ef_dora', 'text' => 'x']), 'voice/language mismatch');
 expect(InvalidArgumentException::class, fn() => voice_job_create($db, $t1, $b1, 1, ['engine' => 'kokoro', 'language' => 'es', 'voice' => 'ef_dora', 'text' => str_repeat('a', 5001)]), 'text too long');

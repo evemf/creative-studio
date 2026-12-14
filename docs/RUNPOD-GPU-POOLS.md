@@ -6,6 +6,6 @@ The existing batch tariff CLI --template proposes the maximum of the selected po
 
 Immediately before sending a job the RunPod client compares the current profile/quote to the reserved quote and reads the actual endpoint configuration. Insufficient tariff, unknown pools, scaling changes or unavailable configuration block the submission before /run. The guard cannot prevent a concurrent external configuration change after its read, so keep configuration stable during jobs. No changes to remote endpoints are made by this release.
 
-Provider executionTime/delayTime alone cannot establish the bill; the local ledgers retain the full maximum until invoice reconciliation. No claim of actual GPU charge is made. Existing grants and monthly caps remain unchanged.
+Provider executionTime/delayTime alone cannot establish the bill; the local ledgers retain the full maximum until invoice reconciliation. No claim of actual GPU charge is made. Importing an invoice updates linked terminal voice/audio/neural job costs and CostEngine budgets idempotently. Existing grants and monthly caps remain unchanged.
 
 Validation: offline tests exercise floor and remote configuration rejection. Voice and video transport fixtures provide GraphQL config without contacting RunPod. Real inference still requires a verified account-specific tariff and approved budget. No model is marked as verified by these tests.

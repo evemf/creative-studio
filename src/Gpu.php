@@ -69,6 +69,8 @@ final class RunPod {
     public function endpointConfiguration(string $endpoint): array {
         self::endpoint($endpoint);
         $r=($this->http)('POST','https://api.runpod.io/graphql',$this->key,['query'=>'query { myself { endpoints { id name gpuIds gpuCount workersMin workersMax idleTimeout } } }']);
+        if($r['status']===401)throw new SpendBlocked('Clave de RunPod rechazada al verificar el endpoint');
+        if($r['status']===403)throw new SpendBlocked('RunPod denegó la lectura de la configuración del endpoint; no se ha enviado el trabajo');
         $rows=$r['status']===200?runpod_endpoint_rows($r['body']):[];
         if(!isset($rows[$endpoint]))throw new SpendBlocked('No se pudo verificar la configuración GPU real de RunPod; no se ha enviado el trabajo');
         return $rows[$endpoint];
