@@ -29,3 +29,14 @@
 
 /* Multichannel cards: logos and target selector are compact, with no repeated labels. */
 .creative-workspace .catalogue-card-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.creative-workspace .proposal-compatible .platform-logo{width:20px!important;height:20px!important;min-width:20px;flex-basis:20px;border-radius:4px!important}.creative-workspace .proposal-target{display:flex;align-items:center;gap:6px;width:100%;font-size:11px;grid-column:1/-1;margin:0;padding:0}.creative-workspace .proposal-target select{min-width:0;flex:1;margin:0;padding:5px 7px;font-size:12px;min-height:30px}.creative-workspace .proposal-neutral-note{display:grid;align-content:center;gap:2px;font-size:12px}.creative-workspace .proposal-neutral-note small{font-size:11px;color:#625b50}
+
+/* Proposal workbench: one actionable gallery, separate from catalogue production. */
+.proposals-page .proposal-generation-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proposals-page .proposal-generation-actions form{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+.proposals-page .landing-section-head{align-items:flex-start;flex-wrap:wrap}
+.proposals-page .catalogue-collection-switch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:7px}
+.proposals-page .landing-grid[data-proposal-grid]{grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr));align-items:stretch}
+.proposals-page .landing-card-form{grid-template-columns:minmax(0,1fr)}
+.proposals-page .landing-card-form button[value=publish],.proposals-page .landing-card-form button[value=edit]{grid-column:1/-1;min-height:36px;font-size:12px}
+.proposals-page .landing-card-form .proposal-more,.proposals-page .landing-card-form .proposal-target{grid-column:1/-1}
+@media(max-width:520px){.proposals-page .proposal-generation-actions{width:100%}.proposals-page .proposal-generation-actions>*{flex:1 1 auto}.proposals-page .catalogue-collection-switch{grid-template-columns:repeat(2,minmax(0,1fr))}}

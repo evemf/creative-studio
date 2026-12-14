@@ -143,6 +143,8 @@ jobs:
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
       - name: Saved proposal lifecycle and exploration queue HTTP
         run: php tests/http/saved_proposals.php
+      - name: Proposal navigation and customer workspace isolation
+        run: php tests/http/customer_workspace.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Agent execution and delegation
