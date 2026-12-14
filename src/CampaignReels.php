@@ -20,6 +20,14 @@ function campaign_reel_plan(array $scenes):array{
  return $out;
 }
 
+/** Clip length is limited by the actual workflow, not an arbitrary storyboard
+ * duration. Never loop neural footage to fill an impossible shot. */
+function campaign_reel_route_seconds(array $route):?float{
+ $frames=$route['frames']??null;$fps=$route['fps']??null;
+ if(!is_numeric($frames)||!is_numeric($fps)||(float)$fps<=0||(float)$frames<=0)return null;
+ $seconds=(float)$frames/(float)$fps;
+ return is_finite($seconds)?floor($seconds*10)/10:null;
+}
 /** Stable revision for an editable storyboard, including job and resource bindings. */
 function campaign_reel_revision(array $scenes):string{
  return hash('sha256',json_encode(array_values($scenes),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
@@ -345,6 +353,13 @@ function campaign_reel_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $jo
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn()){$db->rollBack();return false;}
   $q=$db->prepare("SELECT id FROM jobs WHERE id=? AND tenant_id=? AND brand_id=? AND status<>'cancelled' FOR UPDATE");$q->execute([$job,$tenant,$brand]);if(!$q->fetchColumn()){$db->rollBack();return false;}
   $q=$db->prepare('SELECT document FROM campaign_art_edits WHERE tenant_id=? AND job_id=? AND piece=? FOR UPDATE');$q->execute([$tenant,$job,$piece]);if($q->fetchColumn()!==$raw){$db->rollBack();return false;}
+  if($kind==='video'){
+   $limit=campaign_reel_route_seconds(media_generation_config($cfg,'video',$route));
+   if($limit!==null){
+    if($limit<2)throw new RuntimeException('El motor no produce dos segundos de vídeo por plano.');
+    $doc['reel_scenes'][$index]['duration_seconds']=min((float)$doc['reel_scenes'][$index]['duration_seconds'],$limit);
+   }
+  }
   $doc['reel_scenes'][$index][$key]=media_generation_enqueue($db,$tenant,$brand,$kind,$prompt,$cfg,$route,$reference,true);
   $doc['creative_state']='reel_producing';unset($doc['creative_error']);
   if(!campaign_media_write($db,$tenant,$job,$piece,$raw,$doc)){$db->rollBack();return false;}

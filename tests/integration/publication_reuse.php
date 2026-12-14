@@ -23,3 +23,11 @@ $before=(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn();
 expect(InvalidArgumentException::class,fn()=>publication_reuse($db,$a,$id,$actor),'missing file blocks partial copy');
 check((int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn()===$before,'rollback preserves publication count');
 echo 'Publication reuse OK ('.test_checks()." checks)\n";
+
+
+// The asset FK only references publication id: defend against inconsistent tenant
+// metadata even if an old migration or import wrote a malformed row.
+$db->prepare("INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,'image/jpeg',1,99)")->execute([$id,$b,str_repeat('b',48)]);
+check(asset_list($db,$b,$id)===[],'malformed cross-tenant attachment cannot be read');
+check(count(asset_list($db,$a,$id))===1,'only publication owner assets visible');
+echo "Publication attachment isolation OK\n";

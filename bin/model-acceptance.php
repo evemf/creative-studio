@@ -60,6 +60,7 @@ try {
         foreach($report['routes'] as $cap=>$r){
             printf("%s · %s\n",$cap,$r['blockers']?'BLOQUEADO':'PREPARADO ECONÓMICA Y TÉCNICAMENTE (inferencia pendiente)');
             foreach($r['blockers'] as $why)echo '  - '.$why.PHP_EOL;
+            if(!$r['quote']&&!empty($r['tariff_suggestion']))printf("  Referencia de tarifa (no verificada): %.6f USD/s · idle %d s. Completa bin/runpod-tariffs.php --template.\n",$r['tariff_suggestion']['overhead_micros_per_second']/1000000,$r['tariff_suggestion']['idle_seconds']??0);
             if($r['quote'])printf("  Máximo de prueba: %.6f %s\n",$r['quote']['max_micros']/1000000,$r['quote']['currency']);
             if($r['blockers'])$failed=true;
         }
@@ -111,7 +112,7 @@ try {
             if (!$ok) $failed = true;
         } catch (Throwable $e) {
             // Do not print request bodies, credentials or provider responses.
-            printf("FAIL %s · %s\n",$target,$e instanceof InvalidArgumentException?'Configuración inválida':'Prueba no completada; revisa servicio y registros del servidor.');
+            printf("FAIL %s · %s\n",$target,$e instanceof InvalidArgumentException?'Configuración inválida':($target==='zipvoice'&&preg_match('/^ZipVoice-CA: (reference|clone|transcription) · (HTTP [0-9]{1,3}|error de inferencia o audio)$/D',$e->getMessage())?$e->getMessage():'Prueba no completada; revisa servicio y registros del servidor.'));
             $results[$target]='FAIL';
             $failed = true;
         }

@@ -5,7 +5,7 @@ const STUDIO_NETWORK_PROFILES=[
  'instagram'=>['name'=>'Instagram','formats'=>['portrait'=>'Post vertical · 4:5','square'=>'Post cuadrado · 1:1','carousel'=>'Carrusel · 4:5','story'=>'Story · 9:16'],'default'=>'portrait','video'=>'Reel 9:16','note'=>'Post, carrusel, reel y story sujetos a cuenta y permisos.'],
  'facebook'=>['name'=>'Facebook','formats'=>['portrait'=>'Post vertical · 4:5','square'=>'Post cuadrado · 1:1','carousel'=>'Varias imágenes · 4:5','story'=>'Story · 9:16'],'default'=>'square','video'=>'Reel 9:16','note'=>'Las stories y opciones no admitidas requieren publicación asistida.'],
  'tiktok'=>['name'=>'TikTok','formats'=>['story'=>'Foto vertical · 9:16','carousel'=>'Secuencia de fotos · 9:16'],'default'=>'story','video'=>'Vídeo vertical 9:16','note'=>'Las fotos necesitan publicación asistida en Studio; Direct Post de vídeo exige consentimiento individual.'],
- 'linkedin'=>['name'=>'LinkedIn','formats'=>['portrait'=>'Post vertical · 4:5','square'=>'Post cuadrado · 1:1','carousel'=>'Varias imágenes · 4:5'],'default'=>'portrait','video'=>'Vídeo (publicación asistida)','note'=>'Imágenes mediante API según permisos. Multiimagen no equivale a documento PDF.']
+ 'linkedin'=>['name'=>'LinkedIn','formats'=>['portrait'=>'Post vertical · 4:5','square'=>'Post cuadrado · 1:1','carousel'=>'Varias imágenes · 4:5'],'default'=>'portrait','video'=>'Vídeo MP4 mediante API según permisos','note'=>'Imágenes y vídeo mediante API según permisos. Multiimagen no equivale a documento PDF.']
 ];
 function studio_network(string $network):array {return STUDIO_NETWORK_PROFILES[$network]??throw new InvalidArgumentException('Red de destino no válida');}
 function studio_network_format(string $network,string $format):string {
@@ -45,7 +45,7 @@ function studio_proposal_route(string $network,string $kind):string {
  studio_proposal_target($kind,$network);
  return match(true){
   $network==='tiktok'&&$kind!=='reel'=>'Preparación de fotos · publicación asistida',
-  $network==='linkedin'&&$kind==='reel'=>'Vídeo · publicación asistida',
+  $network==='linkedin'&&$kind==='reel'=>'Vídeo · API según permisos',
   $network==='linkedin'&&$kind==='carousel'=>'Varias imágenes · no equivale a un documento PDF',
   $network==='facebook'&&$kind==='story'=>'Story · publicación asistida',
   default=>'Revisión y publicación según cuenta, formato y permisos'};
