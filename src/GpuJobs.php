@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/Gpu.php';
 require_once __DIR__.'/SpendGuard.php';
 require_once __DIR__.'/CostEngine.php';
+require_once __DIR__.'/ModelAcceptanceGuard.php';
 
 /**
  * Shared lifecycle of a paid RunPod Serverless job stored in a queue table
@@ -30,6 +31,7 @@ function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, arra
     $guard = new SpendGuard($db);
     try { $quote = $guard->quote('runpod', (string)$endpoint['model'], $operation, $units); }
     catch (SpendQuoteUnavailable $e) { gpu_job_fail($db, $table, (int)$job['id'], 'Sin tarifa verificada: '.$e->getMessage()); return; }
+    try{model_acceptance_assert($db,$table,$job,$endpoint,$quote);}catch(RuntimeException $e){gpu_job_fail($db,$table,(int)$job['id'],$e->getMessage());return;}
     $estimate = (int)$quote['max_total'];
     $claim = $db->prepare("UPDATE $table SET attempts=attempts+1,model_id=? WHERE id=? AND status='queued'");
     $claim->execute([$endpoint['id'], $job['id']]);
@@ -37,7 +39,7 @@ function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, arra
     $taskRef = GPU_JOB_TABLES[$table].':'.$job['id'];
     $attempt = (int)$job['attempts'] + 1;
     try {
-        $ticket = $guard->begin((int)$job['tenant_id'], (string)$job['payer'], 'runpod', (string)$endpoint['model'], $operation, $units, $taskRef.':a'.$attempt);
+        $ticket = $guard->beginWithQuote((int)$job['tenant_id'], (string)$job['payer'], $quote, $taskRef.':a'.$attempt);
     } catch (SpendBlocked | SpendQuoteUnavailable | SpendDoNotResubmit $e) {
         gpu_job_fail($db, $table, (int)$job['id'], 'Gasto de GPU no autorizado: '.$e->getMessage());
         return;

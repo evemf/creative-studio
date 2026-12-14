@@ -9,9 +9,10 @@ require_once __DIR__.'/NeuralJobs.php';
 /** Read-only operational diagnostics; never create a reservation, authorization or job.
  * Evidence is scoped to the current workspace and to the actual GPU endpoint used.
  */
+const MODEL_TEST_VOICE_TEXT='Bienvenidos a Creative Studio. Esta es una prueba de voz.';
 function model_operations_specs(): array {
     return [
-        'tts'=>['label'=>'Locución neuronal','table'=>'voice_jobs','payer'=>'platform','url'=>'voice.php?mode=gpu','units'=>gpu_execution_timeout('kokoro','Bienvenidos a Creative Studio. Esta es una prueba de voz.')],
+        'tts'=>['label'=>'Locución neuronal','table'=>'voice_jobs','payer'=>'platform','url'=>'voice.php?mode=gpu','units'=>gpu_execution_timeout('kokoro',MODEL_TEST_VOICE_TEXT)],
         'sfx'=>['label'=>'Efectos y ambientes','table'=>'audio_jobs','payer'=>'client','url'=>'sound.php','units'=>audio_execution_timeout('sfx',3)],
         'music'=>['label'=>'Música original','table'=>'audio_jobs','payer'=>'client','url'=>'music.php','units'=>audio_execution_timeout('music',5)],
         'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_PRESETS['draft']['timeout']],

@@ -4,7 +4,7 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/ModelRegistry.php';
 require_once __DIR__.'/../src/ImageAcceptance.php';
-require_once __DIR__.'/../src/ModelOperations.php';
+require_once __DIR__.'/../src/ModelAcceptance.php';
 session_boot();
 $db = db();
 auth_require_platform_admin($db);
@@ -25,6 +25,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($_POST['action'] ?? '') === 'probe_runpod') {
             $gpuProbe=model_runpod_probe($db,$config);
             audit($db,(int)$ctx['user']['id'],null,'models.probe_runpod','registry',[]);
+        } elseif (($_POST['action'] ?? '') === 'gpu_acceptance') {
+            if(!empty($ctx['acting'])||($_POST['confirm']??'')!=='yes')throw new InvalidArgumentException('Confirma la prueba desde tu propio espacio, no desde un cliente delegado.');
+            $id=model_acceptance_enqueue($db,$config,(int)$ctx['tenant'],(int)($_POST['brand']??0),(int)$ctx['user']['id'],(string)($_POST['capability']??''),(string)($_POST['nonce']??''),(string)($_POST['quote_hash']??''),(int)($_POST['max']??-1),(string)($_POST['currency']??''));
+            header('Location: models.php?queued='.$id.'#gpu-operations');exit;
         } elseif (($_POST['action'] ?? '') === 'evaluate_image') {
             $engine=(string)($_POST['engine']??'');if(!in_array($engine,['cloudflare','worker'],true))throw new InvalidArgumentException('Motor no válido');
             $r=image_engine_test($db,$config,$engine,(int)$ctx['user']['id']);
@@ -48,6 +52,8 @@ $checks = [];
 foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
 $evals = model_latest_evaluations($db);
 $operations=model_operations($db,$config,(int)$ctx['tenant'],$health);
+$brandQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$brandQuery->execute([(int)$ctx['tenant']]);$testBrands=$brandQuery->fetchAll(PDO::FETCH_ASSOC);
+if(isset($_GET['queued']))$flash='Prueba registrada en la cola. Consulta su estado: el worker comprueba de nuevo la autorización y el máximo confirmado.';
 $tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'embedding' => 'Embeddings (conocimiento)', 'vision' => 'Visión'];
 $status = ['integrated' => 'Integrado', 'candidate' => 'Candidato'];
 $groups = [];
@@ -66,7 +72,7 @@ foreach ($registry as $k => $m) {
 <section class="card"><h2>Configuración y aceptación</h2><p>Un modelo integrado no equivale a un modelo disponible. Verifica primero su ruta, después una inferencia real y finalmente la calidad del resultado.</p><p><a href="image-engines.php">Probar generación y edición de imágenes</a> · <a href="admin.php?tab=gpu">Configurar GPU</a> · <a href="spend.php">Verificar saldo y tarifas</a> · <a href="catalan-voice.php">Probar voz catalana</a></p></section>
 <section class="card"><h2>Servicios que ejecutan los modelos</h2><p>La evaluación v3 utiliza ocho frases por voz, con palabras cortas, nombres, preguntas, números escritos y contrastes fonéticos. WER mide ediciones de palabra (menor es mejor; objetivo ≤ 5 %). Evalúa Piper y Whisper conjuntamente, no naturalidad ni precisión aislada de cada motor. Los resultados de protocolos anteriores no son comparables.</p><ul class="models-health">
 <?php foreach ($health as $k => $hh): if(str_starts_with($k,'runpod:'))continue;$state=$hh['state']??($hh['ok']?'ready':'error'); ?><li class="<?=h($state)?>"><strong><?=h($k)?> · <?=h(model_health_label($hh))?></strong><span><?=h($hh['detail'])?></span><?php if(in_array($k,['image:cloudflare','image:worker'],true)):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="engine" value="<?=h(substr($k,6))?>"><button name="action" value="evaluate_image" <?=empty($hh['ok'])?'disabled':''?>>Probar inferencia real</button></form><a href="image-engines.php">Configurar / ver resultado →</a><?php endif;?></li><?php endforeach ?></ul></section>
-<section class="card"><h2>GPU · preparación operativa</h2><p>Diagnóstico del espacio de trabajo actual. Los importes corresponden a una prueba breve de referencia, no autorizan un envío. La reserva final comprueba de nuevo todas las protecciones. La evidencia histórica no garantiza disponibilidad actual ni calidad artística.</p><div class="model-ops-grid">
+<section class="card" id="gpu-operations"><h2>GPU · preparación operativa</h2><p>Diagnóstico del espacio de trabajo actual. Los importes corresponden a una prueba breve de referencia, no autorizan un envío. La reserva final comprueba de nuevo todas las protecciones. La evidencia histórica no garantiza disponibilidad actual ni calidad artística.</p><div class="model-ops-grid">
 <?php foreach($operations as $cap=>$op):$ep=$op['endpoint'];$q=$op['quote'];$ev=$op['evidence'];$runtime=$op['runtime'];$isTraining=$cap==='voice_finetune';?>
 <article class="model-op">
 <header><strong><?=h($op['spec']['label'])?></strong><span class="pill"><?=h(model_health_label($runtime))?></span></header>
@@ -84,7 +90,10 @@ foreach ($registry as $k => $m) {
 <?php if($ev['output']):?><li><?= $ev['output']['library']?'✓ En biblioteca':'✓ Audio descargable' ?> · <?=h($ev['output']['at'])?></li><?php endif;?>
 </ul>
 <?php if($ev['latest']):?><p>Último encargo #<?=(int)$ev['latest']['id']?> · <?=h($ev['latest']['status'])?><?php if($ev['latest']['error']):?> · <?=h($ev['latest']['error'])?><?php endif;?></p><?php endif;?>
-<div class="model-op-actions"><a href="<?=h($op['spec']['url'])?>">Abrir estudio / generar prueba →</a><?php if($ev['output']):?><a href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php endif;?><a href="<?= $ep?'spend.php?gpu_tariff='.$ep['id'].'#tarifas':'admin.php?tab=gpu' ?>">Configurar <?= $ep?'tarifa':'endpoint' ?> →</a><a href="spend.php">Saldo y autorizaciones →</a><a href="admin.php?tab=budget">Presupuesto →</a></div>
+<?php if(!$isTraining&&$q&&$op['grant']&&$op['budget']&&!empty($runtime['ok'])&&!empty($testBrands)&&empty($ctx['acting'])):?>
+<details><summary>Ejecutar prueba real con GPU</summary><form method="post" class="model-op-checks"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="capability" value="<?=h($cap)?>"><input type="hidden" name="nonce" value="<?=bin2hex(random_bytes(32))?>"><input type="hidden" name="quote_hash" value="<?=h(spend_quote_hash($q))?>"><input type="hidden" name="max" value="<?=(int)$q['max_total']?>"><input type="hidden" name="currency" value="<?=h($q['currency'])?>"><label>Marca de prueba <select name="brand" required><option value="">Selecciona…</option><?php foreach($testBrands as $b):?><option value="<?=(int)$b['id']?>"><?=h($b['name'])?></option><?php endforeach;?></select></label><label><input type="checkbox" name="confirm" value="yes" required> Confirmo una prueba sintética con máximo <?=h(money((int)$q['max_total'],$q['currency']))?>, sujeta a las autorizaciones y al presupuesto existentes.</label><button name="action" value="gpu_acceptance">Solicitar una prueba</button></form></details>
+<?php endif;?>
+<div class="model-op-actions"><a href="<?=h($op['spec']['url'])?>">Abrir estudio →</a><?php if($ev['output']):?><a href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php endif;?><a href="<?= $ep?'spend.php?gpu_tariff='.$ep['id'].'#tarifas':'admin.php?tab=gpu' ?>">Configurar <?= $ep?'tarifa':'endpoint' ?> →</a><a href="spend.php">Saldo y autorizaciones →</a><a href="admin.php?tab=budget">Presupuesto →</a></div>
 </article><?php endforeach;?></div>
 <details><summary>Rutas opcionales</summary><p>GPU de imagen: <?=h($health['runpod:image']['detail']??'Sin configurar')?>. FLUX y el worker de edición tienen rutas independientes.</p></details></section>
 <?php if($gpuProbe!==null):?><section class="card"><h2>Conexiones RunPod</h2><p>HTTP 200 verifica conectividad, no generación ni calidad. No se envían trabajos.</p><?php if(!$gpuProbe):?><p>Sin endpoints registrados.</p><?php endif;?><ul class="models-health"><?php foreach($gpuProbe as $r):?><li class="<?=$r['http']===200?'ready':'error'?>"><strong><?=h($r['label'])?> · <?=h($r['capability'])?></strong><span><?=h($r['detail'])?> · <?=$r['enabled']?'habilitado':'deshabilitado'?></span><span>Listos: <?=$r['workers']['ready']?> · iniciando: <?=$r['workers']['initializing']?> · incidencias: <?=$r['workers']['unhealthy']?></span></li><?php endforeach;?></ul></section><?php endif;?>
