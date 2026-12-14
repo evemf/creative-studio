@@ -23,6 +23,7 @@
       status.textContent = 'Actualización no disponible. Las cifras mostradas pueden estar desactualizadas.' + (last ? ' Última consulta: ' + last : '');
     } finally { clearTimeout(timeout); busy = false; }
   }
+  document.getElementById("runpod-refresh")?.addEventListener("click", refresh);
   setInterval(refresh, 45000);
   document.addEventListener('visibilitychange', refresh);
 })();

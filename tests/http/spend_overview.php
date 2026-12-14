@@ -18,6 +18,7 @@ $page = $r->get('spend.php');
 check($page['status'] === 200 && str_contains($page['body'], 'RunPod · dinero real'), 'operator sees the money overview');
 check(str_contains($page['body'], 'Siguientes generaciones pendientes') && str_contains($page['body'], 'Clip de vídeo Wan 2.2'), 'next job maximum listed');
 check(str_contains($page['body'], 'Ninguna autorización aprobada'), 'no grant means nothing billable');
+check(str_contains($page['body'],'Endpoints registrados')&&str_contains($page['body'],'runpod-refresh')&&str_contains($page['body'],'Tarifa pendiente'),'registered GPU and refresh controls visible without provider data');
 $pre = $r->get('spend.php?pre=video');
 check(str_contains($pre['body'], 'value="gpu:vid123"') && str_contains($pre['body'], 'Formulario preparado'), 'request form pre-filled for video');
 check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn() === 0, 'viewing the form creates no grant');

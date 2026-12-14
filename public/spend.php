@@ -174,12 +174,13 @@ if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
 }
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=1" defer></script><?php endif;?></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css?v=3"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=2" defer></script><?php endif;?></head>
 <body><main class="campaign-workspace spend">
 <?=auth_banner($db)?>
 <header class="workspace-heading"><div><small><?= $isRoot ? 'PLATAFORMA' : 'CLIENTE' ?></small><h1>Autorizaciones de gasto</h1>
 <p>Nada facturable se ejecuta sin una autorización aprobada con máximo, caducidad y un techo garantizado por el proveedor. Usar tu propia clave no equivale a autorizar gasto.</p></div>
 <div><a class="button secondary" href="consumo.php">Consumo</a><?php if ($isRoot): ?> <a class="button secondary" href="admin.php">Superadministración</a><?php endif ?></div></header>
+<nav class="spend-nav" aria-label="Secciones de gasto"><a href="#ov-title">Resumen</a><a href="#solicitar">Autorizaciones</a><?php if($isRoot):?><a href="#cuenta">Saldo y techo</a><a href="#tarifas">Tarifas</a><a href="#parada">Parada de emergencia</a><?php endif;?></nav>
 <?php if ($overview) include __DIR__.'/partials/spend-overview.php'; ?>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
@@ -231,7 +232,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 </tbody></table></div><?php endif ?></section>
 
 <?php if ($isRoot): ?>
-<section class="card"><h2>Techo acumulado por cuenta de proveedor</h2>
+<section class="card" id="cuenta"><h2>Techo acumulado por cuenta de proveedor</h2>
 <p class="muted">Límite de vida de la cuenta, independiente de las autorizaciones. Cada solicitud reserva su máximo contra este techo y contra el último saldo real verificado (vigencia <?= SPEND_ACCOUNT_VERIFY_MAX_HOURS ?> h). Sin verificación reciente, nada se envía.</p>
 <?php foreach ($accountCaps as $c): $cur = $c['currency']; ?>
 <article class="spend-grant status-<?= $c['verified'] ? 'approved' : 'suspended' ?>"><header><strong><?=h($c['provider'])?> · <?=h($cur)?></strong><span class="pill"><?= $c['verified'] ? 'Saldo verificado' : 'Sin verificar · bloqueado' ?></span></header>
@@ -248,7 +249,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <label>Nuevo techo acumulado<input name="cap" inputmode="decimal" required></label><label class="wide">Motivo (obligatorio para aumentar)<input name="reason" maxlength="300"></label><button class="secondary">Cambiar techo</button></form></details></article>
 <?php endforeach ?></section>
 
-<section class="card"><h2>Tarifas verificadas</h2>
+<section class="card" id="tarifas"><h2>Tarifas verificadas</h2>
 <?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
 <?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>
 </tbody></table></div><?php endif ?>
@@ -274,7 +275,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <input name="evidence" placeholder="Evidencia (panel de facturación…)" value="<?=h((string)$m['billing_evidence'])?>"><button class="secondary">Confirmar hoy</button></form>
 <?php endforeach ?></section>
 
-<section class="card"><h2>Parada de emergencia</h2>
+<section class="card" id="parada"><h2>Parada de emergencia</h2>
 <form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="stop">
 <input name="provider" placeholder="runpod, runway… o * para todo" required><input name="reason" placeholder="Motivo" required><button class="danger">Parar gasto</button></form>
 <p class="muted">Suspende las autorizaciones y bloquea nuevos envíos al instante. Para cancelar en el proveedor los trabajos ya enviados: <code>php bin/spend.php cancel</code>.</p></section>
