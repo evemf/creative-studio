@@ -509,6 +509,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds);
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
+                if(!empty($spec['require_neural_video'])||!empty($spec['shared_editorial']))throw new RuntimeException('No hay un clip neuronal válido; no se sustituye por una foto animada.');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
             if(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));

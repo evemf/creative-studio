@@ -36,7 +36,7 @@ function auto_catalogue_bootstrap(PDO $db,int $operator,bool $daily=false):array
  return $ids;
 }
 function auto_catalogue_operator_rows(PDO $db,int $operator):array {
- $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,s.item_id shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
+ $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
 }
 /** Original, topic-specific opening lines. No invented numbers, claims or offers. */
@@ -79,7 +79,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  $items=[];
  $types=$platform==='tiktok'?['reel_video','post']:['post','reel_video'];
  if(in_array($platform,['instagram','facebook'],true))$types[]='story_image';
- if(!empty($batch['shared']))$types=['post','story_image','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>array_fill(0,4,'post'),'reel'=>array_fill(0,4,'reel_video'),'story'=>['story_image','story_video','story_image','story_video'],'carousel'=>array_fill(0,4,'carousel'),default=>$types};}
+ if(!empty($batch['shared']))$types=in_array($platform,['instagram','facebook'],true)?['post','story_image','reel_video']:['post','reel_video'];else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>array_fill(0,4,'post'),'reel'=>array_fill(0,4,'reel_video'),'story'=>['story_image','story_video','story_image','story_video'],'carousel'=>array_fill(0,4,'carousel'),default=>$types};}
  foreach($types as $position=>$kind){
   $video=in_array($kind,['reel_video','story_video'],true);$vertical=$video||$kind==='story_image'||$platform==='tiktok';
   $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
@@ -120,7 +120,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  if(!$sector&&trim($memory['description'])==='')$sector=proposal_editorial_sector('',(string)$row['topic']);
  $fallback=$sector?proposal_editorial_library($sector,$memory['language']):[];
  if($fallback){$offset=$id%count($fallback);$fallback=array_merge(array_slice($fallback,$offset),array_slice($fallback,0,$offset));}
- $llmCfg=$cfg;$llmCfg['ai_execution_policy']=$cfg['ai_execution_policy']??'self_hosted';$llmCfg['generation_free_only']=true;
+ $llmCfg=$cfg;$llmCfg['ai_execution_policy']=$cfg['ai_execution_policy']??'auto';$llmCfg['generation_free_only']=true;
  $evidence=null;$engine=null;
  $generate=static function(array $pending,int $attempt,array $diagnostics,array $history)use($db,$llmCfg,$tenant,$brand,$id,$memory,$row,$contextual,&$evidence,&$engine):array {
   if($engine===null)$engine=intelligence_engine($db,$tenant,$llmCfg);
@@ -253,26 +253,47 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
   return 1;
  }finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
 }
-/** Publish to the internal shared inspiration catalogue only after operator review of actual bytes. */
-function auto_proposal_share(PDO $db,int $item,int $operator):void {
+/** Admit only isolated, original and validated media to the reusable internal catalogue. */
+function auto_proposal_share(PDO $db,int $item,int $operator,array $cfg=[]):void {
  $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo el operador puede compartir muestras');
- $q=$db->prepare("SELECT a.id batch_id,i.*,r.filename,r.mime,r.bytes FROM auto_proposal_batches a JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE a.shared=1 AND i.id=? AND i.status IN ('review','approved')");
- $q->execute([$item]);$i=$q->fetch();if(!$i)throw new InvalidArgumentException('Solo muestras generadas en un lote compartido');
+ $q=$db->prepare("SELECT a.id batch_id,i.*,r.filename,r.mime,r.bytes,r.provenance,r.source_license FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE a.shared=1 AND a.user_id=? AND b.context=? AND i.id=? AND i.status IN ('review','approved')");
+ $q->execute([$operator,AUTO_CATALOGUE_CONTEXT,$item]);$i=$q->fetch();if(!$i)throw new InvalidArgumentException('Solo muestras generadas en un lote compartido');
  $spec=json_decode($i['spec'],true)?:[];
  if(empty($spec['shared_editorial'])||(empty($i['image_job_id'])&&empty($i['owned_image_job_id']))||!empty($i['source_resource_id'])||!empty($i['audio_job_id']))throw new InvalidArgumentException('La muestra no es una generación original aislada');
- if($i['kind']==='reel_video'&&empty($i['video_job_id'])&&empty($i['neural_job_id']))throw new InvalidArgumentException('El vídeo no es neuronal');
+ if(in_array($i['kind'],PRODUCTION_VIDEO,true)&&empty($i['video_job_id'])&&empty($i['neural_job_id']))throw new InvalidArgumentException('El vídeo no es neuronal');
  if(!in_array($i['mime'],['image/jpeg','video/mp4'],true)||!preg_match('/^[a-f0-9]{48}$/D',$i['filename'])||!is_file($path=asset_root().'/'.$i['filename'])||!hash_equals((string)$i['result_sha256'],hash_file('sha256',$path)))throw new InvalidArgumentException('Archivo no válido');
+ require_once __DIR__.'/CatalogueAdmission.php';
+ catalogue_admission_validate($db,$cfg,$i,$path);
+ $db->beginTransaction();
+ try{
  $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE approved_by=VALUES(approved_by),sha256=VALUES(sha256)')->execute([$item,$i['batch_id'],$operator,$i['result_sha256']]);
- audit($db,$operator,(int)$i['tenant_id'],'proposal.share','item:'.$item);
+ catalogue_admission_record($db,$item,'accepted','');
+ audit($db,$operator,(int)$i['tenant_id'],'proposal.catalogue_admit','item:'.$item,['method'=>'automatic_validation']);
+ $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Bounded backfill and new arrivals; no browser polling or generation expenditure. */
+function auto_catalogue_admission_tick(PDO $db,array $cfg):int {
+ if(!$db->query("SELECT GET_LOCK('studio_catalogue_admission',0)")->fetchColumn())return 0;
+ try{
+  $q=$db->prepare("SELECT i.id,a.user_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 AND u.platform_admin=1 JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.shared=1 AND b.context=? AND i.status IN ('review','approved') AND i.result_resource_id IS NOT NULL AND JSON_EXTRACT(i.qa,'$.catalogue_admission.state') IS NULL ORDER BY i.id LIMIT 2");
+  $q->execute([AUTO_CATALOGUE_CONTEXT]);$rows=$q->fetchAll();
+  require_once __DIR__.'/CatalogueAdmission.php';
+  foreach($rows as $r){
+   try{auto_proposal_share($db,(int)$r['id'],(int)$r['user_id'],$cfg);}
+   catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;catalogue_admission_record($db,(int)$r['id'],'attention',mb_substr($e->getMessage(),0,240));}
+  }
+  return count($rows);
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_catalogue_admission')");}
 }
 function shared_proposal_rows(PDO $db,?int $id=null):array {
- $q=$db->prepare("SELECT i.id,i.spec,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.status IN ('review','approved') AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC LIMIT ".($id!==null?1:24));
+ $q=$db->prepare("SELECT i.id,i.spec,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC LIMIT ".($id!==null?1:24));
  $q->execute($id!==null?[$id]:[]);return $q->fetchAll();
 }
 function shared_proposal_entries(PDO $db):array {
  $out=[];foreach(shared_proposal_rows($db) as $r){
-  $spec=json_decode($r['spec'],true)?:[];$kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
-  $out[]=['source'=>'shared_neural','content_language'=>'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>(string)($spec['social_caption']??'Muestra original del estudio. Adapta el concepto a tu negocio.'),'brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
+  $spec=json_decode($r['spec'],true)?:[];$kind=studio_proposal_kind($r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post'),$r['platform'],$r['mime']);
+  $out[]=['source'=>'shared_neural','content_language'=>'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>(string)($spec['social_caption']??'Muestra original del estudio. Adapta el concepto a tu negocio.'),'brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Recurso reutilizable'];
  }
  return $out;
 }
