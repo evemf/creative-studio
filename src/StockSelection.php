@@ -174,6 +174,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     $pool = []; $rejected = []; $errors = [];
     // Several short queries pooled together: repositories match every word, so long queries return nothing.
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
+    if(!empty($opt['meme'])&&$kind==='video')$queries[]='silent film comedy';
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
     foreach (($opt['auto_only'] ?? true) ? ['commons','openverse'] : ['commons','openverse','pexels','pixabay'] as $src) {

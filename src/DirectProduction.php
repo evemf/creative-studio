@@ -322,7 +322,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         elseif($privateEditorial)$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Only allowlisted public topics can reach stock services.
         elseif(!empty($spec['auto_proposal'])&&empty($spec['stock_topic']))$sources=array_values(array_intersect($sources,['ai']));
         if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
-            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??''),'meme'=>$kind==='meme'];
+            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??''),'meme'=>$kind==='meme'||!empty($spec['engagement_meme'])];
             if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
             $kindMedia=in_array($kind,PRODUCTION_VIDEO,true)?'video':'image';
             // Explicit direct requests retain their normal engine unless brand sources were saved.
@@ -340,7 +340,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                     try{[$gw,$gh]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$gw,$gh]=[768,1360];$neuralReady=production_owned_if_better($db,$config,media_owned_image_route($config,$gw,$gh))!==null;if(!$neuralReady){image_engine_route($db,$config,'generate');$neuralReady=true;}}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;}
                     if($neuralReady&&$kindMedia==='video')$neuralReady=production_video_route($config)!==null||neural_video_blocker($db,$config,'draft')===null;
                 }
-                if(!$picked&&$publicStockAllowed&&$kind==='meme')$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,'image',(int)$spec['width'],(int)$spec['height'],['stock'],$used,true);
+                if(!$picked&&$publicStockAllowed&&!empty($piece['meme']))$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,true);
                 if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
@@ -550,7 +550,10 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 if(!empty($spec['auto_proposal'])||!empty($spec['require_neural_video'])||!empty($spec['shared_editorial']))throw new RuntimeException('No hay un clip válido para esta propuesta de vídeo. Una foto con zoom no es un reel.');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
-            if(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
+            if(!empty($spec['engagement_meme'])&&isset($spec['meme_caption'])){
+                $split=$seconds*.45;production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['top'],[],$seconds,'upper',0,$split);
+                production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['bottom'],[],$seconds,'lower',$split,$seconds);
+            }elseif(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
             if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),true,$seconds);
             $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
             $label = $kind === 'story_video' ? 'story' : 'reel';
@@ -581,6 +584,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
         if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
         if(!empty($spec['fact_reference']))$prov['fact_reference']=$spec['fact_reference'];
+        if($kind==='meme'||!empty($spec['engagement_meme'])){$prov['editorial_family']='humor';$prov['meme_caption']=$spec['meme_caption']??$spec['caption']??[];}
         if(!empty($spec['montage'])){
             $prov['montage']=$spec['montage'];$prov['motion']='editorial_montage';$prov['rights_review_required']=true;
             $spec['selected_source']=$spec['selected_source']??['source'=>'editorial_montage'];
@@ -935,11 +939,11 @@ function production_overlay_hook_still(string $file,int $w,int $h,string $text,a
  try{imagealphablending($im,true);imagecopy($im,$overlay,0,0,0,0,$w,$h);if(!imagejpeg($im,$file,92))throw new RuntimeException('No se pudo componer el gancho.');return $layout;}
  finally{imagedestroy($im);imagedestroy($overlay);}
 }
-function production_overlay_hook_video(array $config,string $file,int $w,int $h,string $text,array $kit,float $seconds,string $style='lower'):void {
+function production_overlay_hook_video(array $config,string $file,int $w,int $h,string $text,array $kit,float $seconds,string $style='lower',float $start=0,?float $until=null):void {
  [$im]=production_hook_canvas($w,$h,$text,$kit,$style);$png=$file.'.hook.png';$tmp=$file.'.hook.mp4';
  try{if(!imagepng($im,$png))throw new RuntimeException('No se pudo preparar el gancho.');
-  $end=min(2.5,$seconds);
-  media_ffmpeg(production_ffmpeg($config),['-i',$file,'-i',$png,'-filter_complex_threads','1','-filter_complex',"[0:v][1:v]overlay=0:0:enable='lt(t,$end)'[v]",'-map','[v]','-map','0:a?','-c:a','copy','-c:v','libx264','-preset','veryfast','-crf','20','-threads','2','-pix_fmt','yuv420p','-movflags','+faststart',$tmp],(int)ceil(60+$seconds*8));
+  $end=min($until??2.5,$seconds);$start=max(0,min($start,$end));
+  media_ffmpeg(production_ffmpeg($config),['-i',$file,'-i',$png,'-filter_complex_threads','1','-filter_complex',"[0:v][1:v]overlay=0:0:enable='gte(t,$start)*lt(t,$end)'[v]",'-map','[v]','-map','0:a?','-c:a','copy','-c:v','libx264','-preset','veryfast','-crf','20','-threads','2','-pix_fmt','yuv420p','-movflags','+faststart',$tmp],(int)ceil(60+$seconds*8));
   if(!rename($tmp,$file))throw new RuntimeException('No se pudo guardar el vídeo con gancho.');
  }finally{imagedestroy($im);@unlink($png);@unlink($tmp);}
 }
