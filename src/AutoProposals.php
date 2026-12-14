@@ -267,7 +267,7 @@ function shared_proposal_entries(PDO $db):array {
 }
 
 /** Bounded replenishment; no paid engines or publication authorization. */
-function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false):array {
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false,bool $collection=false):array {
  if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
@@ -275,8 +275,19 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
- if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
+ if($existing){$db->commit();return ['batch'=>$existing,'busy'=>true,'message'=>'Ya hay propuestas en producción para esta marca. Espera a que termine el encargo antes de solicitar otra colección.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ if($collection&&!$automatic){
+  $formats=$kind==='all'?array_values(array_filter(array_keys(PROPOSAL_FORMAT_TARGETS),fn($k)=>$k!=='story'||in_array($network,['all','instagram','facebook'],true))):array_fill(0,4,$kind);
+  if($kind==='story'&&!in_array($network,['all','instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+  $limit=max(4,min(40,(int)(getenv('STUDIO_PROPOSALS_DAILY_BATCHES')?:12)));
+  if((int)$count+count($formats)>$limit)throw new InvalidArgumentException('Límite diario de colecciones alcanzado para esta marca.');
+  $ids=[];$topics=array_keys(AUTO_STOCK_TOPICS);$seq=(int)$max;
+  $insert=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)");
+  foreach($formats as $format){++$seq;$seed=(int)floor(time()/86400)+$brand+$seq;$channels=proposal_feed_channels([],$format);$destination=$network==='all'?$channels[$seed%count($channels)]:$network;
+   $insert->execute([$tenant,$brand,$actor,$destination,$topics[$seed%count($topics)],$mode,$seq,$format]);$ids[]=(int)$db->lastInsertId();}
+  $db->commit();return ['batch'=>$ids[0],'batches'=>$ids,'message'=>'Colección solicitada: hasta '.(count($ids)*4).' propuestas. Se mostrarán las piezas que superen la revisión.','refresh'=>false];
+ }
  if(!$automatic&&$kind==='all'){
   $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,$mode,$format);
   $eligible=array_values(array_filter(array_keys(PROPOSAL_FORMAT_TARGETS),fn($k)=>$k!=='story'||in_array($network,['all','instagram','facebook'],true)));
@@ -334,4 +345,13 @@ function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array
  $q=$db->prepare("SELECT COUNT(*) total,SUM(status IN ('review','approved','published')) ready,SUM(status IN ('pending','waiting')) pending FROM production_items WHERE tenant_id=? AND brand_id=? AND order_id=?");$q->execute([$tenant,$brand,$r['order_id']]);$n=$q->fetch();$ready=(int)$n['ready'];$pending=(int)$n['pending'];
  if($pending)return ['batch'=>$batch,'message'=>$ready.' de '.(int)$n['total'].' piezas disponibles. El resto sigue en producción.','refresh'=>false];
  return ['batch'=>0,'message'=>$ready?$ready.' nuevas piezas listas para explorar.':'No se han podido completar las piezas. Revisa motores y recursos en los encargos recientes.','refresh'=>$ready>0];
+}
+
+/** A collection consists of independent four-piece batches, all in the same authorised brand. */
+function auto_proposal_collection_progress(PDO $db,int $tenant,int $brand,array $ids):array {
+ $ids=array_values(array_unique(array_filter(array_map('intval',$ids),fn($id)=>$id>0)));
+ if(!$ids||count($ids)>4)throw new InvalidArgumentException('Colección no válida.');
+ $pending=[];$refresh=false;$ideas=null;$finished=0;
+ foreach($ids as $id){$r=auto_proposal_progress($db,$tenant,$brand,$id);if(!empty($r['batch']))$pending[]=$id;else{++$finished;$refresh=$refresh||!empty($r['refresh']);if(!empty($r['refresh']))$ideas=(bool)($r['ideas']??false);}}
+ return ['batch'=>$pending[0]??0,'batches'=>$pending,'refresh'=>$refresh,'ideas'=>$ideas??false,'message'=>$pending?'Colección en producción: '.$finished.' de '.count($ids).' lotes terminados.':'Colección procesada. Consulta las nuevas propuestas disponibles.'];
 }
