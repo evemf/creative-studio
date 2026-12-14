@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/ClientOnboarding.php';
 require_once __DIR__.'/../src/SocialConnections.php';
 session_boot();
@@ -217,11 +218,11 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=1"></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
-<header class="ac-heading"><div><h1>Superadministración</h1><p>Gestiona la plataforma</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
-<nav class="ac-tabs" aria-label="Administración"><?php foreach($adminTabs as $key=>$label):?><a href="admin.php?tab=<?=h($key)?>" <?=$tab===$key?'aria-current="page"':''?>><?=h($label)?><?php if($key==='budget'&&$pending):?><span><?=count($pending)?></span><?php endif;?></a><?php endforeach;?></nav>
+<header class="ac-heading"><div><h1>Superadministración</h1><p>Clientes, motores, infraestructura y economía en un único espacio.</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
+<?=platform_navigation($db,'admin.php?tab='.$tab)?>
 <?php if ($secretOnce): ?><p class="ac-notice" role="alert"><?= h($secretOnce) ?></p><?php endif; ?>
 <?php if ($flash): ?><p class="ac-notice" role="status"><?= h($flash) ?></p><?php elseif(isset($_GET['ok'])):?><p class="ac-notice" role="status">Cambios guardados.</p><?php endif; ?>
 <?php if($tab==='overview'):?>
@@ -234,7 +235,7 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <section class="panel ac-overview"><h2>Infraestructura</h2><div class="ac-shortcuts">
 <a href="?tab=services"><strong>Servicios y claves</strong><small><?=count(array_filter($services,fn($v)=>$v['editable']&&$v['configured']))?> credenciales configuradas</small></a>
 <a href="?tab=gpu"><strong>Motores GPU</strong><small><?=count($gpus)?> endpoints registrados</small></a>
-<a href="?tab=models"><strong>Modelos de lenguaje</strong><small><?=count(array_filter($models,fn($v)=>$v['enabled']))?> habilitados</small></a>
+<a href="models.php"><strong>Centro de modelos y diagnóstico</strong><small>Conexiones, pruebas reales y versiones</small></a><a href="?tab=models"><strong>Catálogo de modelos de lenguaje</strong><small><?=count(array_filter($models,fn($v)=>$v['enabled']))?> habilitados</small></a>
 <a href="infrastructure.php"><strong>Infraestructura y rentabilidad</strong><small>Recursos y costes</small></a>
 <a href="spend.php"><strong>Control de gasto</strong><small>Autorizaciones y límites del proveedor</small></a>
 <a href="billing.php"><strong>Planes y facturación</strong><small>Suscripciones y facturas</small></a>

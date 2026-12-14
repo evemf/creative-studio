@@ -1,0 +1,12 @@
+/* Single scoped navigation, independent of the legacy page stylesheet. */
+main .platform-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 20px;padding:0;max-width:100%;font:13px/1.35 system-ui,sans-serif}
+main .platform-nav-group{min-width:0;border:1px solid var(--line,#d5cfc4);border-top:2px solid #b8aa91;border-radius:6px;padding:8px 9px;background:var(--panel,transparent)}
+main .platform-nav-group.is-current{border-top-color:#946a2b}
+main .platform-nav-title{font-size:11px;font-weight:750;letter-spacing:.045em;text-transform:uppercase;margin:0 0 7px;opacity:.85}
+main .platform-nav-links{display:flex;flex-wrap:wrap;align-items:flex-start;gap:3px}
+main .platform-nav .platform-nav-links a{display:inline-flex;align-items:center;min-height:32px;max-width:100%;padding:4px 7px;margin:0;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;text-decoration:none;font-size:12px;font-weight:550;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+main .platform-nav .platform-nav-links a[aria-current=page]{background:#e8dfcb;color:#493716;border-color:#c4aa7b;font-weight:700}
+main .platform-nav .platform-nav-links a:hover{border-color:#b69c70;text-decoration:underline}
+main .platform-nav .platform-nav-links a:focus-visible{outline:2px solid #a87b38;outline-offset:2px}
+@media(max-width:1050px){main .platform-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){main .platform-nav{grid-template-columns:1fr;gap:5px;margin-bottom:12px}}

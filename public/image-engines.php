@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/ImageEngine.php';
 // Superadministration of image engines: activation, cost attestation, real tests and usage.
 session_boot();
@@ -81,9 +82,9 @@ function image_engine_test(PDO $db, array $config, string $engine): array {
 $usage = $db->query('SELECT engine, units, requests FROM image_engine_usage WHERE day=UTC_DATE()')->fetchAll(PDO::FETCH_UNIQUE);
 $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE created_at>UTC_TIMESTAMP()-INTERVAL 7 DAY GROUP BY engine, status")->fetchAll();
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motores de imagen</title>
-<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="image-engines.css?v=3"></head>
+<link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="graphic-create.css"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="image-engines.css?v=3"><link rel="stylesheet" href="platform-nav.css?v=1"></head>
 <body><main class="gx">
-<?= auth_banner($db) ?>
+<?= auth_banner($db) ?><?=platform_navigation($db,'image-engines.php')?>
 <header class="gx-head"><h1>Motores de imagen</h1>
 <p>Generación, retoque y procesamiento · <a href="infrastructure.php">Infraestructura</a> · <a href="providers.php">Inteligencia textual</a> · <a href="engine-options.php">Herramientas creativas</a></p></header>
 <?php if ($msg): ?><p class="gx-engine on" role="status"><?= h($msg) ?></p><?php endif; ?><?php if ($err): ?><p class="gx-alert" role="alert"><?= h($err) ?></p><?php endif; ?>

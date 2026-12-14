@@ -1,0 +1,15 @@
+<?php
+declare(strict_types=1);
+function h($v):string{return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+require __DIR__.'/../src/AdminNavigation.php';
+function nav_assert(bool $ok):void{if(!$ok)throw new RuntimeException('Navigation contract failed');}
+nav_assert(platform_nav_render(null,'models.php')==='');
+nav_assert(platform_nav_render(['user'=>['platform_admin'=>0]],'models.php')==='');
+$ctx=['user'=>['platform_admin'=>1]];
+$menu=platform_nav_render($ctx,'models.php');
+nav_assert(str_contains($menu,'href="models.php" aria-current="page"'));
+nav_assert(substr_count($menu,'aria-current="page"')===1);
+nav_assert(str_contains($menu,'href="admin.php?tab=gpu"')&&str_contains($menu,'href="spend.php"'));
+nav_assert(!str_contains($menu,'catalan-voice.php')&&str_contains(platform_nav_render($ctx,'catalan-voice.php',true),'href="catalan-voice.php" aria-current="page"'));
+foreach(platform_nav_groups(true) as $links)foreach($links as $url=>$label)nav_assert(is_file(__DIR__.'/../public/'.explode('?',$url)[0]));
+echo "Platform navigation links, active state and role visibility OK\n";

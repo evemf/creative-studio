@@ -3,6 +3,7 @@ declare(strict_types=1);
 // Private studio of the voice owner: record, review, approve, replace, delete and
 // test the personal Catalan voice. Only the owner (CatalanVoiceAccess) gets here.
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/CatalanVoiceAccess.php';
 require_once __DIR__.'/../src/CatalanVoiceStudio.php';
 require_once __DIR__.'/../src/PersonalVoice.php';
@@ -124,8 +125,8 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=2">
-<script src="studio.js" defer></script><script src="catalan-voice.js?v=2" defer></script></head>
-<body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?>
+<script src="studio.js" defer></script><script src="catalan-voice.js?v=2" defer></script><link rel="stylesheet" href="platform-nav.css?v=1"></head>
+<body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?><?=platform_navigation($db,'catalan-voice.php')?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, revisió de cada presa, corpus i veu neuronal personal.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
 <form method="get" class="plain-form"><label>Marca pròpia (una sola persona per marca)<select name="brand"><?php foreach ($brands as $b): ?><option value="<?=(int)$b['id']?>" <?=$brand === (int)$b['id'] ? 'selected' : ''?>><?=h($b['name'])?></option><?php endforeach ?></select></label><button>Obre</button></form>
 <?php if ($flash): ?><p role="alert" class="ca-alert"><?=h($flash)?></p><?php endif ?>
