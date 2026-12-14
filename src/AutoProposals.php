@@ -203,7 +203,7 @@ function auto_proposal_idle_report(PDO $db,array $cfg):array {
  FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE COALESCE(b.context,'')<>? AND b.name<>? ORDER BY b.id LIMIT 30");
  $q->execute([AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
-  $inventory=[];foreach(array_keys(PROPOSAL_FORMAT_TARGETS) as $kind)$inventory[$kind]=proposal_feed_inventory($db,(int)$row['tenant_id'],(int)$row['id'],'auto',$kind);
+  $locale=content_language_resolve(brand_profile($db,(int)$row['tenant_id'],(int)$row['id']));$inventory=[];foreach(array_keys(PROPOSAL_FORMAT_TARGETS) as $kind)$inventory[$kind]=proposal_feed_inventory($db,(int)$row['tenant_id'],(int)$row['id'],'auto',$kind,$locale);
   $reason=!$report['refill_enabled']?'disabled':(!(int)$row['actors']?'no_authorized_actor':((int)$row['pending']?'pending_order':((int)$row['daily']>=4?'daily_limit':(auto_proposal_recent($db,(int)$row['tenant_id'],(int)$row['id'],min($inventory)<2)?'cooldown':(proposal_feed_next_format($inventory)===null?'inventory_sufficient':'eligible')))));
   $report['brands'][]=['tenant'=>(int)$row['tenant_id'],'brand'=>(int)$row['id'],'reason'=>$reason,'daily'=>(int)$row['daily'],'pending'=>(int)$row['pending'],'cooldown_minutes'=>min($inventory)<2?2:30,'inventory'=>$inventory];
  }
@@ -233,6 +233,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){
      $memory=proposal_context($db,$t,$b,$u);
+     $memory['language']=content_language_batch($row,$memory['language']);
      $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory);
     }
     if(($row['requested_kind']??'')==='carousel'&&!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';proposal_carousel_store($db,$row,$plan);return 1;}
@@ -262,17 +263,18 @@ function shared_proposal_rows(PDO $db,?int $id=null):array {
 function shared_proposal_entries(PDO $db):array {
  $out=[];foreach(shared_proposal_rows($db) as $r){
   $spec=json_decode($r['spec'],true)?:[];$kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
-  $out[]=['source'=>'shared_neural','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
+  $out[]=['source'=>'shared_neural','content_language'=>'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
  }
  return $out;
 }
 
 /** Bounded replenishment; no paid engines or publication authorization. */
-function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false,bool $collection=false):array {
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false,bool $collection=false,string $language=''):array {
  if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  $db->beginTransaction();try{
  $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow)throw new InvalidArgumentException('Marca no disponible.');
+ $language=content_language_validate($language)?:content_language_resolve(brand_profile($db,$tenant,$brand));
  if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
@@ -284,21 +286,21 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
   $limit=max(4,min(40,(int)(getenv('STUDIO_PROPOSALS_DAILY_BATCHES')?:12)));
   if((int)$count+count($formats)>$limit)throw new InvalidArgumentException('Límite diario de colecciones alcanzado para esta marca.');
   $ids=[];$topics=array_keys(AUTO_STOCK_TOPICS);$seq=(int)$max;
-  $insert=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)");
+  $insert=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)");
   foreach($formats as $format){++$seq;$seed=(int)floor(time()/86400)+$brand+$seq;$channels=proposal_feed_channels([],$format);$destination=$network==='all'?$channels[$seed%count($channels)]:$network;
-   $insert->execute([$tenant,$brand,$actor,$destination,$topics[$seed%count($topics)],$mode,$seq,$format]);$ids[]=(int)$db->lastInsertId();}
+   $insert->execute([$tenant,$brand,$actor,$destination,$topics[$seed%count($topics)],$mode,$seq,$format,$language]);$ids[]=(int)$db->lastInsertId();}
   $db->commit();return ['batch'=>$ids[0],'batches'=>$ids,'message'=>'Colección solicitada: hasta '.(count($ids)*4).' propuestas. Se mostrarán las piezas que superen la revisión.','refresh'=>false];
  }
  if(!$automatic&&$kind==='all'){
-  $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,$mode,$format);
+  $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,$mode,$format,$language);
   $eligible=array_values(array_filter(array_keys(PROPOSAL_FORMAT_TARGETS),fn($k)=>$k!=='story'||in_array($network,['all','instagram','facebook'],true)));
   $kind=proposal_feed_next_format($counts,$network)??$eligible[(int)$max%count($eligible)];
  }
  if($automatic){
 
-  $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind);
+  $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind,$language);
   if($mode==='auto'&&$kind==='all'){
-   $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,'auto',$format);
+   $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,'auto',$format,$language);
    $next=proposal_feed_next_format($counts,$network);
    if($next===null){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
    $kind=$next;$inventory=$counts[$kind];
@@ -313,7 +315,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
   $preferred=[];if($automatic){$q=$db->prepare('SELECT platform FROM social_connections WHERE tenant_id=? AND brand_id=?');$q->execute([$tenant,$brand]);$preferred=$q->fetchAll(PDO::FETCH_COLUMN);require_once __DIR__.'/BrandKit.php';$profile=brand_profile($db,$tenant,$brand);$preferred=array_merge($preferred,array_column($profile['accounts']??[],'platform'));}
   $channels=proposal_feed_channels($preferred,$kind);$network=$channels[$seed%count($channels)];
  }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
- $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
+ $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind,$language]);$id=(int)$db->lastInsertId();
  $db->commit();return ['batch'=>$id,'message'=>'El equipo está preparando nuevas propuestas para tu marca.','refresh'=>false];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
