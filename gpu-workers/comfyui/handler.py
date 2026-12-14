@@ -28,7 +28,7 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.safetensors$")
 ALLOWED_NODES = {
     "UNETLoader", "CLIPLoader", "VAELoader", "CLIPVisionLoader", "CLIPVisionEncode", "CLIPTextEncode", "ModelSamplingSD3", "ModelSamplingAuraFlow",
     "KSampler", "KSamplerAdvanced", "VAEDecode", "VAEEncode", "EmptyHunyuanLatentVideo", "EmptySD3LatentImage", "EmptyLatentImage",
-    "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
+    "FluxKontextImageScale", "TextEncodeQwenImageEditPlus", "CFGNorm", "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
 }
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 _server = None
