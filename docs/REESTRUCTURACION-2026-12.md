@@ -34,9 +34,10 @@ Las cifras marcadas como *medido* proceden de ejecuciones reales; *estimado* ind
 |---|---|---|
 | `open_image_routes.php` | ruta `sdxl-feed` añadida en 66f5023 sin actualizar la prueba | prueba alineada |
 | `platform_navigation.php` | (introducido y corregido en esta sesión) | — |
-| `customer_workspace.php` | HTTP 500 anterior + «Mis contenidos» ya no muestra publicaciones `scheduled` desde 669917c (`workspace_own_publication_sql` solo admite `draft`/`published`) | 500 corregido; **decisión de producto pendiente** sobre publicaciones programadas |
-| `graphic_flow.php` | texto del botón cambiado en 53961bc; después falla «autofix resolves it» (texto diminuto: el autofix aumenta y luego reduce) | texto alineado; **autofix pendiente** |
-| `model_center.php` | modelos con licencia excluida retirados del registro a propósito; después falla «runtime health is honest when nothing is deployed» | primera aserción alineada; **segunda pendiente** |
+| `customer_workspace.php` | HTTP 500 anterior + «Mis contenidos» ocultaba publicaciones `scheduled` desde 669917c; contenido propio sin idioma observado oculto; etiqueta «pendiente» invisible en plantillas | **Corregido en el código** (d54278e): estados propios en `WORKSPACE_OWN_PUBLICATION_STATUSES`, filtro Estado, fecha programada y enlace al calendario. PASS 37 |
+| `graphic_flow.php` | el autofix encogía texto superpuesto hasta hacerlo ilegible | **Corregido en el código** (e003371): si no cabe texto legible, el bloque se desplaza bajo el que se superpone. PASS 43 |
+| `model_center.php` | textos de estado renombrados a propósito (`SIN CONFIGURAR`, «Falta STUDIO_SPEECH_URL…», «Sin endpoint registrado») | prueba alineada con las etiquetas actuales; sigue exigiendo que nunca aparezca como activo (51d925b). PASS 68 |
+| `publication_video.php` | 9e77f44 cambió el tipo de excepción a `InvalidArgumentException` para mostrar el motivo en el editor | aislamiento e inmutabilidad intactos; prueba con el tipo correcto (51d925b) |
 
 ## 3. Cambios de esta sesión
 
@@ -47,18 +48,20 @@ Las cifras marcadas como *medido* proceden de ejecuciones reales; *estimado* ind
 | fb777dd | **Piezas automáticas con diseño propio**: ~1 de cada 3 piezas fijas de un lote `auto` (mínimo una) la construye el director de arte (retícula suiza, cartel tipográfico, datos, pizarra, geometría…) o la compone con **fotos subidas por el cliente** (collage, bloque partido), alternando. Excluye logotipos, resultados IA, stock y copias de inicio; respeta las fuentes creativas de la marca. Documento por capas editable que supera `design_quality`; si ningún concepto la supera, la pieza sigue siendo neuronal. Modo neuronal y catálogo compartido sin cambios. Idempotente ante reintentos. Visible en la galería y en el feed | Hecho y probado (`tests/integration/auto_design_slots.php`, 22 comprobaciones con renderizado real) |
 | 5d33d66 | Filtros secundarios en «Más filtros»; vistas en una línea en móvil; sin acción duplicada; `tests/browser/proposals-layout.cjs` (1440 px y 390 px, sin errores de consola ni desbordamiento) | Hecho y probado (Chromium real) |
 
-Revisión visual de los diseños automáticos renderizados (servidor, mismo renderizador que la exportación): conceptos distintos, tipografía de marca, cuerpo de texto real y fotos del cliente en collage. Pendiente: las cajas del concepto «panel de aeropuerto» en story son demasiado altas para una línea de texto (ajuste en `CreativeDirector`).
+| 054532b | Merge de la PR #20 (cuotas gratuitas por proveedor, proveedor OpenAI opcional) | Hecho y probado |
+| 1838b73 | **Identidad del despliegue**: `public/version.php` (commit, rama, fecha de build, origen; sin secretos, `no-store`), sellada en la imagen desde `SOURCE_COMMIT`/`COOLIFY_BRANCH`; visible en Superadministración. Procedimiento en `docs/CONTABO-RELEASE.md` | Hecho y probado (`tests/build_info.php`, `catalogue_admin.php`) |
+| 42ed7ea | **Selección múltiple** en propuestas: guardar, crear borradores (mismo servicio que la tarjeta; nunca aprueba ni publica), descartar y restaurar (`proposal_dismissals`). Filtro Estado (disponibles, guardadas, con borrador, descartadas). Colecciones de la PR #19 (Todas, Mis marcas, Genéricas, Ideas y plantillas) y botón «Generar propuestas» visible. La vista `?catalogue=1` de la PR #19 no se integra: duplica `catalogue-admin.php` | Hecho y probado (`tests/http/proposal_bulk.php`, 21) |
+| c4c3c61 | Panel de aeropuerto: filas a la altura de su texto, centradas; sin cajas vacías gigantes | Hecho y probado (render real revisado; `creative_packs`, `creative_director`) |
+
+Revisión visual de los diseños automáticos renderizados (servidor, mismo renderizador que la exportación): conceptos distintos, tipografía de marca, cuerpo de texto real y fotos del cliente en collage.
 
 ## 4. Pendiente por fase (orden de ataque)
 
 **Fase 2 · Estabilidad**
-1. Endpoint público mínimo con el SHA desplegado (sin datos sensibles) para verificar producción.
-2. Decidir si «Mis contenidos» muestra publicaciones programadas (ver 2.3) y corregir las dos aserciones restantes.
-3. Revisar estados «completado» sin archivo en propuestas, biblioteca, calendario y LinkedIn (exigencia del encargo §19).
+1. Revisar estados «completado» sin archivo en propuestas, biblioteca, calendario y LinkedIn (exigencia del encargo §19).
 
 **Fase 3 · Reestructuración**
-4. Selección múltiple y agrupación por estado (en generación / disponibles / aprobadas / rechazadas) en la galería.
-5. Mostrar por defecto los diseños manuales con vista previa y sin errores de calidad (hoy siguen en «Ideas y plantillas»).
+2. Mostrar por defecto los diseños manuales con vista previa y sin errores de calidad (hoy siguen en «Ideas y plantillas»).
 
 **Fase 4 · Producción neuronal (requiere decisión económica)**
 6. Vídeo: los endpoints RunPod de vídeo (Wan 2.2) y voz excluyen 3090/L4/A5000 y no obtuvieron worker en 15 min el 10-12 (*medido*). Música ACE-Step 30 s ≈ 0,06 $ y SFX MOSS 10 s ≈ 0,08 $ por trabajo (*medido*). La autorización de 1,00 $ del 10-12 caduca el 17-12 y solo cubre 8 trabajos concretos: no se ha usado ni ampliado.
@@ -68,6 +71,5 @@ Revisión visual de los diseños automáticos renderizados (servidor, mismo rend
 
 ## 5. Decisiones pendientes de dirección
 - Lista de GPU permitidas en los endpoints RunPod de vídeo y voz (hoy sin capacidad disponible) y nuevo presupuesto de validación.
-- Confirmar en Coolify qué rama sirve studio.eveliax.com.
+- Confirmar en Coolify qué rama sirve studio.eveliax.com. *Medido 14-12 22:40*: `https://studio.eveliax.com` responde con el certificado por defecto de Traefik (autofirmado) y `http://` devuelve **503**: el dominio no está enrutado a ningún contenedor sano en este momento. Tras desplegar, `curl https://studio.eveliax.com/version.php` debe devolver el commit esperado.
 - Promoción de `main` a `production` (165 commits pendientes).
-- Publicaciones programadas en «Mis contenidos».
