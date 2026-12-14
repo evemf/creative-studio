@@ -130,14 +130,20 @@ function personal_voice_status(PDO $db, int $tenant, int $user): array {
  * Returns wav bytes, optional mp3 bytes, timed segments (after speed), duration and provenance.
  */
 function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text, array $opt = [], ?callable $clone = null): array {
+    if (!catalan_voice_job_allowed($db, $tenant, $user)) throw new InvalidArgumentException('La veu personal no està autoritzada per a aquest espai');
+    $version = isset($opt['version']) ? (int)$opt['version'] : null;
+    if ($version !== null && (int)catalan_voice_owner_id($db) !== $user) throw new InvalidArgumentException('Només la titular pot provar versions no actives');
+    $resolve = fn()=>catalan_voice_job_allowed($db,$tenant,$user)?personal_voice_active($db,$version):null;
+    return voice_synthesize_reference($db,$tenant,$user,$text,$opt,$resolve,PERSONAL_VOICE_ID,$clone);
+}
+
+/** Shared synthesis pipeline; the caller provides a scoped, revocation-aware model resolver. */
+function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,array $opt,callable $resolve,string $voiceId,?callable $clone=null):array {
     $text = trim($text);
     if (!preg_match('//u', $text) || mb_strlen($text) < 3 || mb_strlen($text) > 20000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $text)) throw new InvalidArgumentException('Text de veu no vàlid (3–20.000 caràcters)');
     $speed = (float)($opt['speed'] ?? 1.0);
     if ($speed < 0.8 || $speed > 1.25) throw new InvalidArgumentException('Velocitat entre 0,8 i 1,25');
-    if (!catalan_voice_job_allowed($db, $tenant, $user)) throw new InvalidArgumentException('La veu personal no està autoritzada per a aquest espai');
-    $version = isset($opt['version']) ? (int)$opt['version'] : null;   // owner evaluation of a non-active version
-    if ($version !== null && (int)catalan_voice_owner_id($db) !== $user) throw new InvalidArgumentException('Només la titular pot provar versions no actives');
-    $model = personal_voice_active($db, $version) ?? throw new InvalidArgumentException('La veu personal no té cap versió activa');
+    $model = $resolve() ?? throw new InvalidArgumentException('La veu personal no té cap versió activa');
     $svc = catalan_voice_service();
     if (!$clone && !$svc) throw new RuntimeException('Servei privat ZipVoice-CA no disponible: no es genera cap locució');
     $clone ??= static fn(string $chunk, array $m): string => personal_voice_service_clone($svc, $chunk, $m);
@@ -152,8 +158,8 @@ function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text
     try {
         $inputs = []; $filters = []; $segments = []; $t = 0.0;
         foreach ($chunks as $i => $c) {
-            $current = personal_voice_active($db, $version);   // revocation or version change stops the job
-            if (!$current || (int)$current['id'] !== (int)$model['id'] || !catalan_voice_job_allowed($db, $tenant, $user)) throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
+            $current = $resolve();   // revocation or version change stops the job
+            if (!$current || (int)$current['id'] !== (int)$model['id']) throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
             $wav = $clone(catalan_text_for_speech($c['text'], $lexicon), $model);
             if (strlen($wav) < 100 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('Àudio neuronal invàlid');
             file_put_contents("$dir/c$i.wav", $wav);
@@ -167,9 +173,9 @@ function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text
         $chain = 'concat=n='.$n.':v=0:a=1'.(abs($speed - 1.0) > 0.001 ? ',atempo='.sprintf('%.3f', $speed) : '').',loudnorm=I=-16:TP=-1.5:LRA=11:linear=true[out]';
         media_ffmpeg($ffmpeg, array_merge($inputs, ['-filter_complex', implode(';', $filters).';'.implode('', array_map(fn($i) => "[a$i]", range(0, $n - 1))).$chain, '-map', '[out]', '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', "$dir/out.wav"]), (int)ceil(60 + $t * 2));
         $result = ['wav' => (string)file_get_contents("$dir/out.wav"), 'duration' => (float)media_streams($ffprobe, "$dir/out.wav")['duration'], 'segments' => $segments,
-            'voice' => PERSONAL_VOICE_ID, 'model' => 'ebellob/ZipVoice-CA', 'version' => (int)$model['id'], 'version_kind' => $model['kind'], 'chunks' => $n, 'speed' => $speed];
+            'voice' => $voiceId, 'model' => 'ebellob/ZipVoice-CA', 'version' => (int)$model['id'], 'version_kind' => $model['kind'], 'chunks' => $n, 'speed' => $speed];
         if (!empty($opt['mp3'])) { media_ffmpeg($ffmpeg, ['-i', "$dir/out.wav", '-c:a', 'libmp3lame', '-b:a', '160k', "$dir/out.mp3"], 120); $result['mp3'] = (string)file_get_contents("$dir/out.mp3"); }
-        $current=personal_voice_active($db,$version);if(!$current||(int)$current['id']!==(int)$model['id']||!catalan_voice_job_allowed($db,$tenant,$user))throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
+        $current=$resolve();if(!$current||(int)$current['id']!==(int)$model['id'])throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
         $result['srt'] = speech_segments_srt($segments);
         $result['seconds'] = round((hrtime(true) - $t0) / 1e9, 1);
         audit($db, $user, $tenant, 'voice.ca_personal_used', 'voice_model:'.$model['id'], ['chars' => mb_strlen($text), 'chunks' => $n, 'duration' => $result['duration']]);
@@ -205,7 +211,7 @@ function personal_voice_store(PDO $db, int $tenant, int $brand, array $r, string
     if (!$q->fetchColumn()) throw new InvalidArgumentException('Marca no disponible');
     $root = asset_root();
     if (!is_dir($root) && !mkdir($root, 0700, true)) throw new RuntimeException('Emmagatzematge no disponible');
-    $prov = ['generated' => true, 'ai_generated' => true, 'engine' => 'ZipVoice-CA (servei privat)', 'model' => $r['model'], 'license' => 'Apache-2.0', 'voice' => PERSONAL_VOICE_ID,
+    $prov = ['generated' => true, 'ai_generated' => true, 'engine' => 'ZipVoice-CA (servei privat)', 'model' => $r['model'], 'license' => 'Apache-2.0', 'voice' => $r['voice'],
         'voice_version' => $r['version'], 'voice_version_kind' => $r['version_kind'], 'speed' => $r['speed'], 'chunks' => $r['chunks'], 'seconds' => $r['seconds'], 'srt' => $r['srt'], 'segments' => $r['segments']];
     $ids = [];
     foreach (array_filter(['wav' => $r['wav'], 'mp3' => $r['mp3'] ?? null]) as $ext => $bytes) {
