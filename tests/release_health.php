@@ -5,3 +5,8 @@ $r=release_health($c,fn($url)=>'{"results":[{"url":"https://example.org","title"
 if($r['SearXNG']!=='search_verified'||$r['ComfyUI']!=='not_configured')throw new RuntimeException('Health classification');
 $r=release_health($c,fn($url)=>false);if($r['SearXNG']!=='blocked')throw new RuntimeException('False positive');
 echo "Health classification OK (fixtures)\n";
+
+$identity=release_runtime_identity(['public_url'=>'https://secret:password@studio-dev.example.org/private?token=hidden','ai_execution_policy'=>'auto','generation_free_only'=>false,'allow_api'=>true],static fn($k)=>['SOURCE_COMMIT'=>str_repeat('a',40),'COOLIFY_BRANCH'=>'develop'][$k]??false);
+if($identity['source_commit']!==str_repeat('a',40)||$identity['branch']!=='develop'||$identity['host']!=='studio-dev.example.org'||$identity['generation_free_only']||!$identity['allow_api']||str_contains(json_encode($identity),'secret')||str_contains(json_encode($identity),'hidden'))throw new RuntimeException('Deployment identity contract');
+$unknown=release_runtime_identity([],static fn($k)=>'invalid value');if($unknown['source_commit']!==null||$unknown['branch']!==null)throw new RuntimeException('Invalid deploy metadata accepted');
+echo "Deployment identity and safe configuration summary OK\n";

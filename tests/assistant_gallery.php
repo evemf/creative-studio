@@ -28,7 +28,8 @@ echo "Assistant gallery editorial grouping OK\n";
 
 require_once __DIR__.'/../src/StarterProposals.php';
 $initial=assistant_gallery_ideas(starter_entries(),'all',PHP_INT_MAX);
-if(count($initial)!==12||count(array_unique(array_column($initial,'platform')))!==4||count(array_unique(array_column($initial,'kind')))!==4)throw new RuntimeException('Initial catalogue missing channels or formats');
+$expectedIds=array_map('strval',array_keys(starter_proposals()));$actualIds=array_map('strval',array_column($initial,'id'));
+if(count($initial)!==count($expectedIds)||array_diff($expectedIds,$actualIds)||count($initial)<19||count(array_unique(array_column($initial,'platform')))!==4||count(array_unique(array_column($initial,'kind')))!==4)throw new RuntimeException('Initial catalogue missing original or expanded channels, formats or concepts');
 foreach($initial as $e){
  if($e['brand_id']!==0||$e['publication']!==0||$e['source']!=='starter')throw new RuntimeException('Starter must not need a brand or become a publication');
  $svg=starter_svg((string)$e['id']);

@@ -7,7 +7,7 @@ $memory=['name'=>'EveliaX','language'=>'ca'];
 $local=proposal_editorial_library('technology','ca');
 editorial_assert(count($local)>=3,'Missing Catalan editorial concepts');
 foreach(['ca','es','en'] as $lang){
- foreach(['technology','coffee','craft','design'] as $sector)foreach(proposal_editorial_library($sector,$lang) as $c){
+ foreach(['technology','coffee','craft','design','nature','work'] as $sector)foreach(proposal_editorial_library($sector,$lang) as $c){
   $report=proposal_editorial_quality($c,['name'=>'Example','language'=>$lang],[],'reel_video');
   editorial_assert($report['passed'],$lang.'/'.$sector.': '.implode(',',$report['failures']));
  }
@@ -48,3 +48,6 @@ editorial_assert(in_array('near_duplicate_visual',$duplicateVisual['failures'],t
 $repair=proposal_editorial_select(['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0],['slot'=>'piece_2','kind'=>'reel_video']+$copy]],$slots,$memory,[]);
 editorial_assert(isset($repair['accepted']['piece_1'])&&!isset($repair['accepted']['piece_2'])&&in_array('near_duplicate_visual',$repair['diagnostics']['piece_2'],true),'Visual duplicate not isolated for repair');
 echo "Provider admission and distinct visual concepts OK\n";
+
+editorial_assert(proposal_editorial_sector('','nature')==='nature'&&proposal_editorial_sector('','work')==='work','Explicit catalogue fallback topics not available');
+foreach(['nature','work'] as $topic)editorial_assert(count(proposal_editorial_library($topic,'es'))>=2,'Generic catalogue topic lacks variety');

@@ -139,7 +139,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
 /** Build editorial copy before allocating media jobs. A bad text model cannot poison a valid sibling. */
 function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,array $memory,?callable $editor=null):array {
  $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];
- $contextual=(int)($row['sequence']??0)>0;
+ $contextual=empty($row['shared'])&&(int)($row['sequence']??0)>0;
  $plan['language']=$memory['language'];
  $plan['request']=$contextual?'Propuestas editoriales originales para '.$memory['name']:$plan['request'];
  $plan['subject']=$contextual?$memory['name']:$plan['subject'];

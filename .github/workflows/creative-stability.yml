@@ -78,6 +78,8 @@ jobs:
         run: php tests/gpu_readiness.php
       - name: RunPod multi-pool tariff safety
         run: php tests/runpod_pool_tariffs.php
+      - name: Runtime health and safe deployment identity
+        run: php tests/release_health.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
       - name: Speech benchmark and curation contracts
