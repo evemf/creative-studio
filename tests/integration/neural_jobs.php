@@ -93,7 +93,7 @@ $prov = json_decode((string)$db->query('SELECT provenance FROM brand_resources W
 check($prov['model'] === 'Wan-AI/Wan2.2-TI2V-5B' && $prov['license'] === 'Apache-2.0', 'provenance with model and licence');
 production_tick($db, $cfg, $A);
 $v = production_order_view($db, $A, $order)['items'][0];
-check($v['status'] === 'review' && abs($v['qa']['measured']['duration'] - 8.0) <= 0.2 && $v['qa']['measured']['width'] === 1080, 'story composed to 8 s from a 3 s neural clip: '.json_encode($v['qa'] ?? $v['error']));
+check($v['status'] === 'review' && abs($v['qa']['measured']['duration'] - 3.0) <= 0.2 && $v['qa']['measured']['width'] === 1080, 'story keeps the real 3 s of the neural clip (no loop or reverse, 7c20938): '.json_encode($v['qa'] ?? $v['error']));
 check($v['qa']['measured']['motion'] === 'neural', 'QA records neural motion');
 check(neural_job_view($db, $B, (int)$item['neural_job_id']) === null, 'tenant B cannot see A neural job');
 @unlink($tmpMp4);
