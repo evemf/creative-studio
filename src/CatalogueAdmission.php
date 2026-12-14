@@ -13,7 +13,8 @@ function catalogue_admission_video_quality(array $q):bool {
  return !empty($q['passed'])&&min((int)($q['width']??0),(int)($q['height']??0))>=480
   &&(float)($q['duration']??0)>=3.0
   &&(float)($q['max_mean_frame_difference']??0)>=2.0
-  &&(float)($q['max_changed_pixel_fraction']??0)>=0.12;
+  &&(float)($q['max_changed_pixel_fraction']??0)>=0.12
+  &&(int)($q['local_motion_pairs']??0)>=2;
 }
 /** Resolve the actual source in the isolated catalogue workspace, not a customer's asset. */
 function catalogue_admission_source(PDO $db,array $cfg,array $item,int $id,string $kind):array {
@@ -44,8 +45,8 @@ function catalogue_admission_validate(PDO $db,array $cfg,array $item,string $pat
   media_video_poster_path($path,(string)$item['result_sha256'],(string)($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg'));
   if(($prov['motion']??'')!=='neural'&&($prov['motion']??'')!=='neural_runpod')throw new InvalidArgumentException('El vídeo es una animación de imagen, no un clip neuronal');
   $video=catalogue_admission_source($db,$cfg,$item,(int)($prov['video_resource']??0),'video');
-  $native=neural_quality_inspect($cfg,$video['path'],'video');
-  if(!catalogue_admission_video_quality($native))throw new InvalidArgumentException('Movimiento o resolución nativa insuficientes para el catálogo');
+  $native=neural_quality_inspect($cfg,$video['path'],'video',['camera_motion_check'=>true]);
+  if(!catalogue_admission_video_quality($native))throw new InvalidArgumentException('Movimiento propio de la escena o resolución nativa insuficientes');
  }else{
   neural_quality_inspect($cfg,$path,'image');
  }
