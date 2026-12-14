@@ -4,7 +4,7 @@ require_once __DIR__.'/MediaTools.php';
 
 /** Bounded, deterministic editorial edit. It neither requests a model nor repeats a clip. */
 function proposal_montage_plan(array $shots,float $target):array {
- if(!is_finite($target)||$target<4||$target>90||count($shots)<2||count($shots)>3)return [];
+ if(!is_finite($target)||$target<4||$target>90||count($shots)<2||count($shots)>8)return [];
  $seen=[];$valid=[];
  foreach($shots as $s){
   $id=(int)($s['resource']??0);$type=$s['type']??'';$path=$s['path']??null;
@@ -15,7 +15,7 @@ function proposal_montage_plan(array $shots,float $target):array {
   if(!is_finite($available)||$available<1.5)return [];
   $s['available']=min(8.0,$available);$valid[]=$s;
  }
- $totalFrames=(int)floor(min(24.0,$target)*30);
+ $totalFrames=(int)floor(min(60.0,$target)*30);
  $availableFrames=array_map(static fn($s)=>(int)floor($s['available']*30),$valid);
  $frames=array_map(static fn($n)=>min($n,(int)floor($totalFrames/count($valid))),$availableFrames);
  $remaining=min($totalFrames,array_sum($availableFrames))-array_sum($frames);
@@ -25,7 +25,7 @@ function proposal_montage_plan(array $shots,float $target):array {
  return $valid;
 }
 function proposal_montage_render(string $ffmpeg,array $shots,?string $audio,string $output,int $w,int $h):float {
- if(count($shots)<2||count($shots)>3||$w<320||$h<320||$w>1920||$h>1920||$w%2||$h%2)throw new InvalidArgumentException('Montaje no válido.');
+ if(count($shots)<2||count($shots)>8||$w<320||$h<320||$w>1920||$h>1920||$w%2||$h%2)throw new InvalidArgumentException('Montaje no válido.');
  $args=[];$filters=[];$labels=[];$seconds=0.0;
  foreach(array_values($shots) as $i=>$s){
   $duration=(float)$s['seconds'];$start=(float)$s['start'];$frames=(int)round($duration*30);
@@ -45,6 +45,6 @@ function proposal_montage_render(string $ffmpeg,array $shots,?string $audio,stri
  $filters[]=implode('',$labels).'concat=n='.count($shots).':v=1:a=0[v]';
  $map=['-map','[v]'];
  if($audio){$i=count($shots);$args=array_merge($args,['-stream_loop','-1','-i',$audio]);$fade=max(0,$seconds-.5);$filters[]="[$i:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=$seconds,afade=t=in:d=0.25,afade=t=out:st=$fade:d=0.5,asetpts=PTS-STARTPTS[a]";$map=array_merge($map,['-map','[a]','-c:a','aac','-b:a','160k']);}
- media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters)],$map,['-t',(string)$seconds,'-r','30','-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',$output]),min(240,(int)ceil(60+$seconds*8)));
+ media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters)],$map,['-t',(string)$seconds,'-r','30','-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',$output]),min(600,(int)ceil(60+$seconds*8)));
  return $seconds;
 }
