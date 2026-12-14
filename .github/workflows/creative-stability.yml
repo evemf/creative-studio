@@ -24,6 +24,10 @@ jobs:
           STUDIO_BILLING_WEBHOOK_SECRET: ci-placeholder
           STUDIO_PUBLIC_URL: http://localhost:8095
         run: docker compose -f compose.coolify.yml config --quiet
+      - name: Social connection checks
+        run: php tests/social_connections.php
+      - name: Advanced GPU installer syntax
+        run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern

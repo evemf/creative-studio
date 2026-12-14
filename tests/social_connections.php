@@ -21,4 +21,11 @@ foreach(['instagram'=>'id','facebook'=>'page_id','tiktok'=>'open_id','linkedin'=
  sc_check(social_connection_changed($network,[$key=>'1'],[$key=>'2']));
  sc_check(social_connection_changed($network,[],[$key=>'2']));
 }
-echo "Provider readiness, secret isolation, OAuth binding and destination change guards OK\n";
+$a=['sub'=>'person','token'=>'private','expires_at'=>time()+1000];
+sc_check(social_saved_state('linkedin',$a)==='saved');
+sc_check(social_saved_state('linkedin',array_replace($a,['expires_at'=>time()-1]))==='expired');
+sc_check(social_verify_saved('linkedin',$a,$c,fn()=>['sub'=>'person'])['state']==='verified');
+sc_check(social_verify_saved('linkedin',$a,$c,fn()=>['sub'=>'other'])['state']==='mismatch');
+sc_check(social_verify_saved('linkedin',$a,$c,fn()=>throw new RuntimeException('secret token'))['state']==='unconfirmed');
+sc_check(!str_contains(json_encode(social_verify_saved('linkedin',$a,$c,fn()=>throw new RuntimeException('secret token'))),'secret token'));
+echo "Provider readiness, secret isolation, OAuth binding, live identity probe and destination change guards OK\n";
