@@ -48,7 +48,7 @@ function studio_ollama_private_service(array $config): bool {
 function studio_free_model_allowed(array $model, array $config): bool {
     $class = $model['cost_class'] ?? '';
     if ($class === 'free_quota') {
-        if (($model['provider'] ?? '') === 'ollama') return false;
+        if (in_array(($model['provider'] ?? ''), ['ollama','openai'], true)) return false;
         if (($model['provider'] ?? '') === 'openrouter' && !str_ends_with((string)($model['model'] ?? ''), ':free') && ($model['model'] ?? '') !== 'openrouter/free') return false;
         return spend_free_quota_allowed($model);
     }
