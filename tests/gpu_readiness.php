@@ -60,5 +60,15 @@ gpu_check(model_evidence_state([array_replace($pass,['created_at'=>gmdate('Y-m-d
 gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$fail]])['state']==='configured');
 gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$pass]])['state']==='verified');
 require_once __DIR__.'/../src/OllamaAcceptance.php';
-gpu_check(count(OWNED_OLLAMA_ACCEPTANCE_TARGETS)===4);
+gpu_check(count(ollama_acceptance_targets())===4);
 echo "Per-model inference evidence and Ollama acceptance contracts OK\n";
+
+// A historical failure cannot be re-admitted merely because 24 hours elapsed.
+gpu_check(!ollama_model_allowed('qwen3.5:4b',['qwen35-4b'=>['passed'=>0]],true));
+gpu_check(!ollama_model_allowed('qwen3.5:9b',[],true));
+gpu_check(ollama_model_allowed('qwen3.5:9b',['qwen35-9b'=>['passed'=>1]],true));
+gpu_check(ollama_model_allowed('studio/explicit-custom:v1',[],true));
+$t=ollama_timing(['load_duration'=>1000000000,'eval_duration'=>2000000000,'eval_count'=>8],3.2,200);
+gpu_check($t['load_duration_seconds']===1.0&&$t['tokens_per_second']===4.0&&$t['http']===200);
+gpu_check(ollama_timing([],180,0,28)['curl_errno']===28);
+echo "Ollama quarantine and inference telemetry OK\n";
