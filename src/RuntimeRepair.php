@@ -22,8 +22,10 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
     foreach(['tts','sfx','music','video'] as $cap){
         $rows=gpu_endpoints($db,$cap,false);
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
-        $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;
+        $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;$tariffSuggestion=null;
         if($ep){
+            $remoteConfig=$remote[$ep['endpoint_ref']]??null;
+            if($remoteConfig!==null)try{$tariffSuggestion=runpod_tariff_suggestion(['currency'=>'USD','unit'=>'second'],$remoteConfig);}catch(InvalidArgumentException $e){$why[]=$e->getMessage();}
             try{
                 $record=$guard->profile('runpod',(string)$ep['model'],$cap);
                 $profile=spend_profile_validate($record['profile']);
@@ -51,7 +53,7 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
         $local=model_gpu_primary_readiness($rows,studio_free_only($cfg),$key!=='',$account,$guard->stopped('runpod'),$profile);
         $why=array_merge($local['blockers'],$why);
         if($quote!==null&&(($account['remaining']??0)<$quote['max_total']||($account['balance_after_verification']??0)<$quote['max_total']))$why[]='Saldo o techo insuficientes para la prueba';
-        $routes[$cap]=['label'=>$ep['label']??$cap,'blockers'=>array_values(array_unique($why)),'remote'=>$remoteConfig,'quote'=>$quote===null?null:['max_micros'=>$quote['max_total'],'currency'=>$quote['currency']]];
+        $routes[$cap]=['label'=>$ep['label']??$cap,'blockers'=>array_values(array_unique($why)),'remote'=>$remoteConfig,'tariff_suggestion'=>$tariffSuggestion,'quote'=>$quote===null?null:['max_micros'=>$quote['max_total'],'currency'=>$quote['currency']]];
     }
     return ['routes'=>$routes,'account'=>$account,'account_error'=>$accountError,'remote_error'=>$remoteError,'balance_refreshed'=>$refreshed,'catalogue_synced'=>$synced,'balance_live_micros'=>$snapshot['balance_micros']??null];
 }

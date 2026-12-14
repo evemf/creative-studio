@@ -1,5 +1,5 @@
 """Private CPU ZipVoice-CA inference service; never uses a paid API."""
-import base64, hmac, os, re, pathlib, subprocess, sys, tempfile, threading, wave
+import base64, hmac, logging, os, re, pathlib, subprocess, sys, tempfile, threading, wave
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -49,13 +49,20 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 with wave.open(str(ref)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
-                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","25"]
+                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","16","--num-thread","2"]
                 subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 with wave.open(str(out)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 0.1<=duration<=300 or out.stat().st_size>20*1024*1024: raise HTTPException(422,"invalid output duration")
                 return {"audio_b64":base64.b64encode(out.read_bytes()).decode(),"duration":duration,"model":"ebellob/ZipVoice-CA","license":"Apache-2.0"}
-            except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError,wave.Error):
-                raise HTTPException(502,"inference or audio decoding failed")
+            except subprocess.TimeoutExpired:
+                logging.warning('ZipVoice inference/audio conversion timed out')
+                raise HTTPException(504,'inference timeout')
+            except subprocess.CalledProcessError as exc:
+                logging.warning('ZipVoice subprocess failed (exit=%s)',exc.returncode)
+                raise HTTPException(502,'inference subprocess failed')
+            except (OSError,wave.Error):
+                logging.warning('ZipVoice audio decoding failed')
+                raise HTTPException(502,'audio decoding failed')
     finally:
         LOCK.release()
