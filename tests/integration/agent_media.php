@@ -95,5 +95,11 @@ check(shared_proposal_entries($db)===[],'unreviewed neural outputs not visible t
 $ids=auto_catalogue_bootstrap($db,$user);
 check(count($ids)===4&&$ids===auto_catalogue_bootstrap($db,$user),'catalogue bootstrap is idempotent and covers all channels');
 $internal=$db->prepare('SELECT COUNT(*) FROM brands WHERE tenant_id=? AND context=?');$internal->execute([$A,AUTO_CATALOGUE_CONTEXT]);check((int)$internal->fetchColumn()===1,'shared catalogue has a dedicated workspace');
+expect(InvalidArgumentException::class,fn()=>auto_catalogue_refresh($db,$user),'fresh collection must not duplicate active work');
+$db->exec("UPDATE auto_proposal_batches SET status='failed' WHERE shared=1 AND status='queued'");
+$db->exec("UPDATE production_items SET status='failed' WHERE brand_id=".$catalogueBrand." AND status IN ('pending','waiting')");
+$new=auto_catalogue_refresh($db,$user);$same=auto_catalogue_refresh($db,$user);
+check($new['created']&&!$same['created']&&$new['batch']===$same['batch']&&!in_array($new['batch'],$ids,true),'fresh collection is bounded and not the original daily batch');
+
 check(media_owned_image_route(['sdxl_owned_confirmed'=>true],1080,1920)==='sdxl-story','owned image workflow matches vertical framing');
 echo 'Agent media integration OK ('.test_checks()." checks; no paid or remote inference)\n";
