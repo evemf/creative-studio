@@ -165,13 +165,19 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  * No synthetic tenant, no impersonated global admin and no work for inactive clients.
  * Rotate bounded scans so one fully stocked tenant cannot starve the next.
  */
+/** Short retry backoff for missing formats, normal cooldown for a stocked gallery. */
+function auto_proposal_recent(PDO $db,int $tenant,int $brand,bool $critical):bool {
+ $minutes=$critical?2:30;
+ $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL $minutes MINUTE LIMIT 1");
+ $q->execute([$tenant,$brand]);return (bool)$q->fetchColumn();
+}
 function auto_proposal_refill(PDO $db,array $cfg):int {
  if(array_key_exists('proposals_auto_refill',$cfg)&&!$cfg['proposals_auto_refill'])return 0;
  $q=$db->prepare("SELECT b.id,b.tenant_id,
    (SELECT u.id FROM users u WHERE u.tenant_id=b.tenant_id AND u.active=1 AND u.must_change_password=0 AND (u.role IN ('owner','admin','editor') OR u.platform_admin=1) ORDER BY FIELD(u.role,'owner','admin','editor','viewer'),u.id LIMIT 1) actor
    FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1
    WHERE COALESCE(b.context,'')<>? AND b.name<>?
-   AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND (a.created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE OR a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))))
+   AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))))
    AND (SELECT COUNT(*) FROM auto_proposal_batches a WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND a.day_key=UTC_DATE() AND a.sequence>0)<4
    HAVING actor IS NOT NULL ORDER BY CRC32(CONCAT(b.id,':',FLOOR(UNIX_TIMESTAMP()/60))),b.id LIMIT 16");
  $q->execute([AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
@@ -197,8 +203,8 @@ function auto_proposal_idle_report(PDO $db,array $cfg):array {
  $q->execute([AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
   $inventory=[];foreach(['post','story','reel'] as $kind)$inventory[$kind]=proposal_feed_inventory($db,(int)$row['tenant_id'],(int)$row['id'],'auto',$kind);
-  $reason=!$report['refill_enabled']?'disabled':(!(int)$row['actors']?'no_authorized_actor':((int)$row['pending']?'pending_order':((int)$row['daily']>=4?'daily_limit':((int)$row['recent']?'cooldown':(min($inventory)>=2&&array_sum($inventory)>=6?'inventory_sufficient':'eligible')))));
-  $report['brands'][]=['tenant'=>(int)$row['tenant_id'],'brand'=>(int)$row['id'],'reason'=>$reason,'daily'=>(int)$row['daily'],'pending'=>(int)$row['pending'],'inventory'=>$inventory];
+  $reason=!$report['refill_enabled']?'disabled':(!(int)$row['actors']?'no_authorized_actor':((int)$row['pending']?'pending_order':((int)$row['daily']>=4?'daily_limit':(auto_proposal_recent($db,(int)$row['tenant_id'],(int)$row['id'],min($inventory)<2)?'cooldown':(min($inventory)>=2&&array_sum($inventory)>=6?'inventory_sufficient':'eligible')))));
+  $report['brands'][]=['tenant'=>(int)$row['tenant_id'],'brand'=>(int)$row['id'],'reason'=>$reason,'daily'=>(int)$row['daily'],'pending'=>(int)$row['pending'],'cooldown_minutes'=>min($inventory)<2?2:30,'inventory'=>$inventory];
  }
  return $report;
 }
@@ -271,7 +277,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if($existing){$db->commit();return ['batch'=>$existing,'message'=>'El equipo ya está preparando nuevas piezas. Comprueba el progreso sin duplicar el encargo.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
  if($automatic){
-  $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE LIMIT 1");$q->execute([$tenant,$brand]);$recent=(bool)$q->fetchColumn();
+
   $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind);
   if($mode==='auto'&&$kind==='all'){
    // An abundant post inventory must not starve stories or reels.
@@ -280,6 +286,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
     if($available<2){$kind=$missingKind;$inventory=$available;break;}
    }
   }
+  $recent=auto_proposal_recent($db,$tenant,$brand,$mode==='auto'&&$inventory<2);
   if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed($inventory,(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
