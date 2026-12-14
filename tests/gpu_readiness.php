@@ -28,3 +28,9 @@ foreach(model_registry() as $id=>$model){
  if($model['status']==='rejected')gpu_check(!empty($model['alternatives']));
  foreach($model['alternatives']??[] as $alt)gpu_check(isset(model_registry()[$alt])&&model_registry()[$alt]['status']==='integrated');
 }
+
+require_once __DIR__.'/../src/ImageAcceptance.php';
+gpu_check(image_acceptance_model_keys('cloudflare',CF_KLEIN)===['flux2-klein-4b']);
+gpu_check(image_acceptance_model_keys('cloudflare',CF_SCHNELL)===['flux1-schnell']);
+gpu_check(image_acceptance_model_keys('worker',CF_KLEIN)===['isnet','realesrgan']);
+gpu_check(image_acceptance_model_keys('local',CF_KLEIN)===[]);
