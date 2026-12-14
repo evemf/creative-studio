@@ -145,6 +145,8 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
     try { $quote = $guard->quote('runpod', (string)$ep['model'], 'tts', $units); }
     catch (SpendQuoteUnavailable $e) { voice_fail($db, (int)$j['id'], 'Sin tarifa verificada de la GPU: '.$e->getMessage()); return; }
     if ($quote['currency'] !== (string)studio_setting('billing_currency', 'USD')) { voice_fail($db, (int)$j['id'], 'La tarifa de la GPU está en otra moneda que la facturación'); return; }
+    require_once __DIR__.'/ModelAcceptanceGuard.php';
+    try{model_acceptance_assert($db,'voice_jobs',$j,$ep,$quote);}catch(RuntimeException $e){voice_fail($db,(int)$j['id'],$e->getMessage());return;}
     $estimate = (int)$quote['max_total'];
     // Every reservation attempt gets its own idempotency key.
     $claim = $db->prepare("UPDATE voice_jobs SET attempts=attempts+1 WHERE id=? AND status='queued'");
@@ -155,7 +157,7 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
     // 2. Operator authorization against the provider ceiling (SpendGuard) comes first:
     //    without it the platform cannot spend, whatever the client approves.
     try {
-        $ticket = $guard->begin((int)$j['tenant_id'], 'platform', 'runpod', (string)$ep['model'], 'tts', $units, 'voice:'.$j['id'].':a'.$attempt);
+        $ticket = $guard->beginWithQuote((int)$j['tenant_id'], 'platform', $quote, 'voice:'.$j['id'].':a'.$attempt);
     } catch (SpendBlocked | SpendQuoteUnavailable | SpendDoNotResubmit $e) {
         voice_fail($db, (int)$j['id'], 'Gasto de GPU no autorizado por la plataforma: '.$e->getMessage());
         return;

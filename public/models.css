@@ -11,3 +11,5 @@
 .models-table .ok{color:#24502c}.models-table .down{color:#8a2d18}
 
 .models-health li.ready,.models-health li.verified{border-left-color:#2f6b3a}.models-health li.error{border-left-color:#a3341c}.models-health li.protected,.models-health li.not_configured,.models-health li.configured{border-left-color:#95805c}
+
+.model-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}.model-op{border:1px solid var(--border,#ded8cc);padding:12px;border-radius:8px;display:grid;gap:7px;align-content:start}.model-op header{display:flex;align-items:center;justify-content:space-between;gap:6px}.model-op p,.model-op small{margin:0;overflow-wrap:anywhere}.model-op-checks{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:.86rem}.model-op-actions{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:.85rem}.model-op-actions a{text-decoration:underline}
