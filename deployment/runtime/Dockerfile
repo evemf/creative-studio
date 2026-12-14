@@ -4,6 +4,10 @@ COPY deployment/runtime/studio.conf /etc/apache2/sites-available/000-default.con
 COPY deployment/runtime/php.ini /usr/local/etc/php/conf.d/zz-studio.ini
 WORKDIR /app
 COPY . /app
+# Deployed build identity for /version.php (Coolify supplies these build arguments).
+ARG SOURCE_COMMIT=""
+ARG COOLIFY_BRANCH=""
+RUN php -r '$c=strtolower((string)getenv("SOURCE_COMMIT"));$b=(string)getenv("COOLIFY_BRANCH");file_put_contents("/app/build-info.json",json_encode(["commit"=>preg_match("/^[a-f0-9]{7,40}$/D",$c)?$c:"","branch"=>preg_match("#^[A-Za-z0-9._/-]{1,100}$#D",$b)?$b:"","built_at"=>gmdate("c")]));'
 # Build shared editorial sample videos on CPU; no network or billable generation.
 RUN php bin/starter-media.php
 RUN mkdir -p /state/assets /state/voices /state/locks && chown -R www-data:www-data /state

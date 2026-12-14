@@ -36,4 +36,8 @@ check(str_contains($admin->get('catalogue-admin.php')['body'],'Muestra no dispon
 $admin->csrf=str_repeat('0',64);$n=(int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn();
 $admin->post('catalogue-admin.php',['action'=>'refresh_catalogue']);
 check((int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn()===$n,'CSRF enforced');
+$anon=new HttpClient($env);$v=$anon->get('version.php');$j=json_decode($v['body'],true);
+check($v['status']===200&&is_array($j)&&array_keys($j)===['version','commit','branch','built_at','source']&&str_contains($v['headers'],'no-store'),'public build identity, five fields only');
+check(!preg_match('/password|secret|token|\/app|\/home|PHP\//i',$v['body']),'no sensitive data in build identity');
+check(str_contains($admin->get('admin.php')['body'],'Versión desplegada'),'admin overview shows deployed version');
 echo "Catalogue administration separated from proposals OK (".test_checks()." checks)\n";

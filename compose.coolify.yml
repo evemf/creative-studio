@@ -2,9 +2,14 @@ x-app: &app
   build:
     context: .
     dockerfile: deployment/runtime/Dockerfile
+    args:
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+      COOLIFY_BRANCH: ${COOLIFY_BRANCH:-}
   restart: unless-stopped
   environment: &studio-env
     STUDIO_CONFIG: /app/deployment/runtime/config.coolify.php
+    STUDIO_BUILD_COMMIT: ${SOURCE_COMMIT:-}
+    STUDIO_BUILD_BRANCH: ${COOLIFY_BRANCH:-}
     STUDIO_CAMPAIGN_SETTINGS: /state/.campaign-images.json
     STUDIO_DB_PASSWORD: ${STUDIO_DB_PASSWORD:?required}
     STUDIO_MEDIA_SIGNING_KEY: ${STUDIO_MEDIA_SIGNING_KEY:?required}
