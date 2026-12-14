@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($_POST['action'] ?? '') === 'edit') {
             $turns = [];
             foreach ((array)($_POST['text'] ?? []) as $i => $t) if (trim((string)$t) !== '') $turns[] = ['speaker' => ($_POST['speaker'][$i] ?? 'A') === 'B' ? 'B' : 'A', 'text' => (string)$t];
-            podcast_edit_script($db, $tenant, (int)$_POST['id'], ['title' => (string)($_POST['title'] ?? ''), 'turns' => $turns]);
+            podcast_edit_script($db, $tenant, (int)$_POST['id'], ['title' => (string)($_POST['title'] ?? ''), 'turns' => $turns],$uid);
             header('Location: podcasts.php?id='.(int)$_POST['id']); exit;
         }
     } catch (InvalidArgumentException | RuntimeException $e) { $error = $e->getMessage(); }

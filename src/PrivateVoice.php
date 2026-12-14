@@ -39,9 +39,10 @@ function private_voice_create(PDO $db,int $tenant,int $brand,int $actor,string $
  }catch(Throwable $e){@unlink($tmp);@unlink($path);throw $e;}
 }
 function private_voice_revoke(PDO $db,int $tenant,int $brand,int $actor,int $id):void {
- $m=private_voice_model($db,$tenant,$brand,$actor,$id);if(!$m)throw new InvalidArgumentException('Perfil no disponible.');
+ if(!private_voice_actor($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Perfil no disponible.');
+ $q=$db->prepare('SELECT filename FROM private_voice_profiles WHERE id=? AND tenant_id=? AND brand_id=? AND owner_user_id=? AND revoked_at IS NULL');$q->execute([$id,$tenant,$brand,$actor]);$name=$q->fetchColumn();if(!$name)throw new InvalidArgumentException('Perfil no disponible.');
  $db->prepare("UPDATE private_voice_profiles SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=? AND brand_id=? AND owner_user_id=? AND revoked_at IS NULL")->execute([$id,$tenant,$brand,$actor]);
- @unlink(private_voice_root().'/'.$m['filename']);audit($db,$actor,$tenant,'voice.private_revoke','private_voice:'.$id);
+ if(preg_match('/^[a-f0-9]{48}$/D',$name))@unlink(private_voice_root().'/'.$name);audit($db,$actor,$tenant,'voice.private_revoke','private_voice:'.$id);
 }
 function private_voice_synthesize(PDO $db,int $tenant,int $brand,int $actor,int $id,string $text,array $opt=[],?callable $clone=null):array {
  require_once __DIR__.'/PersonalVoice.php';

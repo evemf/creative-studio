@@ -181,9 +181,10 @@ function podcast_default_brand(PDO $db, int $tenant): int {
 }
 
 /** Replace the script by an edited one and render it again. */
-function podcast_edit_script(PDO $db, int $tenant, int $id, array $script): void {
+function podcast_edit_script(PDO $db, int $tenant, int $id, array $script,?int $actor=null): void {
     $s = $db->prepare("SELECT * FROM podcasts WHERE id=? AND tenant_id=? AND status IN ('done','failed','rendering')"); $s->execute([$id, $tenant]);
     $p = $s->fetch() ?: throw new InvalidArgumentException('Pódcast no editable ahora');
+    if(array_filter(json_decode((string)$p['voices'],true)?:[],'private_voice_id')&&$actor!==(int)$p['user_id'])throw new InvalidArgumentException('Solo la persona titular puede volver a sintetizar su voz privada.');
     $valid = podcast_validate_script($script, array_column(json_decode((string)$p['sources'], true) ?: [], 'citation'), $p['language'], (bool)$p['grounded']);
     $db->prepare("UPDATE podcasts SET script=?,status='rendering',attempts=0,error=NULL WHERE id=?")->execute([json_encode($valid, JSON_UNESCAPED_UNICODE), $id]);
 }
