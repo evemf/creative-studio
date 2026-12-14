@@ -81,7 +81,7 @@ function media_video_poster(string $path,string $digest,string $ffmpeg): void {
         finally{if(is_string($tmp)&&is_file($tmp))@unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
     }
     header('Content-Type: image/jpeg');
-    header('Cache-Control: private, max-age=300');
+    header('Cache-Control: private, no-store');
     header('X-Content-Type-Options: nosniff');
     media_stream_file($cached);
 }
