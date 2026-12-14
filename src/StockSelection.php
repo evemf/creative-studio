@@ -245,14 +245,21 @@ function stock_fetch_candidate(array $c, int $maxVideoSeconds = 60): array {
         }
         return [$tmp, $mime];
     }
-    $out = $tmp.'.mp4';
+    try{return [stock_normalize_video($tmp,$maxVideoSeconds),'video/mp4'];}finally{@unlink($tmp);}
+}
+
+/** One bounded converter for manual imports and automatic selections. */
+function stock_normalize_video(string $input,int $maxVideoSeconds=60):string {
+    if($maxVideoSeconds<1||$maxVideoSeconds>60||!is_file($input))throw new InvalidArgumentException('Clip externo no válido');
+    $mime=(new finfo(FILEINFO_MIME_TYPE))->file($input);
+    if(!in_array($mime,['video/mp4','video/webm','video/ogg','application/ogg'],true))throw new InvalidArgumentException('Formato de clip externo no admitido');
+    $out=$input.'.'.bin2hex(random_bytes(6)).'.mp4';
     try {
-        media_ffmpeg('/usr/bin/ffmpeg', ['-i', $tmp, '-t', (string)$maxVideoSeconds, '-vf', "scale='min(1920,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-threads', '2', $out], 600);
-        $q = media_streams('/usr/bin/ffprobe', $out);
-        if (($q['video']['codec'] ?? '') !== 'h264') throw new RuntimeException('Conversión de vídeo no válida');
-    } catch (Throwable $e) { @unlink($out); throw $e; } finally { @unlink($tmp); }
-    return [$out, 'video/mp4'];
+        media_ffmpeg('/usr/bin/ffmpeg',['-i',$input,'-t',(string)$maxVideoSeconds,'-map','0:v:0','-map','0:a:0?','-vf',"scale='min(1920,iw)':-2",'-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','-threads','2',$out],600);
+        $q=media_streams('/usr/bin/ffprobe',$out);
+        if(($q['video']['codec']??'')!=='h264'||($q['duration']??0)<1||filesize($out)>STOCK_MAX_BYTES)throw new RuntimeException('Conversión de vídeo no válida');
+        return $out;
+    }catch(Throwable $e){@unlink($out);throw $e;}
 }
 
 /** Attribution line in Spanish, ready for captions and credits. */

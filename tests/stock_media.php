@@ -34,3 +34,13 @@ $restricted=$commons;$restricted['imageinfo'][0]['extmetadata']['Restrictions']=
 $attribution=$commons;$attribution['imageinfo'][0]['extmetadata']['AttributionRequired']=['value'=>'true'];
 if(stock_results('commons','image',['query'=>['pages'=>[$restricted,$attribution]]],'forest'))throw new RuntimeException('Restricted external resource admitted');
 echo "Safe meme reaction queries and external licence restrictions OK\n";
+
+
+$pd=$clip;$pd['imageinfo'][0]['mime']='video/webm';$pd['imageinfo'][0]['url']='https://upload.wikimedia.org/wikipedia/commons/a/aa/Archive.webm';
+$pd['imageinfo'][0]['extmetadata']['LicenseShortName']=['value'=>'Public domain'];
+$pd['imageinfo'][0]['extmetadata']['LicenseUrl']=['value'=>'https://creativecommons.org/publicdomain/mark/1.0/'];
+$items=stock_results('commons','video',['query'=>['pages'=>[$pd]]],'archive');
+if(count($items)!==1||$items[0]['license']!=='pd')throw new RuntimeException('Public domain archive video excluded');
+$pd['imageinfo'][0]['extmetadata']['LicenseUrl']=['value'=>'https://example.test/public-domain'];
+if(stock_results('commons','video',['query'=>['pages'=>[$pd]]],'archive'))throw new RuntimeException('Unverified public domain licence accepted');
+echo "Public-domain archive clip discovery and strict licence URL OK\n";
