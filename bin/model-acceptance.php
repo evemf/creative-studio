@@ -5,9 +5,9 @@ if (PHP_SAPI !== 'cli') exit(1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/ModelRegistry.php';
 require_once __DIR__.'/../src/ImageAcceptance.php';
-require_once __DIR__.'/../src/Embeddings.php';
+require_once __DIR__.'/../src/OllamaAcceptance.php';
 
-$targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice','qwen3.5:4b','qwen3.5:9b','qwen3-embedding:0.6b','qwen3-embedding:4b'];
+$targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...OWNED_OLLAMA_ACCEPTANCE_TARGETS];
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
 $options = getopt('', ['run:','actor:','probe-runpod','help']);
 if (isset($options['help'])) {
@@ -59,32 +59,9 @@ try {
                 $lang = SPEECH_VOICES[$voice][0];
                 $r = model_evaluate_speech($db,$cfg,$actor,null,$lang,$voice)[$lang];
                 $ok = $r['wer']<=0.05; $detail = 'WER '.round($r['wer']*100,1).'%';
-            } elseif (str_starts_with($target,'qwen3-embedding:')) {
-                $probe = $cfg;
-                $probe['embedding_model'] = $target;
-                $probe['embedding_dimensions'] = EMBEDDING_MODELS[$target]['native'];
-                $embedder = Embedder::fromConfig($probe);
-                $vec = $embedder->embed(['Creative Studio: prueba sintética de recuperación de conocimiento.'])[0];
-                $norm = embedding_dot($vec,$vec);
-                $ok = is_finite($norm) && abs($norm-1.0)<0.001;
-                $detail = count($vec).' dimensiones · norma L2 al cuadrado '.round($norm,6);
-                $key = $target==='qwen3-embedding:0.6b'?'qwen3-embedding-0.6b':'qwen3-embedding-4b';
-                $db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute([$key,'embedding','technical_inference_v1',$ok?1:0,'ratio',(int)$ok,json_encode(['scope'=>'Vector sintético, dimensión y norma; no mide recuperación','detail'=>$detail],JSON_THROW_ON_ERROR),$actor]);
             } else {
-                // ai_provider applies the owned-compute safety gate and validates the endpoint.
-                $probe = array_replace($cfg,['ai_provider'=>'ollama','model'=>$target,'api_key'=>'']);
-                $p = ai_provider($probe);
-                $base = substr($p['url'],0,-strlen('/v1/chat/completions'));
-                $payload = ['model'=>$target,'messages'=>[['role'=>'user','content'=>'Responde únicamente con la palabra ESTUDIO.']],'stream'=>false,'think'=>false,'keep_alive'=>0,'options'=>['num_predict'=>32,'temperature'=>0]];
-                $headers = ['Content-Type: application/json'];
-                if ($p['key']!=='') $headers[]='Authorization: Bearer '.$p['key'];
-                [$status,$raw] = speech_http()('POST',$base.'/api/chat',$headers,json_encode($payload,JSON_THROW_ON_ERROR),180);
-                $response = json_decode($raw,true);
-                $answer = is_array($response)?($response['message']['content']??null):null;
-                $ok = $status===200 && is_string($answer) && trim($answer)!=='' && ($response['done']??false)===true;
-                $detail = 'HTTP '.$status.' · '.($ok?'respuesta textual completa':'sin respuesta válida');
-                $key = $target==='qwen3.5:4b'?'qwen35-4b':'qwen35-9b';
-                $db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute([$key,'language','technical_inference_v1',$ok?1:0,'ratio',(int)$ok,json_encode(['scope'=>'Respuesta sintética; no mide calidad de agentes','detail'=>$detail],JSON_THROW_ON_ERROR),$actor]);
+                $r=model_evaluate_ollama($db,$cfg,$actor,$target);
+                $ok=$r['ok'];$detail=$r['detail'];
             }
             printf("%s %s · %s\n",$ok?'PASS':'FAIL',$target,$detail);
             if (!$ok) $failed = true;

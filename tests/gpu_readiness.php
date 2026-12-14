@@ -50,3 +50,15 @@ $ep=['id'=>1,'endpoint_ref'=>'endpoint123'];$quote=['currency'=>'USD','max_total
      return [200,json_encode(['result'=>['image'=>base64_encode('synthetic')]])];
  });
  gpu_check($calls===1&&$bytes==='synthetic');
+
+$recent=gmdate('Y-m-d H:i:s');
+$pass=['id'=>1,'created_at'=>$recent,'metric'=>'technical_inference_v1','passed'=>1];
+$fail=['id'=>2,'created_at'=>$recent,'metric'=>'technical_inference_v1','passed'=>0];
+gpu_check(model_evidence_state([])==='pending');
+gpu_check(model_evidence_state([$pass,$fail])==='failed');
+gpu_check(model_evidence_state([array_replace($pass,['created_at'=>gmdate('Y-m-d H:i:s',time()-90000)])])==='pending');
+gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$fail]])['state']==='configured');
+gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$pass]])['state']==='verified');
+require_once __DIR__.'/../src/OllamaAcceptance.php';
+gpu_check(count(OWNED_OLLAMA_ACCEPTANCE_TARGETS)===4);
+echo "Per-model inference evidence and Ollama acceptance contracts OK\n";
