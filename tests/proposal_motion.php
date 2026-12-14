@@ -14,3 +14,6 @@ if(is_executable('/usr/bin/ffmpeg')&&is_executable('/usr/bin/ffprobe')){
  try{$duration=proposal_motion_render($cfg,$scenes,$out,720,1280);$p=media_streams('/usr/bin/ffprobe',$out);if(!production_qa_video($p,720,1280,$duration,false,'motion_graphics')['passed'])throw new RuntimeException('Invalid real export');}finally{@unlink($out);}
 }
 echo "Motion graphics: original editable scenes and MP4 OK\n";
+
+$withCta=proposal_motion_scenes($spec+['editorial_cta'=>'Prueba una composición.'],'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7'],'heading_font'=>'modern']);
+if($withCta[2]['text']!=='Prueba una composición.')throw new RuntimeException('Editorial closing lost');

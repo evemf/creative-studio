@@ -22,7 +22,11 @@ function proposal_motion_scenes(array $spec,string $brand,array $kit):array {
  if(mb_strlen($copy)<8||proposal_copy_key($copy)===proposal_copy_key($title))return [];
  $roles=cd_brand_roles($kit);$font=$kit['heading_font']??'modern';
  // Palette variation across three distinct scenes, preserving contrast.
- $texts=[$title,$copy,mb_strimwidth($brand,0,70,'…')];
+ $cta=trim((string)($spec['editorial_cta']??''));
+ // Keep an actual complete idea and actionable closing rather than truncating the caption mid-sentence.
+ $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$body,-1,PREG_SPLIT_NO_EMPTY)?:[];
+ foreach($sentences as $sentence){$sentence=trim($sentence);if(mb_strlen($sentence)>=12&&mb_strlen($sentence)<=100&&proposal_copy_key($sentence)!==proposal_copy_key($title)){$copy=$sentence;break;}}
+ $texts=[$title,$copy,$cta!==''&&mb_strlen($cta)<=100?$cta:mb_strimwidth($brand,0,70,'…')];
  $scenes=[];foreach($texts as $i=>$text){
   $bg=$i===1?$roles['light']:$roles['dark'];$ink=cd_ensure_contrast($i===1?$roles['dark']:$roles['light'],$bg,7.0);
   $scenes[]=['asset'=>0,'duration'=>[3,4,2.5][$i],'text'=>$text,'color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textPos'=>'middle','textStyle'=>'title','textSize'=>$i===1?52:72,'font'=>$font,'textAnimation'=>'fade','motion'=>'none','transition'=>'cut','logoPlacement'=>'hidden','fit'=>'contain','clipVolume'=>0,'boardAccent'=>$roles['accent']];

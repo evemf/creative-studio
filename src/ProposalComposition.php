@@ -56,6 +56,19 @@ function proposal_complete_copy(string $title,string $caption,string $brand):boo
  $copy=proposal_copy_key($caption);
  return proposal_headline_useful($title,$brand)&&count(preg_split('/\s+/u',$copy,-1,PREG_SPLIT_NO_EMPTY))>=6&&mb_strlen($caption)<=2200&&$copy!==proposal_copy_key($title)&&!in_array($copy,['texto pendiente de revision','texto a revisar','text pendent de revisió','text pending review'],true);
 }
+/** A single admission policy for inventory and visible automatic proposals.
+ * Old material stays accessible in Contents; an explicit human approval can override visual advice. */
+function proposal_auto_ready(array $spec,array $prov,string $brand,string $caption,bool $approved=false):bool {
+ $title=(string)($spec['title']??$spec['subject']??'');
+ if(!proposal_complete_copy($title,$caption,$brand))return false;
+ if(!empty($prov['visual_hook'])&&!proposal_headline_useful((string)$prov['visual_hook'],$brand))return false;
+ if($approved)return true;
+ if(isset($spec['editorial_quality'])&&empty($spec['editorial_quality']['passed']))return false;
+ if(count(preg_split('/\s+/u',proposal_copy_key($caption),-1,PREG_SPLIT_NO_EMPTY))<15)return false;
+ if(preg_match('/^(descubre|descobreix|discover|conoce|coneix|unlock|transforma|revoluciona)\b/u',proposal_copy_key($title)))return false;
+ if(($spec['visual_review']['status']??'')==='reviewed'&&($spec['visual_review']['recommendation']??'')==='improve')return false;
+ return true;
+}
 function proposal_original_identity(array $row,array $prov):string {
  $original=(int)($prov['video_resource']??0)?:((int)($prov['image_resource']??0)?:((int)($row['source_resource_id']??0)));
  return $original?'resource:'.$original:(!empty($row['result_sha256'])?'sha:'.$row['result_sha256']:'resource:'.(int)$row['resource_id']);

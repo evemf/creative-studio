@@ -294,9 +294,11 @@ function production_step(PDO $db, array $config, array $row): bool {
         $set = [];
         require_once __DIR__.'/CreativeSources.php';
         $sources=creative_sources($db,$tenant,$brand);
-        $publicStockAllowed=!empty($spec['contextual_auto'])&&in_array('stock',$sources,true);
-        if(!empty($spec['contextual_auto']))$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Never send private context to a public stock search.
-        elseif(!empty($spec['shared_editorial'])||(!empty($spec['auto_proposal'])&&empty($spec['stock_topic'])))$sources=array_values(array_intersect($sources,['ai']));
+        $privateEditorial=!empty($spec['contextual_auto'])||!empty($spec['private_editorial']);
+        $publicStockAllowed=$privateEditorial&&empty($spec['neural_only'])&&in_array('stock',$sources,true);
+        if(!empty($spec['neural_only'])||!empty($spec['shared_editorial']))$sources=array_values(array_intersect($sources,['ai']));
+        elseif($privateEditorial)$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Only allowlisted public topics can reach stock services.
+        elseif(!empty($spec['auto_proposal'])&&empty($spec['stock_topic']))$sources=array_values(array_intersect($sources,['ai']));
         if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
             $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??'')];
             if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
@@ -515,6 +517,18 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'image/jpeg';
         }
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
+        if(!empty($spec['private_editorial'])){
+            require_once __DIR__.'/VisualReview.php';
+            // Optional owned vision model; a missing model is not a successful visual review.
+            $review=visual_review_file($db,$config,$out,$mime,(string)($spec['title']??'').". ".(string)($spec['image_prompt']??'')." Caption: ".(string)($spec['social_caption']??''));
+            $spec['visual_review']=$review;
+            $qa['visual_review']=$review;
+            if(($review['status']??'')==='reviewed'){
+                $qa['notes'][]='Evaluación visual orientativa: '.(int)$review['score'].'/100.';
+                foreach($review['issues']??[] as $issue)$qa['notes'][]=$issue;
+                if(($review['recommendation']??'')==='improve')$qa['notes'][]='Necesita revisión visual; conservada en Mis contenidos, fuera de las propuestas automáticas listas.';
+            }else $qa['notes'][]='Revisión estética automatizada no disponible; requiere valoración humana.';
+        }
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
         if(!empty($spec['montage'])){
             $prov['montage']=$spec['montage'];$prov['motion']='editorial_montage';$prov['rights_review_required']=true;

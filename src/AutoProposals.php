@@ -140,15 +140,15 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   if(!isset($resolved['accepted'][$slot]))continue;
   $accepted=$resolved['accepted'][$slot];$c=$accepted['candidate'];
   $layout=$base['kind']==='reel_video'?'photo':$c['editorial_layout'];
-  $base['contextual_auto']=$contextual;$base['stock_topic']=null;$base['public_stock_topic']=null;
-  if($row['mode']==='auto'&&isset(AUTO_STOCK_TOPICS[$c['stock_topic']??''])){if($contextual)$base['public_stock_topic']=$c['stock_topic'];elseif($c['stock_topic']===$row['topic'])$base['stock_topic']=$c['stock_topic'];}
+  $base['contextual_auto']=$contextual;$base['private_editorial']=true;$base['stock_topic']=null;$base['public_stock_topic']=null;
+  if($row['mode']==='auto'&&isset(AUTO_STOCK_TOPICS[$c['stock_topic']??''])&&($contextual||$c['stock_topic']===$row['topic']))$base['public_stock_topic']=$c['stock_topic'];
   $base['title']=$base['subject']=$base['visual_hook']=$c['title'];$base['social_caption']=$c['social_caption'];
   $base['editorial_layout']=$layout;$base['editorial_angle']=$c['angle'];$base['editorial_cta']=$c['cta'];
   $base['image_prompt']=$c['image_prompt'].'. '.proposal_editorial_direction($layout).' No text, letters, logos or watermarks.';
   if(isset($base['video_prompt']))$base['video_prompt']=$c['video_prompt'].' No abrupt cuts, morphing or text.';
   $base['editorial_quality']=$accepted['quality'];$base['editorial_origin']=$accepted['origin'];$base['editorial_revision']=3;$base['localized_copy']=true;
   // Explicit neural-only requests must not silently become stock or editorial motion.
-  if($row['mode']==='neural')$base['require_neural_video']=$base['kind']==='reel_video';
+  if($row['mode']==='neural'){$base['neural_only']=true;$base['require_neural_video']=$base['kind']==='reel_video';}
   $plan['items'][]=$base;
  }
  $plan['editorial_diagnostics']=$resolved['diagnostics'];$plan['editorial_unfilled']=$resolved['unfilled'];
@@ -268,6 +268,26 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind]);$id=(int)$db->lastInsertId();
  $db->commit();return ['batch'=>$id,'message'=>'El equipo está preparando nuevas propuestas para tu marca.','refresh'=>false];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Retry a failed editorial batch, not a media order. No duplicate or uncertain remote jobs. */
+function auto_proposal_retry_editorial(PDO $db,int $tenant,int $batch,int $actor):void {
+ if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())throw new InvalidArgumentException('El equipo está procesando un lote. Reintenta cuando termine.');
+ try{
+  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();
+  if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+  $db->beginTransaction();
+  $q=$db->prepare("SELECT a.brand_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 WHERE a.id=? AND a.tenant_id=? AND a.shared=0 AND a.status='failed' AND a.order_id IS NULL AND a.mode<>'ideas' FOR UPDATE");
+  $q->execute([$batch,$tenant]);$brand=(int)$q->fetchColumn();
+  if(!$brand)throw new InvalidArgumentException('Este lote no admite recuperación editorial.');
+  $q=$db->prepare("SELECT 1 FROM production_orders WHERE tenant_id=? AND brand_id=? AND JSON_UNQUOTE(JSON_EXTRACT(plan,'$.auto_batch_id'))=? LIMIT 1");$q->execute([$tenant,$brand,(string)$batch]);
+  if($q->fetchColumn())throw new InvalidArgumentException('Ya existe una orden de producción. No se repite.');
+  $q=$db->prepare("SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) LIMIT 1");$q->execute([$tenant,$brand]);
+  if($q->fetchColumn())throw new InvalidArgumentException('Ya hay un lote en producción para esta marca.');
+  $q=$db->prepare("UPDATE auto_proposal_batches SET status='queued',error=NULL,user_id=? WHERE id=? AND tenant_id=? AND status='failed' AND order_id IS NULL");$q->execute([$actor,$batch,$tenant]);
+  if($q->rowCount()!==1)throw new InvalidArgumentException('El lote ha cambiado.');
+  $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+ finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
 }
 function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array {
  $q=$db->prepare('SELECT a.status,a.order_id,a.error,a.mode,o.status order_status FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.id=? AND a.shared=0');$q->execute([$tenant,$brand,$batch]);$r=$q->fetch();if(!$r)throw new InvalidArgumentException('Encargo no disponible.');

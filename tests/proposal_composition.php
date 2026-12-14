@@ -22,3 +22,8 @@ if(proposal_complete_copy('Descubre EveliaX','Una propuesta de ejemplo con un te
 if(proposal_complete_copy('Disseny amb criteri','Text pendent de revisió','EveliaX'))throw new RuntimeException('Incomplete copy accepted');
 if(!proposal_complete_copy('Disseny amb criteri','Una web clara ajuda a explicar què ofereixes.','EveliaX'))throw new RuntimeException('Valid Catalan caption rejected');
 if(proposal_original_identity(['resource_id'=>42,'source_resource_id'=>9],['image_resource'=>7])!=='resource:7')throw new RuntimeException('Original identity mismatch');
+
+$spec=['title'=>'Disseny amb criteri','social_caption'=>'Una web clara ajuda a explicar què ofereixes. Revisa si els botons es poden llegir i tocar des del mòbil.'];
+if(!proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption']))throw new RuntimeException('Useful auto copy excluded');
+$spec['visual_review']=['status'=>'reviewed','recommendation'=>'improve'];
+if(proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption'])||!proposal_auto_ready($spec,[],'EveliaX',$spec['social_caption'],true))throw new RuntimeException('Visual review admission policy incorrect');
