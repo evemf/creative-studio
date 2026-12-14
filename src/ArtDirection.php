@@ -81,7 +81,7 @@ function art_direction_llm_rules(): string {
     return 'Write each image_prompt as a shot specification in English, 60–120 words: subject and action; real setting with foreground, mid-ground and background; '
         .'camera and lens; light (direction, quality, time of day); materials and textures; colour palette; composition. Never ask for an empty or single-colour background '
         .'unless the request does. Never include text, letters, logos or watermarks. For products use commercial photography; for illustrations name a concrete technique; '
-        .'for merchandise or packaging describe a realistic mockup of the physical object in use. Choose a deliberate visual hierarchy and composition that survives mobile crops. For moving shots specify shot scale, motivated camera movement, consistent screen direction and lighting, and one action per shot. Reserve text-safe space; avoid generic stock-photo clichés, implausible anatomy, and gratuitous effects.';
+        .'for merchandise or packaging describe a realistic mockup of the physical object in use. Choose a deliberate visual hierarchy and composition that survives mobile crops. For moving shots specify shot scale, motivated camera movement, consistent screen direction and lighting, and one action per shot. Reserve text-safe space; avoid generic stock-photo clichés, implausible anatomy, and gratuitous effects. '.visual_realism_editorial_rules();
 }
 
 /** Art-directed advertising scene, with an empty physical surface for exact artwork placement later. */
@@ -98,4 +98,14 @@ function brand_scene_prompt(string $scene,string $subject,array $colors):string 
  $subject=trim($subject);if($subject===''||mb_strlen($subject)>400)throw new InvalidArgumentException('Describe la escena (1–400 caracteres).');
  $palette=implode(', ',array_filter(array_slice($colors,0,5),fn($c)=>is_string($c)&&preg_match('/^#[a-f0-9]{6}$/iD',$c)));
  return mb_substr(BRAND_SCENE_SURFACES[$scene].' Creative brief: '.$subject.'. Realistic editorial advertising photography, coherent visual storytelling, natural human proportions, rich environment, natural light and realistic shadows. '.($palette?'Brand accents in '.$palette.'. ':'').'Keep the reserved artwork surface completely blank, no invented text, logos or watermarks. Preserve sufficient space for later composition.',0,1800);
+}
+
+function visual_realism_image_rules():string {
+ return 'When photographic, use authentic material texture, imperfect real-world detail, believable lens perspective, physically consistent light, contact shadows and reflections; preserve exact product shape and proportions from references. When illustrative, choose a deliberate coherent technique. Avoid plastic skin, floating props, impossible anatomy and decorative clutter.';
+}
+function visual_realism_motion_rules():string {
+ return 'Give the action a clear start, progression and end, with believable acceleration, weight, gravity, contact, independent secondary movement and consistent subject identity. Camera movement must reveal information rather than substitute for subject action. Preserve exposure, light direction, object geometry and screen direction; avoid repeated gestures, warped hands and frozen faces.';
+}
+function visual_realism_editorial_rules():string {
+ return visual_realism_image_rules().' '.visual_realism_motion_rules().' Vary content between useful demonstrations, factual cultural or scientific discoveries, visual humor, original storytelling, product-in-use advertising, graphic explanation and narrative scenes as appropriate to the brand. Do not equate professional quality with one style. For multi-shot productions use establishing, medium, close and detail shots where motivated; do not request multiple cuts within a single continuous-shot engine. Respect platform safe areas, add brand artwork later from real assets, and label synthetic historical reconstructions.';
 }

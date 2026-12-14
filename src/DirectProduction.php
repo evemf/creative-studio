@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/ArtDirection.php';
+require_once __DIR__.'/ProductionBrandMark.php';
 require_once __DIR__.'/BriefInterpreter.php';
 require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/BrandKit.php';
@@ -508,6 +509,11 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         [$imgPath] = $image ? production_resource_file($db, $tenant, $brand, $image, ['image/jpeg', 'image/png']) : [null];
         $audioPath = $audio ? production_resource_file($db, $tenant, $brand, $audio, ['audio/mpeg', 'audio/wav', 'audio/x-wav'])[0] : null;
         $w = (int)$spec['width']; $h = (int)$spec['height'];
+        $logoId=0;$logoPath=null;
+        if(!empty($spec['private_editorial'])&&empty($spec['shared_editorial'])){
+            $logoId=(int)(brand_kit($db,$tenant,$brand)['logo']??0);
+            if($logoId)[$logoPath]=production_resource_file($db,$tenant,$brand,$logoId,['image/png','image/jpeg']);
+        }
         if(!empty($spec['auto_proposal'])){
             $q=$db->prepare('SELECT name FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);
             if(!proposal_headline_useful((string)($spec['visual_hook']??''),(string)$q->fetchColumn()))$spec['visual_hook']='';
@@ -544,6 +550,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
             if(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
+            if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),true,$seconds);
             $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
@@ -552,6 +559,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
             if(!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&$kind!=='meme'){$preview=production_gd_load($out);try{$spec['editorial_layout']=proposal_choose_image_layout($preview,(string)($spec['editorial_layout']??'lower'));}finally{imagedestroy($preview);}}
             if(!empty($spec['visual_hook'])&&$kind!=='meme'&&($spec['editorial_layout']??'lower')!=='photo')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),(string)($spec['editorial_layout']??'lower'));
+            if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),false);
             $qa = production_qa_image($out, $w, $h, $layout);
             $label = $kind;
             $mime = 'image/jpeg';
@@ -570,6 +578,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             }else $qa['notes'][]='Revisión estética automatizada no disponible; requiere valoración humana.';
         }
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
+        if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
+        if(!empty($spec['fact_reference']))$prov['fact_reference']=$spec['fact_reference'];
         if(!empty($spec['montage'])){
             $prov['montage']=$spec['montage'];$prov['motion']='editorial_montage';$prov['rights_review_required']=true;
             $spec['selected_source']=$spec['selected_source']??['source'=>'editorial_montage'];
