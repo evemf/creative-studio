@@ -48,7 +48,7 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     }
     if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
-    $engine = (empty($brief['pack_style'])||$brief['pack_style']==='newspaper')&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
+    $engine = (empty($brief['pack_style'])||in_array($brief['pack_style'],['newspaper','editorial_series'],true))&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();

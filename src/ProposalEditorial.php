@@ -82,6 +82,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
    $withCta=$candidate['social_caption']."\n\n".$candidate['cta'];
    if(mb_strlen($withCta)<=2200)$candidate['social_caption']=$withCta;
   }
+  $candidate['hashtags']=is_array($raw['hashtags']??null)?implode(' ',array_slice(array_filter($raw['hashtags'],'is_string'),0,8)):'';
   $candidate['stock_topic']=is_string($raw['stock_topic']??null)?$raw['stock_topic']:null;
   // Do not convert an arbitrary caption into a made-up headline or visual direction.
   $out[$slot][]=$candidate;
