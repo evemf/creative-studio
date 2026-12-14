@@ -514,13 +514,20 @@ function cd_airport_board(array $c,int $i,int $n):array {
         $y+=max($bodyH,end($layers)['h'])+14;
     }
     if($hasRows){
-        $rowH=max(45,($contentBottom-$y)/count($rows));
+        // Each row is as tall as its own copy needs at a readable size (one line stays one
+        // line); the block is centred in the free board area instead of stretching boxes.
+        $space=$contentBottom-$y;$share=max(45,$space/count($rows));$heights=[];
+        foreach($rows as $row){$need=DesignRenderer::textBlock(cd_text('m',$row,0,0,$w-120,9999,'modern',600,$ink,['lineHeight'=>1.12]),50.0)['height']+44;$heights[]=min($share,max(96,$need));}
+        $sum=array_sum($heights);$gap=$sum<$space?min(18,($space-$sum)/max(1,count($rows))):0;
+        $ry=$y+max(0,($space-$sum-$gap*(count($rows)-1))*.3);
         foreach($rows as $j=>$row){
-            $ry=$y+$j*$rowH;
+            $rowH=$heights[$j];if($j)$ry+=$heights[$j-1]+$gap;
             $layers[]=cd_rect('Fila '.($j+1),$m,$ry,$w,max(10,$rowH-5),$soft,['radius'=>5]);
-            $layers[]=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+12,$ry+8,65,max(24,$rowH-16),'modern',700,$accent),22,30);
-            $layers[]=cd_rect('Divisor '.($j+1),$m+86,$ry+8,3,max(10,$rowH-20),$accent);
-            $layers[]=cd_fit(cd_text('Contenido '.($j+1),$row,$m+105,$ry+8,$w-120,max(25,$rowH-18),'modern',600,$ink,['lineHeight'=>1.12]),22,36);
+            $idx=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+14,$ry+10,66,max(24,$rowH-20),'modern',700,$accent),22,40);
+            $txt=cd_fit(cd_text('Contenido '.($j+1),$row,$m+108,$ry+10,$w-124,max(25,$rowH-20),'modern',600,$ink,['lineHeight'=>1.12]),22,50);
+            // Vertically centre index and copy inside the row.
+            foreach([&$idx,&$txt] as &$t){$t['y']=$ry+max(0,($rowH-5-DesignRenderer::textBlock($t)['height'])/2);$t['h']=$rowH-5-($t['y']-$ry);}unset($t);
+            $layers[]=$idx;$layers[]=cd_rect('Divisor '.($j+1),$m+88,$ry+14,3,max(10,$rowH-33),$accent);$layers[]=$txt;
         }
     }
     if($hasCTA){
