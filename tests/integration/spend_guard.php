@@ -202,6 +202,30 @@ check($err === [], 'no errors in concurrent begin: '.implode(' | ', $err));
 check($ok === 6 && $blocked === 10, "exactly 6 reservations under contention (ok=$ok blocked=$blocked)");
 check((int)$db->query("SELECT reserved_micros FROM spend_grants WHERE id=$cg")->fetchColumn() === 28738 * 6, 'grant never over-reserved');
 
+// --- Replenishable account: historical spend is informational, pending holds carry.
+$g->setAccountCap('runpod','USD',10_000_000,$root,'Presupuesto mensual de prueba');
+$g->verifyAccount('runpod','USD',5_000_000,true,'operator','Panel sin recarga automática',$root);
+$g->setProfile('runpod','gpu:abc123xyz','tts',$profile,'https://www.runpod.io/pricing',$today,1);
+$envelope=$g->requestGrant($root,['max_total_micros'=>8_000_000,'max_per_request_micros'=>100_000]+$base);
+check($envelope>0,'RunPod budget may exceed verified prepaid balance without granting extra funds');
+$db->exec("UPDATE spend_operations SET settled_at=UTC_TIMESTAMP()-INTERVAL 40 DAY WHERE status='settled' AND provider='runpod'");
+$db->exec("UPDATE provider_charges SET occurred_at=UTC_TIMESTAMP()-INTERVAL 40 DAY WHERE provider='runpod'");
+$usage=$g->accountUsage('runpod','USD');
+check($usage['spent']===0&&$usage['lifetime_spent']>0,'historical spend does not consume new monthly budget');
+check($usage['committed']===$usage['reserved'],'old unresolved reservations still consume monthly budget');
+check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>9_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'refresh refuses outstanding operations');
+foreach($db->query("SELECT id FROM spend_operations WHERE provider='runpod' AND status IN ('reserved','submitted','uncertain')")->fetchAll(PDO::FETCH_COLUMN) as $opId)$g->settle((int)$opId,0);
+$attested=$g->accountCap('runpod','USD')['autoreload_attested_at'];
+check($g->refreshRunPodBalance(fn()=>['balance_micros'=>9_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'manual recharge recognized by read-only refresh');
+check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>0],0),'missing provider rate evidence does not refresh');
+$account=$g->accountCap('runpod','USD');
+check((int)$account['verified_balance_micros']===9_000_000&&(int)$account['cap_micros']===10_000_000&&$account['autoreload_attested_at']===$attested,'refresh does not change policy or attestation');
+check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>1,'spend_rate_verified'=>true],0),'active provider spend blocks rebase');
+$db->exec("UPDATE provider_account_caps SET autoreload_attested_at=UTC_TIMESTAMP()-INTERVAL 31 DAY WHERE provider='runpod'");
+check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'expired operator attestation not renewed automatically');
+check(!$g->accountUsage('runpod','USD')['verified'],'expired attestation fails closed');
+$g->verifyAccount('runpod','USD',9_000_000,true,'operator','Panel sin recarga automática',$root);
+
 // --- Free LLM routes need an account protection attestation.
 check(!spend_free_quota_allowed(['cost_class' => 'free_quota']), 'free route without attestation blocked');
 check(spend_free_quota_allowed(['cost_class' => 'free_quota', 'billing_attestation' => 'no_payment_method', 'billing_attested_at' => $today]), 'attested free route allowed');

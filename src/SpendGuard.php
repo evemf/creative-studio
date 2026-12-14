@@ -8,10 +8,9 @@ declare(strict_types=1);
  *  - Nothing billable runs without an approved grant: explicit, scoped to
  *    payer / tenant / provider / model / operation, with a maximum amount and an
  *    expiry date, approved after seeing an itemised quote.
- *  - A grant is only approvable when its maximum is guaranteed by the provider
- *    side (prepaid balance without auto-recharge, or a hard limit enforced by the
- *    provider), attested by the operator with evidence. A local estimate is never
- *    accepted as the ceiling.
+ *  - A provider-side prepaid balance without auto-recharge or hard limit must
+ *    be evidenced. RunPod separates the approved spending envelope from the
+ *    replenishable balance: each request still needs sufficient verified funds.
  *  - Every request reserves its full quoted maximum (never the average estimate).
  *  - Idempotency key per request: a request that was submitted, or whose outcome is
  *    uncertain, is never sent again automatically.
@@ -218,7 +217,14 @@ final class SpendGuard {
         $evidence = trim((string)($g['ceiling_evidence'] ?? ''));
         if ($maxTotal < 1 || $perRequest < 1 || $perRequest > $maxTotal) throw new InvalidArgumentException('Importes no válidos');
         if (!isset(SPEND_CEILING_BASES[$basis])) throw new SpendBlocked('Sin un techo garantizado por el proveedor (saldo prepago sin recarga o límite duro) el gasto queda bloqueado');
-        if ($ceiling < $maxTotal) throw new SpendBlocked('El máximo autorizado supera el techo garantizado por el proveedor');
+        if ($ceiling < $maxTotal) {
+            // A prepaid RunPod grant is an envelope, not a promise that all funds
+            // are already available. No request can bypass the live account gate.
+            $account = $provider === 'runpod' && $basis === 'prepaid_no_autoreload' ? $this->accountCap('runpod', 'USD') : null;
+            if ($ceiling <= 0 || !$account || !$this->accountVerificationFresh($account) || $ceiling > (int)$account['verified_balance_micros']) {
+                throw new SpendBlocked('El máximo autorizado supera el techo garantizado por el proveedor');
+            }
+        }
         if (mb_strlen($evidence) < 10 || mb_strlen($evidence) > 500) throw new InvalidArgumentException('Describe la evidencia del techo (captura, factura, panel) en 10–500 caracteres');
         $attested = (string)($g['ceiling_attested_at'] ?? '');
         $this->assertRecentDate($attested, SPEND_ATTESTATION_MAX_AGE_DAYS, 'La comprobación del techo del proveedor');
@@ -307,6 +313,12 @@ final class SpendGuard {
     private function beginTx(int $tenant, string $payer, array $quote, string $key, ?array &$exhausted): SpendTicket {
         return $this->tx(function () use ($tenant, $payer, $quote, $key, &$exhausted) {
             $provider = $quote['provider']; $model = $quote['model']; $operation = $quote['operation'];
+            // Acquire the account lock before any consistent reads or grant locks.
+            // Serializes reservations for different tenants and balance refreshes.
+            if ($provider === 'runpod') {
+                $lock = $this->db->prepare('SELECT provider FROM provider_account_caps WHERE provider=? AND currency=? FOR UPDATE');
+                $lock->execute([$provider, $quote['currency']]); $lock->fetch();
+            }
             $s = $this->db->prepare('SELECT * FROM spend_operations WHERE idempotency_key=? FOR UPDATE');
             $s->execute([$key]);
             if ($op = $s->fetch()) {
@@ -344,6 +356,7 @@ final class SpendGuard {
         if ($r['gstatus'] !== 'approved' || !(int)$r['valid']) throw new SpendBlocked('La autorización de gasto ya no está vigente');
         if ($this->stopped($provider)) throw new SpendBlocked("Parada de emergencia activa para $provider");
         $cap = $this->accountCap($provider, (string)($t->quote['currency'] ?? ''));
+        if ($cap === null && in_array($provider, SPEND_ACCOUNT_CAP_REQUIRED, true)) throw new SpendBlocked('Presupuesto de cuenta no configurado');
         if ($cap !== null && !$this->accountVerificationFresh($cap)) throw new SpendBlocked("Saldo de la cuenta $provider sin verificar en las últimas ".SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h');
     }
 
@@ -404,29 +417,54 @@ final class SpendGuard {
         return $s->fetch() ?: null;
     }
 
-    /**
-     * Everything that counts against the lifetime ceiling: reservations in flight,
-     * settled real costs and imported provider charges not linked to an operation.
+    /** RunPod: calendar-month budget in UTC; all unresolved reservations carry
+     * across month boundaries. Other providers retain their existing policy.
+     * Settlements are counted when booked; unmatched charges by occurrence date.
      */
     public function accountUsage(string $provider, string $currency): array {
         $s = $this->db->prepare('SELECT COALESCE(SUM(reserved_micros),0) reserved, COALESCE(SUM(spent_micros),0) spent FROM spend_grants WHERE provider=? AND currency=?');
-        $s->execute([$provider, $currency]);
-        $g = $s->fetch();
-        $s = $this->db->prepare('SELECT COALESCE(SUM(amount_micros),0) FROM provider_charges WHERE provider=? AND currency=? AND operation_id IS NULL');
-        $s->execute([$provider, $currency]);
-        $unmatched = (int)$s->fetchColumn();
+        $s->execute([$provider, $currency]); $g = $s->fetch();
         $cap = $this->accountCap($provider, $currency);
+        $period = $provider === 'runpod' ? gmdate('Y-m-01 00:00:00') : null;
+        $spent = (int)$g['spent'];
+        if ($period !== null) {
+            $s = $this->db->prepare("SELECT COALESCE(SUM(o.actual_micros),0) FROM spend_operations o JOIN spend_grants g ON g.id=o.grant_id WHERE o.provider=? AND g.currency=? AND o.status='settled' AND o.settled_at>=?");
+            $s->execute([$provider,$currency,$period]); $spent = (int)$s->fetchColumn();
+        }
+        $s = $this->db->prepare('SELECT COALESCE(SUM(amount_micros),0) FROM provider_charges WHERE provider=? AND currency=? AND operation_id IS NULL'.($period !== null?' AND occurred_at>=?':''));
+        $s->execute($period !== null?[$provider,$currency,$period]:[$provider,$currency]); $unmatched = (int)$s->fetchColumn();
         $since = 0;
         if ($cap && $cap['verified_at']) {
-            $s = $this->db->prepare("SELECT COALESCE(SUM(actual_micros),0) FROM spend_operations WHERE provider=? AND status='settled' AND settled_at>=?");
-            $s->execute([$provider, $cap['verified_at']]);
-            $since = (int)$s->fetchColumn();
+            $s = $this->db->prepare("SELECT COALESCE(SUM(o.actual_micros),0) FROM spend_operations o JOIN spend_grants g ON g.id=o.grant_id WHERE o.provider=? AND g.currency=? AND o.status='settled' AND o.settled_at>=?");
+            $s->execute([$provider,$currency,$cap['verified_at']]); $since = (int)$s->fetchColumn();
+            $s = $this->db->prepare('SELECT COALESCE(SUM(amount_micros),0) FROM provider_charges WHERE provider=? AND currency=? AND operation_id IS NULL AND occurred_at>=?');
+            $s->execute([$provider,$currency,$cap['verified_at']]); $since += (int)$s->fetchColumn();
         }
-        $committed = (int)$g['reserved'] + (int)$g['spent'] + $unmatched;
-        return ['reserved' => (int)$g['reserved'], 'spent' => (int)$g['spent'], 'unmatched_charges' => $unmatched, 'committed' => $committed,
-            'cap' => $cap ? (int)$cap['cap_micros'] : null, 'remaining' => $cap ? max(0, (int)$cap['cap_micros'] - $committed) : null,
-            'balance_after_verification' => $cap && $cap['verified_balance_micros'] !== null ? (int)$cap['verified_balance_micros'] - $since - (int)$g['reserved'] : null,
-            'verified_at' => $cap['verified_at'] ?? null, 'verified' => $cap ? $this->accountVerificationFresh($cap) : false];
+        $committed = (int)$g['reserved'] + $spent + $unmatched;
+        return ['reserved'=>(int)$g['reserved'], 'spent'=>$spent, 'lifetime_spent'=>(int)$g['spent'], 'period'=>$period===null?null:substr($period,0,7),
+            'unmatched_charges'=>$unmatched, 'committed'=>$committed,
+            'cap'=>$cap?(int)$cap['cap_micros']:null, 'remaining'=>$cap?max(0,(int)$cap['cap_micros']-$committed):null,
+            'balance_after_verification'=>$cap&&$cap['verified_balance_micros']!==null?(int)$cap['verified_balance_micros']-$since-(int)$g['reserved']:null,
+            'verified_at'=>$cap['verified_at']??null, 'verified'=>$cap?$this->accountVerificationFresh($cap):false];
+    }
+
+    /** Refresh prepaid funds, never the operator's attestation or spending envelope.
+     * Only when idle: do not rebase a balance while a job has uncertain charges.
+     * Callback is a read-only provider snapshot; failures keep the previous state.
+     */
+    public function refreshRunPodBalance(callable $snapshot, int $minAgeSeconds = 900): bool {
+        return $this->tx(function () use ($snapshot,$minAgeSeconds) {
+            $s=$this->db->prepare("SELECT * FROM provider_account_caps WHERE provider='runpod' AND currency='USD' FOR UPDATE");
+            $s->execute(); $cap=$s->fetch();
+            if (!$cap || !(int)$cap['autoreload_disabled'] || !$this->accountAttestationFresh($cap) || $this->stopped('runpod')) return false;
+            if ($cap['verified_at'] && strtotime($cap['verified_at'].' UTC') > time()-max(0,$minAgeSeconds)) return false;
+            $s=$this->db->query("SELECT COUNT(*) FROM spend_operations WHERE provider='runpod' AND status IN ('reserved','submitted','uncertain')");
+            if ((int)$s->fetchColumn()!==0) return false;
+            $data=$snapshot();
+            if (!is_array($data)||!is_int($data['balance_micros']??null)||$data['balance_micros']<0||($data['spend_rate_verified']??false)!==true||($data['spend_per_hour_micros']??null)!==0) return false;
+            $this->db->prepare("UPDATE provider_account_caps SET verified_balance_micros=?,verified_at=UTC_TIMESTAMP(),verification_source='provider_api' WHERE provider='runpod' AND currency='USD'")->execute([$data['balance_micros']]);
+            return true;
+        });
     }
 
     /** Operator (or the read-only provider API) records the real balance and that auto-recharge is off. */
@@ -436,7 +474,7 @@ final class SpendGuard {
         if ($balanceMicros < 0) throw new InvalidArgumentException('Saldo no válido');
         if (!$autoreloadDisabled) throw new SpendBlocked('Con recarga automática activa el saldo no limita el gasto: desactívala antes de verificar');
         if (!$this->accountCap($provider, $currency)) throw new InvalidArgumentException('Este proveedor no tiene techo acumulado configurado');
-        $this->db->prepare('UPDATE provider_account_caps SET verified_balance_micros=?,autoreload_disabled=1,verification_source=?,verification_note=?,verified_at=UTC_TIMESTAMP(),verified_by=? WHERE provider=? AND currency=?')
+        $this->db->prepare('UPDATE provider_account_caps SET verified_balance_micros=?,autoreload_disabled=1,verification_source=?,verification_note=?,verified_at=UTC_TIMESTAMP(),autoreload_attested_at=UTC_TIMESTAMP(),verified_by=? WHERE provider=? AND currency=?')
             ->execute([$balanceMicros, $source, mb_substr($note, 0, 300), (int)$actor['id'], $provider, $currency]);
         audit($this->db, (int)$actor['id'], null, 'spend.account_verify', $provider, ['balance' => $balanceMicros, 'currency' => $currency, 'source' => $source]);
     }
@@ -451,8 +489,12 @@ final class SpendGuard {
         audit($this->db, (int)$actor['id'], null, 'spend.account_cap', $provider, ['from' => $old['cap_micros'] ?? null, 'to' => $capMicros, 'reason' => mb_substr($reason, 0, 200)]);
     }
 
+    private function accountAttestationFresh(array $cap): bool {
+        return !empty($cap['autoreload_attested_at']) && strtotime($cap['autoreload_attested_at'].' UTC') >= time()-SPEND_ATTESTATION_MAX_AGE_DAYS*86400;
+    }
+
     private function accountVerificationFresh(array $cap): bool {
-        return $cap['verified_at'] !== null && (int)$cap['autoreload_disabled'] === 1 && $cap['verified_balance_micros'] !== null
+        return $this->accountAttestationFresh($cap) && $cap['verified_at'] !== null && (int)$cap['autoreload_disabled'] === 1 && $cap['verified_balance_micros'] !== null
             && strtotime($cap['verified_at'].' UTC') >= time() - SPEND_ACCOUNT_VERIFY_MAX_HOURS * 3600;
     }
 
@@ -462,12 +504,12 @@ final class SpendGuard {
         $s->execute([$provider, $currency]);
         $cap = $s->fetch();
         if (!$cap) {
-            if (in_array(strtolower($provider), SPEND_ACCOUNT_CAP_REQUIRED, true)) throw new SpendBlocked("$provider exige un techo acumulado de cuenta en $currency antes de cualquier envío");
+            if (in_array(strtolower($provider), SPEND_ACCOUNT_CAP_REQUIRED, true)) throw new SpendBlocked("$provider exige un presupuesto de cuenta en $currency antes de cualquier envío");
             return;
         }
         if (!$this->accountVerificationFresh($cap)) throw new SpendBlocked("Saldo real de $provider sin verificar en las últimas ".SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h o recarga automática no descartada');
         $u = $this->accountUsage($provider, $currency);
-        if ($u['committed'] + $max > (int)$cap['cap_micros']) throw new SpendBlocked(sprintf('Techo acumulado de %s agotado: comprometido %s de %s; esta solicitud puede costar %s',
+        if ($u['committed'] + $max > (int)$cap['cap_micros']) throw new SpendBlocked(sprintf('Presupuesto de cuenta de %s agotado: comprometido %s de %s; esta solicitud puede costar %s',
             $provider, money($u['committed'], $currency), money((int)$cap['cap_micros'], $currency), money($max, $currency)));
         if ($u['balance_after_verification'] !== null && $u['balance_after_verification'] < $max) throw new SpendBlocked('El saldo verificado de '.$provider.' no cubre el máximo de esta solicitud');
     }

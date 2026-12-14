@@ -120,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'account_cap':
                 if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
                 $guard->setAccountCap(spend_str('provider', 30), 'USD', money_parse(spend_str('cap', 20)), $actor, spend_str('reason', 300));
-                $flash = 'Techo acumulado actualizado.';
+                $flash = 'Presupuesto de cuenta actualizado.';
                 break;
             case 'charges':
                 if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración');
@@ -193,6 +193,18 @@ if($isRoot&&isset($_GET['gpu_grant'])){
   }catch(RuntimeException $e){}
  }
 }
+if($isRoot&&isset($_GET['runpod_budget'])){
+ require_once __DIR__.'/../src/ModelOperations.php';
+ $specs=model_operations_specs();
+ foreach(['video','music','sfx','tts'] as $capability){
+  $ep=gpu_endpoints($db,$capability)[0]??null;
+  if(!$ep)continue;
+  try{$q=$guard->quote('runpod',(string)$ep['model'],$capability,$specs[$capability]['units']);}catch(SpendQuoteUnavailable){continue;}
+  $account=$guard->accountUsage('runpod','USD');
+  $pre=['payer'=>($_GET['payer']??'')==='client'?'client':'platform','tenant'=>0,'provider'=>'runpod','model'=>'*','operation'=>'*','sample_model'=>$ep['model'],'sample_operation'=>$capability,'sample_units'=>$q['units'],'max_total'=>'','max_request'=>number_format($q['max_total']/1000000,6,',',''),'basis'=>'prepaid_no_autoreload','ceiling'=>isset($overview['balance'])?number_format($overview['balance']/1000000,6,',',''):''];
+  break;
+ }
+}
 function tariff_decimal(?int $micros):string {return $micros===null?'':number_format($micros/1000000,6,'.','');}
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
@@ -229,14 +241,15 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <?php endforeach ?></div></section>
 
 <section class="card" id="solicitar"><h2>Solicitar autorización</h2><?php if ($pre): ?><p class="spend-pre">Formulario preparado con una cotización de referencia. Revisa los importes y acredita el techo real antes de solicitar; después tendrás que aprobar el presupuesto desglosado.</p><?php endif ?>
+<?php if($isRoot):?><p><a class="button secondary" href="spend.php?runpod_budget=1#solicitar">Presupuesto conjunto RunPod · plataforma</a> <a class="button secondary" href="spend.php?runpod_budget=1&amp;payer=client#solicitar">Presupuesto conjunto RunPod · cliente</a></p><?php endif;?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="request">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client"<?= ($pre['payer'] ?? '') === 'client' ? ' selected' : '' ?>>Cliente (su propia cuenta)</option></select></label>
 <label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"<?= (int)($pre['tenant'] ?? 0) === (int)$t['id'] ? ' selected' : '' ?>><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
 <label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod" value="<?=h((string)($pre['provider'] ?? ''))?>"></label>
 <label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos" value="<?=h((string)($pre['model'] ?? ''))?>"></label>
 <label>Operación<input name="operation" placeholder="tts, text_to_video, chat o *" value="<?=h((string)($pre['operation'] ?? ''))?>"></label>
-<label>Modelo de ejemplo (si usas *)<input name="sample_model"></label>
-<label>Operación de ejemplo (si usas *)<input name="sample_operation"></label>
+<label>Modelo de ejemplo (si usas *)<input name="sample_model" value="<?=h((string)($pre['sample_model']??''))?>"></label>
+<label>Operación de ejemplo (si usas *)<input name="sample_operation" value="<?=h((string)($pre['sample_operation']??''))?>"></label>
 <label>Unidades de la solicitud tipo<input name="sample_units" type="number" min="1" required value="<?= (int)($pre['sample_units'] ?? 60) ?>"></label>
 <label>Máximo total<input name="max_total" inputmode="decimal" required placeholder="5,00" value="<?=h((string)($pre['max_total'] ?? ''))?>"></label>
 <label>Máximo por solicitud<input name="max_request" inputmode="decimal" required placeholder="0,10" value="<?=h((string)($pre['max_request'] ?? ''))?>"></label>
@@ -246,7 +259,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <label>Comprobado el<input name="attested_at" type="date" required max="<?=h($today)?>" value="<?=h($today)?>"></label>
 <label>Caduca el<input name="expires_at" type="date" required value="<?=h(gmdate('Y-m-d', time() + 30 * 86400))?>"></label>
 <button>Calcular y solicitar</button></form>
-<p class="muted">Sin un techo real del proveedor (saldo prepago sin recarga automática o límite duro) la solicitud se bloquea: una estimación local nunca es un límite.</p></section>
+<p class="muted">Para RunPod, puedes autorizar un presupuesto superior al saldo actual: cada generación seguirá bloqueada si el saldo verificado no la cubre. No se recarga ni se aumenta el presupuesto automáticamente. Una autorización con modelo y operación * cubre todos los motores del pagador y cliente seleccionados.</p></section>
 
 <section class="card"><h2>Solicitudes facturables recientes</h2>
 <?php if (!$ops): ?><p class="muted">Ninguna.</p><?php else: ?><div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Operación</th><th>Máximo</th><th>Real</th><th>Estado</th></tr></thead><tbody>
@@ -254,11 +267,11 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 </tbody></table></div><?php endif ?></section>
 
 <?php if ($isRoot): ?>
-<section class="card" id="cuenta"><h2>Techo acumulado por cuenta de proveedor</h2>
-<p class="muted">Límite de vida de la cuenta, independiente de las autorizaciones. Cada solicitud reserva su máximo contra este techo y contra el último saldo real verificado (vigencia <?= SPEND_ACCOUNT_VERIFY_MAX_HOURS ?> h). Sin verificación reciente, nada se envía.</p>
+<section class="card" id="cuenta"><h2>Presupuesto y saldo por proveedor</h2>
+<p class="muted">RunPod utiliza un presupuesto por mes natural (UTC), independiente del saldo prepago recargable. Las reservas pendientes pasan al mes siguiente. El worker actualiza el saldo en reposo, sin recargar ni ampliar autorizaciones. La declaración de recarga automática desactivada caduca a los <?= SPEND_ATTESTATION_MAX_AGE_DAYS ?> días; el saldo debe estar verificado en las últimas <?= SPEND_ACCOUNT_VERIFY_MAX_HOURS ?> h. Otros proveedores conservan su límite acumulado.</p>
 <?php foreach ($accountCaps as $c): $cur = $c['currency']; ?>
 <article class="spend-grant status-<?= $c['verified'] ? 'approved' : 'suspended' ?>"><header><strong><?=h($c['provider'])?> · <?=h($cur)?></strong><span class="pill"><?= $c['verified'] ? 'Saldo verificado' : 'Sin verificar · bloqueado' ?></span></header>
-<dl class="spend-figures"><div><dt>Techo acumulado</dt><dd><?=h(money((int)$c['cap'], $cur))?></dd></div><div><dt>Comprometido</dt><dd><?=h(money($c['committed'], $cur))?></dd></div>
+<dl class="spend-figures"><div><dt><?= $c['period'] ? 'Presupuesto mensual · '.h($c['period']) : 'Techo acumulado' ?></dt><dd><?=h(money((int)$c['cap'], $cur))?></dd></div><div><dt>Comprometido</dt><dd><?=h(money($c['committed'], $cur))?></dd></div>
 <div><dt>Disponible</dt><dd><?=h(money((int)$c['remaining'], $cur))?></dd></div><div><dt>Saldo estimado</dt><dd><?= $c['balance_after_verification'] === null ? '—' : h(money($c['balance_after_verification'], $cur)) ?></dd></div></dl>
 <p class="muted">Gastado <?=h(money($c['spent'], $cur))?> · reservado <?=h(money($c['reserved'], $cur))?> · cargos importados sin asociar <?=h(money($c['unmatched_charges'], $cur))?><?= $c['verified_at'] ? ' · última verificación '.h($c['verified_at']).' UTC' : '' ?>.</p>
 <?php if ($c['provider'] === 'runpod'): ?><form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="account_verify"><input type="hidden" name="from_api" value="1">
@@ -268,7 +281,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <label>Saldo del panel<input name="balance" inputmode="decimal" required></label><label class="wide">Evidencia<input name="note" required minlength="10" maxlength="300"></label>
 <label class="wide"><input type="checkbox" name="autoreload_off" value="1" required> Recarga automática desactivada</label><button class="secondary">Registrar saldo</button></form>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="account_cap"><input type="hidden" name="provider" value="<?=h($c['provider'])?>">
-<label>Nuevo techo acumulado<input name="cap" inputmode="decimal" required></label><label class="wide">Motivo (obligatorio para aumentar)<input name="reason" maxlength="300"></label><button class="secondary">Cambiar techo</button></form></details></article>
+<label><?= $c['period'] ? 'Nuevo presupuesto mensual' : 'Nuevo techo acumulado' ?><input name="cap" inputmode="decimal" required></label><label class="wide">Motivo (obligatorio para aumentar)<input name="reason" maxlength="300"></label><button class="secondary">Guardar presupuesto</button></form></details></article>
 <?php endforeach ?></section>
 
 <section class="card" id="tarifas"><h2>Tarifas verificadas</h2>
