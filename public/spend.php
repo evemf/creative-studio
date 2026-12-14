@@ -177,6 +177,18 @@ if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
         'max_total' => money_input(2 * (int)$q['max_total'] + 10_000), 'max_request' => money_input((int)$q['max_total']), 'basis' => 'prepaid_no_autoreload',
         'ceiling' => money_input((int)($overview['balance'] ?? 0)), 'evidence' => 'Saldo prepago RunPod leído por API: '.money((int)($overview['balance'] ?? 0), 'USD').', recarga automática desactivada'];
 }
+if($isRoot&&isset($_GET['gpu_grant'])){
+ require_once __DIR__.'/../src/ModelOperations.php';
+ $s=$db->prepare("SELECT * FROM ai_models WHERE id=? AND provider='runpod' AND kind='gpu' AND enabled=1");$s->execute([(int)$_GET['gpu_grant']]);$endpoint=$s->fetch(PDO::FETCH_ASSOC);
+ $spec=$endpoint?(model_operations_specs()[$endpoint['capability']]??null):null;
+ if($spec&&$spec['units']!==null){
+  try{
+   $quote=$guard->quote('runpod',(string)$endpoint['model'],(string)$endpoint['capability'],$spec['units']);
+   $pre=['payer'=>$spec['payer'],'tenant'=>$tenant,'provider'=>'runpod','model'=>$endpoint['model'],'operation'=>$endpoint['capability'],'sample_units'=>$quote['units'],'max_total'=>number_format($quote['max_total']/1000000,6,',',''),'max_request'=>number_format($quote['max_total']/1000000,6,',','')];
+   // The operator must explicitly attest the actual provider ceiling, never infer it.
+  }catch(RuntimeException $e){}
+ }
+}
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css?v=3"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=2" defer></script><?php endif;?><link rel="stylesheet" href="platform-nav.css?v=2"></head>
@@ -211,7 +223,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 </div></article>
 <?php endforeach ?></div></section>
 
-<section class="card" id="solicitar"><h2>Solicitar autorización</h2><?php if ($pre): ?><p class="spend-pre">Formulario preparado para los 2 clips de vídeo pendientes. Revisa los importes y pulsa «Solicitar»; después tendrás que aprobar el presupuesto desglosado. Nada se ejecuta hasta entonces.</p><?php endif ?>
+<section class="card" id="solicitar"><h2>Solicitar autorización</h2><?php if ($pre): ?><p class="spend-pre">Formulario preparado con una cotización de referencia. Revisa los importes y acredita el techo real antes de solicitar; después tendrás que aprobar el presupuesto desglosado.</p><?php endif ?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="request">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client"<?= ($pre['payer'] ?? '') === 'client' ? ' selected' : '' ?>>Cliente (su propia cuenta)</option></select></label>
 <label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"<?= (int)($pre['tenant'] ?? 0) === (int)$t['id'] ? ' selected' : '' ?>><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>

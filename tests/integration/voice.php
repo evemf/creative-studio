@@ -2,6 +2,8 @@
 declare(strict_types=1);
 // Voice Studio end to end with a simulated RunPod API (no network).
 require __DIR__.'/bootstrap.php';
+require_once __DIR__.'/../../src/MediaTools.php';
+require_once __DIR__.'/../../src/Assets.php';
 
 $db = test_db_fresh();
 $cost = new CostEngine($db);

@@ -38,7 +38,12 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
         if(!preg_match('/^[a-f0-9]{48}$/D',(string)$r['filename']))continue;
         $path=($table==='voice_jobs'?voice_root().'/generated':asset_root()).'/'.$r['filename'];
         if(!is_file($path)||filesize($path)!==(int)$r['bytes']||(int)$r['bytes']<=0)continue;
-        $output=['job'=>(int)$r['id'],'at'=>$r['updated_at'],'cost'=>$r['cost_micros'],'url'=>$table==='voice_jobs'?'voice.php?output='.(int)$r['id']:'resources.php?file='.(int)$r['resource_id'],'library'=>$table!=='voice_jobs'||!empty($r['library_resource_id'])];
+        $inLibrary=$table!=='voice_jobs';
+        if(!$inLibrary&&!empty($r['library_resource_id'])){
+            $l=$db->prepare('SELECT r.filename,r.bytes FROM brand_resources r JOIN voice_jobs v ON v.library_resource_id=r.id AND v.tenant_id=r.tenant_id AND v.brand_id=r.brand_id WHERE v.id=? AND v.tenant_id=?');$l->execute([$r['id'],$tenant]);$lib=$l->fetch(PDO::FETCH_ASSOC);
+            $inLibrary=$lib&&preg_match('/^[a-f0-9]{48}$/D',(string)$lib['filename'])&&is_file(asset_root().'/'.$lib['filename'])&&filesize(asset_root().'/'.$lib['filename'])===(int)$lib['bytes'];
+        }
+        $output=['job'=>(int)$r['id'],'at'=>$r['updated_at'],'cost'=>$r['cost_micros'],'url'=>$table==='voice_jobs'?'voice.php?output='.(int)$r['id']:'resources.php?file='.(int)$r['resource_id'],'library'=>$inLibrary];
         break;
     }
     return ['latest'=>$latest,'output'=>$output];
@@ -79,7 +84,8 @@ function model_operations(PDO $db,array $cfg,int $tenant,array $health):array {
             $evidence=model_operations_evidence($db,$tenant,(int)$ep['id'],$cap);
         }
         $runtime=$health['runpod:'.$cap]??['state'=>'not_configured','detail'=>'Sin configurar'];
-        $out[$cap]=['spec'=>$spec,'endpoint'=>$ep?['id'=>(int)$ep['id'],'label'=>$ep['label']]:null,'runtime'=>$runtime,'tariff'=>$tariff,'quote'=>$quote,'grant'=>$grant,'budget'=>$budget,'policy'=>$policy['paid_policy'],'account'=>$account,'evidence'=>$evidence];
+        $accountRoom=$quote!==null&&$quote['currency']==='USD'&&$account['verified']&&($account['remaining']??0)>=(int)$quote['max_total']&&($account['balance_after_verification']??0)>=(int)$quote['max_total'];
+        $out[$cap]=['account_room'=>$accountRoom,'spec'=>$spec,'endpoint'=>$ep?['id'=>(int)$ep['id'],'label'=>$ep['label']]:null,'runtime'=>$runtime,'tariff'=>$tariff,'quote'=>$quote,'grant'=>$grant,'budget'=>$budget,'policy'=>$policy['paid_policy'],'account'=>$account,'evidence'=>$evidence];
     }
     return $out;
 }
