@@ -121,7 +121,7 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
             try { $narration = speech_service($config) ? 'Piper (voz neuronal propia, CPU)' : null; } catch (RuntimeException $e) { $narrBlocker = $e->getMessage(); }
             }
             if (!$narration && !$narrBlocker) { try { local_narration_binary((string)($config['local_narration_binary'] ?? '')); $narration = 'espeak (voz sintética básica)'; } catch (RuntimeException $e) { $narrBlocker = 'Sin motor de locución: instala el servicio de voz (deployment/speech) o espeak-ng'; } }
-            $item['requirements'][] = ['what' => 'Narración en '.['ca' => 'catalán', 'es' => 'castellano', 'en' => 'inglés'][$item['narration_language']].' y subtítulos sincronizados', 'engine' => $narration, 'blocker' => $narrBlocker];
+            $item['requirements'][] = ['what' => 'Narración en '.['ca' => 'catalán', 'es' => 'castellano', 'en' => 'inglés','fr'=>'francés'][$item['narration_language']].' y subtítulos sincronizados', 'engine' => $narration, 'blocker' => $narrBlocker];
             if ($imageBlocker === null) {
                 $item['illustrate'] = true;
                 $item['image_prompt'] = is_string($en['image_prompt'] ?? null) && mb_strlen($en['image_prompt']) >= 10 ? mb_substr($en['image_prompt'], 0, 1900)
@@ -309,8 +309,16 @@ function production_step(PDO $db, array $config, array $row): bool {
             $fresh=!empty($spec['auto_proposal']);$used=$fresh?production_recent_visuals($db,$tenant,$brand,$id):[];
             try{
                 $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources,$used,$fresh);
-                if(!$picked&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
+                // Brand-owned material first; a relevant image can condition a new video.
                 if(!$picked&&$fresh&&$kindMedia==='video')$picked=creative_local_resource($db,$tenant,$brand,$piece,'image',$pickSources,$used,true);
+                // Prefer a new neural original over a generic stock download when a permitted route exists.
+                $neuralReady=false;
+                if(!$picked&&$fresh&&in_array('ai',$sources,true)){
+                    require_once __DIR__.'/MediaGeneration.php';
+                    try{[$gw,$gh]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$gw,$gh]=[768,1360];$neuralReady=production_owned_if_better($db,$config,media_owned_image_route($config,$gw,$gh))!==null;if(!$neuralReady){image_engine_route($db,$config,'generate');$neuralReady=true;}}catch(RuntimeException $e){if($e instanceof PDOException)throw $e;}
+                    if($neuralReady&&$kindMedia==='video')$neuralReady=production_video_route($config)!==null||neural_video_blocker($db,$config,'draft')===null;
+                }
+                if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
             }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}
@@ -785,6 +793,7 @@ function production_approve(PDO $db, int $tenant, int $user, int $item, bool $ri
 
 /** Approved deliverable → one Instagram draft (story or feed). Verifies the file still matches what was approved. */
 function production_publication_draft(PDO $db, int $tenant, int $item, string $caption, bool $allowEmpty = false): int {
+    require_once __DIR__.'/LanguageDetect.php';
     $db->beginTransaction();
     try {
         $s = $db->prepare("SELECT i.*, r.filename, r.mime, r.bytes FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND i.tenant_id=? FOR UPDATE");
@@ -801,7 +810,7 @@ function production_publication_draft(PDO $db, int $tenant, int $item, string $c
         $spec=json_decode($row['spec'],true)?:[];
         $platform=$spec['platform']??'instagram';
         if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))throw new InvalidArgumentException('Red de destino no válida');
-        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant, $row['brand_id'], mb_substr($caption, 0, 2200), $platform, $story ? 'story' : 'feed']);
+        $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status,content_language) VALUES(?,?,?,?,?,'draft',?)")->execute([$tenant, $row['brand_id'], mb_substr($caption, 0, 2200), $platform, $story ? 'story' : 'feed', studio_detect_language($caption)??($spec['content_language']??null)]);
         $pub = (int)$db->lastInsertId();
         $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,1)')->execute([$pub, $tenant, $row['filename'], $row['mime'], $row['bytes']]);
         if(isset($spec['campaign_origin'])){require_once __DIR__.'/Campaigns.php';campaign_bind_publication($db,$tenant,(int)$row['brand_id'],(int)$spec['campaign_origin']['job'],(int)$spec['campaign_origin']['piece'],$pub);}

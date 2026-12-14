@@ -48,7 +48,7 @@ function content_variant_validate(array $response,array $original):array {
  $translated=$response['texts']??null;
  if(!is_array($translated)||array_diff_key($original,$translated)||array_diff_key($translated,$original))throw new RuntimeException('La traducción no contiene todos los textos.');
  foreach($original as $key=>$value){
-  $s=$translated[$key];if(!is_string($s)||!preg_match('//u',$s)||mb_strlen($s)>($key==='caption'?2200:2000)||($value!==''&&trim($s)===''))throw new RuntimeException('Traducción incompleta o demasiado larga.');
+  $s=$translated[$key];if(!is_string($s)||!preg_match('//u',$s)||mb_strlen($s)>($key==='caption'?2200:2000)||($value!==''&&trim($s)==='')||($value===''&&$s!==''))throw new RuntimeException('Traducción incompleta o demasiado larga.');
  }
  return $translated;
 }
