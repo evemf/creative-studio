@@ -78,6 +78,7 @@ $post = $s->fetch();
 if (!$post) { http_response_code(404); exit('Borrador no encontrado'); }
 $brand = (int)$post['brand_id'];
 $editable = $canEdit && $post['status'] === 'draft';
+if(isset($_GET['library_refresh'])){header('Cache-Control: no-store');design_json(200,['resources'=>brand_images($db,$tenant,$brand)]);}
 $assetsOf = fn() => array_values(array_map(fn($a) => ['id' => (int)$a['id'], 'position' => (int)$a['position']], array_filter(asset_list($db, $tenant, $id), fn($a) => str_starts_with($a['mime'], 'image/'))));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -172,7 +173,7 @@ $payload = ['editorLabels'=>$editorLabels,'id' => $id, 'brand' => $brand, 'csrf'
   <h3>Revisión profesional</h3><p class="hint">Contraste medido sobre la foto, legibilidad, zonas seguras de Instagram, superposiciones y jerarquía.</p>
   <button class="tile" id="server-review">Revisar diseño</button><button class="tile" id="server-autofix">Corregir automáticamente</button><div id="server-review-out" role="status" aria-live="polite"></div>
   <h3>Exportar</h3><button class="tile" id="server-export">Exportar a la publicación de Instagram</button><div id="server-export-out" role="status" aria-live="polite"></div></section>
- <section id="resources" class="panel" hidden><h2>Imágenes</h2><a class="creative-link" href="generate.php">Generar imágenes</a> <a class="creative-link" href="engine-options.php">Alternativas</a>
+ <section id="resources" class="panel" hidden><h2>Imágenes</h2><?php if($editable):?><p><a class="creative-link" href="stock.php?brand=<?=(int)$brand?>&amp;kind=image" target="_blank" rel="noopener">Buscar memes y fotos externas ↗</a> <button type="button" class="secondary" id="refresh-external-images">Actualizar biblioteca</button></p><?php endif;?><a class="creative-link" href="generate.php">Generar imágenes</a> <a class="creative-link" href="engine-options.php">Alternativas</a>
   <label class="upload tile">⬆ Subir imágenes<input type="file" id="upload" accept="image/jpeg,image/png" multiple hidden></label>
   <h3>De este borrador</h3><div class="asset-grid" id="asset-grid"></div>
   <h3>Biblioteca de la marca</h3><div class="asset-grid" id="resource-grid"></div><p class="hint"><a href="resources.php">Gestionar la biblioteca</a> · <a href="photo.php">Retocar foto</a></p></section>

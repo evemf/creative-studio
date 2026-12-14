@@ -70,6 +70,7 @@ function stock_commons_candidates(string $query, string $kind, int $limit = 24, 
         if (!stock_url('commons', $media, 'media') || !stock_url('commons', $source, 'source')) continue;
         if (!stock_url('commons', $thumb, 'thumb')) { if($kind==='image')continue; $thumb=''; }
         $policy = stock_license_policy((string)($meta['License']['value'] ?? ''), (string)($meta['Restrictions']['value'] ?? ''));
+        if($policy['auto']&&in_array(strtolower(trim((string)($meta['AttributionRequired']['value']??''))),['true','1','yes'],true))$policy['auto']=false;
         if ($policy['auto'] && (rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim($policy['url'], '/') && rtrim((string)($meta['LicenseUrl']['value'] ?? ''), '/') !== rtrim(str_replace('https:', 'http:', $policy['url']), '/'))) $policy['auto'] = false;
         $out[] = ['provider' => 'commons', 'id' => (string)$p['pageid'], 'kind' => $kind, 'title' => mb_substr(trim(html_entity_decode(strip_tags((string)($meta['ObjectName']['value'] ?? $p['title'])))) ?: (string)$p['title'], 0, 180),
             'author' => mb_substr(trim(html_entity_decode(strip_tags((string)($meta['Artist']['value'] ?? '')))), 0, 150), 'source' => $source, 'media' => $media, 'thumb' => $thumb,
@@ -106,7 +107,16 @@ function stock_keyed_candidates(PDO $db, array $config, string $provider, string
 function stock_keywords(PDO $db, array $config, string $need): string {
     // Never send the raw client brief or an LLM-generated search string to a public repository.
     // Map to a fixed vocabulary of public subjects, with a conservative no-match result.
-    $topics=['forest landscape'=>['bosque','bosc','forest','naturaleza','natura','nature'],
+    $topics=['surprised expression'=>['sorpresa','sorprendido','sorprès','surprised expression','shocked expression'],
+      'confused expression'=>['confusión','confusió','confused expression','perplexed','cara de duda'],
+      'laughing person'=>['risa','riure','laughing','carcajada'],
+      'frustrated person'=>['frustración','frustració','frustrated','facepalm'],
+      'funny cat'=>['gato gracioso','gat divertit','funny cat','cat meme'],
+      'funny dog'=>['perro gracioso','gos divertit','funny dog','dog meme'],
+      'silent film comedy'=>['silent film comedy','comedia muda','comèdia muda'],
+      'historical photograph'=>['historical photograph','cultural history','historia cultural','història cultural'],
+      'scientific discovery'=>['scientific discovery','scientific discoveries','descubrimiento científico','descobriment científic'],
+      'forest landscape'=>['bosque','bosc','forest','naturaleza','natura','nature'],
       'coffee beans'=>['cafe','café','cafè','coffee','cafeteria','espresso'],
       'chef cooking'=>['chef','cocinero','cocinera','cuiner','cuinera','plating','cooking'],
       'chopping onion'=>['cebolla','ceba','onion'],
@@ -128,6 +138,22 @@ function stock_keywords(PDO $db, array $config, string $need): string {
     return implode(' | ',array_slice($selected,0,2));
 }
 
+/** Generic reaction query for original memes, never send a customer's caption,
+ * person name or a requested copyrighted franchise to a public search API. */
+function stock_meme_query(string $brief):string {
+ $text=mb_strtolower($brief);
+ $reactions=[
+  'funny cat'=>['gato','gat','cat'],
+  'funny dog'=>['perro','gos','dog'],
+  'surprised expression'=>['sorpresa','sorprendid','sorprès','surpris','shock'],
+  'frustrated person'=>['frustr','facepalm','desesper','error','bug','fallo'],
+  'confused expression'=>['confus','perplex','duda','dubte'],
+  'laughing person'=>['risa','riure','laugh','carcajada'],
+ ];
+ foreach($reactions as $query=>$terms)foreach($terms as $term)if(preg_match('/(?<![\p{L}])'.preg_quote($term,'/').'/u',$text))return $query;
+ return 'confused expression';
+}
+
 /** Technical fit 0–10: resolution and orientation for the target format. */
 function stock_technical_fit(array $c, string $orientation, int $minEdge): float {
     if ($c['width'] < 1 || $c['height'] < 1) return 6.0; // unknown before download (keyed providers): verified later
@@ -144,10 +170,11 @@ function stock_technical_fit(array $c, string $orientation, int $minEdge): float
  */
 function stock_auto_candidates(PDO $db, array $config, string $need, array $opt = [], ?callable $http = null): array {
     $kind = $opt['kind'] ?? 'image'; $orientation = $opt['orientation'] ?? 'square'; $minEdge = (int)($opt['min_edge'] ?? 1080);
-    $keywords = stock_keywords($db, $config, (string)($opt['keywords'] ?? $need));
+    $keywords = !empty($opt['meme'])?stock_meme_query($need):stock_keywords($db, $config, (string)($opt['keywords'] ?? $need));
     $pool = []; $rejected = []; $errors = [];
     // Several short queries pooled together: repositories match every word, so long queries return nothing.
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
+    if(!empty($opt['meme'])&&$kind==='video')$queries[]='silent film comedy';
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
     foreach (($opt['auto_only'] ?? true) ? ['commons','openverse'] : ['commons','openverse','pexels','pixabay'] as $src) {
@@ -160,7 +187,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
             if ($c['width'] && min($c['width'], $c['height']) < $minEdge * 0.6) { $rejected[] = [$c['title'], 'resolución insuficiente']; continue; }
             if ($kind === 'video' && $c['duration'] > 0 && ($c['duration'] < 3 || $c['duration'] > 600)) { $rejected[] = [$c['title'], 'duración no adecuada']; continue; }
             $c['tech'] = stock_technical_fit($c, $orientation, $minEdge);
-            $title = mb_strtolower($c['title']); $c['overlap'] = 0;
+            $title = mb_strtolower(str_replace(['_','-'],' ',$c['title'])); $c['overlap'] = 0;
             foreach ($vocab as $w) if (str_contains($title, mb_substr($w, 0, max(4, mb_strlen($w) - 2)))) $c['overlap']++;
             $pool[$c['provider'].':'.$c['id']] = $c;
         }
@@ -219,14 +246,21 @@ function stock_fetch_candidate(array $c, int $maxVideoSeconds = 60): array {
         }
         return [$tmp, $mime];
     }
-    $out = $tmp.'.mp4';
+    try{return [stock_normalize_video($tmp,$maxVideoSeconds),'video/mp4'];}finally{@unlink($tmp);}
+}
+
+/** One bounded converter for manual imports and automatic selections. */
+function stock_normalize_video(string $input,int $maxVideoSeconds=60):string {
+    if($maxVideoSeconds<1||$maxVideoSeconds>60||!is_file($input))throw new InvalidArgumentException('Clip externo no válido');
+    $mime=(new finfo(FILEINFO_MIME_TYPE))->file($input);
+    if(!in_array($mime,['video/mp4','video/webm','video/ogg','application/ogg'],true))throw new InvalidArgumentException('Formato de clip externo no admitido');
+    $out=$input.'.'.bin2hex(random_bytes(6)).'.mp4';
     try {
-        media_ffmpeg('/usr/bin/ffmpeg', ['-i', $tmp, '-t', (string)$maxVideoSeconds, '-vf', "scale='min(1920,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-threads', '2', $out], 600);
-        $q = media_streams('/usr/bin/ffprobe', $out);
-        if (($q['video']['codec'] ?? '') !== 'h264') throw new RuntimeException('Conversión de vídeo no válida');
-    } catch (Throwable $e) { @unlink($out); throw $e; } finally { @unlink($tmp); }
-    return [$out, 'video/mp4'];
+        media_ffmpeg('/usr/bin/ffmpeg',['-i',$input,'-t',(string)$maxVideoSeconds,'-map','0:v:0','-map','0:a:0?','-vf',"scale='min(1920,iw)':-2",'-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','-threads','2',$out],600);
+        $q=media_streams('/usr/bin/ffprobe',$out);
+        if(($q['video']['codec']??'')!=='h264'||($q['duration']??0)<1||filesize($out)>STOCK_MAX_BYTES)throw new RuntimeException('Conversión de vídeo no válida');
+        return $out;
+    }catch(Throwable $e){@unlink($out);throw $e;}
 }
 
 /** Attribution line in Spanish, ready for captions and credits. */

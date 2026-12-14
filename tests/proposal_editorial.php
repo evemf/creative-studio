@@ -51,3 +51,18 @@ echo "Provider admission and distinct visual concepts OK\n";
 
 editorial_assert(proposal_editorial_sector('','nature')==='nature'&&proposal_editorial_sector('','work')==='work','Explicit catalogue fallback topics not available');
 foreach(['nature','work'] as $topic)editorial_assert(count(proposal_editorial_library($topic,'es'))>=2,'Generic catalogue topic lacks variety');
+
+
+$mix=[['kind'=>'post'],['kind'=>'reel_video'],['kind'=>'story_image']];
+editorial_assert(proposal_meme_slot($mix,2,'work','auto')===0&&proposal_meme_slot($mix,3,'work','auto')===1,'Meme image/video rotation');
+editorial_assert(proposal_meme_slot($mix,2,'culture','auto')===null&&proposal_meme_slot($mix,2,'work','neural')===null,'Protected editorial mode');
+$slot=['m'=>['kind'=>'post','engagement_meme'=>true]];
+$raw=['slot'=>'m','kind'=>'post']+$local[0];
+editorial_assert(!proposal_editorial_select(['items'=>[$raw]],$slot,$memory,[])['accepted'],'Meme without punchline admitted');
+$raw['meme_caption']=['top'=>'Quan el desplegament funciona','bottom'=>'I encara no has fet el cafè'];
+editorial_assert(isset(proposal_editorial_select(['items'=>[$raw]],$slot,$memory,[])['accepted']['m']),'Valid original meme rejected');
+editorial_assert(proposal_meme_caption(['top'=>'El mateix text','bottom'=>'El mateix text'])===null,'Identical setup and punchline');
+echo "Automatic meme slots and editorial admission OK\n";
+
+$offline=proposal_editorial_resolve($slot,$memory,[],static function(){throw new RuntimeException('Offline');},$local);
+editorial_assert(isset($offline['accepted']['m'])&&empty($offline['accepted']['m']['candidate']['meme_caption']),'Missing joke preserves normal editorial fallback');

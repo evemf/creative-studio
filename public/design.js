@@ -642,6 +642,7 @@ window.addEventListener('beforeunload', e => { if (dirty && D.editable) { e.prev
 if (!D.editable) { ['save', 'attach', 'undo', 'redo', 'add-page', 'duplicate-page', 'delete-page', 'duplicate', 'remove'].forEach(id => $(id).disabled = true); status('Solo lectura'); }
 $('center-layer').onclick=()=>{if(!D.editable||!L()||L().locked)return;remember();const [w,h]=dims();L().x=Math.round((w-L().w)/2);L().y=Math.round((h-L().h)/2);refresh();};
 $('copy-page-style').onclick=()=>{if(!D.editable)return;remember();const {background,background2}=P();for(const p of doc.pages){p.background=background;p.background2=background2;}refresh();};
+document.getElementById('refresh-external-images')?.addEventListener('click',async()=>{try{const r=await fetch(location.pathname+'?id='+D.id+'&library_refresh=1',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();if(!Array.isArray(j.resources))throw Error();D.resources=j.resources;renderMedia();status('Biblioteca actualizada');}catch{status('No se pudo actualizar la biblioteca');}});
 renderTemplates(); renderMedia(); renderBrand(); refresh();
 fontsReady.then(() => { draw(); renderThumbs(); });
 if (D.start) status('Empieza eligiendo una plantilla o añade un texto');
