@@ -28,7 +28,7 @@ function curation_add(PDO $db,int $tenant,int $brand,int $actor,string $url,stri
 }
 function curation_review(PDO $db,int $tenant,int $brand,int $id,string $status):void{
  if(!in_array($status,['pending','inspiration','native_share','rejected'],true))throw new InvalidArgumentException('Estado no válido.');
- $db->prepare('UPDATE social_curation SET status=?,scheduled_at=CASE WHEN ?='native_share' THEN scheduled_at ELSE NULL END WHERE id=? AND tenant_id=? AND brand_id=? AND completed_at IS NULL')->execute([$status,$status,$id,$tenant,$brand]);
+ $db->prepare("UPDATE social_curation SET status=?,scheduled_at=CASE WHEN ?='native_share' THEN scheduled_at ELSE NULL END WHERE id=? AND tenant_id=? AND brand_id=? AND completed_at IS NULL")->execute([$status,$status,$id,$tenant,$brand]);
 }
 function curation_agent_notes(PDO $db,int $tenant,int $brand):array{
  return array_map(static fn($r)=>['platform'=>$r['platform'],'observation'=>$r['notes'],'provenance'=>'human editorial observation; unverified; inspiration only'],curation_rows($db,$tenant,$brand,true));
