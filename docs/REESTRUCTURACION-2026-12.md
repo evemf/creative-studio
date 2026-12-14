@@ -1,0 +1,73 @@
+# Reestructuración integral · auditoría y progreso
+
+Documento vivo para continuar entre sesiones. Empieza: 14-12-2026. Rama de trabajo: `develop`.
+Leyenda: **Hecho y probado** · **Hecho, falta prueba real** · **Pendiente** · **Bloqueado (externo)**.
+Las cifras marcadas como *medido* proceden de ejecuciones reales; *estimado* indica que no se ha ejecutado.
+
+## 1. Estado de Git y despliegue (auditado el 14-12-2026)
+
+| Rama | Último commit | Relación |
+|---|---|---|
+| `origin/develop` | 0dc0551 (14-12 21:52) antes de esta sesión | 0 por detrás de main; main solo añade commits de merge |
+| `origin/main` | 4438aa5 «Merge pull request #18» (14-12 21:53) | 165 commits por delante de `production` |
+| `origin/production` | e00668c (13-12 15:48) | sin commits propios |
+
+- El repositorio **no declara** qué rama despliega Coolify. `docs/CONTABO-RELEASE.md:4-18` establece: `main` = preproducción (proyecto Coolify y volúmenes propios), `production` = studio.eveliax.com, promoción del mismo SHA tras aceptación. Solo la interfaz de Coolify puede confirmarlo.
+- No existe ningún endpoint que exponga el commit desplegado (no hay `/health` ni `/version` públicos). Hasta añadirlo, «producción actualizada» no se puede verificar desde fuera.
+- La copia local de `develop` la comparten otros procesos (stash/pull automáticos). Trabajar con commits pequeños e inmediatos.
+
+## 2. Hallazgos de la auditoría
+
+### 2.1 Regresión: variedad de propuestas (causa real)
+- `auto_proposal_plan` (`src/AutoProposals.php`) convierte **todas** las piezas fijas automáticas en un prompt de imagen neuronal y `ProposalComposition` superpone el titular (6 maquetas: photo, upper, lower, paper, poster, label). Nunca llamó al director de arte (`cd_proposals`). Las composiciones vectoriales, tipográficas, de datos y con fotos del cliente solo existían en las entradas manuales (`graphic-create.php`, `creative-packs.php`, `starter-adapt.php`).
+- La galería las ocultó después: 60ec8ff (10-12) convirtió los diseños sin capa de imagen en «plantillas» (`?templates=1`); e680787 (10-12) relegó el catálogo vectorial de inicio a respaldo; cbae35d (14-12) movió los reels tipográficos a conceptos.
+- c4127e4 (14-12) hace que, si hay ruta neuronal, se salte el stock; la biblioteca del cliente casi nunca se elige porque exige ≥2 palabras en común con el título y el prompt en inglés (`src/Campaigns.php:50-58`) y excluye archivos usados en las últimas 120 piezas. *Probable, no medido con datos reales.*
+- La admisión del catálogo compartido rechaza todo lo que no sea generación neuronal original: correcto para el catálogo, no afecta a las propuestas privadas.
+
+### 2.2 Página de propuestas
+- El bloque «Catálogo creativo · administración» ejecutaba `auto_catalogue_bootstrap/refresh`: encola 4 lotes neuronales (uno por canal) en el espacio interno del catálogo, nunca en una marca cliente; tras la admisión, los resultados pasan a `shared_proposal_media` y los ven todos los clientes como inspiración. Es una operación de plataforma situada en una página creativa.
+- Cabecera con cuatro botones (dos duplicados en la barra de la galería), «Guía de configuración» en una zona creativa, párrafos explicativos permanentes, lista de encargos en tarjetas grandes y ocho filtros visibles antes de la primera previsualización.
+- **Error real**: `assistant_gallery_page_count()` llamaba a `max(0, ...[])` → `TypeError` → **HTTP 500 en `proposals.php` para cualquier espacio sin propuestas** (reproducido en develop intacto mediante `tests/http/customer_workspace.php`).
+
+### 2.3 Pruebas en rojo heredadas (develop 0dc0551, sin cambios de esta sesión)
+| Prueba | Causa | Acción |
+|---|---|---|
+| `open_image_routes.php` | ruta `sdxl-feed` añadida en 66f5023 sin actualizar la prueba | prueba alineada |
+| `platform_navigation.php` | (introducido y corregido en esta sesión) | — |
+| `customer_workspace.php` | HTTP 500 anterior + «Mis contenidos» ya no muestra publicaciones `scheduled` desde 669917c (`workspace_own_publication_sql` solo admite `draft`/`published`) | 500 corregido; **decisión de producto pendiente** sobre publicaciones programadas |
+| `graphic_flow.php` | texto del botón cambiado en 53961bc; después falla «autofix resolves it» (texto diminuto: el autofix aumenta y luego reduce) | texto alineado; **autofix pendiente** |
+| `model_center.php` | modelos con licencia excluida retirados del registro a propósito; después falla «runtime health is honest when nothing is deployed» | primera aserción alineada; **segunda pendiente** |
+
+## 3. Cambios de esta sesión
+
+| Commit | Qué | Estado |
+|---|---|---|
+| 395225e | Catálogo global trasladado a `catalogue-admin.php` (Superadministración › Plataforma › Catálogo global) con los mismos servicios; `auto_catalogue_retry_admission()`; cabecera compacta, vistas (Propuestas, Guardados, Republicaciones, Colecciones), estados de encargos en una línea, lote automático plegado, búsqueda por texto | Hecho y probado (HTTP + navegador) |
+| 2a203ca | Corrección del HTTP 500 con galería vacía; pruebas obsoletas alineadas; `tests/http/catalogue_admin.php` (24 comprobaciones: roles, CSRF, espacio interno, idempotencia) | Hecho y probado |
+| fb777dd | **Piezas automáticas con diseño propio**: ~1 de cada 3 piezas fijas de un lote `auto` (mínimo una) la construye el director de arte (retícula suiza, cartel tipográfico, datos, pizarra, geometría…) o la compone con **fotos subidas por el cliente** (collage, bloque partido), alternando. Excluye logotipos, resultados IA, stock y copias de inicio; respeta las fuentes creativas de la marca. Documento por capas editable que supera `design_quality`; si ningún concepto la supera, la pieza sigue siendo neuronal. Modo neuronal y catálogo compartido sin cambios. Idempotente ante reintentos. Visible en la galería y en el feed | Hecho y probado (`tests/integration/auto_design_slots.php`, 22 comprobaciones con renderizado real) |
+| 5d33d66 | Filtros secundarios en «Más filtros»; vistas en una línea en móvil; sin acción duplicada; `tests/browser/proposals-layout.cjs` (1440 px y 390 px, sin errores de consola ni desbordamiento) | Hecho y probado (Chromium real) |
+
+Revisión visual de los diseños automáticos renderizados (servidor, mismo renderizador que la exportación): conceptos distintos, tipografía de marca, cuerpo de texto real y fotos del cliente en collage. Pendiente: las cajas del concepto «panel de aeropuerto» en story son demasiado altas para una línea de texto (ajuste en `CreativeDirector`).
+
+## 4. Pendiente por fase (orden de ataque)
+
+**Fase 2 · Estabilidad**
+1. Endpoint público mínimo con el SHA desplegado (sin datos sensibles) para verificar producción.
+2. Decidir si «Mis contenidos» muestra publicaciones programadas (ver 2.3) y corregir las dos aserciones restantes.
+3. Revisar estados «completado» sin archivo en propuestas, biblioteca, calendario y LinkedIn (exigencia del encargo §19).
+
+**Fase 3 · Reestructuración**
+4. Selección múltiple y agrupación por estado (en generación / disponibles / aprobadas / rechazadas) en la galería.
+5. Mostrar por defecto los diseños manuales con vista previa y sin errores de calidad (hoy siguen en «Ideas y plantillas»).
+
+**Fase 4 · Producción neuronal (requiere decisión económica)**
+6. Vídeo: los endpoints RunPod de vídeo (Wan 2.2) y voz excluyen 3090/L4/A5000 y no obtuvieron worker en 15 min el 10-12 (*medido*). Música ACE-Step 30 s ≈ 0,06 $ y SFX MOSS 10 s ≈ 0,08 $ por trabajo (*medido*). La autorización de 1,00 $ del 10-12 caduca el 17-12 y solo cubre 8 trabajos concretos: no se ha usado ni ampliado.
+7. Avatares (LivePortrait, MuseTalk, LatentSync, Hallo, EchoMimic): sin evaluar en esta sesión; requieren GPU y verificación de licencias individual.
+
+**Fase 5-6**: agentes, plantillas, QA transversal, similitud perceptual, router de proveedores: ver encargo; sin cambios en esta sesión.
+
+## 5. Decisiones pendientes de dirección
+- Lista de GPU permitidas en los endpoints RunPod de vídeo y voz (hoy sin capacidad disponible) y nuevo presupuesto de validación.
+- Confirmar en Coolify qué rama sirve studio.eveliax.com.
+- Promoción de `main` a `production` (165 commits pendientes).
+- Publicaciones programadas en «Mis contenidos».
