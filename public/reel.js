@@ -705,7 +705,7 @@ async function refreshSceneVideo(){
  }if(!result.jobs.length)box.append(el('p',{className:'hint',textContent:'No hay clips neuronales de esta marca.'}));
  }catch(e){box.textContent=e.message;}finally{videoLoading=false;}
 }
-$('#scene-video-generate').onclick=async()=>{const a=sceneImage(),prompt=$('#scene-motion-prompt').value.trim();if(!D.canEdit||!a||videoSubmitting||exporting)return;if(!$('#scene-video-consent').checked||prompt.length<3)return status('Describe el movimiento y confirma los derechos de uso.');videoSubmitting=true;updateSceneVideoSource();try{await post({action:'scene_video',reference:a.id,prompt,consent:'yes'});videoPending=true;status('Clip en cola. El original se conserva.');await refreshSceneVideo();}catch(e){status(e.message);}finally{videoSubmitting=false;updateSceneVideoSource();}};
+$('#scene-video-generate').onclick=async()=>{const a=sceneImage(),prompt=$('#scene-motion-prompt').value.trim();if(!D.canEdit||!a||videoSubmitting||exporting)return;if(!$('#scene-video-consent').checked||prompt.length<3)return status('Describe el movimiento y confirma los derechos de uso.');videoSubmitting=true;updateSceneVideoSource();try{const result=await post({action:'scene_video',reference:a.id,prompt,consent:'yes',camera:$('#scene-camera').value,framing:$('#scene-framing').value,quality:$('#scene-quality').value});videoPending=true;status('Clip en cola'+(result.route?' · '+result.route:'')+'. El original se conserva.');await refreshSceneVideo();}catch(e){status(e.message);}finally{videoSubmitting=false;updateSceneVideoSource();}};
 $('#scene-video-refresh').onclick=refreshSceneVideo;
 setInterval(()=>{if(videoPending&&!exporting)refreshSceneVideo();},15000);
 

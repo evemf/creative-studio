@@ -22,4 +22,9 @@ foreach(['wan22-a14b-i2v'=>'video','wan22-a14b-t2v'=>'video','qwen-edit-2511'=>'
  }else advanced_check($g['6']['inputs']['prompt']==='Subject changes naturally','Image edit prompt not substituted');
 }
 advanced_check(!isset(studio_neural_environment(array_replace($env,['STUDIO_QWEN_EDIT_LICENSE_CONFIRMED'=>'0']))['media_routes']['qwen-edit-2511']),'Unconfirmed license');
+require_once __DIR__.'/../src/CinematicDirection.php';
+$prompt=cinematic_motion_prompt('The ceramicist shapes a cup','tracking','close');
+advanced_check(str_contains($prompt,'tracking shot')&&str_contains($prompt,'close-up'),'Camera and framing');
+$invalid=false;try{cinematic_motion_prompt('A person walks','bad','auto');}catch(InvalidArgumentException $e){$invalid=true;}
+advanced_check($invalid,'Invalid camera rejected');
 echo "Advanced neural workflow contracts OK (no GPU or billing)\n";
