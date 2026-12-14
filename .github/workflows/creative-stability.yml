@@ -28,6 +28,8 @@ jobs:
         run: php tests/social_connections.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
+      - name: Kandinsky worker contract
+        run: python3 gpu-workers/kandinsky/test_local.py
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern

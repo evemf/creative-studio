@@ -29,6 +29,7 @@ const MODEL_REGISTRY = [
     'wan22-a14b-i2v' => ['task'=>'video','label'=>'Wan 2.2 I2V A14B','repo'=>'Wan-AI/Wan2.2-I2V-A14B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Workflow dual high/low noise. Configuración de pesos, preflight e inferencia real pendientes.'],
     'wan22-a14b-t2v' => ['task'=>'video','label'=>'Wan 2.2 T2V A14B','repo'=>'Wan-AI/Wan2.2-T2V-A14B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Dos etapas de denoise. No acredita inferencia.'],
     'qwen-image-edit-2511' => ['task'=>'image_edit','label'=>'Qwen Image Edit 2511','repo'=>'Qwen/Qwen-Image-Edit-2511','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Edición por instrucciones con referencia privada. Preflight e inferencia pendientes.'],
+    'kandinsky6-lite-distill'=>['task'=>'video','label'=>'Kandinsky 6 Lite · vídeo y sonido','repo'=>'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers','revision'=>null,'weights'=>'MIT','runtime'=>'RunPod · worker video_av','status'=>'integrated','notes'=>'Adaptador y prueba real por separado de Wan. Requiere despliegue, pesos y autorización; no acredita inferencia.'],
     // ---- Avatars
     'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
     // ---- Voice
@@ -236,7 +237,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $usage=$guard->accountUsage('runpod','USD');
     $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
     $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
-    foreach (['tts','sfx','music','video','image','voice_finetune'] as $cap) {
+    foreach (['tts','sfx','music','video','video_av','image','voice_finetune'] as $cap) {
         $rows=gpu_endpoints($db,$cap,false);
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
         $primary=$enabled[0]??null;$profile=null;
