@@ -89,3 +89,10 @@ $first=assistant_gallery_page($balanced,'all',1);$second=assistant_gallery_page(
 if(count($first)!==16||count($second)!==16||array_intersect(array_column($first,'id'),array_column($second,'id')))throw new RuntimeException('Balanced pagination failed');
 foreach(array_count_values(array_column($first,'kind')) as $n)if($n!==4)throw new RuntimeException('Expected four per format');
 if(count(assistant_gallery_page($balanced,'story',1))!==12||assistant_gallery_page_count($balanced,'all')!==3)throw new RuntimeException('Filtered pagination failed');
+
+require_once __DIR__.'/../src/MediaStream.php';
+foreach([[null,[0,99]],['bytes=0-0',[0,0]],['bytes=90-',[90,99]],['bytes=90-200',[90,99]],['bytes=-10',[90,99]],['bytes=-200',[0,99]],['bytes=100-',null],['bytes=10-2',null],['bytes=-0',null],['bytes=0-1,4-5',null]] as [$range,$expected]){
+ if(media_byte_range(100,$range)!==$expected)throw new RuntimeException('Invalid media byte range');
+}
+if(media_byte_range(0,null)!==null)throw new RuntimeException('Empty media accepted');
+echo "Authenticated media byte ranges OK\n";
