@@ -6,7 +6,7 @@ require_once __DIR__.'/TikTok.php';
 function social_provider_catalog(array $c):array {
  $unified=trim((string)($c['meta_instagram_config_id']??''))!=='';
  return [
- 'instagram'=>['name'=>'Instagram','portal'=>'https://developers.facebook.com/apps/','callback'=>'instagram-connect.php','keys'=>$unified?['meta_app_id','meta_app_secret','meta_instagram_config_id','meta_graph_version']:['instagram_app_id','instagram_app_secret','instagram_graph_version'],'flow'=>$unified?'Unified Login':'Instagram Login (anterior)','review'=>'Cuenta profesional, permisos de publicación, revisión y acceso avanzado para clientes externos.'],
+ 'instagram'=>['name'=>'Instagram','portal'=>'https://developers.facebook.com/apps/','callback'=>'instagram-connect.php','keys'=>$unified?['meta_app_id','meta_app_secret','meta_instagram_config_id','meta_graph_version']:['instagram_app_id','instagram_app_secret','instagram_graph_version'],'flow'=>$unified?'Unified Login':'Instagram Login directo','review'=>'Cuenta profesional, permisos de publicación, revisión y acceso avanzado para clientes externos.'],
  'facebook'=>['name'=>'Facebook','portal'=>'https://developers.facebook.com/apps/','callback'=>'meta-connect.php','keys'=>['meta_app_id','meta_app_secret','meta_graph_version'],'flow'=>'Facebook Login','review'=>'Permisos de páginas y publicación; revisión y acceso avanzado para clientes externos.'],
  'tiktok'=>['name'=>'TikTok','portal'=>'https://developers.tiktok.com/','callback'=>'connections.php','keys'=>['tiktok_client_key','tiktok_client_secret'],'flow'=>'Login Kit + Content Posting API','review'=>'Permisos user.info.basic y video.publish, dominio de medios y auditoría de Direct Post.'],
  'linkedin'=>['name'=>'LinkedIn','portal'=>'https://www.linkedin.com/developers/apps','callback'=>'linkedin-connect.php','keys'=>['linkedin_client_id','linkedin_client_secret'],'flow'=>'OpenID Connect + Share on LinkedIn','review'=>'Perfiles personales. Las páginas de empresa requieren acceso adicional y otro conector.'],
@@ -69,4 +69,39 @@ function social_save_connections(PDO $db,array $c,int $tenant,int $brand,int $ui
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  finally{$db->query("SELECT RELEASE_LOCK('creative_studio_publish')");}
+}
+
+/** Saved account state is not a live API check or a publishing approval. No secrets returned. */
+function social_saved_state(string $network,array $account,?int $now=null):string {
+ $now??=time();
+ $token=$account[$network==='tiktok'?'access_token':'token']??null;
+ if(!is_string($token)||$token===''||preg_match('/[\\r\\n]/',$token)||social_connection_identity($network,$account)==='')return 'invalid';
+ if(!empty($account['expires_at'])&&(int)$account['expires_at']<=$now)return 'expired';
+ return 'saved';
+}
+/** Operator-only callers can validate a stored identity with a read-only provider request.
+ * Does not refresh tokens, publish, request additional permissions or change destinations. */
+function social_verify_saved(string $network,array $account,array $config,?callable $probe=null):array {
+ $state=social_saved_state($network,$account);
+ if($state!=='saved')return ['state'=>$state,'detail'=>'La autorización guardada no es válida o ha caducado. Reconecta la cuenta.'];
+ $probe??=static function(string $network,array $a,array $c):array {
+  require_once __DIR__.'/InstagramConnection.php';
+  require_once __DIR__.'/MetaConnection.php';
+  require_once __DIR__.'/LinkedIn.php';
+  return match($network){
+   'instagram'=>($a['provider']??'')==='instagram_login'
+    ?ig_direct_http('me',['fields'=>'user_id,username'],$a['token'],$a['version']??ig_direct_version($c))
+    :meta_get(array_replace($c,['meta_graph_version'=>$a['version']??meta_version($c)]),$a['id'],['fields'=>'id,username'],$a['token']),
+   'facebook'=>meta_get(array_replace($c,['meta_graph_version'=>$a['version']??meta_version($c)]),$a['page_id'],['fields'=>'id,name'],$a['token']),
+   'tiktok'=>tt_user_info($a['access_token']),
+   'linkedin'=>li_http('userinfo',null,$a['token'])['data'],
+   default=>throw new InvalidArgumentException('Red no válida')
+  };
+ };
+ try{
+  $r=$probe($network,$account,$config);
+  $id=match($network){'instagram'=>(string)($r['user_id']??$r['id']??''),'facebook'=>(string)($r['id']??''),'tiktok'=>(string)($r['open_id']??''),'linkedin'=>(string)($r['sub']??''),default=>''};
+  if($id===''||!hash_equals(social_connection_identity($network,$account),$id))return ['state'=>'mismatch','detail'=>'La identidad devuelta no coincide. Reconecta la cuenta antes de publicar.'];
+  return ['state'=>'verified','detail'=>'Identidad y acceso de lectura confirmados por la API. No acredita permiso de publicación ni revisión externa.'];
+ }catch(Throwable $e){return ['state'=>'unconfirmed','detail'=>'La API no confirmó el acceso. Revisa credenciales, permisos y estado del proveedor.'];}
 }

@@ -6,6 +6,7 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/ModelRegistry.php';
 require_once __DIR__.'/../src/ImageAcceptance.php';
 require_once __DIR__.'/../src/OllamaAcceptance.php';
+require_once __DIR__.'/../src/MediaGeneration.php';
 
 $targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...ollama_acceptance_targets()];
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
@@ -15,9 +16,9 @@ $groups=[
     'text'=>['qwen3.5:9b','qwen3-embedding:0.6b','qwen3-embedding:4b'],
 ];
 $groups['core']=array_merge($groups['image'],$groups['voice'],$groups['text']);
-$options = getopt('', ['run:','group:','actor:','probe-runpod','benchmark','help']);
+$options = getopt('', ['run:','group:','actor:','probe-runpod','probe-neural','benchmark','help']);
 if (isset($options['help'])) {
-    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|core]\n";
+    echo "php bin/model-acceptance.php [--probe-runpod] [--probe-neural] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|core]\n";
     echo "Without --run: read-only configuration/health diagnostic.\n";
     echo "--benchmark: two consecutive chat inferences, no forced unload, with detailed timing.\n";
     echo "Groups: ".implode(', ',array_keys($groups))." (sequential, no paid jobs; 4B chat is an explicit retest).\n";
@@ -53,6 +54,19 @@ try {
         foreach (model_runpod_probe($db,$cfg) as $row) {
             printf("RunPod %-15s HTTP %d · %s\n",$row['capability'],$row['http'],$row['detail']);
             if ($row['enabled'] && $row['http'] !== 200) $failed = true;
+        }
+    }
+    if(isset($options['probe-neural'])){
+        $routes=media_generation_routes($cfg);
+        if(!$routes){echo "ComfyUI: sin rutas propias autorizadas; no se ha enviado ninguna inferencia.\n";$failed=true;}
+        foreach($routes as $key=>$route){
+            [$kind,$id]=explode(':',$key,2);
+            try{
+                $r=media_neural_preflight($cfg,$kind,$id);
+                printf("ComfyUI %-25s %s\n",$id,$r['ready_for_test']?'PREPARADO PARA PRUEBA (inferencia pendiente)':'FALTAN NODOS O PESOS');
+                foreach(['missing_nodes','missing_models','unverified_model_inputs'] as $field)foreach($r[$field] as $entry)echo "  ".$field.": ".$entry."\n";
+                if(!$r['ready_for_test'])$failed=true;
+            }catch(Throwable){printf("ComfyUI %-25s SIN RESPUESTA O CONFIGURACIÓN INVÁLIDA\n",$id);$failed=true;}
         }
     }
     $results=[];
