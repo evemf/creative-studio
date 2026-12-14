@@ -279,6 +279,14 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
      $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory,$editor);
     }
     if(($row['requested_kind']??'')==='carousel'&&!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';proposal_carousel_store($db,$row,$plan);return 1;}
+    // Self-made designs for part of the stills: vector, typographic, data or client photographs.
+    if(!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';$designed=[];
+     $slots=proposal_design_slots($row,$plan);$prior=proposal_design_count($db,$row);
+     // Retry after a failure: the designs exist already; the editorial plan may differ, so count per batch.
+     if($prior>=count($slots))$designed=$slots;else foreach($slots as $slot){try{if(proposal_single_design_store($db,$row,$plan,$plan['items'][$slot],$slot))$designed[]=$slot;}catch(InvalidArgumentException $e){error_log('Auto design slot skipped: '.$e->getMessage());}}
+     if($designed){$plan['items']=array_values(array_diff_key($plan['items'],array_flip($designed)));
+      if(!$plan['items']){$db->prepare("UPDATE auto_proposal_batches SET status='completed',error=NULL WHERE id=? AND status='queued'")->execute([$id]);return 1;}}
+    }
     $order=production_create($db,$t,$b,$u,$plan);
    }
    $db->prepare("UPDATE auto_proposal_batches SET status='dispatched',order_id=?,error=NULL WHERE id=?")->execute([$order,$id]);
