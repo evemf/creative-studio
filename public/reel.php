@@ -6,6 +6,7 @@ require __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/TalkingReel.php';
 require_once __DIR__.'/../src/MediaGeneration.php';
+require_once __DIR__.'/../src/CinematicDirection.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
 require_once __DIR__.'/../src/ResourceOrigin.php';
 session_boot();
@@ -155,11 +156,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             studio_license_assert_sources([studio_license_resource($source)]);
             $c=studio_config();$routes=array_filter(media_generation_routes($c),fn($r)=>$r['kind']==='video'&&!empty($r['reference']));
             if(!$routes)throw new InvalidArgumentException('No hay motor propio de imagen a vídeo configurado. No se utilizará un proveedor de pago.');
-            $choice=creative_route_select($routes,'video',true,'quality');if(!isset($routes[$choice]))throw new InvalidArgumentException('Ruta de vídeo no disponible.');
-            $prompt=trim($_POST['prompt']);if(mb_strlen($prompt)<3||mb_strlen($prompt)>1000)throw new InvalidArgumentException('Describe el movimiento (3–1000 caracteres).');
-            $prompt.=' Preserve the subject, original scene composition and appearance. Natural coherent motion, stable camera, no invented text or logos.';
+            $profile=$_POST['quality']??'quality';if(!is_string($profile)||!in_array($profile,['economy','balanced','quality'],true))throw new InvalidArgumentException('Perfil de generación no válido.');
+            $choice=creative_route_select($routes,'video',true,$profile);if(!isset($routes[$choice]))throw new InvalidArgumentException('Ruta de vídeo no disponible.');
+            $camera=$_POST['camera']??'locked';$framing=$_POST['framing']??'auto';
+            if(!is_string($camera)||!is_string($framing))throw new InvalidArgumentException('Dirección de cámara no válida.');
+            $prompt=cinematic_motion_prompt($_POST['prompt'],$camera,$framing);
             $request=media_generation_enqueue($db,(int)$tenant,(int)$j['brand_id'],'video',$prompt,$c,substr($choice,6),$reference);
-            audit($db,$uid,(int)$tenant,'reel.scene_video','media_generation:'.$request,['project'=>$id,'reference'=>$reference]);reel_json(202,['request'=>$request]);
+            audit($db,$uid,(int)$tenant,'reel.scene_video','media_generation:'.$request,['project'=>$id,'reference'=>$reference,'route'=>$choice,'quality'=>$profile,'camera'=>$camera,'framing'=>$framing]);reel_json(202,['request'=>$request,'route'=>$routes[$choice]['label']??$choice]);
         }
         if ($action === 'audio') {
             $kind = ($_POST['kind'] ?? '') === 'music' ? 'music' : 'narration';
@@ -256,7 +259,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=12"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=31" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=32" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -300,8 +303,8 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
    <label>Volumen de la música <input id="music-volume" type="range" min="0" max="1" step="0.05"></label><section class="reel-effects"><h3>Efectos de sonido</h3><p class="hint">Añade sonidos de la biblioteca en el instante del cursor. Ajusta el inicio, recorte, duración y volumen independientemente de la música y la narración.</p><label>Audio de biblioteca<select id="effect-resource"><option value="">Selecciona un sonido</option></select></label><button type="button" class="secondary" id="effect-add">＋ Añadir efecto en el cursor</button><div id="effect-list"></div><a href="resources.php?brand=<?=(int)$j['brand_id']?>" target="_blank" rel="noopener">Subir más sonidos a la biblioteca ↗</a></section>
   </section>
   <section data-pane="generation" class="pane" hidden>
-   <h3>Animar una imagen</h3><p class="hint">Convierte la imagen de la escena seleccionada en un clip neuronal mediante un motor propio configurado. No activa proveedores facturables.</p>
-   <p id="scene-video-source" class="hint"></p><label>Movimiento de la escena<textarea id="scene-motion-prompt" rows="4" maxlength="1000" placeholder="La persona camina de forma natural; la cámara acompaña el movimiento…"></textarea></label>
+   <h3>Dirección de escena neuronal</h3><p class="hint">Describe lo que sucede dentro de la escena y elige cámara y encuadre. El motor propio interpreta estas instrucciones; no son controles físicos exactos. El original se conserva y no se activa ningún proveedor facturable.</p>
+   <p id="scene-video-source" class="hint"></p><label>Acción del sujeto<textarea id="scene-motion-prompt" rows="3" maxlength="1000" placeholder="La persona abre el cuaderno y empieza a escribir…"></textarea></label><label>Movimiento de cámara<select id="scene-camera"><?php foreach(cinematic_camera_options() as $key=>$option):?><option value="<?=h($key)?>"><?=h($option[0])?></option><?php endforeach;?></select></label><label>Encuadre<select id="scene-framing"><?php foreach(cinematic_framing_options() as $key=>$option):?><option value="<?=h($key)?>"><?=h($option[0])?></option><?php endforeach;?></select></label><label>Perfil del motor<select id="scene-quality"><option value="quality">Máxima calidad disponible</option><option value="balanced">Equilibrado</option><option value="economy">Más rápido</option></select></label>
    <label class="check"><input type="checkbox" id="scene-video-consent"> Tengo autorización para procesar esta imagen.</label>
    <button id="scene-video-generate" type="button">Generar clip</button><button id="scene-video-refresh" type="button" class="secondary">Consultar resultados</button><div id="scene-video-jobs" aria-live="polite"></div>
   </section>
