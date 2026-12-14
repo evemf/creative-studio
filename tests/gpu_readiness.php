@@ -24,10 +24,9 @@ echo "GPU readiness and cancellation contracts OK (no remote calls)\n";
 
 gpu_check(isset(model_registry()['zipvoice-ca'])&&model_registry()['zipvoice-ca']['status']==='integrated');
 
-foreach(model_registry() as $id=>$model){
- if($model['status']==='rejected')gpu_check(!empty($model['alternatives']));
- foreach($model['alternatives']??[] as $alt)gpu_check(isset(model_registry()[$alt])&&model_registry()[$alt]['status']==='integrated');
-}
+foreach(model_registry() as $id=>$model)gpu_check(in_array($model['status'],['integrated','candidate'],true));
+foreach(['flux2-klein-9b','flux1-dev','rmbg2','hunyuanvideo','xtts-v2','f5-tts','stable-audio-open','musicgen','ltx-video','liveportrait'] as $id)gpu_check(!isset(model_registry()[$id]));
+
 
 require_once __DIR__.'/../src/ImageAcceptance.php';
 gpu_check(image_acceptance_model_keys('cloudflare',CF_KLEIN)===['flux2-klein-4b']);

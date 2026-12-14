@@ -42,12 +42,11 @@ $checks = [];
 foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
 $evals = model_latest_evaluations($db);
 $tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'embedding' => 'Embeddings (conocimiento)', 'vision' => 'Visión'];
-$status = ['integrated' => 'Integrado', 'candidate' => 'Candidato', 'review' => 'Revisión legal', 'rejected' => 'Descartado'];
-$groups = []; $excluded=[];
+$status = ['integrated' => 'Integrado', 'candidate' => 'Candidato'];
+$groups = [];
 $registry=model_registry();
 foreach ($registry as $k => $m) {
-    if(in_array($m['status'],['review','rejected'],true))$excluded[$k]=$m;
-    else $groups[$m['task']][$k] = $m;
+    $groups[$m['task']][$k] = $m;
 }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de modelos · Eveliax Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
@@ -70,5 +69,4 @@ foreach ($registry as $k => $m) {
 <td><?php foreach ($evals[$k] ?? [] as $e): ?><div class="<?=$e['passed'] ? 'ok' : 'down'?>"><?=h($e['task'])?> · <?=h($e['metric'])?>: <?=h(rtrim(rtrim($e['value'], '0'), '.'))?> <?=h($e['unit'])?> <small><?=h(substr($e['created_at'], 0, 10))?></small><?php if(in_array($e['metric'],['roundtrip_wer_v2','roundtrip_wer_v3','synthetic_reference_wer_v1'],true)): $d=json_decode((string)$e['detail'],true);?><details><summary>Ver frases y transcripción</summary><?php foreach($d['samples']??[] as $sample):?><p>Texto: <?=h($sample['reference'])?><br>Oído: <?=h($sample['heard'])?><br>Ediciones: <?=(int)$sample['edits']?>/<?=(int)$sample['words']?></p><?php endforeach;?></details><?php endif;?></div><?php endforeach; if (empty($evals[$k])): ?><small>Sin evaluación real</small><?php endif ?></td></tr>
 <?php endforeach ?></tbody></table></div></section>
 <?php endforeach ?>
-<section class="card"><h2>Alternativas comerciales y registro de exclusiones</h2><p>Se conservan las exclusiones por licencia. Las alternativas integradas no se declaran operativas sin verificar su entorno.</p><details><summary>Ver modelos sustituidos o en revisión (<?=count($excluded)?>)</summary><div class="table-scroll"><table class="models-table"><thead><tr><th>Modelo original</th><th>Motivo</th><th>Alternativa integrada</th></tr></thead><tbody><?php foreach($excluded as $m):?><tr><td><?=h($m['label'])?></td><td><?=h($m['notes'])?> · <?=h($m['weights'])?></td><td><?php $names=[];foreach($m['alternatives']??[] as $id)if(isset($registry[$id])&&$registry[$id]['status']==='integrated')$names[]=$registry[$id]['label'];echo h($names?implode(' · ',$names):'Sin sustituto equivalente validado'); ?></td></tr><?php endforeach;?></tbody></table></div></details></section>
 </main></body></html>

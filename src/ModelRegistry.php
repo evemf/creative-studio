@@ -6,14 +6,11 @@ require_once __DIR__.'/Gpu.php';
 require_once __DIR__.'/Services.php';
 
 /**
- * Registry of the open neural models Creative Studio uses or has evaluated.
+ * Registry of commercially eligible open neural models Creative Studio uses or plans to integrate.
  * Licences were checked on 2026-12-10 against each Hugging Face model card (cardData.license)
- * and the code repositories; "review" means the licence is custom and needs a legal reading
- * before commercial use. Status:
+ * and the code repositories. Status:
  *   integrated  code, adapter and tests exist in this repository
  *   candidate   licence compatible, not yet integrated
- *   review      custom licence or non-commercial dependency: not usable until reviewed
- *   rejected    licence incompatible with a commercial SaaS
  */
 const MODEL_REGISTRY = [
     // ---- Image
@@ -21,21 +18,15 @@ const MODEL_REGISTRY = [
     'flux1-schnell' => ['task' => 'image', 'label' => 'FLUX.1 [schnell]', 'repo' => 'black-forest-labs/FLUX.1-schnell', 'revision' => '169573f54945', 'weights' => 'Apache-2.0', 'runtime' => 'Cloudflare Workers AI', 'status' => 'integrated', 'notes' => 'Respaldo rápido de texto a imagen.'],
     'qwen-image' => ['task' => 'image', 'label' => 'Qwen-Image / Qwen-Image-Edit', 'repo' => 'Qwen/Qwen-Image', 'revision' => '75e0b4be04f6', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI en GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Mejor tipografía dentro de la imagen; 20B parámetros, requiere GPU de 24 GB+ con fp8.'],
     'z-image-turbo' => ['task' => 'image', 'label' => 'Z-Image-Turbo', 'repo' => 'Tongyi-MAI/Z-Image-Turbo', 'revision' => 'f332072aa78b', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI en GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Fotorrealismo rápido (pocos pasos).'],
-    'flux2-klein-9b' => ['task' => 'image', 'label' => 'FLUX.2 [klein] 9B', 'repo' => 'black-forest-labs/FLUX.2-klein-9B', 'revision' => '1498bcb8aaeb', 'weights' => 'FLUX Non-Commercial', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia no comercial.'],
-    'flux1-dev' => ['task' => 'image', 'label' => 'FLUX.1 [dev]', 'repo' => 'black-forest-labs/FLUX.1-dev', 'revision' => '45d95c497444', 'weights' => 'FLUX.1-dev Non-Commercial', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia no comercial.'],
     'isnet' => ['task' => 'image_edit', 'label' => 'IS-Net general use (rembg)', 'repo' => null, 'revision' => null, 'weights' => 'Apache-2.0', 'runtime' => 'Worker CPU propio (eveliax-image)', 'status' => 'integrated', 'notes' => 'Quitar fondos. gpu-workers/image'],
     'realesrgan' => ['task' => 'image_edit', 'label' => 'Real-ESRGAN realesr-general-x4v3', 'repo' => null, 'revision' => null, 'weights' => 'BSD-3-Clause', 'runtime' => 'Worker CPU propio (eveliax-image)', 'status' => 'integrated', 'notes' => 'Ampliación ×4 sin PyTorch.'],
     'birefnet' => ['task' => 'image_edit', 'label' => 'BiRefNet', 'repo' => 'ZhengPeng7/BiRefNet', 'revision' => 'e2bf8e4460fc', 'weights' => 'MIT', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Recortes de mayor calidad; lento en CPU.'],
-    'rmbg2' => ['task' => 'image_edit', 'label' => 'BRIA RMBG-2.0', 'repo' => 'briaai/RMBG-2.0', 'revision' => '6a88d6a65119', 'weights' => 'BRIA RMBG-2.0 (no comercial sin acuerdo)', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Uso comercial requiere licencia de BRIA.'],
     // ---- Video
     'wan21-i2v-14b' => ['task' => 'video', 'label' => 'Wan 2.1 I2V 14B 480p', 'repo' => 'Wan-AI/Wan2.1-I2V-14B-480P', 'revision' => '6b73f84e6637', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_i2v)', 'status' => 'integrated', 'notes' => 'Imagen a vídeo; src/NeuralVideoWorkflow.php. Pendiente de despliegue con GPU.'],
     'wan21-t2v-1.3b' => ['task' => 'video', 'label' => 'Wan 2.1 T2V 1.3B', 'repo' => 'Wan-AI/Wan2.1-T2V-1.3B', 'revision' => '37ec512624d6', 'weights' => 'Apache-2.0', 'runtime' => 'ComfyUI propio (ruta wan_t2v)', 'status' => 'integrated', 'notes' => 'Texto a vídeo ligero (8 GB VRAM).'],
     'wan22-ti2v-5b' => ['task' => 'video', 'label' => 'Wan 2.2 TI2V 5B', 'repo' => 'Wan-AI/Wan2.2-TI2V-5B', 'revision' => '921dbaf3f167', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod Serverless (gpu-workers/comfyui)', 'status' => 'integrated', 'notes' => 'Texto e imagen a vídeo en un modelo; src/NeuralJobs.php. Pendiente de despliegue y autorización de gasto.'],
-    'ltx-video' => ['task' => 'video', 'label' => 'LTX-Video / LTX-2', 'repo' => 'Lightricks/LTX-2', 'revision' => '64f65d09e0b7', 'weights' => 'LTX-2 Community License', 'runtime' => '—', 'status' => 'review', 'notes' => 'Licencia propia con condiciones comerciales: revisar antes de usar.'],
-    'hunyuanvideo' => ['task' => 'video', 'label' => 'HunyuanVideo', 'repo' => 'tencent/HunyuanVideo', 'revision' => '6204ad6aea1a', 'weights' => 'Tencent Hunyuan Community', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'La licencia excluye su uso en la UE.'],
     // ---- Avatars
     'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
-    'liveportrait' => ['task' => 'avatar', 'label' => 'LivePortrait', 'repo' => 'KwaiVGI/LivePortrait', 'revision' => '82a4fa6735ca', 'weights' => 'MIT (depende de InsightFace, no comercial)', 'runtime' => '—', 'status' => 'review', 'notes' => 'El detector de caras de InsightFace no permite uso comercial: sustituirlo antes de integrar.'],
     // ---- Voice
     'zipvoice-ca' => ['task'=>'voice','label'=>'ZipVoice-CA','repo'=>'ebellob/ZipVoice-CA','revision'=>'e895347631e9fea67e6ca40c5f8ce61484d5b0d1','weights'=>'Apache-2.0','runtime'=>'Servicio CPU propio (eveliax-zipvoice)','status'=>'integrated','notes'=>'Clonación catalana por referencia y perfiles privados. El ajuste de pesos usa un endpoint separado voice_finetune. No acredita inferencia.'],
     'piper' => ['task' => 'voice', 'label' => 'Piper (ca_ES-upc_ona, es_ES-davefx, en_US-ljspeech)', 'repo' => 'rhasspy/piper-voices', 'revision' => 'v1.0.0', 'weights' => 'CC BY-SA 3.0 ES · CC0 · dominio público', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'piper-tts GPL-3.0 aislado como servicio de red. deployment/speech'],
@@ -43,15 +34,11 @@ const MODEL_REGISTRY = [
     'chatterbox' => ['task' => 'voice', 'label' => 'Chatterbox Multilingual', 'repo' => 'ResembleAI/chatterbox', 'revision' => '5bb1f6ee58e5', 'weights' => 'MIT', 'runtime' => 'RunPod (gpu-workers/voice)', 'status' => 'integrated', 'notes' => 'Clonación con consentimiento; marca de agua PerTh. Sin catalán.'],
     'openvoice-v2' => ['task' => 'voice', 'label' => 'OpenVoice V2 (conversor de timbre)', 'repo' => 'myshell-ai/OpenVoiceV2', 'revision' => 'f36e7edfe168', 'weights' => 'MIT', 'runtime' => 'CPU/GPU', 'status' => 'candidate', 'notes' => 'Vía para clonar voz en catalán sobre Piper.'],
     'cosyvoice' => ['task' => 'voice', 'label' => 'Fun-CosyVoice 3 0.5B', 'repo' => 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512', 'revision' => '29e01c4e8d00', 'weights' => 'Apache-2.0', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Clonación multilingüe (es/en); sin catalán.'],
-    'xtts-v2' => ['task' => 'voice', 'label' => 'XTTS-v2', 'repo' => 'coqui/XTTS-v2', 'revision' => '6c2b0d75eae4', 'weights' => 'Coqui Public Model License', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
-    'f5-tts' => ['task' => 'voice', 'label' => 'F5-TTS', 'repo' => 'SWivid/F5-TTS', 'revision' => '84e5a410d9ce', 'weights' => 'CC BY-NC 4.0', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
     'faster-whisper' => ['task' => 'speech_to_text', 'label' => 'Whisper small (faster-whisper)', 'repo' => 'Systran/faster-whisper-small', 'revision' => '536b0662742c', 'weights' => 'MIT', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'Transcripción y subtítulos con marcas de tiempo.'],
     'whisper-turbo' => ['task' => 'speech_to_text', 'label' => 'Whisper large-v3-turbo', 'repo' => 'openai/whisper-large-v3-turbo', 'revision' => '41f01f3fe87f', 'weights' => 'MIT', 'runtime' => 'GPU', 'status' => 'candidate', 'notes' => 'Mayor precisión para catalán en GPU.'],
     // ---- Sound and music
     'moss-sfx' => ['task' => 'sound', 'label' => 'MOSS-SoundEffect v2.0', 'repo' => 'OpenMOSS-Team/MOSS-SoundEffect-v2.0', 'revision' => '517659da401f', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, sfx)', 'status' => 'integrated', 'notes' => 'Ambientes y efectos 48 kHz, hasta 30 s.'],
     'ace-step' => ['task' => 'music', 'label' => 'ACE-Step v1 3.5B', 'repo' => 'ACE-Step/ACE-Step-v1-3.5B', 'revision' => '82cd0d7b6322', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, music)', 'status' => 'integrated', 'notes' => 'Música con o sin letra, hasta 240 s.'],
-    'stable-audio-open' => ['task' => 'sound', 'label' => 'Stable Audio Open', 'repo' => 'stabilityai/stable-audio-open-1.0', 'revision' => 'f21265c1e271', 'weights' => 'Stability AI Community', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'Licencia comunitaria con umbral de ingresos.'],
-    'musicgen' => ['task' => 'music', 'label' => 'MusicGen', 'repo' => 'facebook/musicgen-small', 'revision' => '4c8334b02c6e', 'weights' => 'CC BY-NC 4.0', 'runtime' => '—', 'status' => 'rejected', 'notes' => 'No comercial.'],
     // ---- Language and vision
     'qwen25-7b' => ['task' => 'language', 'label' => 'Qwen2.5 7B Instruct', 'repo' => 'Qwen/Qwen2.5-7B-Instruct', 'revision' => 'a09a35458c70', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Sustituido por Qwen3.5 en el servidor actual.'],
     'qwen3-8b' => ['task' => 'language', 'label' => 'Qwen3 8B', 'repo' => 'Qwen/Qwen3-8B', 'revision' => 'b968826d9c46', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Desactivar el modo de razonamiento para respuestas JSON.'],
@@ -62,25 +49,9 @@ const MODEL_REGISTRY = [
     'qwen25-vl-7b' => ['task' => 'vision', 'label' => 'Qwen2.5-VL 7B', 'repo' => 'Qwen/Qwen2.5-VL-7B-Instruct', 'revision' => 'cc594898137f', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama / GPU', 'status' => 'candidate', 'notes' => 'Lectura de imágenes y PDF escaneados para expertos.'],
 ];
 
-/** Substitutions preserve the exclusion record; never admit non-commercial weights. */
-function model_replacements(): array {
-    return [
-        'flux2-klein-9b'=>['flux2-klein-4b'],
-        'flux1-dev'=>['flux2-klein-4b','flux1-schnell'],
-        'rmbg2'=>['isnet'],
-        'hunyuanvideo'=>['wan22-ti2v-5b','wan21-i2v-14b','wan21-t2v-1.3b'],
-        'xtts-v2'=>['chatterbox','zipvoice-ca'],
-        'f5-tts'=>['zipvoice-ca','chatterbox'],
-        'stable-audio-open'=>['moss-sfx'],
-        'musicgen'=>['ace-step'],
-        'ltx-video'=>['wan22-ti2v-5b'],
-        'liveportrait'=>[], // image-to-video is not a lip-sync equivalent; no false substitution
-    ];
-}
+/** Only commercially eligible routes are exposed. Pending legal reviews and rejected weights are not monitored or offered. */
 function model_registry(): array {
-    $out=MODEL_REGISTRY;
-    foreach(model_replacements() as $key=>$ids)$out[$key]['alternatives']=$ids;
-    return $out;
+    return MODEL_REGISTRY;
 }
 
 /** Live, read-only health of the runtimes behind the registry. Never queues work or spends. */
@@ -184,7 +155,7 @@ function model_check_updates(PDO $db, ?callable $get = null): array {
     };
     $results = [];
     $up = $db->prepare('INSERT INTO model_checks(model_key,latest_revision,latest_license,update_available,checked_at,error) VALUES(?,?,?,?,UTC_TIMESTAMP(),?) ON DUPLICATE KEY UPDATE latest_revision=VALUES(latest_revision),latest_license=VALUES(latest_license),update_available=VALUES(update_available),checked_at=VALUES(checked_at),error=VALUES(error)');
-    foreach (MODEL_REGISTRY as $key => $m) {
+    foreach (model_registry() as $key => $m) {
         if (!$m['repo'] || !preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~D', $m['repo']) || !preg_match('/^[0-9a-f]{12,40}$/D', (string)$m['revision'])) continue;
         [$st, $body] = $get('https://huggingface.co/api/models/'.$m['repo']);
         $d = $st === 200 ? json_decode($body, true) : null;
