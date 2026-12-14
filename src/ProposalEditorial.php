@@ -34,6 +34,15 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $duplicate=false;
  foreach($seen as $prior)if(proposal_editorial_similarity($caption,(string)($prior['caption']??''))>=.75||proposal_editorial_similarity($title,(string)($prior['title']??''))>=.8){$duplicate=true;break;}
  if($duplicate)$fail[]='near_duplicate';$points['originality']=$duplicate?0:15;
+ // Distinct headlines are not enough if the proposed shots are identical.
+ // Compare only substantial visual directions, not common short style terms.
+ $visualDuplicate=false;
+ foreach($seen as $prior){
+  $old=(string)($prior['image_prompt']??'');
+  if(count(proposal_editorial_words($old))>=12&&count(proposal_editorial_words($image))>=12
+    &&(proposal_copy_key($old)===proposal_copy_key($image)||proposal_editorial_similarity($image,$old)>=.90)){$visualDuplicate=true;break;}
+ }
+ if($visualDuplicate){$fail[]='near_duplicate_visual';$points['originality']=0;}
  $language=studio_detect_language($caption.' '.$title.' '.$cta);
  if($language!==$memory['language'])$fail[]='content_language';
  $points['language']=$language===$memory['language']?15:0;
@@ -153,6 +162,30 @@ function proposal_editorial_sector(string $description,?string $explicitTopic=nu
  return null;
 }
 
+/** Same admission logic for the provider router and selective slot repair. */
+function proposal_editorial_select(array $response,array $slots,array $memory,array $seen):array {
+ $accepted=[];$diagnostics=[];$candidates=proposal_editorial_candidates($response,$slots);
+ foreach($slots as $slot=>$base){
+  $best=null;$bestReport=null;$reasons=[];
+  foreach($candidates[$slot]??[] as $candidate){
+   $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
+   if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
+   if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
+  }
+  if($best!==null){
+   $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
+   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt']];
+  }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
+ }
+ return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'seen'=>$seen];
+}
+/** Reject a response with no usable idea inside IntelligenceEngine so it tries
+ * the next authorized model. A useful partial response is retained, not billed again. */
+function proposal_editorial_validate_response(array $response,array $slots,array $memory,array $seen):array {
+ if(!proposal_editorial_select($response,$slots,$memory,$seen)['accepted'])throw new RuntimeException('Ninguna propuesta del modelo supera la revisión editorial');
+ return $response;
+}
+
 /** Shared bounded orchestration. Repair only missing slots, never re-request accepted ones.
  * On a transport failure do not make a second blind request. Local ideas are reviewed as such. */
 function proposal_editorial_resolve(array $slots,array $memory,array $seen,callable $generate,array $fallback):array {
@@ -161,23 +194,15 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
   $pending=array_diff_key($slots,$accepted);if(!$pending||$transportFailed)break;
   try{$response=$generate($pending,$attempt,$diagnostics,$seen);}
   catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$transportFailed=true;foreach($pending as $slot=>$base)$diagnostics[$slot]=['text_engine_unavailable'];break;}
-  $candidates=proposal_editorial_candidates($response,$pending);
-  foreach($pending as $slot=>$base){
-   $best=null;$bestReport=null;$reasons=[];
-   foreach($candidates[$slot]??[] as $candidate){
-    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
-    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
-    if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
-   }
-   if($best!==null){
-    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport,'origin'=>$attempt?'model_repair':'model'];$seen[]=['title'=>$best['title'],'caption'=>$best['social_caption']];unset($diagnostics[$slot]);
-   }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
-  }
+  $selection=proposal_editorial_select($response,$pending,$memory,$seen);
+  $seen=$selection['seen'];
+  foreach($selection['accepted'] as $slot=>$result){$accepted[$slot]=$result+['origin'=>$attempt?'model_repair':'model'];unset($diagnostics[$slot]);}
+  foreach($selection['diagnostics'] as $slot=>$reasons)$diagnostics[$slot]=$reasons;
  }
  foreach(array_diff_key($slots,$accepted) as $slot=>$base){
   foreach($fallback as $candidate){
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
-   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption']];break;
+   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt']];unset($diagnostics[$slot]);break;
   }
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'unfilled'=>array_keys(array_diff_key($slots,$accepted))];

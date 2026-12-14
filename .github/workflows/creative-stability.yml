@@ -158,6 +158,8 @@ jobs:
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
       - name: Saved proposal lifecycle and exploration queue HTTP
         run: php tests/http/saved_proposals.php
+      - name: Automatic editable design slots and retry integrity
+        run: php tests/integration/auto_design_slots.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Provider quota and failover regression

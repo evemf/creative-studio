@@ -49,6 +49,13 @@ function proposal_design_slots(array $batch,array $plan):array {
  for($k=0;$k<$n;$k++)$out[]=$stills[($offset+$k*3)%count($stills)];
  return array_values(array_unique($out));
 }
+/** Exact original slots, scoped to this brand and batch. */
+function proposal_design_existing_slots(PDO $db,array $batch):array {
+ if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return [];
+ $q=$db->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_slot')) FROM design_briefs WHERE tenant_id=? AND brand_id=? AND variation=? AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_design'))='true'");
+ $q->execute([(int)$batch['tenant_id'],(int)$batch['brand_id'],(int)$batch['id']]);
+ return array_values(array_unique(array_map('intval',array_filter($q->fetchAll(PDO::FETCH_COLUMN),static fn($x)=>is_scalar($x)&&ctype_digit((string)$x)))));
+}
 /** Designs already stored for an automatic batch (idempotency across retries). */
 function proposal_design_count(PDO $db,array $batch):int {
  if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return 0;

@@ -422,9 +422,12 @@ function production_step(PDO $db, array $config, array $row): bool {
     if (!$clip && in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural_runpod') {
         if (!$row['neural_job_id']) {
             if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
-            try { $nj = neural_job_enqueue($db, $tenant, $brand, $user, (string)($spec['video_prompt'] ?? $spec['image_prompt']), 'draft', $image, 'production:'.$id.':'.(int)$row['attempts']); }
+            $preset=!empty($spec['auto_proposal'])?neural_proposal_preset($db,$config,$tenant):'draft';
+            // Keep the selected resolution/profile visible in the persisted specification.
+            $spec['neural_preset']=$preset;
+            try { $nj = neural_job_enqueue($db, $tenant, $brand, $user, (string)($spec['video_prompt'] ?? $spec['image_prompt']), $preset, $image, 'production:'.$id.':'.(int)$row['attempts']); }
             catch (InvalidArgumentException $e) { return production_item_fail($db, $id, 'Vídeo neuronal: '.$e->getMessage()); }
-            $db->prepare('UPDATE production_items SET neural_job_id=? WHERE id=?')->execute([$nj, $id]);
+            $db->prepare('UPDATE production_items SET neural_job_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$nj,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
             return true;
         }
         $nv = neural_job_view($db, $tenant, (int)$row['neural_job_id']);
