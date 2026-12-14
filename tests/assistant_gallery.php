@@ -83,3 +83,9 @@ if(count(catalogue_complete_pages([['page'=>0,'mime'=>'video/mp4']],'story'))!==
 
 $media=[['id'=>90,'brand_id'=>1,'automatic'=>true,'visual_identity'=>'resource:7','visual_hook'=>'old','kind'=>'post'],['id'=>91,'brand_id'=>1,'automatic'=>true,'visual_identity'=>'resource:7','editorial_revision'=>2,'kind'=>'story'],['id'=>92,'brand_id'=>2,'automatic'=>true,'visual_identity'=>'resource:7'],['id'=>93,'brand_id'=>1,'automatic'=>false,'visual_identity'=>'resource:7']];
 if(array_column(assistant_gallery_distinct_media($media),'id')!==[91,92,93])throw new RuntimeException('Automatic visual duplicates not grouped correctly');
+
+$balanced=[];foreach(['story','reel','post','carousel'] as $kind)for($i=0;$i<12;$i++)$balanced[]=['kind'=>$kind,'id'=>$kind.'-'.$i];
+$first=assistant_gallery_page($balanced,'all',1);$second=assistant_gallery_page($balanced,'all',2);
+if(count($first)!==16||count($second)!==16||array_intersect(array_column($first,'id'),array_column($second,'id')))throw new RuntimeException('Balanced pagination failed');
+foreach(array_count_values(array_column($first,'kind')) as $n)if($n!==4)throw new RuntimeException('Expected four per format');
+if(count(assistant_gallery_page($balanced,'story',1))!==12||assistant_gallery_page_count($balanced,'all')!==3)throw new RuntimeException('Filtered pagination failed');

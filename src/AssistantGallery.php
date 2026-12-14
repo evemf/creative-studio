@@ -76,3 +76,17 @@ function assistant_gallery_distinct_media(array $entries):array {
  }
  return $chosen;
 }
+
+/** Fixed per-format offsets. A missing story cannot be replaced by another post. */
+function assistant_gallery_page(array $entries,string $format,int $page=1):array {
+ $page=max(1,$page);$kinds=['story','reel','post','carousel'];
+ if($format!=='all')return array_slice(array_values(array_filter($entries,fn($e)=>$e['kind']===$format)),($page-1)*16,16);
+ $buckets=array_fill_keys($kinds,[]);
+ foreach($entries as $e)if(isset($buckets[$e['kind']]))$buckets[$e['kind']][]=$e;
+ $out=[];for($i=0;$i<4;$i++)foreach($kinds as $k)if(isset($buckets[$k][($page-1)*4+$i]))$out[]=$buckets[$k][($page-1)*4+$i];
+ return $out;
+}
+function assistant_gallery_page_count(array $entries,string $format):int {
+ if($format!=='all')return max(1,(int)ceil(count(array_filter($entries,fn($e)=>$e['kind']===$format))/16));
+ $counts=array_count_values(array_column($entries,'kind'));return max(1,(int)ceil(max(0,...array_values($counts))/4));
+}

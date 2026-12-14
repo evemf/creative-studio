@@ -75,11 +75,12 @@ $gallerySingular=['post'=>'Post','reel'=>'Reel','story'=>'Story','carousel'=>'Ca
 $counts=array_fill_keys(array_keys($galleryLabels),0);
 foreach(array_keys($counts) as $key){$selection=$key==='all'?$gallery:array_values(array_filter($gallery,static fn($e)=>$e['kind']===$key));$counts[$key]=count(assistant_gallery_distinct_media($selection));}
 $filtered=assistant_gallery_distinct_media($galleryKind==='all'?$gallery:array_values(array_filter($gallery,static fn($e)=>$e['kind']===$galleryKind)));
-// Interleave the entire filtered list before pagination, so no page hides available stories behind posts.
-if($galleryKind==='all')$filtered=assistant_gallery_mixed($filtered,count($filtered));
-$total=count($filtered);$perPage=$galleryFull?24:12;
-$pageCount=max(1,(int)ceil($total/$perPage));$galleryPage=$galleryFull?max(1,min($pageCount,(int)($_GET['page']??1))):1;
-$visible=$galleryFull?array_slice($filtered,($galleryPage-1)*$perPage,$perPage):($galleryKind==='all'?assistant_gallery_mixed($filtered,$perPage):array_slice($filtered,0,$perPage));
+// Client requests can exclude the already loaded identities to keep pagination stable when the worker adds new results.
+$exclude=is_string($_GET['exclude']??null)&&strlen($_GET['exclude'])<=16000?array_fill_keys(explode(',',$_GET['exclude']),true):[];
+if($exclude)$filtered=array_values(array_filter($filtered,fn($e)=>!isset($exclude[$e['source'].':'.$e['id']])));
+$total=count($filtered);$pageCount=assistant_gallery_page_count($filtered,$galleryKind);
+$galleryPage=$galleryFull?max(1,min($pageCount,(int)($_GET['page']??1))):1;
+$visible=assistant_gallery_page($filtered,$galleryKind,$galleryPage);
  // Only expose authorization presence, never credentials or an unverified claim of API access.
  $galleryConnections=null;
  try{
@@ -120,7 +121,7 @@ $previewInfo=['title'=>$g['title'],'caption'=>$g['caption'],'brand'=>$previewBra
 <?php if($g['source']==='design'&&$galleryCanEdit):?><a class="landing-design-link" href="graphic-create.php?brief=<?=$g['brief_id']?>"><span><strong><?=$g['variant_count']?> <?=$g['variant_count']===1?'diseño':'diseños'?> para esta idea</strong><small>La misma publicación, otros estilos visuales</small></span><span aria-hidden="true">→</span></a><?php endif;?>
 </div></article><?php endforeach;?></div><?php endif;?>
 <?php if($galleryFull&&$incompleteAuto>0&&!$galleryTemplates&&$galleryOrigin!=='shared'):?><p class="landing-pending" role="status"><?=$galleryTr('proposal.incomplete_notice')?> <a href="contents.php"><?=$galleryTr('proposal.view_work')?></a></p><?php endif;?>
-<?php if($galleryFull):?><nav class="landing-pagination proposal-feed-footer" aria-label="Más propuestas"><?php if($galleryPage>1):?><a data-prev-page href="<?=h($galleryLink(['page'=>$galleryPage-1]))?>">← Anterior</a><?php endif;?><span data-feed-count><?=count($visible)?> de <?=$total?> propuestas</span><?php if($galleryPage<$pageCount):?><a class="cw-secondary" data-load-more href="<?=h($galleryLink(['page'=>$galleryPage+1]))?>">Cargar más</a><?php endif;?><?php if($galleryCanEdit&&$brandOptions):?><button type="button" class="cw-primary" data-generate-more><?=$galleryTemplates?'Generar nuevas ideas':'Generar más propuestas'?></button><?php endif;?><small data-feed-note><?=$galleryPage<$pageCount?'Puedes seguir explorando.':'Has visto las propuestas disponibles. El equipo repone contenido según tu marca y los recursos autorizados.'?></small></nav><?php endif;?>
+<?php if($galleryFull):?><nav class="landing-pagination proposal-feed-footer" aria-label="Más propuestas"><?php if($galleryPage>1):?><a data-prev-page href="<?=h($galleryLink(['page'=>$galleryPage-1]))?>">← Anterior</a><?php endif;?><span data-feed-count><?=count($visible)?> de <?=$total?> propuestas</span><?php if($galleryPage<$pageCount):?><a class="cw-secondary" data-load-more href="<?=h($galleryLink(['page'=>$galleryPage+1]))?>">Cargar hasta 16 más</a><?php endif;?><?php if($galleryCanEdit&&$brandOptions):?><button type="button" class="cw-primary" data-generate-more><?=$galleryTemplates?'Generar nuevas ideas':'Generar más propuestas'?></button><?php endif;?><small data-feed-note><?=$galleryPage<$pageCount?'Puedes seguir explorando.':'Has visto las propuestas disponibles. El equipo repone contenido según tu marca y los recursos autorizados.'?></small></nav><?php endif;?>
 </section>
 
 <dialog id="proposal-brand-dialog" class="proposal-mobile-dialog" aria-labelledby="proposal-brand-title"><div class="pm-head"><h2 id="proposal-brand-title">Selecciona una marca</h2><button type="button" data-brand-cancel aria-label="Cerrar">×</button></div><form method="dialog"><label>Marca<select name="brand" required><option value="">Selecciona…</option><?php foreach($brandOptions as $bo):?><option value="<?=(int)$bo['id']?>"><?=h($bo['name'])?></option><?php endforeach;?></select></label><button value="confirm">Continuar</button></form></dialog>
