@@ -277,6 +277,27 @@ function production_enqueue_owned_image(PDO $db,array $cfg,array $row,array $spe
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 
+/** Attach a neural clip and its chosen preset atomically. A crash or retry must
+ * not select a different quality and create a second billable job. */
+function production_enqueue_neural_clip(PDO $db,array $cfg,array $row,array $spec,int $image):int {
+    $tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];$id=(int)$row['id'];
+    $db->beginTransaction();try{
+        $q=$db->prepare("SELECT neural_job_id,status,spec,attempts FROM production_items WHERE id=? AND tenant_id=? AND brand_id=? FOR UPDATE");
+        $q->execute([$id,$tenant,$brand]);$current=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$current||!in_array($current['status'],['pending','waiting'],true))throw new InvalidArgumentException('La pieza ya no admite generación');
+        if($current['neural_job_id']){$db->commit();return (int)$current['neural_job_id'];}
+        $persisted=json_decode((string)$current['spec'],true,32,JSON_THROW_ON_ERROR);
+        // Keep the preset if this order already chose it; a new explicit retry
+        // is not an implicit authorization to spend more.
+        $preset=$persisted['neural_preset']??null;
+        if(!is_string($preset)||!isset(NEURAL_PRESETS[$preset]))$preset=!empty($spec['auto_proposal'])?neural_proposal_preset($db,$cfg,$tenant):'draft';
+        $spec['neural_preset']=$preset;
+        $nj=neural_job_enqueue($db,$tenant,$brand,(int)$row['user_id'],(string)($spec['video_prompt']??$spec['image_prompt']),$preset,$image,'production:'.$id.':'.(int)$current['attempts']);
+        $db->prepare('UPDATE production_items SET neural_job_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$nj,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
+        $db->commit();return $nj;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
 /** Reserve source resources used by recent proposals and siblings in progress.
  * Also exclude rendered composites, so a previous title cannot be baked in again. */
 function production_recent_visuals(PDO $db,int $tenant,int $brand,int $item):array {
@@ -422,9 +443,8 @@ function production_step(PDO $db, array $config, array $row): bool {
     if (!$clip && in_array($kind, PRODUCTION_VIDEO, true) && ($spec['motion'] ?? 'camera') === 'neural_runpod') {
         if (!$row['neural_job_id']) {
             if (!$image) return production_item_fail($db, $id, 'Falta la imagen de partida para el vídeo neuronal');
-            try { $nj = neural_job_enqueue($db, $tenant, $brand, $user, (string)($spec['video_prompt'] ?? $spec['image_prompt']), 'draft', $image, 'production:'.$id.':'.(int)$row['attempts']); }
+            try { production_enqueue_neural_clip($db,$config,$row,$spec,$image); }
             catch (InvalidArgumentException $e) { return production_item_fail($db, $id, 'Vídeo neuronal: '.$e->getMessage()); }
-            $db->prepare('UPDATE production_items SET neural_job_id=? WHERE id=?')->execute([$nj, $id]);
             return true;
         }
         $nv = neural_job_view($db, $tenant, (int)$row['neural_job_id']);

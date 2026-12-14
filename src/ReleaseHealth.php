@@ -13,3 +13,18 @@ function release_health(array $config, ?callable $fetch=null): array {
  if(!media_generation_routes($config))$out['ComfyUI']='not_configured';
  return $out;
 }
+
+/** The runtime's deployment metadata is read-only and contains no credentials.
+ * Coolify provides SOURCE_COMMIT and COOLIFY_BRANCH at runtime. Unknown values
+ * stay unknown rather than being inferred from a URL or the repository head. */
+function release_runtime_identity(array $config,?callable $env=null):array {
+ $env??=static fn(string $name)=>getenv($name);
+ $commit=$env('SOURCE_COMMIT');$branch=$env('COOLIFY_BRANCH');
+ $host=parse_url((string)($config['public_url']??''),PHP_URL_HOST);
+ return ['source_commit'=>is_string($commit)&&preg_match('/^[a-f0-9]{40}$/D',$commit)?$commit:null,
+  'branch'=>is_string($branch)&&preg_match('~^[A-Za-z0-9._/-]{1,120}$~D',$branch)?$branch:null,
+  'host'=>is_string($host)&&preg_match('/^[A-Za-z0-9.-]+$/D',$host)?$host:null,
+  'ai_execution_policy'=>($config['ai_execution_policy']??'self_hosted')==='auto'?'auto':'self_hosted',
+  'generation_free_only'=>studio_free_only($config),
+  'allow_api'=>!empty($config['allow_api']),'proposals_auto_refill'=>($config['proposals_auto_refill']??true)===true];
+}
