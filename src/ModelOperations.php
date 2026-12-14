@@ -17,6 +17,7 @@ function model_operations_specs(): array {
         'music'=>['label'=>'Música original','table'=>'audio_jobs','payer'=>'client','url'=>'music.php','units'=>audio_execution_timeout('music',5)],
         'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_PRESETS['draft']['timeout']],
         'video_av'=>['label'=>'Vídeo con sonido neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_KANDINSKY_TIMEOUT],
+        'lip_sync'=>['label'=>'Avatar con locución','table'=>'neural_jobs','payer'=>'client','url'=>'avatar.php','units'=>AVATAR_LIP_TIMEOUT],
         'voice_finetune'=>['label'=>'Entrenamiento de voz','table'=>null,'payer'=>'platform','url'=>'catalan-voice.php','units'=>null],
     ];
 }
