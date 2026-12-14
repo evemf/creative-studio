@@ -51,10 +51,10 @@ function image_engine_test(PDO $db, array $config, string $engine, int $actor=0,
         if (is_string($tmp) && is_file($tmp)) unlink($tmp);
     }
     $db->prepare("INSERT INTO image_engines(id,enabled,settings,last_test) VALUES(?,0,'{}',?) ON DUPLICATE KEY UPDATE last_test=VALUES(last_test)")->execute([$engine, json_encode(array_diff_key($r, ['sample' => 1]))]);
-    if($r['ok']){
+    {
         $ids=image_acceptance_model_keys($engine,$model);
         $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
-        foreach($ids as $key)$ins->execute([$key,'image:'.$engine,'technical_inference_v1',1,'ratio',1,json_encode(['scope'=>'Inferencia real y formato/dimensiones; no acredita calidad artística','at'=>$r['at'],'detail'=>$r['detail']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$actor]);
+        foreach($ids as $key)$ins->execute([$key,'image:'.$engine,'technical_inference_v1',(int)$r['ok'],'ratio',(int)$r['ok'],json_encode(['scope'=>'Inferencia real y formato/dimensiones; no acredita calidad artística','at'=>$r['at'],'detail'=>$r['detail']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$actor]);
     }
     return $r;
 }
