@@ -55,13 +55,18 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
 
 /** Parse only bounded candidate fields. Slot IDs prevent accidental format reassignment. */
 function proposal_editorial_candidates(array $response,array $slots):array {
- $items=$response['items']??$response['proposals']??[];
+ $items=$response['items']??$response['proposals']??(array_is_list($response)?$response:[]);
  if(!is_array($items))return [];
  if(isset($items['title']))$items=[$items];
  $out=[];
  foreach(array_slice($items,0,9,true) as $key=>$raw){
   if(!is_array($raw))continue;
   $slot=$raw['slot']??(is_string($key)&&isset($slots[$key])?$key:null);
+  // A unique explicit kind safely identifies the slot even when a small model omits its ID.
+  if($slot===null&&is_string($raw['kind']??null)){
+   $matches=array_keys(array_filter($slots,static fn($base)=>$base['kind']===$raw['kind']));
+   if(count($matches)===1)$slot=$matches[0];
+  }
   if($slot===null&&count($slots)===1)$slot=array_key_first($slots);
   if(!is_string($slot)||!isset($slots[$slot]))continue;
   if(isset($raw['kind'])&&$raw['kind']!==$slots[$slot]['kind'])continue;
@@ -70,7 +75,12 @@ function proposal_editorial_candidates(array $response,array $slots):array {
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
    $candidate[$field]=proposal_editorial_text($raw[$field]??$raw[$alias]??null,$max);
   }
-  $candidate['editorial_layout']=is_string($raw['editorial_layout']??null)?$raw['editorial_layout']:'';
+  // Conservative image-first composition when layout is omitted; explicit invalid layouts still fail.
+  $candidate['editorial_layout']=is_string($raw['editorial_layout']??null)?$raw['editorial_layout']:'photo';
+  if($candidate['social_caption']!==''&&$candidate['cta']!==''&&!str_contains(proposal_copy_key($candidate['social_caption']),proposal_copy_key($candidate['cta']))){
+   $withCta=$candidate['social_caption']."\n\n".$candidate['cta'];
+   if(mb_strlen($withCta)<=2200)$candidate['social_caption']=$withCta;
+  }
   $candidate['stock_topic']=is_string($raw['stock_topic']??null)?$raw['stock_topic']:null;
   // Do not convert an arbitrary caption into a made-up headline or visual direction.
   $out[$slot][]=$candidate;

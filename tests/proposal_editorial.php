@@ -32,3 +32,8 @@ editorial_assert($calls===1&&count($r['accepted'])===3,'Offline recovery retried
 $r=proposal_editorial_resolve($slots,$memory,[],static function(){throw new RuntimeException('Unavailable');},[]);
 editorial_assert(!$r['accepted']&&count($r['unfilled'])===3,'Invented fallback');
 echo "Editorial quality, localized recovery, distinct slots and bounded repairs OK\n";
+
+$raw=$local[0];unset($raw['editorial_layout']);$raw['social_caption']='Abans de donar una web per acabada, prova-la amb el polze: els botons han de ser fàcils de tocar i el text s’ha de llegir sense ampliar.';
+$normalized=proposal_editorial_candidates([['kind'=>'post']+$raw],$slots);
+editorial_assert(isset($normalized['piece_1'][0])&&$normalized['piece_1'][0]['editorial_layout']==='photo'&&str_contains($normalized['piece_1'][0]['social_caption'],$raw['cta']),'Safe normalization failed');
+editorial_assert(proposal_editorial_candidates([['kind'=>'post']+$raw],['a'=>['kind'=>'post'],'b'=>['kind'=>'post']])===[],'Ambiguous candidate assigned');
