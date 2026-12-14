@@ -25,7 +25,7 @@ function teaching_video_presets():array {
 function teaching_photo_path():string {return dirname(__DIR__).'/public/visual/teaching-chalkboard.jpg';}
 function teaching_template_entries():array {
  $out=[];foreach(teaching_presets() as $id=>$p){
-  $out[]=['source'=>'teaching','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id,'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo'];
+  $out[]=['source'=>'teaching','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id,'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo'];
  }return $out;
 }
 function teaching_preset_svg(string $id):string {
