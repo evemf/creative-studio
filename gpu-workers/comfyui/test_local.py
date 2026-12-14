@@ -13,6 +13,12 @@ class Fake(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if self.path == "/system_stats": return self.reply(200, b"{}")
+        if self.path.startswith("/object_info/"):
+            cls = self.path.rsplit("/", 1)[1]
+            info = {"input": {"required": {}}}
+            if cls == "UNETLoader": info["input"]["required"]["unet_name"] = [["wan2.2_ti2v_5B_fp16.safetensors"], {}]
+            if cls == "ImageScale": return self.reply(200, b"{}")
+            return self.reply(200, json.dumps({cls: info}).encode())
         if self.path.startswith("/history/"):
             pid = self.path.rsplit("/", 1)[1]
             return self.reply(200, json.dumps({pid: {"status": {"completed": True, "status_str": "success"}, "outputs": {"11": {"videos": [{"filename": "wan_00001_.mp4", "subfolder": "studio", "type": "output"}, {"filename": "../x.mp4", "subfolder": "", "type": "output"}]}}}}).encode())
@@ -39,6 +45,11 @@ r = handler.handler({"input": {"workflow": wf, "images": [{"name": "studio-" + "
 assert "files" in r, r
 assert len(r["files"]) == 1 and r["files"][0]["mime"] == "video/mp4" and base64.b64decode(r["files"][0]["b64"]) == MP4, r
 assert state["uploads"] and state["prompts"][0]["prompt"]["1"]["class_type"] == "UNETLoader"
+bad = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "missing.safetensors"}}}
+before = len(state["prompts"])
+assert handler.handler({"input": {"workflow": bad}})["error"].startswith("comfyui missing model")
+assert handler.handler({"input": {"workflow": {"1": {"class_type": "ImageScale", "inputs": {}}}}})["error"].startswith("comfyui missing native node")
+assert len(state["prompts"]) == before
 handler.MAX_OUTPUT_BYTES = 10
 assert handler.handler({"input": {"workflow": wf}})["error"] == "output too large"
 print("comfyui worker contract OK")
