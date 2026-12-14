@@ -32,3 +32,14 @@
  .creative-workspace .proposals-head .cw-primary{margin-left:auto}
  .creative-workspace .catalogue-filters .filter-search{grid-column:1/-1}
 }
+/* Filters: four visible controls, the rest folded. */
+.creative-workspace .catalogue-filters .filter-more{grid-column:1/-1;font-size:13px}
+.creative-workspace .catalogue-filters .filter-more>summary{cursor:pointer;color:var(--cw-muted);font-weight:600;padding:2px 0}
+.creative-workspace .catalogue-filters .filter-more[open]>summary{margin-bottom:6px}
+.filter-more-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.creative-workspace .proposals-views{flex-wrap:nowrap}
+@media(max-width:640px){
+ .creative-workspace .proposals-head .cw-primary{display:none}
+ .filter-more-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .proposals-brand{max-width:55vw}
+}
