@@ -74,6 +74,8 @@ $gallerySingular=['post'=>'Post','reel'=>'Reel','story'=>'Story','carousel'=>'Ca
 $counts=array_fill_keys(array_keys($galleryLabels),0);
 foreach(array_keys($counts) as $key){$selection=$key==='all'?$gallery:array_values(array_filter($gallery,static fn($e)=>$e['kind']===$key));$counts[$key]=count(assistant_gallery_distinct_media($selection));}
 $filtered=assistant_gallery_distinct_media($galleryKind==='all'?$gallery:array_values(array_filter($gallery,static fn($e)=>$e['kind']===$galleryKind)));
+// Interleave the entire filtered list before pagination, so no page hides available stories behind posts.
+if($galleryKind==='all')$filtered=assistant_gallery_mixed($filtered,count($filtered));
 $total=count($filtered);$perPage=$galleryFull?24:12;
 $pageCount=max(1,(int)ceil($total/$perPage));$galleryPage=$galleryFull?max(1,min($pageCount,(int)($_GET['page']??1))):1;
 $visible=$galleryFull?array_slice($filtered,($galleryPage-1)*$perPage,$perPage):($galleryKind==='all'?assistant_gallery_mixed($filtered,$perPage):array_slice($filtered,0,$perPage));

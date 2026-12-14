@@ -30,3 +30,15 @@ function proposal_feed_channels(array $preferred,string $kind):array {
  $matched=array_values(array_intersect($allowed,$preferred));
  return $matched?:$allowed;
 }
+
+/** A balanced reserve: stories are short-lived and need more editorial variety. */
+const PROPOSAL_FORMAT_TARGETS=['story'=>4,'reel'=>3,'post'=>2];
+function proposal_feed_next_format(array $inventory,string $network='all'):?string {
+ $best=null;$deficit=0.0;
+ foreach(PROPOSAL_FORMAT_TARGETS as $kind=>$target){
+  if($kind==='story'&&!in_array($network,['all','instagram','facebook'],true))continue;
+  $score=($target-max(0,(int)($inventory[$kind]??0)))/$target;
+  if($score>$deficit){$best=$kind;$deficit=$score;}
+ }
+ return $best;
+}

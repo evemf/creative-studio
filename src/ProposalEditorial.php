@@ -47,9 +47,10 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $layout=$candidate['editorial_layout']??null;
  if(!in_array($layout,['photo','upper','lower','paper'],true))$fail[]='missing_layout';
  $points['layout']=in_array($layout,['photo','upper','lower','paper'],true)?5:0;
- $motionOk=$kind!=='reel_video'||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
+ $isVideo=in_array($kind,['reel_video','story_video'],true);
+ $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
- $points['format']=$motionOk?($kind!=='reel_video'||mb_strlen($video)>=120?5:3):0;
+ $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
  return ['passed'=>!$fail,'score'=>array_sum($points),'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
 
