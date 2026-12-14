@@ -21,6 +21,8 @@ check(str_contains($page['body'], 'Ninguna autorización aprobada'), 'no grant m
 check(str_contains($page['body'],'Endpoints registrados')&&str_contains($page['body'],'runpod-refresh')&&str_contains($page['body'],'Tarifa pendiente'),'registered GPU and refresh controls visible without provider data');
 $pre = $r->get('spend.php?pre=video');
 check(str_contains($pre['body'], 'value="gpu:vid123"') && str_contains($pre['body'], 'Formulario preparado'), 'request form pre-filled for video');
+$shared=$r->get('spend.php?runpod_budget=1');
+check($shared['status']===200&&str_contains($shared['body'],'Presupuesto mensual')&&str_contains($shared['body'],'name="model" placeholder="gpu:abc123 o * para todos" value="*"')&&str_contains($shared['body'],'name="sample_model" value="gpu:vid123"'),'shared RunPod authorization form uses wildcard and verified sample');
 check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn() === 0, 'viewing the form creates no grant');
 $o = new HttpClient($env); $o->login('owner@example.test', $pwO);
 $c = $o->get('spend.php');

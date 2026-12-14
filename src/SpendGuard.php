@@ -461,7 +461,7 @@ final class SpendGuard {
             $s=$this->db->query("SELECT COUNT(*) FROM spend_operations WHERE provider='runpod' AND status IN ('reserved','submitted','uncertain')");
             if ((int)$s->fetchColumn()!==0) return false;
             $data=$snapshot();
-            if (!is_array($data)||!is_int($data['balance_micros']??null)||$data['balance_micros']<0||($data['spend_per_hour_micros']??null)!==0) return false;
+            if (!is_array($data)||!is_int($data['balance_micros']??null)||$data['balance_micros']<0||($data['spend_rate_verified']??false)!==true||($data['spend_per_hour_micros']??null)!==0) return false;
             $this->db->prepare("UPDATE provider_account_caps SET verified_balance_micros=?,verified_at=UTC_TIMESTAMP(),verification_source='provider_api' WHERE provider='runpod' AND currency='USD'")->execute([$data['balance_micros']]);
             return true;
         });
