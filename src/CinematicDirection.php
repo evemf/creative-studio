@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/ArtDirection.php';
 /** Shared vocabulary for a shot, not a physical camera-control guarantee. */
 function cinematic_camera_options():array {
  return [
@@ -17,5 +18,5 @@ function cinematic_framing_options():array {
 function cinematic_motion_prompt(string $action,string $camera='locked',string $framing='auto'):string {
  $action=trim($action);$c=cinematic_camera_options();$f=cinematic_framing_options();
  if(!preg_match('//u',$action)||mb_strlen($action)<3||mb_strlen($action)>1000||!isset($c[$camera],$f[$framing]))throw new InvalidArgumentException('Describe la acción y selecciona una dirección de cámara válida.');
- return $action.'. Camera: '.$c[$camera][1].'. Framing: '.$f[$framing][1].'. Independent visible subject action from the opening frame, physically plausible secondary motion, coherent identity, geometry and lighting. Preserve the reference subject. No static photograph, camera-only zoom, slideshow, flicker, added lettering or logos.';
+ return $action.'. Camera: '.$c[$camera][1].'. Framing: '.$f[$framing][1].'. Independent visible subject action from the opening frame, physically plausible secondary motion, coherent identity, geometry and lighting. Preserve the reference subject. No static photograph, camera-only zoom, slideshow, flicker, added lettering or logos. '.visual_realism_motion_rules();
 }

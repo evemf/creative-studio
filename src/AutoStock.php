@@ -6,7 +6,7 @@ require_once __DIR__.'/MediaTools.php';
 
 /** Only send public, generic search phrases; never send brand documents or customer names. */
 const AUTO_STOCK_TOPICS=[
- 'nature'=>'forest landscape','coffee'=>'coffee beans','food'=>'fresh vegetables','work'=>'desk workspace',
+ 'culture'=>'cultural history and scientific discoveries','nature'=>'forest landscape','coffee'=>'coffee beans','food'=>'fresh vegetables','work'=>'desk workspace',
  'travel'=>'mountain landscape','sport'=>'running track','education'=>'books library','craft'=>'woodworking tools',
  'technology'=>'computer keyboard','wellness'=>'green leaves','design'=>'abstract texture','sea'=>'ocean waves'
 ];

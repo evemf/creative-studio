@@ -47,7 +47,9 @@ jobs:
           php tests/home_hero_i18n.php
           php tests/proposal_composition.php
       - name: Creative brief regression
-        run: php tests/creative_brief.php
+        run: |
+          php tests/creative_brief.php
+          php tests/cultural_editorial.php
 
       - name: Independent Instagram publishing regression
         run: php tests/instagram_direct.php
