@@ -53,3 +53,10 @@ reel_check($changed[2]===$story[2]&&campaign_reel_revision($changed)!==$rev);
 reel_check($story[0]['resource']===11&&$story[1]['resource']===22);
 try{campaign_reel_revise($story,0,$story[2]['visual'],'wide');throw new LogicException('Expected duplicate shot rejection');}catch(InvalidArgumentException){}
 echo "Selective storyboard revisions preserve independent assets and invalidate continuity descendants\n";
+
+
+reel_check(campaign_reel_route_seconds(['frames'=>73,'fps'=>24])===3.0);
+reel_check(campaign_reel_route_seconds(['frames'=>81,'fps'=>16])===5.0);
+reel_check(campaign_reel_route_seconds(['frames'=>121,'fps'=>24])===5.0);
+reel_check(campaign_reel_route_seconds(['frames'=>81,'fps'=>0])===null);
+echo "Neural storyboard duration bounded by actual model output\n";

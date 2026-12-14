@@ -25,7 +25,10 @@ jobs:
           STUDIO_PUBLIC_URL: http://localhost:8095
         run: docker compose -f compose.coolify.yml config --quiet
       - name: Social connection checks
-        run: php tests/social_connections.php
+        run: |
+          php tests/social_connections.php
+          php tests/social_publishing.php
+          php tests/linkedin_images.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
       - name: Kandinsky worker contract

@@ -136,17 +136,18 @@ function li_video_post_payload(array $plan,string $urn):array {
 function li_publish_media(array $plan,array $account,?callable $rest=null,?callable $upload=null,?callable $pause=null):string {
  if(($plan['type']??'images')!=='video')return li_publish_images($plan,$account,$rest,$upload);
  $rest??='li_rest';$upload??='li_upload_video_part';$pause??=static fn()=>sleep(3);
- $token=$account['token'];$v=$plan['version'];$asset=$plan['assets'][0];$size=$plan['size'];
+ $token=$account['token'];$v=$plan['version'];$asset=$plan['assets'][0];$size=$plan['size'];$deadline=hrtime(true)/1e9+240;
+ $within=static function()use($deadline):void{if(hrtime(true)/1e9>$deadline)throw new RuntimeException('Tiempo de carga LinkedIn agotado; revisar antes de repetir');};
  $r=$rest('video_init',['initializeUploadRequest'=>['owner'=>$plan['author'],'fileSizeBytes'=>$size,'uploadCaptions'=>false,'uploadThumbnail'=>false]],$token,$v)['data']['value']??[];
  $urn=li_video_urn($r['video']??null);$uploadToken=$r['uploadToken']??'';
  if(!is_string($uploadToken)||strlen($uploadToken)>8192)throw new RuntimeException('Sesión de carga no válida');
  $parts=li_video_parts($r['uploadInstructions']??[],$size);$tags=[];
- foreach($parts as $part){$tag=$upload($part['url'],$asset,$part['offset'],$part['length']);if(!is_string($tag)||$tag===''||strlen($tag)>4096||preg_match('/[\x00-\x20\x7f]/',$tag))throw new RuntimeException('Parte sin confirmar');$tags[]=$tag;}
- $rest('video_finalize',['finalizeUploadRequest'=>['video'=>$urn,'uploadToken'=>$uploadToken,'uploadedPartIds'=>$tags]],$token,$v);
+ foreach($parts as $part){$within();$tag=$upload($part['url'],$asset,$part['offset'],$part['length']);if(!is_string($tag)||$tag===''||strlen($tag)>4096||preg_match('/[\x00-\x20\x7f]/',$tag))throw new RuntimeException('Parte sin confirmar');$tags[]=$tag;}
+ $within();$rest('video_finalize',['finalizeUploadRequest'=>['video'=>$urn,'uploadToken'=>$uploadToken,'uploadedPartIds'=>$tags]],$token,$v);
  for($i=0;$i<12;$i++){
-  $status=$rest('video_status',['video'=>$urn],$token,$v)['data']['status']??'';
+  $within();$status=$rest('video_status',['video'=>$urn],$token,$v)['data']['status']??'';
   if($status==='AVAILABLE'){
-   $id=$rest('post',li_video_post_payload($plan,$urn),$token,$v)['id']??'';
+   $within();$id=$rest('post',li_video_post_payload($plan,$urn),$token,$v)['id']??'';
    if(!is_string($id)||!preg_match('/^urn:li:(ugcPost|share):[0-9]+$/D',$id))throw new RuntimeException('Publicación LinkedIn sin identificador confirmado');
    return $id;
   }
