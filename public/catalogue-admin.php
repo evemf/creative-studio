@@ -1,0 +1,62 @@
+<?php
+declare(strict_types=1);
+/* Global catalogue production (superadministration). Moved out of proposals.php:
+ * it enqueues neural batches in the internal catalogue workspace, never in a
+ * client brand, and admits results into shared_proposal_media after QA. */
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/AdminNavigation.php';
+require_once __DIR__.'/../src/AutoProposals.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
+session_boot();$db=db();$ctx=auth_require_platform_admin($db);$uid=(int)$ctx['user']['id'];
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
+$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
+$notice='';
+if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+ try{
+  if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf']))throw new InvalidArgumentException('Sesión no válida');
+  $action=(string)($_POST['action']??'');
+  if($action==='catalogue'){auto_catalogue_bootstrap($db,$uid);$_SESSION['catalogue_notice']='Colección inicial solicitada.';}
+  elseif($action==='refresh_catalogue'){$r=auto_catalogue_refresh($db,$uid);$_SESSION['catalogue_notice']=$r['created']?'Nueva colección solicitada.':'La colección adicional de hoy ya está solicitada.';}
+  elseif($action==='retry_catalogue_validation'){$_SESSION['catalogue_notice']=auto_catalogue_retry_admission($db,$uid,(int)($_POST['item']??0))?'Se revisará de nuevo en el próximo ciclo.':'La muestra ya no necesita revisión.';}
+  else throw new InvalidArgumentException('Acción no válida');
+ }catch(InvalidArgumentException $e){$_SESSION['catalogue_notice']=$e->getMessage();}
+ catch(Throwable $e){error_log('catalogue-admin: '.$e->getMessage());$_SESSION['catalogue_notice']='No se pudo completar la acción.';}
+ header('Location: catalogue-admin.php');exit;
+}
+if(isset($_SESSION['catalogue_notice'])){$notice=(string)$_SESSION['catalogue_notice'];unset($_SESSION['catalogue_notice']);}
+$rows=[];try{$rows=auto_catalogue_operator_rows($db,$uid);}catch(PDOException $e){error_log('catalogue-admin rows: '.$e->getMessage());}
+$ready=[];$pending=[];$attention=[];
+foreach($rows as $r){
+ $state=$r['status']??$r['batch_status'];
+ if(!empty($r['shared_id'])&&!empty($r['result_resource_id']))$ready[]=$r;
+ elseif(($r['admission_state']??'')==='attention'||in_array($state,['failed','blocked','authorization'],true))$attention[]=$r;
+ else $pending[]=$r;
+}
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Catálogo global · Studio</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="identity.css?v=11"><link rel="stylesheet" href="creative-workspace-v3.css?v=5"><link rel="stylesheet" href="assistant-landing.css?v=20261211m"><link rel="stylesheet" href="platform-badges.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="catalogue-admin.css?v=1"><script src="studio.js?v=27" defer></script></head>
+<body class="creative-workspace"><main><?=auth_banner($db)?><?=platform_navigation($db,'catalogue-admin.php')?>
+<header class="cw-header catalogue-admin-head"><div><h1>Catálogo global</h1><p class="landing-subtitle">Recursos originales sin identidad de marca. Los clientes crean derivados privados; el original no cambia.</p></div>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button class="cw-primary" name="action" value="<?=$rows?'refresh_catalogue':'catalogue'?>"><?=$rows?'Nueva colección':'Generar colección inicial'?></button></form></header>
+<?php if($notice!==''):?><p role="status" class="catalogue-notice"><?=h($notice)?></p><?php endif;?>
+<nav class="catalogue-admin-counts" aria-label="Estado"><a href="#ready"><strong><?=count($ready)?></strong> publicados</a><a href="#pending"><strong><?=count($pending)?></strong> en preparación</a><a href="#attention"><strong><?=count($attention)?></strong> para mejorar</a></nav>
+<section id="ready" aria-labelledby="ready-title"><h2 id="ready-title">Publicados en el catálogo</h2>
+<?php if($ready):?><div class="catalogue-admin-grid">
+<?php foreach($ready as $r):
+ $rawKind=(string)($r['kind']??'');$isVideo=in_array($rawKind,['reel_video','story_video'],true);
+ $kind=studio_proposal_kind(match($rawKind){'reel_video'=>'reel','story_video','story_image'=>'story','post'=>'post','carousel'=>'carousel',default=>''},(string)$r['platform'],$isVideo?'video/mp4':'image/png');
+ $kindLabel=match($kind){'reel'=>'Vídeo','story'=>'Story','post'=>'Post','carousel'=>'Carrusel',default=>'Recurso'};
+ $title=trim((string)($r['creative_title']??''))?:$kindLabel;$id=(int)$r['item_id'];
+?><article class="catalogue-admin-card" data-format="<?=h($kind)?>"><div class="catalogue-admin-media"><?php if($isVideo):?><video controls playsinline preload="none" poster="catalogue-review.php?id=<?=$id?>&amp;poster=1" src="catalogue-review.php?id=<?=$id?>"></video><?php else:?><img loading="lazy" src="catalogue-review.php?id=<?=$id?>" alt="<?=h($title)?>"><?php endif;?></div>
+ <div class="catalogue-admin-meta"><span><?=platform_badges(studio_proposal_networks($kind))?></span><small><?=h($kindLabel)?></small></div><h3><?=h($title)?></h3></article>
+<?php endforeach;?></div>
+<?php else:?><p class="catalogue-empty">Aún no hay recursos publicados.</p><?php endif;?></section>
+<?php if($pending):?><section id="pending"><h2>En preparación</h2><ul class="catalogue-issues"><?php foreach($pending as $r):?><li><div><strong><?=h(trim((string)($r['creative_title']??''))?:(AUTO_STOCK_TOPICS[$r['topic']]??'Recurso'))?></strong><small><?=h(match((string)($r['status']??$r['batch_status'])){'queued'=>'En cola','running'=>'Generando','waiting','pending'=>'Esperando dependencias','review','done'=>'Pendiente de admisión',default=>(string)($r['status']??$r['batch_status'])})?></small></div></li><?php endforeach;?></ul></section><?php endif;?>
+<?php if($attention):?><section id="attention"><h2>Para mejorar</h2><ul class="catalogue-issues"><?php foreach($attention as $r):
+ $reason=(string)($r['admission_reason']??$r['error']??$r['batch_error']??'');
+ $static=str_contains($reason,'animación de imagen')||str_contains($reason,'no es neuronal')||str_contains($reason,'no es un clip neuronal');
+ $message=$static?'Necesita una secuencia con movimiento real.':(str_contains($reason,'movimiento')||str_contains($reason,'resolución')?'Necesita mejorar el movimiento o la nitidez.':'No está listo para el catálogo.');
+?><li><div><strong><?=h(trim((string)($r['creative_title']??''))?:(AUTO_STOCK_TOPICS[$r['topic']]??'Recurso'))?></strong><small><?=h($message)?></small><?php if($reason!==''):?><details><summary>Motivo</summary><p><?=h($reason)?></p></details><?php endif;?></div>
+ <?php if(!empty($r['result_resource_id'])&&!empty($r['item_id'])):?><a href="catalogue-review.php?id=<?=(int)$r['item_id']?>" target="_blank" rel="noopener">Ver muestra</a><?php endif;?>
+ <?php if(!$static&&($r['admission_state']??'')==='attention'&&!empty($r['item_id'])):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="item" value="<?=(int)$r['item_id']?>"><button name="action" value="retry_catalogue_validation" class="cw-secondary">Revisar de nuevo</button></form><?php endif;?></li><?php endforeach;?></ul></section><?php endif;?>
+</main></body></html>
