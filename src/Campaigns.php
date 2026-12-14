@@ -29,7 +29,7 @@ function campaign_edit_items(PDO $db,int $tenant,int $job,array $results,bool $s
  require_once __DIR__.'/CreativeSources.php';
  $q=$db->prepare('SELECT brand_id FROM jobs WHERE id=? AND tenant_id=?');$q->execute([$job,$tenant]);$brand=(int)$q->fetchColumn();
  if($brand){$sources=creative_sources($db,$tenant,$brand);$used=[];foreach($items as $p){foreach(['image_id','video_id'] as $key)if(!empty($p[$key]))$used[(int)$p[$key]]=true;}
- foreach($items as &$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id']))continue;
+ foreach($items as &$p){if(array_key_exists('image_id',$p)||isset($p['image_status'])||!empty($p['video_id'])||!empty($p['reel_scenes']))continue;
  $video=in_array(strtolower($p['type']),['reel','reels','tiktok','short','shorts'],true);
  $picked=creative_local_resource($db,$tenant,$brand,$p,$video?'video':'image',$sources,$used);
  if($picked){$key=$video?'video_id':'image_id';$p[$key]=$picked['resource'];$p['image_source']=$picked['source'];$used[$picked['resource']]=true;}
