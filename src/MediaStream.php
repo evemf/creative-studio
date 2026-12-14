@@ -50,23 +50,23 @@ function media_stream_file(string $path): void {
 }
 
 /** A small, actual frame, never a placeholder. Cache is private and access must be checked first. */
-function media_video_poster(string $path,string $digest,string $ffmpeg): void {
-    if(!preg_match('/^[a-f0-9]{64}$/D',$digest)||!is_file($path)){http_response_code(404);return;}
+function media_video_poster_path(string $path,string $digest,string $ffmpeg): string {
+    if(!preg_match('/^[a-f0-9]{64}$/D',$digest)||!is_file($path)){throw new RuntimeException('Vídeo no disponible');}
     require_once __DIR__.'/MediaTools.php';
-    $dir=sys_get_temp_dir().'/studio-video-posters-v1';
-    if(!is_dir($dir)&&!@mkdir($dir,0700)&&!is_dir($dir)){http_response_code(503);return;}
+    $dir=asset_root().'/.video-posters-v2';
+    if(!is_dir($dir)&&!@mkdir($dir,0700)&&!is_dir($dir)){throw new RuntimeException('Almacenamiento de portadas no disponible');}
     $cached=$dir.'/'.$digest.'.jpg';
     if(!is_file($cached)){
         // Keep only one extraction in flight per web container. No GPU or new media generation.
         $lock=@fopen($dir.'/.lock','c');
-        if(!$lock){http_response_code(503);return;}
+        if(!$lock){throw new RuntimeException('No se pudo acceder a las portadas');}
         $tmp=null;
         try{
-            if(!flock($lock,LOCK_EX)){http_response_code(503);return;}
+            if(!flock($lock,LOCK_EX)){throw new RuntimeException('No se pudo bloquear la portada');}
             if(!is_file($cached)){
                 $tmp=tempnam($dir,'frame-');
                 if($tmp===false)throw new RuntimeException('Temporal no disponible');
-                media_ffmpeg($ffmpeg,['-threads','1','-i',$path,'-map','0:v:0','-frames:v','1','-filter_threads','1','-vf','scale=360:640:force_original_aspect_ratio=decrease:force_divisible_by=2','-an','-threads','1','-q:v','4','-f','image2','-update','1',$tmp],15);
+                media_ffmpeg($ffmpeg,['-ss','0.2','-threads','1','-i',$path,'-map','0:v:0','-frames:v','1','-filter_threads','1','-vf','scale=360:640:force_original_aspect_ratio=decrease:force_divisible_by=2','-an','-threads','1','-c:v','mjpeg','-q:v','4','-f','image2','-update','1',$tmp],15);
                 $info=@getimagesize($tmp);
                 if(!$info||$info['mime']!=='image/jpeg'||filesize($tmp)>512*1024)throw new RuntimeException('Portada no válida');
                 if(!@rename($tmp,$cached))throw new RuntimeException('No se pudo conservar la portada');
@@ -77,9 +77,13 @@ function media_video_poster(string $path,string $digest,string $ffmpeg): void {
                     foreach(array_slice($files,0,count($files)-256) as $old)if($old!==$cached)@unlink($old);
                 }
             }
-        }catch(Throwable $e){http_response_code(422);return;}
+        }catch(Throwable $e){throw new RuntimeException('No se pudo generar la portada del vídeo',0,$e);}
         finally{if(is_string($tmp)&&is_file($tmp))@unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
     }
+    return $cached;
+}
+function media_video_poster(string $path,string $digest,string $ffmpeg): void {
+    try{$cached=media_video_poster_path($path,$digest,$ffmpeg);}catch(Throwable $e){http_response_code(422);error_log('Video poster: '.$e->getMessage());return;}
     header('Content-Type: image/jpeg');
     header('Cache-Control: private, no-store');
     header('X-Content-Type-Options: nosniff');

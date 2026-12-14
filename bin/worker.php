@@ -62,7 +62,8 @@ if(isset($opt['proposals'])){
         $images=image_jobs_work($db,$config,1,null,null,false,true);
         media_generation_work($db,$config,false,true);
         $videos=neural_work($db,$config,null,1,true);
-        echo "Propuestas: $batches lotes, $items avances, $images imágenes, $videos vídeos neuronales\n";
+        $admitted=auto_catalogue_admission_tick($db,$config);
+        echo "Propuestas: $batches lotes, $items avances, $images imágenes, $videos vídeos neuronales, $admitted recursos validados\n";
     }finally{runtime_health_mark('worker','finished');}
     exit(0);
 }
@@ -93,7 +94,7 @@ try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("seri
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
 // Replenish and advance proposal orders before unrelated queues can delay them.
-foreach ([fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
+foreach ([fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => auto_catalogue_admission_tick($db,$config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;

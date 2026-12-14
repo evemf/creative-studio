@@ -60,7 +60,7 @@ function studio_proposal_format(string $kind,string $network,string $original='p
 }
 /** A vertical TikTok photo is a feed post, not an ephemeral Story. */
 function studio_proposal_kind(string $kind,string $network,string $mime=''):string {
- return $network==='tiktok'&&$kind==='story'?($mime==='video/mp4'?'reel':'post'):$kind;
+ return in_array($network,['tiktok','linkedin'],true)&&$kind==='story'?($mime==='video/mp4'?'reel':'post'):$kind;
 }
 
 /** A single destination drives both the preview and draft; never rely on DOM order. */
