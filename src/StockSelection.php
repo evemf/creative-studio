@@ -150,7 +150,7 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
     $queries = array_values(array_unique(array_filter(array_map('trim', explode('|', $keywords)))));
     $vocab = array_unique(array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower(implode(' ', $queries))) ?: [], fn($w) => mb_strlen($w) > 2));
     foreach ($queries as $query) {
-    foreach (['commons','openverse'] as $src) {
+    foreach (($opt['auto_only'] ?? true) ? ['commons','openverse'] : ['commons','openverse','pexels','pixabay'] as $src) {
         if ($src === 'openverse' && $kind !== 'image') continue;
         try {
             $found = match ($src) { 'commons' => stock_commons_candidates($query, $kind, 15, $http), 'openverse' => stock_openverse_candidates($query, $http), default => $http ? [] : stock_keyed_candidates($db, $config, $src, $query, $kind) };
@@ -181,7 +181,14 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
         if ($c['provider'] === 'openverse') { $bytes = vision_thumb_bytes($bytes, 480); }
         $thumbs[] = $bytes; $ok[] = $c;
     }
-    $rank = $thumbs ? vision_rank($db, ['_public_visual_review'=>true]+$config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : [];
+    try { $rank = $thumbs ? vision_rank($db, ['_public_visual_review'=>true]+$config, $keywords.' ('.($kind === 'video' ? 'video frame' : 'photo').', '.$orientation.' social media format)', $thumbs, null) : []; }
+    catch (Throwable $e) { $rank = []; $errors[] = 'Revisión visual no disponible'; }
+    // Free fallback: only licence-approved, relevant, technically suitable material.
+    // No invented visual scores: imported assets still require human rights and visual review.
+    if (!$rank && !empty($opt['allow_technical_fallback'])) {
+        $fallback=[]; foreach($top as $c) { if (!$c['license']['auto'] || $c['overlap'] < 1 || $c['tech'] < 8 || min($c['width'],$c['height']) < $minEdge) continue; $c['visual']=null; $c['reason']='Selección técnica sin revisión visual; requiere revisión humana'; $c['score']=round(min(10,$c['tech']*.8+min(2,$c['overlap'])),2); $fallback[]=$c; }
+        usort($fallback,fn($a,$b)=>$b['score']<=>$a['score']); return ['keywords'=>$keywords,'candidates'=>$fallback,'units'=>0,'considered'=>count($pool)+count($rejected),'rejected'=>array_slice($rejected,0,20),'errors'=>$errors,'visual_ranking'=>false];
+    }
     $units = 0;
     foreach ($ok as $i => &$c) {
         $c['visual'] = $rank[$i]['score'] ?? null; $c['reason'] = $rank[$i]['reason'] ?? ''; $units = max($units, (int)($rank[$i]['units'] ?? 0));
@@ -218,7 +225,7 @@ function stock_fetch_candidate(array $c, int $maxVideoSeconds = 60): array {
             '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-threads', '2', $out], 600);
         $q = media_streams('/usr/bin/ffprobe', $out);
         if (($q['video']['codec'] ?? '') !== 'h264') throw new RuntimeException('Conversión de vídeo no válida');
-    } finally { @unlink($tmp); }
+    } catch (Throwable $e) { @unlink($out); throw $e; } finally { @unlink($tmp); }
     return [$out, 'video/mp4'];
 }
 
