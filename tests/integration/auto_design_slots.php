@@ -12,7 +12,7 @@ putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
 $db=test_db_fresh();$A=test_tenant($db,'Agencia A');
 $db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'editor')")->execute([$A,'design-a@test','x']);$user=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,'Marca A','Estudio de cerámica artesanal en Barcelona']);$brand=(int)$db->lastInsertId();
-$editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot)$items[]=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i%count($ideas)];return ['items'=>$items];};
+$editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot){$candidate=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i%count($ideas)];if(!empty($slots[$slot]['engagement_meme']))$candidate['meme_caption']=['top'=>'Cuando todo parece resuelto','bottom'=>'Y queda el último detalle'];$items[]=$candidate;}return ['items'=>$items];};
 
 // Slot policy: auto mode only, at least one still, never the shared catalogue or neural mode.
 $plan=['items'=>[['kind'=>'post'],['kind'=>'reel_video'],['kind'=>'story_image']]];
@@ -37,6 +37,7 @@ check((int)$brief['auto_batch_id']===$batch&&$brief['content_language']==='es','
 $order=(int)$db->query("SELECT order_id FROM auto_proposal_batches WHERE id=$batch")->fetchColumn();
 $kinds=$db->query("SELECT kind FROM production_items WHERE order_id=$order ORDER BY position")->fetchAll(PDO::FETCH_COLUMN);
 $st=$db->query("SELECT status,error FROM auto_proposal_batches WHERE id=$batch")->fetch();check(count($kinds)===2&&in_array('reel_video',$kinds,true),'designed slot not sent to neural production: '.implode(',',$kinds).' '.json_encode($st,JSON_UNESCAPED_UNICODE));
+$humor=$db->query("SELECT COUNT(*) FROM production_items WHERE order_id=$order AND JSON_UNQUOTE(JSON_EXTRACT(spec,'$.editorial_family'))='humor'")->fetchColumn();check((int)$humor===1,'one meme actually persisted in the production order');
 check(auto_proposals_tick($db,['proposals_auto_refill'=>false],false,$editor)===0,'no duplicate dispatch');
 $row=$db->query("SELECT * FROM auto_proposal_batches WHERE id=$batch")->fetch();$plan=auto_proposal_editorial_plan($db,[],$row,auto_proposal_plan($row,[]),proposal_context($db,$A,$brand,$user),$editor);
 $slot=proposal_design_slots($row,$plan)[0]??0;check(isset($plan["items"][$slot]["kind"]),"designed slot present in plan");

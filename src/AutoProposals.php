@@ -186,9 +186,9 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   $base['image_prompt']=$c['image_prompt'].'. Final visual treatment: '.(!empty($c['fact_reference'])?'Keep the stated illustrative or historical reconstruction accurate, never present it as documentary evidence.':$direction).'. '.proposal_editorial_direction($layout).' '.visual_realism_image_rules().' No text, letters, logos or watermarks.';
   if(isset($base['video_prompt']))$base['video_prompt']=$c['video_prompt'].' Visible independent subject motion from the opening frame, physically plausible action, stable camera or motivated tracking. No slideshow, still-photo zoom, camera-only motion, abrupt cuts, morphing or text. '.visual_realism_motion_rules();
   if(isset($c['fact_reference'])){$base['fact_reference']=$c['fact_reference'];$base['stock_topic']=null;$base['public_stock_topic']=null;}
+  if(!empty($base['engagement_meme'])&&!proposal_meme_caption($c['meme_caption']??null)){unset($base['engagement_meme']);$base['engagement_angle']='editorial fallback';}
   if(!empty($base['engagement_meme'])){
-   $base['meme_caption']=proposal_meme_caption($c['meme_caption']??null);
-   if(!$base['meme_caption'])continue;
+   $base['meme_caption']=proposal_meme_caption($c['meme_caption']);
    if($base['kind']==='post'){$base['kind']='meme';$base['caption']=$base['meme_caption'];}
    $base['editorial_family']='humor';$base['editorial_layout']='photo';
    $base['image_prompt']=$c['image_prompt'].'. Original expressive reaction, clear readable face or gesture, no letters or logos, room above and below for separate captions.';
