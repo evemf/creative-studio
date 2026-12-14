@@ -9,7 +9,18 @@ function teaching_presets():array {
  'process-map'=>['name'=>'Mapa visual · paso a paso','title'=>'Del problema a la solución','steps'=>['Identifica el problema concreto.','Prueba una solución pequeña.','Mide el resultado y ajusta.'],'style'=>'white','format'=>'portrait','kind'=>'carousel','font'=>'modern','layout'=>'cards','align'=>'left','seconds'=>4,'title_size'=>82,'body_size'=>48,'footer'=>'Método en tres pasos','tag'=>'GUÍA VISUAL / 01'],
  'field-notes'=>['name'=>'Cuaderno de práctica','title'=>'Aprende a formular mejores preguntas','steps'=>['Define qué quieres saber.','Añade el contexto necesario.','Comprueba si la respuesta resuelve el objetivo.'],'style'=>'paper','format'=>'portrait','kind'=>'carousel','font'=>'classic','layout'=>'list','align'=>'left','seconds'=>5,'title_size'=>90,'body_size'=>54,'footer'=>'Ponlo en práctica','tag'=>'CUADERNO / 01'],
  'challenge'=>['name'=>'Reto interactivo · descubre la respuesta','title'=>'¿Qué automatizarías primero?','steps'=>['Piensa en una tarea frecuente y repetitiva.','Comprueba si tiene reglas claras.','Si puedes medir el resultado, ya tienes una candidata.'],'style'=>'digital','format'=>'story','kind'=>'story','font'=>'rounded','layout'=>'cards','align'=>'left','seconds'=>5,'title_size'=>88,'body_size'=>50,'footer'=>'Responde antes de continuar','tag'=>'RETO / 01'],
+ ]+teaching_video_presets();
+}
+function teaching_video_presets():array {
+ $rows=[
+ ['reel-faq','Reel · pregunta y respuesta','Una duda, una respuesta',['Plantea una pregunta frecuente.','Explica la respuesta en lenguaje sencillo.','Cierra con una acción concreta.'],'digital','grotesk','single','left','PREGUNTA / RESPUESTA',5],
+ ['reel-checklist','Reel · lista de comprobación','Tres cosas que conviene revisar',['Comprueba el punto de partida.','Revisa los detalles importantes.','Verifica el resultado.'],'white','modern','cards','left','CHECKLIST',4],
+ ['reel-process','Reel · proceso visual','Así hacemos las cosas',['Muestra el punto de partida.','Explica una decisión clave.','Enseña el resultado real.'],'paper','editorial','single','left','PASO A PASO',5],
+ ['reel-comparison','Reel · comparativa','Dos maneras de resolverlo',['Presenta la primera opción.','Explica la segunda opción.','Compara según la necesidad.'],'digital','rounded','cards','center','COMPARATIVA',5],
+ ['reel-glossary','Reel · diccionario visual','Una palabra, una idea',['Introduce el término.','Explica qué significa.','Añade un ejemplo práctico.'],'paper','classic','single','left','DICCIONARIO',4],
+ ['reel-invitation','Reel · invitación','Reserva este momento',['Presenta la actividad.','Indica fecha y lugar confirmados.','Explica cómo participar.'],'digital','grotesk','single','center','AGENDA',4],
  ];
+ $out=[];foreach($rows as [$id,$name,$title,$steps,$style,$font,$layout,$align,$tag,$seconds])$out[$id]=['name'=>$name,'title'=>$title,'steps'=>$steps,'style'=>$style,'format'=>'story','kind'=>'reel','font'=>$font,'layout'=>$layout,'align'=>$align,'seconds'=>$seconds,'title_size'=>86,'body_size'=>54,'footer'=>'Personaliza el contenido para tu marca','tag'=>$tag];return $out;
 }
 function teaching_photo_path():string {return dirname(__DIR__).'/public/visual/teaching-chalkboard.jpg';}
 function teaching_template_entries():array {
