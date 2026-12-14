@@ -1,0 +1,23 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/ModelRegistry.php';
+function gpu_check(bool $ok):void{if(!$ok)throw new RuntimeException('GPU readiness assertion failed');}
+$rows=[['enabled'=>0,'price_micros_per_second'=>null]];
+gpu_check(model_gpu_readiness([],true,false,false,false)['state']==='not_configured');
+$r=model_gpu_readiness($rows,true,true,false,false);
+gpu_check($r['state']==='protected'&&str_contains($r['detail'],'1 registrado')&&!$r['ok']);
+$rows=[['enabled'=>1,'price_micros_per_second'=>null]];
+gpu_check(!model_gpu_readiness($rows,false,true,true,false)['ok']);
+$rows[0]['price_micros_per_second']=500;
+gpu_check(model_gpu_readiness($rows,false,true,true,false)['state']==='configured');
+gpu_check(!model_gpu_readiness($rows,true,true,true,false)['ok']);
+gpu_check(!model_gpu_readiness($rows,false,true,true,true)['ok']);
+gpu_check(!model_gpu_readiness($rows,false,false,true,false)['ok']);
+gpu_check(!model_gpu_readiness($rows,false,true,false,false)['ok']);
+foreach([200,503] as $status){
+ $calls=[];
+ $rp=new RunPod('test-key',static function($method,$url,$key,$body)use(&$calls,$status){$calls[]=[$method,$url];return ['status'=>$status,'body'=>[]];});
+ $msg=gpu_cancel_pending($rp,'endpoint123','job123456');
+ gpu_check(count($calls)===1&&str_ends_with($calls[0][1],'/cancel/job123456')&&str_contains($msg,$status===200?'aceptada':'no confirmada')&&str_contains($msg,'No reenviar'));
+}
+echo "GPU readiness and cancellation contracts OK (no remote calls)\n";

@@ -205,7 +205,7 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
     if (!$ep || !$j['remote_id']) { voice_fail($db, (int)$j['id'], 'Trabajo remoto perdido'); voice_settle($db, $j, null); return; }
     $r = $client->status((string)$ep['endpoint_ref'], (string)$j['remote_id']);
     $body = $r['body'];
-    $state = (string)($body['status'] ?? '');
+    $state = $r['status'] === 200 ? (string)($body['status'] ?? '') : '';
     $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
     $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
     $age = (int)($j['age'] ?? 0);
@@ -238,9 +238,9 @@ function voice_poll(PDO $db, RunPod $client, array $j): void {
         $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
         voice_fail($db, (int)$j['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
     } elseif ($age > 1200) {
-        $client->cancel((string)$ep['endpoint_ref'], (string)$j['remote_id']);
-        voice_settle($db, $j, null);
-        voice_fail($db, (int)$j['id'], 'Tiempo de espera agotado (20 min). Se ha cancelado en la GPU.');
+        $message=gpu_cancel_pending($client,(string)$ep['endpoint_ref'],(string)$j['remote_id']);
+        if(!empty($j['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'],$message);
+        $db->prepare("UPDATE voice_jobs SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$j['id']]);
     } else {
         $db->prepare('UPDATE voice_jobs SET updated_at=updated_at WHERE id=?')->execute([$j['id']]);
     }

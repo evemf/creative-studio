@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/SpeechService.php';
+require_once __DIR__.'/Gpu.php';
+require_once __DIR__.'/Services.php';
 
 /**
  * Registry of the open neural models Creative Studio uses or has evaluated.
@@ -61,6 +63,42 @@ const MODEL_REGISTRY = [
 function model_registry(): array { return MODEL_REGISTRY; }
 
 /** Live, read-only health of the runtimes behind the registry. Never queues work or spends. */
+/** Configuration, connection and inference are separate acceptance stages. */
+function model_gpu_readiness(array $rows, bool $freeOnly, bool $hasKey, bool $accountReady, bool $stopped): array {
+    $registered=count($rows);
+    if (!$registered) return ['ok'=>false,'state'=>'not_configured','detail'=>'Sin endpoint registrado'];
+    $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
+    $n=count($enabled);
+    $priced=count(array_filter($enabled,static fn($r)=>isset($r['price_micros_per_second'])&&(int)$r['price_micros_per_second']>0));
+    $prefix=$registered.' registrado(s), '.$n.' habilitado(s), '.$priced.' habilitado(s) con precio';
+    $why=[];
+    if (!$n) $why[]='deshabilitados';
+    if (!$hasKey) $why[]='falta credencial RunPod';
+    if ($priced<$n) $why[]='falta precio';
+    if ($freeOnly) $why[]='modo gratuito';
+    if ($stopped) $why[]='parada de emergencia';
+    if (!$accountReady) $why[]='saldo/techo sin verificar o agotado';
+    return ['ok'=>!$why,'state'=>$why?'protected':'configured','detail'=>$prefix.($why?' · '.implode('; ',$why):' · requiere tarifa verificada, autorización por cliente e inferencia real')];
+}
+function model_health_label(array $row): string {
+    return ['ready'=>'OK','configured'=>'CONFIG','not_configured'=>'PEND','protected'=>'BLOQ','error'=>'FALLA','verified'=>'OK'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
+}
+/** Explicit, read-only provider probes. Never submits, starts or retries a job. */
+function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {
+    $key=service_key($db,$config,'runpod');
+    $rows=$db->query("SELECT label,capability,endpoint_ref,enabled FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,id")->fetchAll(PDO::FETCH_ASSOC);
+    $out=[];
+    foreach($rows as $r){
+        $status=0;$workers=[];
+        if($key!==''){
+            try{$res=(new RunPod($key,$http))->health((string)$r['endpoint_ref']);$status=(int)$res['status'];$workers=is_array($res['body']['workers']??null)?$res['body']['workers']:[];}catch(Throwable $e){}
+        }
+        $counts=[];foreach(['ready','running','initializing','idle','unhealthy','throttled'] as $k)$counts[$k]=max(0,(int)($workers[$k]??0));
+        $out[]=['label'=>(string)$r['label'],'capability'=>(string)$r['capability'],'enabled'=>(bool)$r['enabled'],'http'=>$status,'workers'=>$counts,
+            'detail'=>$key===''?'Falta credencial':match($status){200=>'API responde; no acredita inferencia',401,403=>'Credencial o permisos rechazados',404=>'Endpoint no encontrado',0=>'Sin respuesta o identificador inválido',default=>'HTTP '.$status}];
+    }
+    return $out;
+}
 function model_runtime_health(PDO $db, array $config, ?callable $get = null): array {
     $get ??= static function (string $url, array $headers = []): array {
         $ch = curl_init($url);
@@ -71,13 +109,13 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $out = [];
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
     if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
-    elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_SPEECH_URL)'];
+    elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
     $zip = catalan_voice_service();
     if ($zip) {
         [$st, $body] = $get($zip['url'].'/health', ['Authorization: Bearer '.$zip['token']]);
         $out['zipvoice'] = ['ok' => $st === 200, 'detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
-    } else $out['zipvoice'] = ['ok' => false, 'detail' => 'No configurado (STUDIO_ZIPVOICE_URL / STUDIO_ZIPVOICE_TOKEN)'];
+    } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
         [$st, $body] = $get($ollama.'/api/tags');
@@ -86,14 +124,20 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     } else $out['ollama'] = ['ok' => false, 'detail' => 'No configurado'];
     if (function_exists('image_engine_blocker')) foreach (['cloudflare', 'worker'] as $e) {
         try { $why = image_engine_blocker($db, $config, $e); } catch (Throwable $t) { $why = $t->getMessage(); }
-        $out['image:'.$e] = ['ok' => $why === null, 'detail' => $why ?? 'Disponible'];
+        $out['image:'.$e] = ['ok' => $why === null, 'state'=>$why===null?'configured':'protected', 'detail' => $why ?? 'Configurado y autorizado; consulta la última prueba de inferencia'];
     }
-    foreach (['tts' => 'Voz GPU', 'sfx' => 'Ambientes GPU', 'music' => 'Música GPU', 'video' => 'Vídeo GPU', 'image' => 'Imagen GPU'] as $cap => $label) {
-        $s = $db->prepare("SELECT COUNT(*) n, SUM(price_micros_per_second IS NOT NULL) priced FROM ai_models WHERE kind='gpu' AND capability=? AND enabled=1");
-        $s->execute([$cap]); $r = $s->fetch();
-        $out['runpod:'.$cap] = ['ok' => (int)$r['n'] > 0 && (int)$r['priced'] === (int)$r['n'], 'detail' => (int)$r['n'] ? $r['n'].' endpoint(s) '.$label.((int)$r['priced'] < (int)$r['n'] ? ', alguno sin precio' : '') : 'Sin endpoint '.$label];
+    $guard=new SpendGuard($db);
+    $usage=$guard->accountUsage('runpod','USD');
+    $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
+    $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
+    $accountReady=$usage['cap']!==null&&$usage['verified']&&($usage['remaining']??0)>0&&($usage['balance_after_verification']??0)>0;
+    foreach (['tts','sfx','music','video','image'] as $cap) {
+        $s=$db->prepare("SELECT enabled,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?");
+        $s->execute([$cap]);
+        $out['runpod:'.$cap]=model_gpu_readiness($s->fetchAll(PDO::FETCH_ASSOC),$free,$hasKey,$accountReady,$stopped);
+        if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]['detail'].=' · opcional, FLUX es una ruta independiente';
     }
-    $out['paid_generation'] = ['ok' => true, 'detail' => function_exists('studio_free_only') && studio_free_only($config) ? 'Bloqueada (modo gratuito)' : 'Permitida con autorizaciones de gasto'];
+    $out['paid_generation']=['ok'=>true,'state'=>$free?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':'Sujeta a autorización, tarifa, saldo y presupuesto'];
     return $out;
 }
 

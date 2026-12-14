@@ -90,7 +90,7 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
     if (!$ep || !$job['remote_id']) { gpu_job_settle($db, $job, null); gpu_job_fail($db, $table, (int)$job['id'], 'Trabajo remoto perdido'); return; }
     $r = $client->status((string)$ep['endpoint_ref'], (string)$job['remote_id']);
     $body = $r['body'];
-    $state = (string)($body['status'] ?? '');
+    $state = $r['status'] === 200 ? (string)($body['status'] ?? '') : '';
     $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
     $actual = $seconds > 0 && $ep['price_micros_per_second'] !== null ? $seconds * (int)$ep['price_micros_per_second'] : null;
     if ($r['status'] === 404 && (int)$job['age'] > 120) {
@@ -115,9 +115,9 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
         $err = is_string($body['error'] ?? null) ? mb_substr($body['error'], 0, 200) : $state;
         gpu_job_fail($db, $table, (int)$job['id'], 'La generación falló en la GPU ('.($err ?: 'sin detalle').')', $actual);
     } elseif ((int)$job['age'] > $maxAgeSeconds) {
-        $client->cancel((string)$ep['endpoint_ref'], (string)$job['remote_id']);
-        gpu_job_settle($db, $job, null);
-        gpu_job_fail($db, $table, (int)$job['id'], 'Tiempo de espera agotado. Cancelado en la GPU.');
+        $message=gpu_cancel_pending($client,(string)$ep['endpoint_ref'],(string)$job['remote_id']);
+        if(!empty($job['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$job['spend_operation_id'],$message);
+        $db->prepare("UPDATE $table SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$job['id']]);
     } else {
         $db->prepare("UPDATE $table SET updated_at=updated_at WHERE id=?")->execute([$job['id']]);
     }

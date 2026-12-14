@@ -107,3 +107,14 @@ final class RunPod {
         if ($r['status'] < 200 || $r['status'] >= 300) throw new RemoteOutcomeUncertain('RunPod no confirmó la cancelación (HTTP '.$r['status'].')');
     }
 }
+
+/** A cancellation response is not a terminal status or a bill. Keep reservations
+ * and require reconciliation; never retry the original generation automatically. */
+function gpu_cancel_pending(RunPod $client,string $endpoint,string $remote):string {
+    try {
+        $client->cancelConfirmed($endpoint,$remote);
+        return 'Tiempo agotado. Solicitud de cancelación aceptada; resultado y coste pendientes de conciliación. No reenviar.';
+    } catch(Throwable $e) {
+        return 'Tiempo agotado. Cancelación no confirmada; comprobar RunPod y conciliar el coste. No reenviar.';
+    }
+}

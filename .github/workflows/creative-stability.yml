@@ -66,6 +66,10 @@ jobs:
 
       - name: Owned text compute regression
         run: php tests/owned_text_compute.php
+      - name: GPU readiness and cancellation contracts
+        run: php tests/gpu_readiness.php
+      - name: ZipVoice installer syntax
+        run: bash -n deployment/zipvoice/install.sh
 
       - name: Install offline rendering dependencies
         run: |

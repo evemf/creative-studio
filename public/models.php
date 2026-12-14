@@ -11,7 +11,7 @@ header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; for
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $csrf = $_SESSION['csrf'];
 $config = studio_config();
-$flash = ''; $error = '';
+$flash = ''; $error = ''; $gpuProbe=null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     @set_time_limit(600);
@@ -20,6 +20,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $r = model_check_updates($db);
             $flash = count(array_filter($r, fn($x) => !empty($x['update']))).' modelo(s) con revisión nueva; '.count(array_filter($r, fn($x) => isset($x['error']))).' sin respuesta.';
             audit($db, (int)$ctx['user']['id'], null, 'models.check_updates', 'registry', []);
+        } elseif (($_POST['action'] ?? '') === 'probe_runpod') {
+            $gpuProbe=model_runpod_probe($db,$config);
+            audit($db,(int)$ctx['user']['id'],null,'models.probe_runpod','registry',[]);
         } elseif (($_POST['action'] ?? '') === 'evaluate_speech') {
             $r = model_evaluate_speech($db, $config, (int)$ctx['user']['id']);
             $flash = 'Evaluación real de voz registrada: '.implode(' · ', array_map(fn($l, $x) => "$l ".round($x['recall'] * 100).' %', array_keys($r), $r)).'.';
@@ -40,11 +43,12 @@ foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
 <body><main class="campaign-workspace models-center"><?=auth_banner($db)?>
 <header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Nada de esta página genera gasto.</p></div>
 <div class="models-actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="check_updates" class="secondary">Comprobar actualizaciones</button></form>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form></div></header>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="probe_runpod" class="secondary">Verificar conexiones RunPod (sin generar)</button></form></div></header>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
 <section class="card"><h2>Servicios que ejecutan los modelos</h2><ul class="models-health">
-<?php foreach ($health as $k => $hh): ?><li class="<?=$hh['ok'] ? 'ok' : 'down'?>"><strong><?=h($k)?></strong><span><?=h($hh['detail'])?></span></li><?php endforeach ?></ul></section>
+<?php foreach ($health as $k => $hh): $state=$hh['state']??($hh['ok']?'ready':'error'); ?><li class="<?=h($state)?>"><strong><?=h($k)?> · <?=h(model_health_label($hh))?></strong><span><?=h($hh['detail'])?></span></li><?php endforeach ?></ul></section>
+<?php if($gpuProbe!==null):?><section class="card"><h2>Conexiones RunPod</h2><p>HTTP 200 verifica conectividad, no generación ni calidad. No se envían trabajos.</p><?php if(!$gpuProbe):?><p>Sin endpoints registrados.</p><?php endif;?><ul class="models-health"><?php foreach($gpuProbe as $r):?><li class="<?=$r['http']===200?'ready':'error'?>"><strong><?=h($r['label'])?> · <?=h($r['capability'])?></strong><span><?=h($r['detail'])?> · <?=$r['enabled']?'habilitado':'deshabilitado'?></span><span>Listos: <?=$r['workers']['ready']?> · iniciando: <?=$r['workers']['initializing']?> · incidencias: <?=$r['workers']['unhealthy']?></span></li><?php endforeach;?></ul></section><?php endif;?>
 <?php foreach ($tasks as $task => $label): if (empty($groups[$task])) continue; ?>
 <section class="card"><h2><?=h($label)?></h2><div class="table-scroll"><table class="models-table"><thead><tr><th>Modelo</th><th>Estado</th><th>Licencia de pesos</th><th>Dónde se ejecuta</th><th>Versión</th><th>Evaluación</th></tr></thead><tbody>
 <?php foreach ($groups[$task] as $k => $m): $c = $checks[$k] ?? null; ?>

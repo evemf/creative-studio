@@ -9,3 +9,5 @@
 .models-table tr.st-review .pill{background:#fff2d6;color:#6b4a07}.models-table tr.st-rejected .pill{background:#fbe9e7;color:#7a1f12}
 .models-table tr.st-rejected td{color:#6b6458}
 .models-table .ok{color:#24502c}.models-table .down{color:#8a2d18}
+
+.models-health li.ready,.models-health li.verified{border-left-color:#2f6b3a}.models-health li.error{border-left-color:#a3341c}.models-health li.protected,.models-health li.not_configured,.models-health li.configured{border-left-color:#95805c}

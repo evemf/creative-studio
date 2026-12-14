@@ -17,13 +17,20 @@ switch ($argv[1] ?? 'list') {
         foreach (model_registry() as $k => $m) printf("%-16s %-10s %-14s %-34s %s\n", $k, $m['status'], $m['task'], mb_strimwidth($m['weights'], 0, 34, '…'), $m['label']);
         break;
     case 'health':
-        foreach (model_runtime_health($db, $config) as $k => $h) printf("%s %-16s %s\n", $h['ok'] ? 'OK  ' : 'FALLA', $k, $h['detail']);
+        foreach (model_runtime_health($db, $config) as $k => $h) printf("%-6s %-16s %s\n", model_health_label($h), $k, $h['detail']);
+        if(in_array('--runpod',$argv,true)){
+            echo "RunPod: consulta de solo lectura (no envía trabajos)\n";
+            $rows=model_runpod_probe($db,$config);
+            if(!$rows)echo "No hay endpoints registrados\n";
+            foreach($rows as $r)echo json_encode($r,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE).PHP_EOL;
+        }
         break;
     case 'check-updates':
         foreach (model_check_updates($db) as $k => $r) echo $k.': '.(isset($r['error']) ? 'error '.$r['error'] : ($r['update'] ? 'NUEVA revisión '.$r['latest'] : 'al día').' · '.$r['license'])."\n";
         break;
     case 'evaluate':
         if (($argv[2] ?? '') !== 'speech') { fwrite(STDERR, "Evaluaciones disponibles: speech\n"); exit(2); }
+        echo "Evaluación real de Piper y Whisper (ca/es/en); se mostrará el resultado al completar cada evaluación conjunta.\n";
         foreach (model_evaluate_speech($db, $config, 0) as $lang => $r) printf("%s recall=%.2f rtf=%s oído: %s\n", $lang, $r['recall'], $r['rtf'] ?? '-', $r['heard']);
         break;
     default:
