@@ -1,11 +1,13 @@
 # Puesta en servicio en Contabo / Coolify
 
 ## Entornos
-- develop: desarrollo e integración.
-- main: preproducción, con proyecto Coolify y volúmenes de datos independientes.
-- production: producción en el dominio público definitivo, con su propia base de datos, almacenamiento y credenciales de integración.
+- `develop`: desarrollo local e integración (WSL/Docker, `http://localhost:8094`).
+- `main`: preproducción y aceptación actual en `https://studio-dev.eveliax.com` (Contabo/Coolify), con proyecto y volúmenes independientes.
+- `production`: producción comercial definitiva en `https://studio.eveliax.com`, con su propia base de datos, almacenamiento y credenciales. No desplegar ni promover durante la aceptación actual sin autorización expresa.
 - Ambas aplicaciones pueden compartir la red privada eveliax-ai y los motores propios. No deben compartir el volumen studio-state ni studio-db. No publicar los puertos de la base de datos ni de los motores.
 - Conservar el servicio y volúmenes actuales; no ejecutar docker compose down -v. Usar un puerto de host diferente para cada entorno si se necesita acceso directo.
+
+Las pruebas remotas actuales se realizan en `studio-dev.eveliax.com` y deben acreditar la rama `main` y su SHA. Un fallo del dominio comercial no bloquea la aceptación de preproducción. Las ramas `gpu-voice`, `gpu-video`, `gpu-music` y `gpu-sfx` son referencias de publicación de workers utilizadas por `bin/gpu-release.sh`; no eliminarlas mientras existan builds que dependan de ellas. Eliminar ramas de trabajo ya integradas cuando ningún agente las esté utilizando; revisar los cambios exclusivos antes de cerrar una rama o PR.
 
 ## Variables del servicio
 Configurar compose.coolify.yml y las variables privadas existentes, incluida la URL HTTPS exacta de cada entorno. Para producción de propuestas: STUDIO_WORKER_ENABLED=1, STUDIO_PROPOSALS_AUTO_REFILL=1. Para las rutas de texto, STUDIO_AI_EXECUTION_POLICY=self_hosted o auto según disponibilidad y autorización de proveedores. STUDIO_ALLOW_API=1 cuando se quiere usar las rutas habilitadas; STUDIO_MONTHLY_API_CALLS según la cuota elegida. STUDIO_OLLAMA_CONFIRMED=1 solo si la instalación propia realmente está autorizada. STUDIO_GENERATION_FREE_ONLY=0 permite las operaciones previamente autorizadas por SpendGuard y el presupuesto; no crea autorizaciones. STUDIO_ALLOW_PUBLISH=0 durante la aceptación, y 1 al habilitar la publicación real en la cuenta correcta.

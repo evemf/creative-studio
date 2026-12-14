@@ -73,6 +73,7 @@ function auto_catalogue_retry_admission(PDO $db,int $operator,int $item):bool {
 /** Original, topic-specific opening lines. No invented numbers, claims or offers. */
 function auto_visual_hook(string $topic,string $platform):string {
  $hooks=[
+  'culture'=>['Una historia que merece ser contada','Descubrimientos que cambiaron nuestra perspectiva'],
   'nature'=>['Mira más allá del primer plano','La naturaleza, en detalle'],
   'coffee'=>['Antes del primer sorbo','El café empieza aquí'],
   'food'=>['El color también cuenta','De la tierra a la mesa'],
