@@ -83,7 +83,8 @@ expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$a,$us
  expect(InvalidArgumentException::class,fn()=>auto_proposal_enqueue($db,$A,$catalogueBrand,$user,'instagram','nature','auto'),'catalogue cannot be used as client brand');
  $shared=auto_proposal_enqueue($db,$A,$catalogueBrand,$user,'tiktok','design','auto',true);
 putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
-check(auto_proposals_tick($db,['generation_free_only'=>true])===1,'shared batch dispatched to actual production queue');
+$editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot)$items[]=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i];return ['items'=>$items];};
+check(auto_proposals_tick($db,['generation_free_only'=>true],true,$editor)===1,'shared batch dispatched to actual production queue');
 $q=$db->prepare('SELECT order_id,mode FROM auto_proposal_batches WHERE id=?');$q->execute([$shared]);$batchRow=$q->fetch();
 check($batchRow['mode']==='neural'&&(int)$batchRow['order_id']>0,'shared batch uses only original generation');
 $view=production_order_view($db,$A,(int)$batchRow['order_id']);

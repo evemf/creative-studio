@@ -108,7 +108,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  return ['request'=>$request,'language'=>'es','subject'=>$topic,'items'=>$items,'unsupported'=>[],'notes'=>[],'auto_batch_id'=>(int)$batch['id']];
 }
 /** Build editorial copy before allocating media jobs. A bad text model cannot poison a valid sibling. */
-function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,array $memory):array {
+function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,array $memory,?callable $editor=null):array {
  $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];
  $contextual=(int)($row['sequence']??0)>0;
  $plan['language']=$memory['language'];
@@ -136,7 +136,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
    return $r;
   },min(3600,900*count($pending)));
  };
- $resolved=proposal_editorial_resolve($slots,$memory,$seen,$generate,$fallback);
+ $resolved=proposal_editorial_resolve($slots,$memory,$seen,$editor??$generate,$fallback);
  $plan['items']=[];
  foreach($slots as $slot=>$base){
   if(!isset($resolved['accepted'][$slot]))continue;
@@ -210,7 +210,7 @@ function auto_proposal_idle_report(PDO $db,array $cfg):array {
  }
  return $report;
 }
-function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
+function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callable $editor=null):int {
  if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
  try{
   // Optional daily shared catalogue refresh from a dedicated operator workspace, never from a client.
@@ -237,13 +237,13 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     if(!$row['shared']){
      $memory=proposal_context($db,$t,$b,$u);
      $memory['language']=content_language_batch($row,$memory['language']);
-     $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory);
+     $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory,$editor);
     }
     if($row['shared']){
      // Generic catalogue: no client identity, resources, metrics or curated private references.
      $memory=['name'=>'','description'=>'Independent educational and inspirational editorial collection about '.AUTO_STOCK_TOPICS[$row['topic']].'. No brand, business claims or logos.','language'=>'es','favorites'=>[],'recent_publications'=>[],'recent_proposals'=>[],'performance_evidence'=>[],'curated_observations'=>[]];
      $q=$db->prepare("SELECT i.spec FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=1 WHERE i.tenant_id=? AND i.brand_id=? ORDER BY i.id DESC LIMIT 16");$q->execute([$t,$b]);foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$prior=json_decode($raw,true)?:[];$memory['recent_proposals'][]=['title'=>mb_substr((string)($prior['title']??''),0,100),'caption'=>mb_substr((string)($prior['social_caption']??''),0,400)];}
-     $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory);
+     $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory,$editor);
     }
     if(($row['requested_kind']??'')==='carousel'&&!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';proposal_carousel_store($db,$row,$plan);return 1;}
     $order=production_create($db,$t,$b,$u,$plan);
