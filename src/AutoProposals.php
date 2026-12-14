@@ -185,6 +185,23 @@ function auto_proposal_refill(PDO $db,array $cfg):int {
  return 0;
 }
 /** A single batch per tick. Recover a committed order after interruption; do not duplicate jobs. */
+/** Read-only diagnostics for idle workers; no credentials or private content. */
+function auto_proposal_idle_report(PDO $db,array $cfg):array {
+ $report=['refill_enabled'=>!array_key_exists('proposals_auto_refill',$cfg)||!empty($cfg['proposals_auto_refill']),'brands'=>[]];
+ $q=$db->prepare("SELECT b.id,b.tenant_id,
+ (SELECT COUNT(*) FROM users u WHERE u.tenant_id=b.tenant_id AND u.active=1 AND u.must_change_password=0 AND (u.role IN ('owner','admin','editor') OR u.platform_admin=1)) actors,
+ (SELECT COUNT(*) FROM auto_proposal_batches a WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND a.day_key=UTC_DATE() AND a.sequence>0) daily,
+ (SELECT COUNT(*) FROM auto_proposal_batches a WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND a.created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE) recent,
+ (SELECT COUNT(*) FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing')))) pending
+ FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE COALESCE(b.context,'')<>? AND b.name<>? ORDER BY b.id LIMIT 30");
+ $q->execute([AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);
+ foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
+  $inventory=[];foreach(['post','story','reel'] as $kind)$inventory[$kind]=proposal_feed_inventory($db,(int)$row['tenant_id'],(int)$row['id'],'auto',$kind);
+  $reason=!$report['refill_enabled']?'disabled':(!(int)$row['actors']?'no_authorized_actor':((int)$row['pending']?'pending_order':((int)$row['daily']>=4?'daily_limit':((int)$row['recent']?'cooldown':(min($inventory)>=2&&array_sum($inventory)>=6?'inventory_sufficient':'eligible')))));
+  $report['brands'][]=['tenant'=>(int)$row['tenant_id'],'brand'=>(int)$row['id'],'reason'=>$reason,'daily'=>(int)$row['daily'],'pending'=>(int)$row['pending'],'inventory'=>$inventory];
+ }
+ return $report;
+}
 function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
  if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())return 0;
  try{
