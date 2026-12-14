@@ -24,7 +24,8 @@ check($o->get('models.php')['status'] === 403, 'client owner cannot open the mod
 $r = new HttpClient($env); $r->login('root@example.test', $pwR);
 $page = $r->get('models.php');
 check($page['status'] === 200 && str_contains($page['body'], 'Centro de modelos') && str_contains($page['body'], 'MOSS-SoundEffect v2.0'), 'superadmin sees the registry');
-check(str_contains($page['body'], 'No configurado (STUDIO_SPEECH_URL)') && str_contains($page['body'], 'Sin endpoint Ambientes GPU'), 'runtime health is honest when nothing is deployed');
+$plain = preg_replace('/\s+/', ' ', strip_tags($page['body']));
+check(str_contains($plain, 'speech · SIN CONFIGURAR') && str_contains($plain, 'Falta STUDIO_SPEECH_URL') && preg_match('/Efectos y ambientes ?SIN CONFIGURAR.{0,80}Sin endpoint registrado/u', $plain) === 1 && !str_contains($plain, 'speech · ACTIVO'), 'runtime health is honest when nothing is deployed');
 check(str_contains($page['body'], 'disabled>Evaluar voz'), 'speech evaluation disabled without the service');
 check(str_contains($page['headers'], "default-src 'self'"), 'CSP');
 
