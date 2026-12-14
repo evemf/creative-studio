@@ -132,11 +132,11 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
     try {
         if (asset_type($path) !== 'video/mp4') throw new RuntimeException('no es MP4');
         $preset = NEURAL_PRESETS[$j['preset']];
-        $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps']]);
+        $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps'],'camera_motion_check'=>true,'require_local_motion'=>!empty($j['avatar_id'])]);
         $prov = ['engine' => 'runpod:comfyui', 'model' => NEURAL_WAN22['model'], 'license' => NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
             'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
         if(!empty($j['avatar_id'])){
-            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;
+            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['lip_sync_verified']=false;$prov['avatar_motion_only']=true;
             avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
         }
         $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'video/mp4',?,?)")

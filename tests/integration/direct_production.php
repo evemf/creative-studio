@@ -74,6 +74,7 @@ $remote = [];
 $tmpAudio = sys_get_temp_dir().'/studio-sfx-'.getmypid().'.mp3';
 $fakeRunPod = function (string $method, string $url, string $key, ?array $body) use (&$remote, $tmpAudio) {
     if ($key !== 'rp_secret_key_123') return ['status' => 401, 'body' => []];
+    if(str_ends_with($url,'/graphql'))return ['status'=>200,'body'=>['data'=>['myself'=>['endpoints'=>[['id'=>'sfx123abc','name'=>'Sound fixture','gpuIds'=>'AMPERE_24','gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5]]]]]];
     if (str_ends_with($url, '/run')) { $id = 'job'.count($remote).'abcdef'; $remote[$id] = $body; return ['status' => 200, 'body' => ['id' => $id, 'status' => 'IN_QUEUE']]; }
     if (preg_match('#/status/(\w+)$#', $url, $m) && isset($remote[$m[1]])) {
         $in = $remote[$m[1]]['input'];
@@ -112,8 +113,8 @@ check(end($remote)['policy']['executionTimeout'] === audio_execution_timeout('sf
 check(!preg_match('/[áéíóú]/u', end($remote)['input']['prompt']) || str_contains(end($remote)['input']['prompt'], 'ambient'), 'audio prompt carries English scaffolding');
 audio_work($db, $cfg, $fakeRunPod);
 $aj = $db->query('SELECT * FROM audio_jobs WHERE id='.(int)$items[0]['audio_job_id'])->fetch();
-check($aj['status'] === 'done' && (int)$aj['cost_micros'] === 50 * 300, 'audio stored and billed by real GPU seconds: '.$aj['cost_micros']);
-check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === 15000 && $guard->accountUsage('runpod', 'USD')['committed'] === 15000, 'client grant and account ceiling settled');
+check($aj['status'] === 'done' && (int)$aj['cost_micros'] === (int)$aj['estimated_micros'], 'audio stored; maximum retained pending invoice: '.$aj['cost_micros']);
+check((int)$db->query("SELECT spent_micros FROM spend_grants WHERE id=$grant")->fetchColumn() === (int)$aj['estimated_micros'] && $guard->accountUsage('runpod', 'USD')['committed'] === (int)$aj['estimated_micros'], 'client grant and account ceiling settled');
 $prov = json_decode((string)$db->query('SELECT provenance FROM brand_resources WHERE id='.(int)$aj['result_resource_id'])->fetchColumn(), true);
 check($prov['license'] === 'Apache-2.0' && $prov['model'] === 'OpenMOSS-Team/MOSS-SoundEffect-v2.0', 'audio provenance with model and license');
 
