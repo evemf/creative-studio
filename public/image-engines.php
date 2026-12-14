@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
-require_once __DIR__.'/../src/ImageEngine.php';
+require_once __DIR__.'/../src/ImageAcceptance.php';
 // Superadministration of image engines: activation, cost attestation, real tests and usage.
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
@@ -25,6 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->beginTransaction();
             try {
                 image_engine_save($db, $engine, $_POST, $uid);
+                // A previous inference is not evidence for a new configuration.
+                $db->prepare('UPDATE image_engines SET last_test=NULL WHERE id=?')->execute([$engine]);
                 if ($secret !== '') service_store_key($db, $config, $cat['secret'], $secret, $uid);
                 $db->commit();
             } catch (Throwable $e) {
@@ -34,50 +36,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'Conexión guardada. La disponibilidad depende de la autorización y la prueba del motor.';
         }
         if (!in_array($_POST['action'] ?? '', ['save','test'], true)) throw new InvalidArgumentException('Acción no válida');
-        if (($_POST['action'] ?? '') === 'test') { $r = image_engine_test($db, $config, $engine); $msg = $r['ok'] ? 'Prueba real superada: '.$r['detail'] : ''; $err = $r['ok'] ? '' : 'Prueba fallida: '.$r['detail']; }
+        if (($_POST['action'] ?? '') === 'test') { $r = image_engine_test($db, $config, $engine, $uid); $_SESSION['engine_sample'][$engine]=$r['sample']??null; $msg = $r['ok'] ? 'Prueba real superada: '.$r['detail'] : ''; $err = $r['ok'] ? '' : 'Prueba fallida: '.$r['detail']; }
     } catch (Throwable $e) { $err = $e instanceof InvalidArgumentException || $e instanceof RuntimeException ? $e->getMessage() : 'No se pudo guardar'; }
 }
 
-/** Real acceptance test of an engine (one tiny call). Result stored for the dashboard. */
-function image_engine_test(PDO $db, array $config, string $engine): array {
-    $start = microtime(true);
-    $tmp = null;
-    try {
-        $why = image_engine_blocker($db, $config, $engine);
-        if ($why !== null) throw new RuntimeException($why);
-        $st = image_engine_state($db, $engine);
-        $tmp = tempnam(sys_get_temp_dir(), 'imgt');
-        if ($tmp === false) throw new RuntimeException('No se pudo crear el archivo temporal');
-        $im = imagecreatetruecolor(256, 256); imagefilledrectangle($im, 0, 0, 255, 255, imagecolorallocate($im, 250, 250, 250)); imagefilledellipse($im, 128, 128, 120, 120, imagecolorallocate($im, 200, 60, 40)); imagepng($im, $tmp);
-        if ($engine === 'cloudflare') {
-            if (!image_engine_reserve($db, 'cloudflare', image_engine_units('cloudflare', CF_KLEIN, 512, 512), (int)$st['settings']['daily_cap'])) throw new RuntimeException('Tope diario alcanzado');
-            $bytes = image_cf_execute($st['settings'] + ['base_url' => $config['cloudflare_api_base'] ?? null], image_engine_secret($db, $config, 'cloudflare'), CF_KLEIN, 'generate', 'a ceramic coffee cup on a marble table, morning light, editorial photograph', ['width' => 512, 'height' => 512, 'seed' => 7], null, [], null);
-        } elseif ($engine === 'worker') {
-            $secret = image_engine_secret($db, $config, 'worker');
-            $bytes = image_worker_execute($st['settings'], $secret, 'remove_bg', [], $tmp, null);
-            $cut = @getimagesizefromstring($bytes);
-            if (!$cut || $cut['mime'] !== 'image/png' || $cut[0] !== 256 || $cut[1] !== 256) throw new RuntimeException('Recorte neuronal: formato o dimensiones incorrectos');
-            $up = @getimagesizefromstring(image_worker_execute($st['settings'], $secret, 'upscale', ['scale' => 2], $tmp, null));
-            if (!$up || $up['mime'] !== 'image/png' || $up[0] !== 512 || $up[1] !== 512) throw new RuntimeException('Superresolución: formato o dimensiones incorrectos');
-            if (!empty($st['settings']['advanced_retouch'])) {
-                $ret = @getimagesizefromstring(image_worker_execute($st['settings'], $secret, 'retouch', [], $tmp, null));
-                if (!$ret || $ret['mime'] !== 'image/png' || $ret[0] !== 256 || $ret[1] !== 256) throw new RuntimeException('Retoque OpenCV: formato o dimensiones incorrectos');
-            }
-        } else {
-            $bytes = image_local_execute('retouch', [], $tmp);
-        }
-        $info = @getimagesizefromstring($bytes);
-        if (!$info) throw new RuntimeException('La respuesta no es una imagen');
-        $r = ['ok' => true, 'detail' => ($engine === 'worker' ? 'Recorte + ampliación x2'.(!empty($st['settings']['advanced_retouch']) ? ' + retoque OpenCV' : '').' · ' : '').sprintf('%s %dx%d en %.1f s', $info['mime'], $info[0], $info[1], microtime(true) - $start), 'at' => gmdate('c'), 'sample' => 'data:'.$info['mime'].';base64,'.base64_encode($bytes)];
-    } catch (Throwable $e) {
-        $r = ['ok' => false, 'detail' => $e->getMessage(), 'at' => gmdate('c')];
-    } finally {
-        if (is_string($tmp) && is_file($tmp)) unlink($tmp);
-    }
-    $db->prepare("INSERT INTO image_engines(id,enabled,settings,last_test) VALUES(?,0,'{}',?) ON DUPLICATE KEY UPDATE last_test=VALUES(last_test)")->execute([$engine, json_encode(array_diff_key($r, ['sample' => 1]))]);
-    $_SESSION['engine_sample'][$engine] = $r['sample'] ?? null;
-    return $r;
-}
 
 $usage = $db->query('SELECT engine, units, requests FROM image_engine_usage WHERE day=UTC_DATE()')->fetchAll(PDO::FETCH_UNIQUE);
 $jobs = $db->query("SELECT engine, status, COUNT(*) n FROM image_jobs WHERE created_at>UTC_TIMESTAMP()-INTERVAL 7 DAY GROUP BY engine, status")->fetchAll();

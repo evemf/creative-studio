@@ -24,6 +24,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($_POST['action'] ?? '') === 'probe_runpod') {
             $gpuProbe=model_runpod_probe($db,$config);
             audit($db,(int)$ctx['user']['id'],null,'models.probe_runpod','registry',[]);
+        } elseif (($_POST['action'] ?? '') === 'evaluate_zipvoice') {
+            $r=model_evaluate_zipvoice($db,$config,(int)$ctx['user']['id']);
+            $flash='ZipVoice: inferencia real con referencia sintética. WER '.round($r['wer']*100,1).' %; no mide parecido con tu voz.';
+            audit($db,(int)$ctx['user']['id'],null,'models.evaluate','zipvoice-ca',$r);
         } elseif (($_POST['action'] ?? '') === 'evaluate_speech') {
             $voice=(string)($_POST['voice']??'es-dave');
             $language=SPEECH_VOICES[$voice][0]??throw new InvalidArgumentException('Voz no válida');
@@ -38,17 +42,21 @@ $checks = [];
 foreach ($db->query('SELECT * FROM model_checks')->fetchAll() as $c) $checks[$c['model_key']] = $c;
 $evals = model_latest_evaluations($db);
 $tasks = ['image' => 'Imagen', 'image_edit' => 'Edición de imagen', 'video' => 'Vídeo', 'avatar' => 'Avatares', 'voice' => 'Voz', 'speech_to_text' => 'Transcripción', 'sound' => 'Efectos y ambientes', 'music' => 'Música', 'language' => 'Lenguaje', 'embedding' => 'Embeddings (conocimiento)', 'vision' => 'Visión'];
-$status = ['integrated' => 'Integrado', 'candidate' => 'Candidato', 'review' => 'Revisión legal', 'rejected' => 'Descartado'];
+$status = ['integrated' => 'Integrado', 'candidate' => 'Candidato'];
 $groups = [];
-foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
+$registry=model_registry();
+foreach ($registry as $k => $m) {
+    $groups[$m['task']][$k] = $m;
+}
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Centro de modelos · Eveliax Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="models.css?v=1"><script src="studio.js?v=25" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace models-center"><?=auth_banner($db)?><?=platform_navigation($db,'models.php')?>
 <header class="workspace-heading"><div><small>PLATAFORMA</small><h1>Centro de modelos</h1><p>Motores neuronales abiertos: licencia verificada, versión fijada, estado del servicio que los ejecuta y evaluaciones reales. Nada de esta página genera gasto.</p></div>
 <div class="models-actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="check_updates" class="secondary">Comprobar actualizaciones</button></form>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><label>Voz <select name="voice"><?php foreach(SPEECH_VOICES as $id=>$v):?><option value="<?=h($id)?>" <?=($id===($_POST['voice']??'es-dave'))?'selected':''?>><?=h($v[1].' · '.$v[0])?></option><?php endforeach;?></select></label><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="probe_runpod" class="secondary">Verificar conexiones RunPod (sin generar)</button></form></div></header>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><label>Voz <select name="voice"><?php foreach(SPEECH_VOICES as $id=>$v):?><option value="<?=h($id)?>" <?=($id===($_POST['voice']??'es-dave'))?'selected':''?>><?=h($v[1].' · '.$v[0])?></option><?php endforeach;?></select></label><button name="action" value="evaluate_speech" <?=$health['speech']['ok'] ? '' : 'disabled'?>>Evaluar voz (Piper + Whisper)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="probe_runpod" class="secondary">Verificar conexiones RunPod (sin generar)</button></form><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button name="action" value="evaluate_zipvoice" <?=!empty($health['zipvoice']['ok'])&&!empty($health['speech']['ok'])?'':'disabled'?>>Evaluar ZipVoice-CA (referencia sintética)</button></form></div></header>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
+<section class="card"><h2>Configuración y aceptación</h2><p>Un modelo integrado no equivale a un modelo disponible. Verifica primero su ruta, después una inferencia real y finalmente la calidad del resultado.</p><p><a href="image-engines.php">Probar generación y edición de imágenes</a> · <a href="admin.php?tab=gpu">Configurar GPU</a> · <a href="spend.php">Verificar saldo y tarifas</a> · <a href="catalan-voice.php">Probar voz catalana</a></p></section>
 <section class="card"><h2>Servicios que ejecutan los modelos</h2><p>La evaluación v3 utiliza ocho frases por voz, con palabras cortas, nombres, preguntas, números escritos y contrastes fonéticos. WER mide ediciones de palabra (menor es mejor; objetivo ≤ 5 %). Evalúa Piper y Whisper conjuntamente, no naturalidad ni precisión aislada de cada motor. Los resultados de protocolos anteriores no son comparables.</p><ul class="models-health">
 <?php foreach ($health as $k => $hh): $state=$hh['state']??($hh['ok']?'ready':'error'); ?><li class="<?=h($state)?>"><strong><?=h($k)?> · <?=h(model_health_label($hh))?></strong><span><?=h($hh['detail'])?></span></li><?php endforeach ?></ul></section>
 <?php if($gpuProbe!==null):?><section class="card"><h2>Conexiones RunPod</h2><p>HTTP 200 verifica conectividad, no generación ni calidad. No se envían trabajos.</p><?php if(!$gpuProbe):?><p>Sin endpoints registrados.</p><?php endif;?><ul class="models-health"><?php foreach($gpuProbe as $r):?><li class="<?=$r['http']===200?'ready':'error'?>"><strong><?=h($r['label'])?> · <?=h($r['capability'])?></strong><span><?=h($r['detail'])?> · <?=$r['enabled']?'habilitado':'deshabilitado'?></span><span>Listos: <?=$r['workers']['ready']?> · iniciando: <?=$r['workers']['initializing']?> · incidencias: <?=$r['workers']['unhealthy']?></span></li><?php endforeach;?></ul></section><?php endif;?>
@@ -58,7 +66,7 @@ foreach (model_registry() as $k => $m) $groups[$m['task']][$k] = $m;
 <tr class="st-<?=h($m['status'])?>"><td><strong><?=h($m['label'])?></strong><?php if ($m['repo']): ?><br><a href="https://huggingface.co/<?=h($m['repo'])?>" rel="noopener noreferrer" target="_blank"><?=h($m['repo'])?></a><?php endif ?><br><small><?=h($m['notes'])?></small></td>
 <td><span class="pill"><?=h($status[$m['status']])?></span></td><td><?=h($m['weights'])?></td><td><?=h($m['runtime'])?></td>
 <td><code><?=h((string)$m['revision'])?></code><?php if ($c): ?><br><small><?= $c['error'] ? 'sin respuesta' : ($c['update_available'] ? 'nueva: <code>'.h(substr((string)$c['latest_revision'], 0, 12)).'</code>' : 'al día') ?> · <?=h(substr($c['checked_at'], 0, 10))?></small><?php endif ?></td>
-<td><?php foreach ($evals[$k] ?? [] as $e): ?><div class="<?=$e['passed'] ? 'ok' : 'down'?>"><?=h($e['task'])?> · <?=h($e['metric'])?>: <?=h(rtrim(rtrim($e['value'], '0'), '.'))?> <?=h($e['unit'])?> <small><?=h(substr($e['created_at'], 0, 10))?></small><?php if(in_array($e['metric'],['roundtrip_wer_v2','roundtrip_wer_v3'],true)): $d=json_decode((string)$e['detail'],true);?><details><summary>Ver frases y transcripción</summary><?php foreach($d['samples']??[] as $sample):?><p>Texto: <?=h($sample['reference'])?><br>Oído: <?=h($sample['heard'])?><br>Ediciones: <?=(int)$sample['edits']?>/<?=(int)$sample['words']?></p><?php endforeach;?></details><?php endif;?></div><?php endforeach; if (empty($evals[$k])): ?><small>Sin evaluación real</small><?php endif ?></td></tr>
+<td><?php foreach ($evals[$k] ?? [] as $e): ?><div class="<?=$e['passed'] ? 'ok' : 'down'?>"><?=h($e['task'])?> · <?=h($e['metric'])?>: <?=h(rtrim(rtrim($e['value'], '0'), '.'))?> <?=h($e['unit'])?> <small><?=h(substr($e['created_at'], 0, 10))?></small><?php if(in_array($e['metric'],['roundtrip_wer_v2','roundtrip_wer_v3','synthetic_reference_wer_v1'],true)): $d=json_decode((string)$e['detail'],true);?><details><summary>Ver frases y transcripción</summary><?php foreach($d['samples']??[] as $sample):?><p>Texto: <?=h($sample['reference'])?><br>Oído: <?=h($sample['heard'])?><br>Ediciones: <?=(int)$sample['edits']?>/<?=(int)$sample['words']?></p><?php endforeach;?></details><?php endif;?></div><?php endforeach; if (empty($evals[$k])): ?><small>Sin evaluación real</small><?php endif ?></td></tr>
 <?php endforeach ?></tbody></table></div></section>
 <?php endforeach ?>
 </main></body></html>
