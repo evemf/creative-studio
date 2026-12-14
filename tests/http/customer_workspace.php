@@ -21,6 +21,11 @@ $internal=$insert('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$a
 $internalOrder=$insert("INSERT INTO production_orders(tenant_id,brand_id,user_id,request,language,plan,status) VALUES(?,?,?,?,'es','{}','producing')",[$a,$internal,$uid,'INTERNAL-CATALOGUE-ONLY']);
 $insert("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status) VALUES(?,?,?,0,'image','{}','pending')",[$internalOrder,$a,$internal]);
 $clientA=new HttpClient($env);$clientA->login('workspace-a@example.test',$pwA);
+$work=$clientA->get('contents.php?view=production');
+check($work['status']===200&&str_contains($work['body'],'Order '.$mark)&&str_contains($work['body'],'assistant.php?order='.$order),'in-progress work is reachable in My content');
+check(!str_contains($work['body'],'INTERNAL-CATALOGUE-ONLY'),'internal production excluded');
+$creator=$clientA->get('assistant.php')['body'];
+check(str_contains($creator,'Usar una propuesta')&&!str_contains($creator,'Preparar campaña completa')&&!str_contains($creator,'id="gallery-title"'),'creation has one purpose and links to proposals rather than duplicating gallery');
 foreach(['home.php','contents.php','proposals.php'] as $path){
  $r=$clientA->get($path);check($r['status']===200,"owner reads $path");check(str_contains($r['body'],$mark),"owner sees own records in $path");check(!str_contains($r['body'],'INTERNAL-CATALOGUE-ONLY')&&!str_contains($r['body'],AUTO_CATALOGUE_NAME),"catalogue excluded from $path");check(str_contains($r['body'],'data-workspace-mode="client"'),"visible client mode in $path");
 }
