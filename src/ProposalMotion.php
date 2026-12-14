@@ -39,7 +39,7 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    $font=media_font_file($s['font'],800);
    // Measure the actual bundled font instead of relying on character count.
    $size=(int)round($w*($i===1?.051:.067));$fit=null;
-   for(;$size>=32;$size-=2){$candidate=production_fit_caption($font,(string)$s['text'],(int)($w*.78),(int)($h*.28),$size);if($candidate['size']>=32){$fit=$candidate;break;}}
+   for(;$size>=30;$size-=2){$lines=DesignRenderer::wrap((string)$s['text'],$font,(float)$size,$w*.78);if($lines&&count($lines)<=4&&count($lines)*$size*1.35<=$h*.28&&max(array_map(fn($line)=>DesignRenderer::textWidth($line,$font,(float)$size),$lines))<=$w*.78){$fit=['size'=>$size,'lines'=>$lines];break;}}
    if(!$fit)throw new RuntimeException('Texto no cabe en la escena animada.');
    $file=tempnam(sys_get_temp_dir(),'studio-motion-');if($file===false)throw new RuntimeException('Temporal no disponible.');
    $files[]=$file;if(!preg_match('#^[A-Za-z0-9_./-]+$#D',$file))throw new RuntimeException('Ruta temporal inválida.');
