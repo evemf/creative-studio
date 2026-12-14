@@ -63,3 +63,6 @@ $raw['meme_caption']=['top'=>'Quan el desplegament funciona','bottom'=>'I encara
 editorial_assert(isset(proposal_editorial_select(['items'=>[$raw]],$slot,$memory,[])['accepted']['m']),'Valid original meme rejected');
 editorial_assert(proposal_meme_caption(['top'=>'El mateix text','bottom'=>'El mateix text'])===null,'Identical setup and punchline');
 echo "Automatic meme slots and editorial admission OK\n";
+
+$offline=proposal_editorial_resolve($slot,$memory,[],static function(){throw new RuntimeException('Offline');},$local);
+editorial_assert(isset($offline['accepted']['m'])&&empty($offline['accepted']['m']['candidate']['meme_caption']),'Missing joke preserves normal editorial fallback');

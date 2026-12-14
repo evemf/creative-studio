@@ -235,7 +235,8 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
  }
  foreach(array_diff_key($slots,$accepted) as $slot=>$base){
   foreach($fallback as $candidate){
-   if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null))continue;
+   // If the text engine cannot supply humor, preserve the normal editorial format.
+   // A local non-humorous fallback must never be labelled a meme.
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
    $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt']];unset($diagnostics[$slot]);break;
   }
