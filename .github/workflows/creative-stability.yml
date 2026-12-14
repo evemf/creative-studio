@@ -25,11 +25,21 @@ jobs:
           STUDIO_PUBLIC_URL: http://localhost:8095
         run: docker compose -f compose.coolify.yml config --quiet
       - name: Social connection checks
-        run: php tests/social_connections.php
+        run: |
+          php tests/social_connections.php
+          php tests/social_publishing.php
+          php tests/linkedin_images.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
-      - name: Kandinsky worker contract
-        run: python3 gpu-workers/kandinsky/test_local.py
+      - name: Kandinsky and ComfyUI worker contracts
+        run: |
+          python3 gpu-workers/kandinsky/test_local.py
+          python3 gpu-workers/comfyui/test_local.py
+      - name: Lip sync and editorial template contracts
+        run: |
+          python3 gpu-workers/musetalk/test_local.py
+          php tests/avatar_lipsync.php
+          php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern
@@ -78,6 +88,8 @@ jobs:
         run: php tests/gpu_readiness.php
       - name: RunPod multi-pool tariff safety
         run: php tests/runpod_pool_tariffs.php
+      - name: Runtime health and safe deployment identity
+        run: php tests/release_health.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
       - name: Speech benchmark and curation contracts
@@ -144,7 +156,10 @@ jobs:
       - name: Spend overview and live account privacy
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
-        run: php tests/integration/spend_guard.php
+        run: |
+          php tests/integration/spend_guard.php
+          php tests/integration/publication_reuse.php
+          php tests/integration/knowledge_security.php
       - name: Production remote retry safety
         run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation
@@ -158,6 +173,10 @@ jobs:
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
       - name: Saved proposal lifecycle and exploration queue HTTP
         run: php tests/http/saved_proposals.php
+      - name: Automatic editable design slots and retry integrity
+        run: php tests/integration/auto_design_slots.php
+      - name: Neural proposal quality and atomic job attachment
+        run: php tests/integration/neural_proposal_quality.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Provider quota and failover regression

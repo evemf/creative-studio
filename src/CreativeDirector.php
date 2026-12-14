@@ -411,7 +411,8 @@ function cd_pages_copy(array $brief): array {
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
         $stat = $brief['stats'][$i] ?? null;
-        $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%02d', $i + 1), 'headline' => $stat ? $stat['value'] : $p, 'body' => $stat ? $stat['label'] : '', 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
+        [$point,$detail]=array_pad(explode(' — ',$p,2),2,'');
+        $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%02d', $i + 1), 'headline' => $stat ? $stat['value'] : $point, 'body' => $stat ? $stat['label'] : $detail, 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
     }
     $pages[] = ['role' => 'close', 'kicker' => '', 'headline' => $brief['cta'] !== '' ? $brief['cta'] : 'Guárdalo para tenerlo a mano', 'body' => $brief['cta'] !== '' ? '' : 'Y compártelo con quien lo necesite.', 'cta' => '', 'offer' => ''];
     return array_slice($pages, 0, 10);
@@ -769,6 +770,13 @@ function cd_slide(string $concept, array $c, int $i, int $n): array {
         $layers[]=cd_fit(cd_text('closing-label','PARA RECORDAR',$m,$top+42,$inner,44,$accentFont,700,$ink,['letterSpacing'=>3]),24,32);
         $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$top+$height*.23,$inner,$height*.44,$head,800,$ink,['lineHeight'=>1.05]),42,110);
         if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m,$top+$height*.73,$inner,$height*.20,$c['fonts']['body'],500,$ink),25,42);
+    }elseif($copy['body']!==''&&empty($copy['stat'])){
+        $layers[]=cd_rect('detail-rule',$m,$top,$inner,6,$accent);
+        $layers[]=cd_fit(cd_text('number','IDEA '.$number,$m,$top+30,$inner,50,$accentFont,700,$accent,['letterSpacing'=>3]),24,36);
+        $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$top+$height*.15,$inner,$height*.36,$head,800,$ink,['lineHeight'=>1.05]),38,100);
+        $boxY=$top+$height*.56;$boxH=$height*.35;
+        $layers[]=cd_rect('detail-panel',$m,$boxY,$inner,$boxH,cd_mix($bg,$ink,.07),['radius'=>20]);
+        $layers[]=cd_fit(cd_text('body',$copy['body'],$m+32,$boxY+26,$inner-64,$boxH-52,$c['fonts']['body'],500,$ink,['lineHeight'=>1.2]),26,44);
     }elseif($mode==='photo'){
         $layers[]=cd_image($c,'hero',$m,$top,$inner,$height*.42,['radius'=>22]);
         $layers[]=cd_fit(cd_text('number','IDEA '.$number,$m,$top+$height*.46,$inner,45,$accentFont,700,$accent,['letterSpacing'=>3]),24,34);

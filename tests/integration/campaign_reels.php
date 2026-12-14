@@ -36,3 +36,18 @@ echo 'Campaign storyboard admission and dependency regression: '.test_checks()."
   check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'local montage created no paid or neural jobs');
   echo "No-provider campaign recovery: ".test_checks()." checks\n";
  }
+
+
+require_once TEST_ROOT.'/src/CampaignArt.php';
+$scenes=$pieces[0]['reel_scenes'];
+$input=['action'=>'regenerate_scene:0','title'=>'Vertical reel','storyboard_revision'=>campaign_reel_revision($scenes),'scene_visual'=>['A new sunrise across rolling hills'],'scene_shot'=>['wide']];
+try{campaign_art_save($db,$cfg,$tenant,$job,0,$input);throw new LogicException('Uncertain scene must not regenerate');}catch(InvalidArgumentException){}
+check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'uncertain scene edit does not duplicate work');
+$db->exec("UPDATE media_generation SET status='failed' WHERE status='uncertain'");
+campaign_art_save($db,$cfg,$tenant,$job,0,$input);
+$updated=campaign_edit_items($db,$tenant,$job,$results,false)[0]['reel_scenes'];
+check(!isset($updated[0]['video_job_id'])&&!empty($updated[0]['regenerate_requested']),'only selected failed shot reset');
+check($updated[1]===$scenes[1]&&$updated[2]===$scenes[2],'independent queued shots retained');
+try{campaign_art_save($db,$cfg,$tenant,$job,0,$input);throw new LogicException('Stale revision must fail');}catch(InvalidArgumentException){}
+check((int)$db->query('SELECT COUNT(*) FROM media_generation')->fetchColumn()===3,'edit creates no immediate generation');
+echo "Selective storyboard revision: ".test_checks()." checks\n";

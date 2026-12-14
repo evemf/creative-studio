@@ -34,6 +34,15 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $duplicate=false;
  foreach($seen as $prior)if(proposal_editorial_similarity($caption,(string)($prior['caption']??''))>=.75||proposal_editorial_similarity($title,(string)($prior['title']??''))>=.8){$duplicate=true;break;}
  if($duplicate)$fail[]='near_duplicate';$points['originality']=$duplicate?0:15;
+ // Distinct headlines are not enough if the proposed shots are identical.
+ // Compare only substantial visual directions, not common short style terms.
+ $visualDuplicate=false;
+ foreach($seen as $prior){
+  $old=(string)($prior['image_prompt']??'');
+  if(count(proposal_editorial_words($old))>=12&&count(proposal_editorial_words($image))>=12
+    &&(proposal_copy_key($old)===proposal_copy_key($image)||proposal_editorial_similarity($image,$old)>=.90)){$visualDuplicate=true;break;}
+ }
+ if($visualDuplicate){$fail[]='near_duplicate_visual';$points['originality']=0;}
  $language=studio_detect_language($caption.' '.$title.' '.$cta);
  if($language!==$memory['language'])$fail[]='content_language';
  $points['language']=$language===$memory['language']?15:0;
@@ -129,6 +138,26 @@ function proposal_editorial_library(string $sector,string $lang):array {
   'en'=>['The process matters too','Before judging a finished piece, look at its material, joints and small details. The process helps explain the decisions that shape an object and why the result is not always identical.','Notice one detail in a handmade object.'],
   'angle'=>'Material craftsmanship','visual'=>'Editorial detail of a woodworking bench with a hand inspecting the grain of a small finished wooden object, natural sidelight and tactile surfaces, no branded tools or text.','motion'=>'Locked macro camera: a hand turns the wooden object through a quarter turn, traces the grain with a fingertip and places it down; visible action and consistent geometry.']
  ],
+ 'nature'=>[
+ ['ca'=>['Un bosc té molts plans','Quan miris un bosc, fixa’t en tres distàncies: les fulles que tens a prop, els troncs del mig i la llum del fons. La mateixa escena canvia segons el detall que decideixes observar.','Mira una escena natural des de més a prop.'],
+  'es'=>['Un bosque tiene muchos planos','Cuando mires un bosque, fíjate en tres distancias: las hojas cercanas, los troncos del medio y la luz del fondo. La misma escena cambia según el detalle que decides observar.','Mira una escena natural desde más cerca.'],
+  'en'=>['A forest has many layers','Look at a forest through three distances: the nearby leaves, the middle trunks and the light beyond. The same scene changes depending on the detail you choose to observe.','Look at a natural scene from closer up.'],
+  'angle'=>'Observe foreground and depth','visual'=>'Close low-angle editorial photograph of dew-covered fern leaves in the foreground, layered trunks and soft morning light farther away, deep green and amber palette, precise textures and no text.','motion'=>'Locked close shot as a fern frond bends in the breeze and droplets fall onto a moss-covered branch; the background trunks remain stable while the subject moves.'],
+ ['ca'=>['L’aigua també dibuixa','Una bassa tranquil·la pot semblar un mirall fins que una gota o una fulla en modifica la superfície. Observa com el reflex es transforma i torna a recuperar la forma.','Busca un reflex que canviï amb el moviment.'],
+  'es'=>['El agua también dibuja','Una charca tranquila puede parecer un espejo hasta que una gota o una hoja modifica su superficie. Observa cómo el reflejo se transforma y vuelve a recuperar su forma.','Busca un reflejo que cambie con el movimiento.'],
+  'en'=>['Water draws its own lines','A calm pool can look like a mirror until a drop or a leaf changes its surface. Watch the reflection transform and gradually recover its shape as the ripples fade.','Find a reflection that changes with movement.'],
+  'angle'=>'Reflection and changing patterns','visual'=>'Overhead close-up of a shallow clear pond reflecting golden branches, one floating leaf offset from the centre, organic circular patterns and a restrained cool blue and ochre palette.','motion'=>'Static overhead camera captures a single droplet striking the pond, concentric ripples spreading across the reflected branches, then slowly dissipating; one continuous natural event.']
+ ],
+ 'work'=>[
+ ['ca'=>['Una tasca, un primer pas','Quan una tasca sembla massa gran, escriu només el primer pas que pots fer ara. Separa allò que necessites decidir del que ja pots començar i deixa la resta per a després.','Tria el primer pas d’una tasca pendent.'],
+  'es'=>['Una tarea, un primer paso','Cuando una tarea parece demasiado grande, escribe solo el primer paso que puedes hacer ahora. Separa lo que necesitas decidir de lo que ya puedes empezar y deja el resto para después.','Elige el primer paso de una tarea pendiente.'],
+  'en'=>['One task, one first step','When a task feels too big, write down only the first step you can take now. Separate what needs a decision from what you can start and leave the rest for later.','Choose the first step of an unfinished task.'],
+  'angle'=>'Practical task decomposition','visual'=>'Editorial top-down composition with a hand arranging three contrasting blank paper cards on a dark blue work surface, a single yellow card as the focal point, hard side light and no lettering.','motion'=>'Overhead fixed camera as a hand separates one bright paper card from a small pile, moves the other cards aside and places the chosen card in the centre of the frame.'],
+ ['ca'=>['La pausa abans de revisar','Quan acabis un document o una proposta, aparta’l uns minuts abans de revisar-lo. Torna-hi amb una pregunta concreta: s’entén la idea principal sense haver de llegir-ho tot?','Revisa una feina amb aquesta pregunta.'],
+  'es'=>['La pausa antes de revisar','Cuando termines un documento o una propuesta, apártalo unos minutos antes de revisarlo. Vuelve con una pregunta concreta: ¿se entiende la idea principal sin tener que leerlo todo?','Revisa un trabajo con esta pregunta.'],
+  'en'=>['A pause before the review','When you finish a document or a proposal, set it aside for a few minutes before reviewing it. Return with a concrete question: can someone understand the main idea without reading everything?','Review one piece of work with that question.'],
+  'angle'=>'Review from the audience perspective','visual'=>'Side-angle editorial photograph of an open notebook with abstract non-legible marks and a hand closing the cover, sculptural afternoon shadows, rust and charcoal accents, minimalist asymmetric framing.','motion'=>'Restrained side camera shows the hand closing the notebook, placing the pencil beside it, then returning to open it again at a different page; visible change and consistent lighting.']
+ ],
  'design'=>[
  ['ca'=>['Què mires primer?','Abans d’afegir un element a un disseny, pregunta’t què hauria de veure primer la persona que el mira. Prova de reduir els elements secundaris i compara si la idea principal es distingeix millor.','Prova de treure un element secundari.'],
   'es'=>['¿Qué miras primero?','Antes de añadir un elemento a un diseño, pregúntate qué debería ver primero quien lo mira. Prueba a reducir los elementos secundarios y compara si la idea principal se distingue mejor.','Prueba a quitar un elemento secundario.'],
@@ -145,12 +174,36 @@ function proposal_editorial_library(string $sector,string $lang):array {
  return $out;
 }
 function proposal_editorial_sector(string $description,?string $explicitTopic=null):?string {
- if($explicitTopic!==null)return in_array($explicitTopic,['technology','coffee','craft','design'],true)?$explicitTopic:null;
+ if($explicitTopic!==null)return in_array($explicitTopic,['technology','coffee','craft','design','nature','work'],true)?$explicitTopic:null;
  if(preg_match('/\b(?:web|software|frontend|front.end|developer|programaci[oó]|programador[ae]?|desenvolupador[ae]?|desarrollador[ae]?|inteligencia artificial|intel·ligència artificial)\b/iu',$description))return 'technology';
  if(preg_match('/\b(?:cafeter[ií]a|cafeteria|coffee shop|barista|tostador)\b/iu',$description))return 'coffee';
  if(preg_match('/\b(?:artesan[ií]a|artesania|craftsmanship|woodworking|carpinter[ií]a|fusteria)\b/iu',$description))return 'craft';
  if(preg_match('/\b(?:diseño|disseny|graphic design|design studio)\b/iu',$description))return 'design';
  return null;
+}
+
+/** Same admission logic for the provider router and selective slot repair. */
+function proposal_editorial_select(array $response,array $slots,array $memory,array $seen):array {
+ $accepted=[];$diagnostics=[];$candidates=proposal_editorial_candidates($response,$slots);
+ foreach($slots as $slot=>$base){
+  $best=null;$bestReport=null;$reasons=[];
+  foreach($candidates[$slot]??[] as $candidate){
+   $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
+   if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
+   if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
+  }
+  if($best!==null){
+   $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
+   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt']];
+  }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
+ }
+ return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'seen'=>$seen];
+}
+/** Reject a response with no usable idea inside IntelligenceEngine so it tries
+ * the next authorized model. A useful partial response is retained, not billed again. */
+function proposal_editorial_validate_response(array $response,array $slots,array $memory,array $seen):array {
+ if(!proposal_editorial_select($response,$slots,$memory,$seen)['accepted'])throw new RuntimeException('Ninguna propuesta del modelo supera la revisión editorial');
+ return $response;
 }
 
 /** Shared bounded orchestration. Repair only missing slots, never re-request accepted ones.
@@ -161,23 +214,15 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
   $pending=array_diff_key($slots,$accepted);if(!$pending||$transportFailed)break;
   try{$response=$generate($pending,$attempt,$diagnostics,$seen);}
   catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$transportFailed=true;foreach($pending as $slot=>$base)$diagnostics[$slot]=['text_engine_unavailable'];break;}
-  $candidates=proposal_editorial_candidates($response,$pending);
-  foreach($pending as $slot=>$base){
-   $best=null;$bestReport=null;$reasons=[];
-   foreach($candidates[$slot]??[] as $candidate){
-    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
-    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
-    if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
-   }
-   if($best!==null){
-    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport,'origin'=>$attempt?'model_repair':'model'];$seen[]=['title'=>$best['title'],'caption'=>$best['social_caption']];unset($diagnostics[$slot]);
-   }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
-  }
+  $selection=proposal_editorial_select($response,$pending,$memory,$seen);
+  $seen=$selection['seen'];
+  foreach($selection['accepted'] as $slot=>$result){$accepted[$slot]=$result+['origin'=>$attempt?'model_repair':'model'];unset($diagnostics[$slot]);}
+  foreach($selection['diagnostics'] as $slot=>$reasons)$diagnostics[$slot]=$reasons;
  }
  foreach(array_diff_key($slots,$accepted) as $slot=>$base){
   foreach($fallback as $candidate){
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
-   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption']];break;
+   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt']];unset($diagnostics[$slot]);break;
   }
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'unfilled'=>array_keys(array_diff_key($slots,$accepted))];

@@ -31,7 +31,7 @@ const MODEL_REGISTRY = [
     'qwen-image-edit-2511' => ['task'=>'image_edit','label'=>'Qwen Image Edit 2511','repo'=>'Qwen/Qwen-Image-Edit-2511','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Edición por instrucciones con referencia privada. Preflight e inferencia pendientes.'],
     'kandinsky6-lite-distill'=>['task'=>'video','label'=>'Kandinsky 6 Lite · vídeo y sonido','repo'=>'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers','revision'=>null,'weights'=>'MIT','runtime'=>'RunPod · worker video_av','status'=>'integrated','notes'=>'Adaptador y prueba real por separado de Wan. Requiere despliegue, pesos y autorización; no acredita inferencia.'],
     // ---- Avatars
-    'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'b32b9e5e6dcb', 'weights' => 'MIT', 'runtime' => 'GPU (RunPod)', 'status' => 'candidate', 'notes' => 'Sincronización labial en tiempo real; auditar licencias de sus dependencias (VAE, DWPose, face parsing).'],
+    'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'c7513c27150a86d8c11222a5058940269fd06196', 'weights' => 'MIT code; dependencies and training rights require review', 'runtime' => 'RunPod lip_sync', 'status' => 'integrated', 'notes' => 'Sincronización de clip de avatar con locución real. Despliegue, auditoría comercial y aceptación de inferencia pendientes.'],
     // ---- Voice
     'zipvoice-ca' => ['task'=>'voice','label'=>'ZipVoice-CA','repo'=>'ebellob/ZipVoice-CA','revision'=>'e895347631e9fea67e6ca40c5f8ce61484d5b0d1','weights'=>'Apache-2.0','runtime'=>'Servicio CPU propio (eveliax-zipvoice)','status'=>'integrated','notes'=>'Clonación catalana por referencia y perfiles privados. El ajuste de pesos usa un endpoint separado voice_finetune. No acredita inferencia.'],
     'piper' => ['task' => 'voice', 'label' => 'Piper (ca_ES-upc_ona, es_ES-davefx, en_US-ljspeech)', 'repo' => 'rhasspy/piper-voices', 'revision' => 'v1.0.0', 'weights' => 'CC BY-SA 3.0 ES · CC0 · dominio público', 'runtime' => 'Servicio CPU propio (eveliax-speech)', 'status' => 'integrated', 'notes' => 'piper-tts GPL-3.0 aislado como servicio de red. deployment/speech'],
@@ -45,8 +45,6 @@ const MODEL_REGISTRY = [
     'moss-sfx' => ['task' => 'sound', 'label' => 'MOSS-SoundEffect v2.0', 'repo' => 'OpenMOSS-Team/MOSS-SoundEffect-v2.0', 'revision' => '517659da401f', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, sfx)', 'status' => 'integrated', 'notes' => 'Ambientes y efectos 48 kHz, hasta 30 s.'],
     'ace-step' => ['task' => 'music', 'label' => 'ACE-Step v1 3.5B', 'repo' => 'ACE-Step/ACE-Step-v1-3.5B', 'revision' => '82cd0d7b6322', 'weights' => 'Apache-2.0', 'runtime' => 'RunPod (gpu-workers/audio, music)', 'status' => 'integrated', 'notes' => 'Música con o sin letra, hasta 240 s.'],
     // ---- Language and vision
-    'qwen25-7b' => ['task' => 'language', 'label' => 'Qwen2.5 7B Instruct', 'repo' => 'Qwen/Qwen2.5-7B-Instruct', 'revision' => 'a09a35458c70', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Sustituido por Qwen3.5 en el servidor actual.'],
-    'qwen3-8b' => ['task' => 'language', 'label' => 'Qwen3 8B', 'repo' => 'Qwen/Qwen3-8B', 'revision' => 'b968826d9c46', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'candidate', 'notes' => 'Desactivar el modo de razonamiento para respuestas JSON.'],
     'qwen3-embedding-0.6b' => ['task' => 'embedding', 'label' => 'Qwen3-Embedding 0.6B', 'repo' => 'Qwen/Qwen3-Embedding-0.6B', 'revision' => '97b0c614be4d', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Embeddings por defecto del conocimiento (1024 dimensiones). src/Embeddings.php'],
     'qwen3-embedding-4b' => ['task' => 'embedding', 'label' => 'Qwen3-Embedding 4B', 'repo' => 'Qwen/Qwen3-Embedding-4B', 'revision' => '5cf2132abc99', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Más calidad y más lento; cambiarlo exige reindexar (embedding_model).'],
     'qwen35-9b' => ['task' => 'language', 'label' => 'Qwen3.5 9B', 'repo' => 'Qwen/Qwen3.5-9B', 'revision' => 'c20223623576', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Modelo de lenguaje principal y base de modelos personalizados.'],
@@ -168,7 +166,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $out = [];
     $evaluations=model_latest_evaluations($db);
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
-    if ($svc) { [$st, $body] = $get($svc['url'].'/health'); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
+    if ($svc) { [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
     $zip = catalan_voice_service();
@@ -237,12 +235,13 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $usage=$guard->accountUsage('runpod','USD');
     $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
     $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
-    foreach (['tts','sfx','music','video','video_av','image','voice_finetune'] as $cap) {
+    foreach (['tts','sfx','music','video','video_av','lip_sync','image','voice_finetune'] as $cap) {
         $rows=gpu_endpoints($db,$cap,false);
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
         $primary=$enabled[0]??null;$profile=null;
         if($primary)try{$profile=$guard->profile('runpod',(string)$primary['model'],$cap)['profile'];}catch(Throwable){}
         $out['runpod:'.$cap]=model_gpu_primary_readiness($rows,$free,$hasKey,$usage,$stopped,$profile);
+        if($cap==='lip_sync'&&getenv('STUDIO_MUSETALK_COMMERCIAL_APPROVED')!=='1')$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Pendiente de revisión comercial y despliegue del worker'];
         if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
         if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]=['ok'=>false,'state'=>'optional','detail'=>'Ruta adicional no instalada; no bloquea la generación de imágenes mediante FLUX'];
     }
@@ -327,14 +326,14 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
     $zip=catalan_voice_service()??throw new RuntimeException('Falta configurar ZipVoice-CA');
     $prompt='Bon dia. Avui preparem un projecte nou amb molta il·lusió.';
     $text='En aquest vídeo veurem com funciona una pàgina web. Gràcies per escoltar-nos.';
-    $ref=null;$out=null;
+    $ref=null;$out=null;$stage='reference';
     try{
         $ref=tempnam(sys_get_temp_dir(),'zv-ref-');$out=tempnam(sys_get_temp_dir(),'zv-out-');
         if($ref===false||$out===false)throw new RuntimeException('No se pudo crear audio temporal');
         $r=speech_tts($svc,$prompt,'ca',1.0,$http,'ca-ona');
         if($r['duration']<1||$r['duration']>25||strlen($r['wav'])>5*1024*1024)throw new RuntimeException('Referencia sintética no válida');
         if(file_put_contents($ref,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Referencia temporal incompleta');
-        $start=microtime(true);
+        $stage='clone';$start=microtime(true);
         $d=speech_call($zip,'/clone',['text'=>$text,'prompt_text'=>$prompt,'file'=>new CURLFile($ref,'audio/wav','reference.wav')],false,300,$http);
         $elapsed=microtime(true)-$start;
         $wav=base64_decode((string)($d['audio_b64']??''),true);
@@ -343,7 +342,7 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         $streams=media_streams('/usr/bin/ffprobe',$out);
         $duration=$streams['duration'];
         if(!$streams['audio']||$streams['video']||$duration<0.5||$duration>120)throw new RuntimeException('Duración o formato incorrectos');
-        $tr=speech_transcribe($svc,$out,'ca',$http);$heard=implode(' ',array_column($tr['segments'],'text'));
+        $stage='transcription';$tr=speech_transcribe($svc,$out,'ca',$http);$heard=implode(' ',array_column($tr['segments'],'text'));
         $distance=speech_eval_distance($text,$heard);$wer=$distance['edits']/max(1,$distance['words']);
         $detail=['protocol'=>'synthetic-reference-v1','reference_voice'=>'ca-ona (sintética)','samples'=>[['reference'=>$text,'heard'=>$heard]+$distance],'duration'=>$duration,'similarity_tested'=>false];
         $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
@@ -355,5 +354,10 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
             $db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
         return ['wer'=>$wer,'rtf'=>$elapsed/$duration,'duration'=>$duration,'heard'=>$heard,'passed'=>$wer<=0.05,'similarity_tested'=>false];
+    }catch(Throwable $e){
+        $reason=$e instanceof RuntimeException&&preg_match('/HTTP (\d{1,3})/',$e->getMessage(),$m)?'HTTP '.$m[1]:'error de inferencia o audio';
+        $detail=json_encode(['protocol'=>'synthetic-reference-v1','stage'=>$stage,'reason'=>$reason,'similarity_tested'=>false],JSON_THROW_ON_ERROR);
+        if(!$db->inTransaction())try{$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v1',1,'ratio',0,$detail,$actor]);}catch(Throwable){}
+        throw new RuntimeException('ZipVoice-CA: '.$stage.' · '.$reason,0,$e);
     }finally{foreach([$ref,$out] as $path)if(is_string($path)&&is_file($path))@unlink($path);}
 }

@@ -156,6 +156,8 @@ function orch_executors(PDO $db, array $config): array {
                 if($neural)$plan['production_style']='';
             }
             // Preserve the explicit motion requirement through the compositor.
+            $neural=$neural||($settings['style']??'')==='cinema';
+            if($neural&&$plan['production_style']==='motion')$plan['production_style']='';
             $plan['require_motion_clips']=$neural;
             $result=production_render_run($db, $config, (int)$t['tenant_id'], (int)$ctx['brand_id'], (int)$t['run_id'], $plan);
             $result['production_requirements']=['neural_requested'=>$neural,'language'=>$plan['language'],'style'=>$plan['production_style']];

@@ -5,6 +5,7 @@ require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/NeuralQuality.php';
 require_once __DIR__.'/NeuralVideoWorkflow.php';
 require_once __DIR__.'/Assets.php';
+require_once __DIR__.'/AvatarLipSync.php';
 
 /**
  * Neural video on RunPod Serverless (gpu-workers/comfyui): Wan 2.2 TI2V 5B (Apache-2.0),
@@ -35,13 +36,13 @@ function neural_wan22_graph(string $prompt, int $seed, string $preset, bool $ver
 const NEURAL_KANDINSKY='kandinsky6_lite_distill';
 const NEURAL_KANDINSKY_TIMEOUT=900;
 function neural_capability(string $workflow):string {
- return match($workflow){'wan22_ti2v'=>'video',NEURAL_KANDINSKY=>'video_av',default=>throw new InvalidArgumentException('Motor neuronal desconocido')};
+ return match($workflow){'wan22_ti2v'=>'video',NEURAL_KANDINSKY=>'video_av',AVATAR_LIP_ENGINE=>'lip_sync',default=>throw new InvalidArgumentException('Motor neuronal desconocido')};
 }
 function neural_endpoint(PDO $db,string $workflow='wan22_ti2v'): ?array { return gpu_endpoints($db,neural_capability($workflow))[0] ?? null; }
 function neural_timeout(string $preset,string $workflow):int {
  neural_capability($workflow);
  if(!isset(NEURAL_PRESETS[$preset]))throw new InvalidArgumentException('Perfil no válido');
- return $workflow===NEURAL_KANDINSKY?NEURAL_KANDINSKY_TIMEOUT:NEURAL_PRESETS[$preset]['timeout'];
+ return match($workflow){NEURAL_KANDINSKY=>NEURAL_KANDINSKY_TIMEOUT,AVATAR_LIP_ENGINE=>AVATAR_LIP_TIMEOUT,default=>NEURAL_PRESETS[$preset]['timeout']};
 }
 function neural_av_payload(string $prompt,int $seed,array $images=[]):array {
  if(!preg_match('//u',$prompt)||mb_strlen(trim($prompt))<3||mb_strlen($prompt)>2000||count($images)>1)throw new InvalidArgumentException('Escena audiovisual no válida');
@@ -50,6 +51,7 @@ function neural_av_payload(string $prompt,int $seed,array $images=[]):array {
 
 /** Why neural video cannot run now (null = it may run, subject to the client's grant and budget). */
 function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',string $workflow='wan22_ti2v'): ?string {
+    if($workflow===AVATAR_LIP_ENGINE&&!avatar_lip_enabled())return 'Motor labial pendiente de autorización comercial y despliegue.';
     if (studio_free_only($config)) return 'Modo gratuito activo: el vídeo neuronal usa GPU de pago (RunPod) y está bloqueado.';
     $ep = neural_endpoint($db,$workflow);
     if (!$ep) return 'No hay ningún endpoint RunPod con capacidad «'.neural_capability($workflow).'» ('.($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui').').';
@@ -60,21 +62,43 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para vídeo: '.$e->getMessage(); }
     $acc = $guard->accountUsage('runpod', 'USD');
     if (!$acc['verified']) return 'Saldo de RunPod sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
-    if (($acc['remaining'] ?? 0) <= 0) return 'Techo acumulado de RunPod agotado.';
+    if (($acc['remaining'] ?? 0) <= 0) return 'Presupuesto mensual de RunPod agotado.';
     return null;
 }
 
 /** Maximum cost of one generation from the verified tariff, for display before confirming. */
-function neural_video_quote(PDO $db, string $preset = 'draft'): ?array {
-    $ep = neural_endpoint($db);
+function neural_video_quote(PDO $db, string $preset = 'draft',string $workflow='wan22_ti2v'): ?array {
+    $ep = neural_endpoint($db,$workflow);
     if (!$ep) return null;
-    try { return (new SpendGuard($db))->quote('runpod', (string)$ep['model'], 'video', NEURAL_PRESETS[$preset]['timeout']); } catch (SpendQuoteUnavailable) { return null; }
+    try { return (new SpendGuard($db))->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); } catch (SpendQuoteUnavailable) { return null; }
+}
+/** Prefer the longer, higher-resolution proposal clip only when the existing
+ * authorization and both budgets already cover it. This is a read-only hint:
+ * the worker still reserves and checks the current quote before submission. */
+function neural_proposal_preset(PDO $db,array $cfg,int $tenant):string {
+    if(neural_video_blocker($db,$cfg,'standard')!==null)return 'draft';
+    $quote=neural_video_quote($db,'standard');$ep=neural_endpoint($db);
+    if(!$quote||!$ep||$quote['currency']!=='USD')return 'draft';
+    $max=(int)$quote['max_total'];$account=(new SpendGuard($db))->accountUsage('runpod','USD');
+    if($max<=0||($account['remaining']??0)<$max||($account['balance_after_verification']??0)<$max)return 'draft';
+    require_once __DIR__.'/ModelOperations.php';
+    if(!model_operations_grant($db,$tenant,'client',(string)$ep['model'],'video',$quote))return 'draft';
+    $cost=new CostEngine($db);$policy=$cost->policy($tenant);
+    if($policy['paid_policy']==='block'||($policy['paid_policy']!=='auto_within_budget'&&((int)$policy['auto_approve_below_micros']<$max||(int)$policy['auto_approve_below_micros']<=0)))return 'draft';
+    $s=$db->prepare('SELECT limit_micros,reserved_micros,spent_micros FROM budgets WHERE tenant_id=? AND period=?');
+    foreach([0,$tenant] as $t){
+        $s->execute([$t,gmdate('Y-m')]);$b=$s->fetch(PDO::FETCH_ASSOC);
+        $room=$b?(int)$b['limit_micros']-(int)$b['reserved_micros']-(int)$b['spent_micros']:(int)$cost->policy($t)['monthly_limit_micros'];
+        if($room<$max)return 'draft';
+    }
+    return 'standard';
 }
 
 function neural_job_enqueue(PDO $db, int $tenant, int $brand, int $user, string $prompt, string $preset, ?int $reference, ?string $idem = null,string $workflow='wan22_ti2v'): int {
     if (!isset(NEURAL_PRESETS[$preset])) throw new InvalidArgumentException('Calidad no válida');
     neural_capability($workflow);
-    if($workflow===NEURAL_KANDINSKY)neural_av_payload($prompt,1);else neural_wan22_graph($prompt, 1, $preset, true, null);
+    if($workflow===AVATAR_LIP_ENGINE){if($reference!==null||mb_strlen($prompt)>2000)throw new InvalidArgumentException('Entrada labial no válida');}
+    elseif($workflow===NEURAL_KANDINSKY)neural_av_payload($prompt,1);else neural_wan22_graph($prompt, 1, $preset, true, null);
     if ($reference !== null) {
         $s = $db->prepare("SELECT 1 FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
         $s->execute([$reference, $tenant, $brand]);
@@ -105,6 +129,10 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
         $why = neural_video_blocker($db, $config, (string)$j['preset'],$workflow);
         if ($why !== null) { gpu_job_fail($db, 'neural_jobs', (int)$j['id'], $why); return; }
         $ep = neural_endpoint($db,$workflow) ?? throw new InvalidArgumentException('Endpoint de vídeo no disponible');
+        if($workflow===AVATAR_LIP_ENGINE){
+            $a=avatar_lip_job_assets($db,$config,$j);
+            gpu_job_submit($db,'neural_jobs',$client,$j,$ep,'lip_sync',AVATAR_LIP_TIMEOUT,avatar_lip_payload($a));return;
+        }
         $images = []; $name = null;
         if (!empty($j['avatar_id'])) {
             require_once __DIR__.'/AvatarVideo.php';
@@ -153,7 +181,10 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
         $workflow=(string)($j['workflow']??'wan22_ti2v');
         neural_capability($workflow);
         $preset = NEURAL_PRESETS[$j['preset']];
-        if($workflow===NEURAL_KANDINSKY){
+        if($workflow===AVATAR_LIP_ENGINE){
+            $a=avatar_lip_job_assets($db,$config,$j);
+            $quality=avatar_lip_result_quality($config,$path,$a,$out);
+        }elseif($workflow===NEURAL_KANDINSKY){
             if(($out['engine']??'')!==NEURAL_KANDINSKY)throw new RuntimeException('El resultado no identifica el motor audiovisual solicitado');
             $quality=neural_quality_inspect($config,$path,'video',['width'=>480,'height'=>864,'frames'=>121,'fps'=>24,'camera_motion_check'=>true,'require_local_motion'=>true]);
             $streams=media_streams((string)($config['ffprobe_binary']??'/usr/bin/ffprobe'),$path);
@@ -163,7 +194,12 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
         $prov = ['engine' => $workflow===NEURAL_KANDINSKY?'runpod:kandinsky':'runpod:comfyui', 'model' => $workflow===NEURAL_KANDINSKY?'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers':NEURAL_WAN22['model'], 'license' => $workflow===NEURAL_KANDINSKY?'MIT':NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
             'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
         if(!empty($j['avatar_id'])){
-            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['lip_sync_verified']=false;$prov['avatar_motion_only']=true;
+            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['lip_sync_verified']=false;$prov['avatar_motion_only']=$workflow!==AVATAR_LIP_ENGINE;
+            if($workflow===AVATAR_LIP_ENGINE){
+                $prov['engine']='runpod:musetalk';$prov['model']='TMElyralab/MuseTalk v1.5';$prov['license']='commercial-use-reviewed';
+                $prov['lip_sync_generated']=true;$prov['lip_sync_review_required']=true;
+                $prov['source_clip_id']=(int)$j['avatar_clip_id'];$prov['source_audio_id']=(int)$j['avatar_audio_id'];
+            }
             avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
         }
         $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'video/mp4',?,?)")

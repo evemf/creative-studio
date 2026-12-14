@@ -23,7 +23,7 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  // Include unpublished proposals too, so agents do not repeat the queue.
  $q=$db->prepare("SELECT i.spec FROM production_items i WHERE i.tenant_id=? AND i.brand_id=? AND i.status IN ('pending','waiting','review','approved','published') ORDER BY i.id DESC LIMIT 24");
  $q->execute([$tenant,$brand]);$ideas=[];
- foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400)];}
+ foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400),'image_prompt'=>mb_substr((string)($spec['editorial_visual_concept']??''),0,1300)];}
  // Brand preference is durable; one translated post does not change it.
  $profile=brand_profile($db,$tenant,$brand);$language=content_language_resolve($profile);
  $interests=editorial_interests_normalize($profile['editorial_interests']??[]);
