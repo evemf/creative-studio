@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/ComputeSafety.php';
+require_once __DIR__.'/OllamaRuntime.php';
 
 /**
  * Text embeddings on the platform's own Ollama (Qwen3-Embedding, Apache-2.0).
@@ -26,15 +27,7 @@ final class Embedder {
         if (!isset(EMBEDDING_MODELS[$model])) throw new InvalidArgumentException('Modelo de embeddings no admitido');
         if (!in_array($dims, EMBEDDING_MODELS[$model]['allowed'], true)) throw new InvalidArgumentException("Dimensión $dims no admitida para $model");
         $this->http = $http ?? static function (array $payload) use ($base,$gatewayToken): array {
-            $ch = curl_init($base.'/api/embed');
-            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'],$gatewayToken!==''?['Authorization: Bearer '.$gatewayToken]:[]),
-                CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 180,
-                CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS]);
-            $raw = curl_exec($ch);
-            $status = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            curl_close($ch);
-            $body = is_string($raw) ? json_decode($raw, true) : null;
-            return ['status' => $status, 'body' => is_array($body) ? $body : []];
+            return ollama_native_request($base.'/api/embed',$gatewayToken,$payload);
         };
     }
 
@@ -55,7 +48,7 @@ final class Embedder {
         $out = [];
         foreach (array_chunk(array_values($texts), 16) as $batch) {
             $input = array_map(fn($t) => ($query ? EMBEDDING_QUERY_INSTRUCTION : '').mb_substr((string)$t, 0, 8000), $batch);
-            $payload = ['model' => $this->model, 'input' => $input, 'truncate' => true, 'keep_alive' => '10m'];
+            $payload = ['model' => $this->model, 'input' => $input, 'truncate' => true, 'keep_alive' => OLLAMA_DEFAULT_KEEP_ALIVE];
             if ($this->dims !== EMBEDDING_MODELS[$this->model]['native']) $payload['dimensions'] = $this->dims;
             $r = ($this->http)($payload);
             $vecs = $r['body']['embeddings'] ?? null;
