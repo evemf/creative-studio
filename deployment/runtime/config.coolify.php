@@ -11,6 +11,13 @@ $sign = $required('STUDIO_MEDIA_SIGNING_KEY');
 if (!preg_match('/^[a-f0-9]{64}$/D', $sign)) throw new RuntimeException('Invalid signing key');
 require_once __DIR__.'/../../src/NeuralEnvironment.php';
 require_once __DIR__.'/../../src/OllamaRuntime.php';
+// Operator-supplied ceilings, not advertised provider limits. Fail closed on invalid JSON.
+$rawLimits = getenv('STUDIO_PROVIDER_FREE_DAILY_LIMITS');
+$limits = $rawLimits === false || $rawLimits === '' ? [] : json_decode($rawLimits, true, 512, JSON_THROW_ON_ERROR);
+if (!is_array($limits)) throw new RuntimeException('Invalid STUDIO_PROVIDER_FREE_DAILY_LIMITS');
+foreach ($limits as $provider => $limit) {
+    if (!is_string($provider) || !preg_match('/^[a-z][a-z0-9_]{0,29}$/D', $provider) || !is_int($limit) || $limit < 0) throw new RuntimeException('Invalid provider daily limit');
+}
 return array_replace(require '/app/config.example.php', [
     'dsn'=>'mysql:host=db;dbname=studio;charset=utf8mb4',
     'user'=>'studio', 'password'=>$required('STUDIO_DB_PASSWORD'),
@@ -28,7 +35,8 @@ return array_replace(require '/app/config.example.php', [
     'allow_api'=>getenv('STUDIO_ALLOW_API') === '1',
     'allow_metrics'=>getenv('STUDIO_ALLOW_METRICS') === '1',
     'monthly_api_calls'=>max(0,min(1000,(int)getenv('STUDIO_MONTHLY_API_CALLS'))),
-    'provider_keys'=>array_filter(['groq'=>(string)getenv('STUDIO_GROQ_API_KEY'),'cloudflare'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY'),'cloudflare_ai'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY')]),
+    'provider_free_daily_limits'=>$limits,
+    'provider_keys'=>array_filter(['openai'=>(string)getenv('STUDIO_OPENAI_API_KEY'),'groq'=>(string)getenv('STUDIO_GROQ_API_KEY'),'cloudflare'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY'),'cloudflare_ai'=>(string)getenv('STUDIO_CLOUDFLARE_API_KEY')]),
     'cloudflare_account_id'=>(string)getenv('STUDIO_CLOUDFLARE_ACCOUNT_ID'),
     // Operator-managed private search; no paid search API.
     'searxng_url'=>'http://eveliax-searxng:8080',

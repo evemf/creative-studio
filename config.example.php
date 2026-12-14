@@ -25,7 +25,7 @@ return [
     // Optional account-wide daily free-request caps. Set only from the actual provider plan.
     // OpenRouter defaults to 50 shared free calls/day; 0 disables free calls for a provider.
     'provider_free_daily_limits' => [],
-    'provider_keys' => [/* 'groq' => '', 'openrouter' => '', 'google' => '', 'mistral' => '', 'cerebras' => '', 'cloudflare' => '' */],
+    'provider_keys' => [/* 'openai' => '', 'groq' => '', 'openrouter' => '', 'google' => '', 'mistral' => '', 'cerebras' => '', 'cloudflare' => '' */],
     'cloudflare_account_id' => '',
     'ollama_url' => '',             // servidor propio compatible con OpenAI (https://…)
     'legacy_free_confirmed' => false,

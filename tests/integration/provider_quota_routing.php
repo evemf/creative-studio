@@ -28,6 +28,17 @@ $engine->run($other,'copy',['brief'=>'b'],'quota:2','sys',$validate);
 check($calls === ['fallback'],'provider ceiling shared across tenants');
 
 $db->exec('UPDATE ai_models SET enabled=0');
+$fakeFree = test_model($db,'free_quota',['provider'=>'openai','model'=>'fake-free']);
+$fakeZero = test_model($db,'paid',['provider'=>'openai','model'=>'fake-zero','input_micros_per_mtok'=>0,'output_micros_per_mtok'=>0]);
+$paidOpenAI = test_model($db,'paid',['provider'=>'openai','model'=>'test-paid','input_micros_per_mtok'=>100000,'output_micros_per_mtok'=>200000]);
+$openConfig = array_replace($config,['provider_keys'=>['openai'=>'fake']]);
+$called = false;
+$open = new IntelligenceEngine($db,$cost,$openConfig,function () use (&$called) { $called=true; throw new RuntimeException('must not send'); });
+check(array_column($open->candidates($tenant,'copy'),'id') === [$paidOpenAI['id']],'OpenAI only positive paid pricing');
+expect(RuntimeException::class,fn()=>$open->run($tenant,'copy',['brief'=>'paid'],'quota:openai','sys',$validate),'OpenAI blocked without spend grant');
+check(!$called,'no OpenAI request without authorization');
+check(intelligence_routes(['ai_routes'=>[['ai_provider'=>'openai','api_key'=>'fake','model'=>'test','free'=>true,'enabled'=>true]]],'copy')===[],'legacy free route cannot use OpenAI');
+$db->exec('UPDATE ai_models SET enabled=0');
 $ids = [];
 for ($i=0;$i<6;$i++) {
     $m = test_model($db,'free_quota',['provider'=>'groq','model'=>'candidate-'.$i,'priority'=>10-$i]);

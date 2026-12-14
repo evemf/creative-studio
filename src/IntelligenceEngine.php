@@ -75,6 +75,8 @@ final class IntelligenceEngine {
             // A "free" route can still bill if the account has a card: the operator must attest the protection.
             if (studio_free_only($this->config) && !studio_free_model_allowed($m, $this->config)) continue;
             if ($m['provider'] === 'ollama' && !studio_free_model_allowed($m, $this->config)) continue;
+            // A ChatGPT subscription is not an API free tier. Never route OpenAI through a zero-price label.
+            if ($m['provider'] === 'openai' && ($m['cost_class'] !== 'paid' || (int)($m['input_micros_per_mtok'] ?? 0) <= 0 || (int)($m['output_micros_per_mtok'] ?? 0) <= 0)) continue;
             if (!spend_free_quota_allowed($m)) continue;
             if ($this->keyFor($m['provider'], $m['model']) === '') continue;
             $langs = $m['languages'] ? json_decode($m['languages'], true) : [];
@@ -144,6 +146,11 @@ final class IntelligenceEngine {
                 ['role' => 'user', 'content' => $userContent],
             ], 'max_tokens' => $maxTokens];
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota') $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0]];
+            if ($m['provider'] === 'openai') {
+                $payload['max_completion_tokens'] = $maxTokens;
+                unset($payload['max_tokens']);
+                $payload['store'] = false;
+            }
 
             // Exactly one outbound request per reservation. A failed free request can
             // still consume provider quota, so fail over instead of sending an unmetered retry.
