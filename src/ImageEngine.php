@@ -66,10 +66,11 @@ function image_engine_catalog(): array {
             'models' => [
                 'isnet-general-use' => ['ops' => ['remove_bg'], 'quality' => 86, 'license' => 'rembg MIT · IS-Net Apache-2.0', 'max_refs' => 0],
                 'realesr-general-x4v3' => ['ops' => ['upscale'], 'quality' => 82, 'license' => 'Real-ESRGAN BSD-3-Clause', 'max_refs' => 0],
+                'opencv-retouch' => ['ops' => ['retouch'], 'quality' => 80, 'license' => 'OpenCV Apache-2.0 · procesamiento no generativo', 'max_refs' => 0],
             ],
         ],
         'local' => [
-            'label' => 'Procesado local en el hosting (PHP GD)',
+            'label' => 'Procesamiento básico de píxeles (PHP GD, no neuronal)',
             'cost' => 'free', 'unit' => 'peticiones', 'free_daily' => 0,
             'secret' => '', 'attestations' => [],
             'privacy' => 'No sale del servidor.',
@@ -111,7 +112,7 @@ function image_engine_save(PDO $db, string $id, array $input, int $userId): void
     } else {
         $url = rtrim(trim((string)($input['url'] ?? '')), '/');
         if ($url !== '' && !preg_match('~^(https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost|[a-z0-9][a-z0-9_-]{0,62})(:[0-9]{1,5})?)$~D', $url)) throw new InvalidArgumentException('URL del worker: HTTPS, localhost o un nombre interno de Docker (p. ej. http://eveliax-image:7860)');
-        $settings = ['url' => $url, 'daily_cap' => max(10, min(5000, (int)($input['daily_cap'] ?? 500)))];
+        $settings = ['url' => $url, 'daily_cap' => max(10, min(5000, (int)($input['daily_cap'] ?? 500))), 'advanced_retouch' => !empty($input['advanced_retouch'])];
     }
     $att = (string)($input['attestation'] ?? '');
     if ($att !== '' && !in_array($att, $cat['attestations'], true)) throw new InvalidArgumentException('Declaración de coste no válida para este motor');
@@ -178,6 +179,7 @@ function image_engine_route(PDO $db, array $config, string $op, int $refs = 0, s
     foreach (image_engine_catalog() as $engine => $cat) {
         foreach ($cat['models'] as $model => $m) {
             if (!in_array($op, $m['ops'], true)) continue;
+            if ($model === 'opencv-retouch' && empty(image_engine_state($db, 'worker')['settings']['advanced_retouch'])) continue;
             if ($refs > $m['max_refs']) { $rejected[] = [$cat['label'].' · '.$model, 'No admite '.$refs.' imágenes de referencia']; continue; }
             $why = image_engine_blocker($db, $config, $engine);
             if ($why !== null) { $rejected[] = [$cat['label'].' · '.$model, $why]; continue; }
@@ -568,7 +570,12 @@ function image_identity_note(array $c): string {
 
 function image_worker_execute(array $settings, string $token, string $op, array $p, string $src, ?callable $http): string {
     $http ??= 'image_http';
-    $path = $op === 'remove_bg' ? '/v1/remove-background' : '/v1/upscale?scale='.(int)($p['scale'] ?? 2);
+    $path = match ($op) {
+        'remove_bg' => '/v1/remove-background',
+        'upscale' => '/v1/upscale?scale='.(int)($p['scale'] ?? 2),
+        'retouch' => '/v1/retouch',
+        default => throw new InvalidArgumentException('Operación no disponible en el worker propio'),
+    };
     [$status, $body] = $http('POST', rtrim($settings['url'], '/').$path, ['Authorization: Bearer '.$token],
         ['image' => new CURLStringFile((string)file_get_contents($src), 'image', (new finfo(FILEINFO_MIME_TYPE))->file($src))], 180);
     if ($status === 429 || $status === 503) throw new ImageEngineTransient('Worker ocupado o arrancando ('.$status.')');

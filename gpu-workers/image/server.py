@@ -56,8 +56,12 @@ async def read_image(file: UploadFile) -> Image.Image:
         raise HTTPException(413, "Imagen demasiado grande")
     try:
         img = Image.open(io.BytesIO(data))
+        if img.width * img.height > MAX_PIXELS or getattr(img, "n_frames", 1) != 1:
+            raise HTTPException(413, "Imagen demasiado grande o animada")
         img = ImageOps.exif_transpose(img)
         img.load()
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(415, "Formato de imagen no válido")
     return img
@@ -105,12 +109,42 @@ def upscale(img: Image.Image, scale: int) -> Image.Image:
     return res
 
 
+def retouch(img: Image.Image) -> Image.Image:
+    """Bounded photographic correction: luminance-only local contrast, gentle
+    sharpening, and unchanged alpha. No generative changes or face alteration."""
+    src = img.convert("RGBA")
+    if max(src.size) > 2048:
+        src.thumbnail((2048, 2048), Image.LANCZOS)
+    rgba = np.asarray(src)
+    rgb = np.ascontiguousarray(rgba[:, :, :3])
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    lum = lab[:, :, 0]
+    # Avoid exaggerating flat fields or noise. Blend instead of replacing L.
+    if float(lum.std()) >= 8.0 and min(lum.shape) >= 32:
+        equalized = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8)).apply(lum)
+        lum = cv2.addWeighted(lum, 0.75, equalized, 0.25, 0)
+        smooth = cv2.GaussianBlur(lum, (0, 0), 0.9)
+        lab[:, :, 0] = cv2.addWeighted(lum, 1.12, smooth, -0.12, 0)
+        rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+    return Image.fromarray(np.dstack((rgb, rgba[:, :, 3])), "RGBA")
+
+
+@app.post("/v1/retouch")
+async def api_retouch(request: Request, image: UploadFile = File(...)):
+    authorize(request)
+    if SLOTS.locked():
+        raise HTTPException(503, "Ocupado")
+    async with SLOTS:
+        img = await read_image(image)
+        return png(await asyncio.to_thread(retouch, img))
+
+
 @app.get("/health")
 def health():
     ready = {n: (models.MODEL_DIR / n).exists() for n in models.MODELS}
     if not all(ready.values()):
         raise HTTPException(503, "Modelos no disponibles")
-    return {"status": "ok", "models": ready, "onnxruntime": ort.__version__, "time": int(time.time())}
+    return {"status": "ok", "models": ready, "onnxruntime": ort.__version__, "operations": ["remove_bg", "upscale", "retouch", "face_identity"], "time": int(time.time())}
 
 
 @app.post("/v1/remove-background")
