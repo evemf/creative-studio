@@ -67,7 +67,7 @@ function model_replacements(): array {
     return [
         'flux2-klein-9b'=>['flux2-klein-4b'],
         'flux1-dev'=>['flux2-klein-4b','flux1-schnell'],
-        'rmbg2'=>['isnet','realesrgan'],
+        'rmbg2'=>['isnet'],
         'hunyuanvideo'=>['wan22-ti2v-5b','wan21-i2v-14b','wan21-t2v-1.3b'],
         'xtts-v2'=>['chatterbox','zipvoice-ca'],
         'f5-tts'=>['zipvoice-ca','chatterbox'],
@@ -236,4 +236,45 @@ function model_latest_evaluations(PDO $db): array {
     $out = [];
     foreach ($rows as $r) $out[$r['model_key']][] = $r;
     return $out;
+}
+
+/** Technical acceptance using a synthetic Piper reference, never a customer's recording.
+ * Intelligibility is measured jointly with Whisper; this is not a speaker similarity test.
+ */
+function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $http=null):array {
+    require_once __DIR__.'/CatalanVoiceAccess.php';
+    require_once __DIR__.'/MediaTools.php';
+    $svc=speech_service($config)??throw new RuntimeException('Falta el servicio propio de Piper y Whisper');
+    $zip=catalan_voice_service()??throw new RuntimeException('Falta configurar ZipVoice-CA');
+    $prompt='Bon dia. Avui preparem un projecte nou amb molta il·lusió.';
+    $text='En aquest vídeo veurem com funciona una pàgina web. Gràcies per escoltar-nos.';
+    $ref=null;$out=null;
+    try{
+        $ref=tempnam(sys_get_temp_dir(),'zv-ref-');$out=tempnam(sys_get_temp_dir(),'zv-out-');
+        if($ref===false||$out===false)throw new RuntimeException('No se pudo crear audio temporal');
+        $r=speech_tts($svc,$prompt,'ca',1.0,$http,'ca-ona');
+        if($r['duration']<1||$r['duration']>25||strlen($r['wav'])>5*1024*1024)throw new RuntimeException('Referencia sintética no válida');
+        if(file_put_contents($ref,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Referencia temporal incompleta');
+        $start=microtime(true);
+        $d=speech_call($zip,'/clone',['text'=>$text,'prompt_text'=>$prompt,'file'=>new CURLFile($ref,'audio/wav','reference.wav')],false,300,$http);
+        $elapsed=microtime(true)-$start;
+        $wav=base64_decode((string)($d['audio_b64']??''),true);
+        if(!is_string($wav)||strlen($wav)>20*1024*1024||!str_starts_with($wav,'RIFF')||substr($wav,8,4)!=='WAVE'||($d['model']??'')!=='ebellob/ZipVoice-CA')throw new RuntimeException('ZipVoice no devolvió un WAV válido del modelo esperado');
+        if(file_put_contents($out,$wav)!==strlen($wav))throw new RuntimeException('Audio temporal incompleto');
+        $streams=media_streams('/usr/bin/ffprobe',$out);
+        $duration=$streams['duration'];
+        if(!$streams['audio']||$streams['video']||$duration<0.5||$duration>120)throw new RuntimeException('Duración o formato incorrectos');
+        $tr=speech_transcribe($svc,$out,'ca',$http);$heard=implode(' ',array_column($tr['segments'],'text'));
+        $distance=speech_eval_distance($text,$heard);$wer=$distance['edits']/max(1,$distance['words']);
+        $detail=['protocol'=>'synthetic-reference-v1','reference_voice'=>'ca-ona (sintética)','samples'=>[['reference'=>$text,'heard'=>$heard]+$distance],'duration'=>$duration,'similarity_tested'=>false];
+        $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
+        $json=json_encode($detail,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $db->beginTransaction();try{
+            $ins->execute(['zipvoice-ca','voice:ca','technical_inference_v1',1,'ratio',1,$json,$actor]);
+            $ins->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v1',round($wer,3),'ratio',$wer<=0.05?1:0,$json,$actor]);
+            $ins->execute(['zipvoice-ca','voice:ca','synthesis_real_time_factor',round($elapsed/$duration,3),'x',$elapsed/$duration<=1.5?1:0,$json,$actor]);
+            $db->commit();
+        }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+        return ['wer'=>$wer,'rtf'=>$elapsed/$duration,'duration'=>$duration,'heard'=>$heard,'passed'=>$wer<=0.05,'similarity_tested'=>false];
+    }finally{foreach([$ref,$out] as $path)if(is_string($path)&&is_file($path))@unlink($path);}
 }

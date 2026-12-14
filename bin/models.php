@@ -29,6 +29,9 @@ switch ($argv[1] ?? 'list') {
         foreach (model_check_updates($db) as $k => $r) echo $k.': '.(isset($r['error']) ? 'error '.$r['error'] : ($r['update'] ? 'NUEVA revisión '.$r['latest'] : 'al día').' · '.$r['license'])."\n";
         break;
     case 'evaluate':
+        if(($argv[2]??'')==='zipvoice'){
+            $r=model_evaluate_zipvoice($db,$config,0);echo json_encode($r,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;exit($r['passed']?0:1);
+        }
         if(($argv[2]??'')==='image'){
             require_once __DIR__.'/../src/ImageAcceptance.php';
             $engine=$argv[3]??'';
