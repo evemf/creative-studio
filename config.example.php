@@ -18,6 +18,7 @@ return [
     'proposals_auto_refill' => true, // reposición automática de propuestas de marcas activas
     'generation_free_only' => true, // bloquea nuevas operaciones facturables, incluso con permisos anteriores
     'ollama_owned_hardware_confirmed' => false,
+    'ollama_require_acceptance' => true, // managed chat models need successful real acceptance
     'allow_api' => false,
     'monthly_api_calls' => 0,       // límite adicional de llamadas por cliente y mes (0 = sin llamadas)
     'billing_currency' => 'USD',
