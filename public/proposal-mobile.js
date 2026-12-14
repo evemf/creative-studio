@@ -56,7 +56,12 @@
  }
  if(gallery?.dataset.autoProposals==='1'){autoTimer=setTimeout(proactive,0);document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(autoTimer);proactive();}});}
  const brandId=card=>String(card.querySelector('.landing-card-form [name=brand]')?.value??card.dataset.brand??'');
+ function cardPages(card){try{const data=JSON.parse(card.querySelector('[data-preview-info]')?.dataset.previewInfo||'{}');return Array.isArray(data.pages)?data.pages:[];}catch{return [];}}
+ function showCardPage(card,index){const pages=cardPages(card),nav=card.querySelector('[data-card-slides]'),img=card.querySelector('.landing-preview>img');if(!nav||!img||pages.length<2)return;const next=Math.max(0,Math.min(pages.length-1,index));let url;try{url=new URL(pages[next],location.href);if(url.origin!==location.origin||!['http:','https:'].includes(url.protocol))return;}catch{return;}card.dataset.slide=String(next);img.src=url.href;img.alt='Página '+(next+1)+' de '+pages.length;nav.hidden=false;nav.querySelector('[data-card-position]').textContent=(next+1)+' / '+pages.length;nav.querySelector('[data-card-step="-1"]').disabled=next===0;nav.querySelector('[data-card-step="1"]').disabled=next===pages.length-1;}
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-card-step]');if(!b)return;const card=b.closest('[data-proposal-card]');if(card)showCardPage(card,(Number(card.dataset.slide)||0)+Number(b.dataset.cardStep));});
+ document.addEventListener('play',e=>{if(!e.target.matches?.('.landing-preview video'))return;for(const v of document.querySelectorAll('.landing-preview video'))if(v!==e.target)v.pause();},true);
  function updateCard(card){
+  if(card.querySelector('[data-card-slides]')&&card.dataset.slide===undefined)showCardPage(card,0);
   syncHeart(card);const n=selected(card);if(!n)return;const bid=brandId(card),name=names[n.value];if(!name)return;
   card.querySelector('[data-destination-name]').textContent=name;
   card.querySelector('[data-destination-route]').textContent=n.dataset.route||'';
