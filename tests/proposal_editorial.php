@@ -7,7 +7,7 @@ $memory=['name'=>'EveliaX','language'=>'ca'];
 $local=proposal_editorial_library('technology','ca');
 editorial_assert(count($local)>=3,'Missing Catalan editorial concepts');
 foreach(['ca','es','en'] as $lang){
- foreach(['technology','coffee','craft','design'] as $sector)foreach(proposal_editorial_library($sector,$lang) as $c){
+ foreach(['technology','coffee','craft','design','nature','work'] as $sector)foreach(proposal_editorial_library($sector,$lang) as $c){
   $report=proposal_editorial_quality($c,['name'=>'Example','language'=>$lang],[],'reel_video');
   editorial_assert($report['passed'],$lang.'/'.$sector.': '.implode(',',$report['failures']));
  }
@@ -37,3 +37,17 @@ $raw=$local[0];unset($raw['editorial_layout']);$raw['social_caption']='Abans de 
 $normalized=proposal_editorial_candidates([['kind'=>'post']+$raw],$slots);
 editorial_assert(isset($normalized['piece_1'][0])&&$normalized['piece_1'][0]['editorial_layout']==='photo'&&str_contains($normalized['piece_1'][0]['social_caption'],$raw['cta']),'Safe normalization failed');
 editorial_assert(proposal_editorial_candidates([['kind'=>'post']+$raw],['a'=>['kind'=>'post'],'b'=>['kind'=>'post']])===[],'Ambiguous candidate assigned');
+
+// A provider response with no valid slot must fail inside the model router.
+try{proposal_editorial_validate_response(['items'=>[['slot'=>'piece_1','kind'=>'post']+$invalid]],$slots,$memory,[]);throw new LogicException('Invalid provider response accepted');}catch(RuntimeException $err){}
+$one=['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0]]];
+editorial_assert(proposal_editorial_validate_response($one,$slots,$memory,[])===$one,'Useful partial response not retained');
+$copy=$local[1];$copy['image_prompt']=$local[0]['image_prompt'];
+$duplicateVisual=proposal_editorial_quality($copy,$memory,[['title'=>$local[0]['title'],'caption'=>$local[0]['social_caption'],'image_prompt'=>$local[0]['image_prompt']]],'reel_video');
+editorial_assert(in_array('near_duplicate_visual',$duplicateVisual['failures'],true),'Same visual concept accepted for different copy');
+$repair=proposal_editorial_select(['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0],['slot'=>'piece_2','kind'=>'reel_video']+$copy]],$slots,$memory,[]);
+editorial_assert(isset($repair['accepted']['piece_1'])&&!isset($repair['accepted']['piece_2'])&&in_array('near_duplicate_visual',$repair['diagnostics']['piece_2'],true),'Visual duplicate not isolated for repair');
+echo "Provider admission and distinct visual concepts OK\n";
+
+editorial_assert(proposal_editorial_sector('','nature')==='nature'&&proposal_editorial_sector('','work')==='work','Explicit catalogue fallback topics not available');
+foreach(['nature','work'] as $topic)editorial_assert(count(proposal_editorial_library($topic,'es'))>=2,'Generic catalogue topic lacks variety');

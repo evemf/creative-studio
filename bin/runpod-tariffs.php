@@ -26,10 +26,16 @@ try{
             $rate=isset($r['price_micros_per_second'])&&(int)$r['price_micros_per_second']>0?(int)$r['price_micros_per_second']:null;
             $e=$live[$r['endpoint_ref']]??null;
             $p=['currency'=>'USD','unit'=>'second','micros_per_munit'=>$rate===null?null:$rate*1000000,'startup_max_seconds'=>null,'idle_seconds'=>$e['idle_timeout']??null,'overhead_micros_per_second'=>$rate,'provider_retries'=>null,'storage_micros_per_request'=>null,'transfer_micros_per_request'=>null,'tax_rate_bp'=>null,'max_units'=>null];
-            try{$old=$guard->profile('runpod',(string)$r['model'],(string)$r['capability']);$p=$old['profile'];}catch(SpendQuoteUnavailable $ex){}
+            $previous=null;
+            // Keep the operator's previous actual startup/storage/tax/retry evidence
+            // even after expiry; only --apply with explicit confirmation renews it.
+            $old=$db->prepare("SELECT profile,source_url,verified_at FROM spend_price_profiles WHERE provider='runpod' AND model=? AND operation=?");
+            $old->execute([$r['model'],$r['capability']]);$old=$old->fetch(PDO::FETCH_ASSOC);
+            if($old)try{$p=spend_profile_validate(json_decode((string)$old['profile'],true,16,JSON_THROW_ON_ERROR));$previous=['source_url'=>$old['source_url'],'verified_at'=>$old['verified_at']];}catch(Throwable $ex){}
+
             $suggestionError=null;
             try{if(!$e)throw new InvalidArgumentException('Configuración remota no disponible');$p=runpod_tariff_suggestion($p,$e);}catch(InvalidArgumentException $ex){$suggestionError=$ex->getMessage();}
-            $out['endpoints'][]=['pricing_warning'=>$suggestionError,'id'=>(int)$r['id'],'model'=>$r['model'],'operation'=>$r['capability'],'label'=>$r['label'],'remote_configuration'=>$e,'profile'=>$p];
+            $out['endpoints'][]=['previous_verification'=>$previous,'pricing_warning'=>$suggestionError,'id'=>(int)$r['id'],'model'=>$r['model'],'operation'=>$r['capability'],'label'=>$r['label'],'remote_configuration'=>$e,'profile'=>$p];
         }
         echo json_encode($out,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES).PHP_EOL;exit(0);
     }

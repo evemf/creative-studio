@@ -60,15 +60,36 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para vídeo: '.$e->getMessage(); }
     $acc = $guard->accountUsage('runpod', 'USD');
     if (!$acc['verified']) return 'Saldo de RunPod sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
-    if (($acc['remaining'] ?? 0) <= 0) return 'Techo acumulado de RunPod agotado.';
+    if (($acc['remaining'] ?? 0) <= 0) return 'Presupuesto mensual de RunPod agotado.';
     return null;
 }
 
 /** Maximum cost of one generation from the verified tariff, for display before confirming. */
-function neural_video_quote(PDO $db, string $preset = 'draft'): ?array {
-    $ep = neural_endpoint($db);
+function neural_video_quote(PDO $db, string $preset = 'draft',string $workflow='wan22_ti2v'): ?array {
+    $ep = neural_endpoint($db,$workflow);
     if (!$ep) return null;
-    try { return (new SpendGuard($db))->quote('runpod', (string)$ep['model'], 'video', NEURAL_PRESETS[$preset]['timeout']); } catch (SpendQuoteUnavailable) { return null; }
+    try { return (new SpendGuard($db))->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); } catch (SpendQuoteUnavailable) { return null; }
+}
+/** Prefer the longer, higher-resolution proposal clip only when the existing
+ * authorization and both budgets already cover it. This is a read-only hint:
+ * the worker still reserves and checks the current quote before submission. */
+function neural_proposal_preset(PDO $db,array $cfg,int $tenant):string {
+    if(neural_video_blocker($db,$cfg,'standard')!==null)return 'draft';
+    $quote=neural_video_quote($db,'standard');$ep=neural_endpoint($db);
+    if(!$quote||!$ep||$quote['currency']!=='USD')return 'draft';
+    $max=(int)$quote['max_total'];$account=(new SpendGuard($db))->accountUsage('runpod','USD');
+    if($max<=0||($account['remaining']??0)<$max||($account['balance_after_verification']??0)<$max)return 'draft';
+    require_once __DIR__.'/ModelOperations.php';
+    if(!model_operations_grant($db,$tenant,'client',(string)$ep['model'],'video',$quote))return 'draft';
+    $cost=new CostEngine($db);$policy=$cost->policy($tenant);
+    if($policy['paid_policy']==='block'||($policy['paid_policy']!=='auto_within_budget'&&((int)$policy['auto_approve_below_micros']<$max||(int)$policy['auto_approve_below_micros']<=0)))return 'draft';
+    $s=$db->prepare('SELECT limit_micros,reserved_micros,spent_micros FROM budgets WHERE tenant_id=? AND period=?');
+    foreach([0,$tenant] as $t){
+        $s->execute([$t,gmdate('Y-m')]);$b=$s->fetch(PDO::FETCH_ASSOC);
+        $room=$b?(int)$b['limit_micros']-(int)$b['reserved_micros']-(int)$b['spent_micros']:(int)$cost->policy($t)['monthly_limit_micros'];
+        if($room<$max)return 'draft';
+    }
+    return 'standard';
 }
 
 function neural_job_enqueue(PDO $db, int $tenant, int $brand, int $user, string $prompt, string $preset, ?int $reference, ?string $idem = null,string $workflow='wan22_ti2v'): int {
