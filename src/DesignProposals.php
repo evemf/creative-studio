@@ -21,7 +21,7 @@ require_once __DIR__.'/LanguageDetect.php';
  */
 
 function design_brand_row(PDO $db, int $tenant, int $brand): array {
-    $s = $db->prepare('SELECT id,name,context FROM brands WHERE id=? AND tenant_id=?');
+    $s = $db->prepare('SELECT id,name,context FROM brands WHERE id=? AND tenant_id=? AND '.workspace_public_brand_sql());
     $s->execute([$brand, $tenant]);
     return $s->fetch() ?: throw new InvalidArgumentException('Marca no disponible');
 }

@@ -10,7 +10,7 @@ $tenant = (int)$ctx['tenant'];
 $uid = (int)$ctx['user']['id'];
 $config = studio_config();
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');
 $q->execute([$tenant]);
 $brands = $q->fetchAll();
 $seed = []; $seedBrand = (int)($_GET['brand']??0);
