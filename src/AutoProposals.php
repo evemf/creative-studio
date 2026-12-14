@@ -20,7 +20,7 @@ function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $
 }
 /** Internal generic catalogue workspace; never use a client's brand for shared media. */
 require_once __DIR__.'/WorkspaceScope.php';
-function auto_catalogue_bootstrap(PDO $db,int $operator):array {
+function auto_catalogue_bootstrap(PDO $db,int $operator,bool $daily=false):array {
  $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
  if(!$tenant)throw new InvalidArgumentException('Solo la administración puede iniciar el catálogo');
  $db->beginTransaction();
@@ -31,6 +31,7 @@ function auto_catalogue_bootstrap(PDO $db,int $operator):array {
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  $ids=[];$topics=['instagram'=>'coffee','facebook'=>'nature','tiktok'=>'craft','linkedin'=>'work'];
+ if($daily){$channels=array_keys($topics);$day=(int)floor(time()/86400);$channel=$channels[$day%count($channels)];$pool=array_keys(AUTO_STOCK_TOPICS);$topics=[$channel=>$pool[$day%count($pool)]];}
  foreach($topics as $platform=>$topic)$ids[]=auto_proposal_enqueue($db,$tenant,$brand,$operator,$platform,$topic,'neural',true);
  return $ids;
 }
@@ -123,7 +124,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $evidence=null;$engine=null;
  $generate=static function(array $pending,int $attempt,array $diagnostics,array $history)use($db,$llmCfg,$tenant,$brand,$id,$memory,$row,$contextual,&$evidence,&$engine):array {
   if($engine===null)$engine=intelligence_engine($db,$tenant,$llmCfg);
-  if($evidence===null)$evidence=production_brand_context($db,$tenant,$brand,$contextual?$memory['description']:AUTO_STOCK_TOPICS[$row['topic']]);
+  if($evidence===null)$evidence=!empty($row['shared'])?[]:production_brand_context($db,$tenant,$brand,$contextual?$memory['description']:AUTO_STOCK_TOPICS[$row['topic']]);
   $ctx=['language'=>$memory['language'],'brand'=>$memory['name'],'description'=>mb_substr($memory['description'],0,1800),'brand_reference'=>$evidence,
    'platform'=>$row['platform'],'explicit_topic'=>$contextual&&trim($memory['description'])!==''?null:AUTO_STOCK_TOPICS[$row['topic']],
    'slots'=>array_map(static fn($key,$base)=>['slot'=>$key,'kind'=>$base['kind'],'aspect'=>$base['height']>$base['width']*1.5?'9:16':'4:5','visual_direction'=>$base['image_prompt'],'preferred_layout'=>$base['editorial_layout'],'research_reference'=>$base['research_reference']??[]],array_keys($pending),array_values($pending)),
@@ -141,7 +142,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   if(!isset($resolved['accepted'][$slot]))continue;
   $accepted=$resolved['accepted'][$slot];$c=$accepted['candidate'];
   $layout=in_array($base['kind'],['reel_video','story_video'],true)?'photo':$c['editorial_layout'];
-  $base['contextual_auto']=$contextual;$base['private_editorial']=true;$base['stock_topic']=null;$base['public_stock_topic']=null;
+  $base['contextual_auto']=$contextual;$base['private_editorial']=empty($row['shared']);$base['stock_topic']=null;$base['public_stock_topic']=null;
   if($row['mode']==='auto'&&isset(AUTO_STOCK_TOPICS[$c['stock_topic']??''])&&($contextual||$c['stock_topic']===$row['topic']))$base['public_stock_topic']=$c['stock_topic'];
   $base['title']=$base['subject']=$base['visual_hook']=$c['title'];$base['social_caption']=$c['social_caption'];
   $base['editorial_layout']=$layout;$base['editorial_angle']=$c['angle'];$base['editorial_cta']=$c['cta'];
@@ -214,7 +215,9 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
  try{
   // Optional daily shared catalogue refresh from a dedicated operator workspace, never from a client.
   $tenant=(int)getenv('STUDIO_SHARED_PROPOSALS_TENANT');$brand=(int)getenv('STUDIO_SHARED_PROPOSALS_BRAND');$user=(int)getenv('STUDIO_SHARED_PROPOSALS_USER');
-  if($includeShared&&$tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
+  if($includeShared&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'&&(!$tenant||!$brand)){
+   auto_catalogue_bootstrap($db,$user,true);
+  }elseif($includeShared&&$tenant&&$brand&&$user&&getenv('STUDIO_SHARED_PROPOSALS_ENABLED')==='1'){
    $n=(int)floor(time()/86400);$topics=array_keys(AUTO_STOCK_TOPICS);
    auto_proposal_enqueue($db,$tenant,$brand,$user,AUTO_PROPOSAL_CHANNELS[$n%4],$topics[$n%count($topics)],'neural',true);
   }
@@ -234,6 +237,12 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true):int {
     if(!$row['shared']){
      $memory=proposal_context($db,$t,$b,$u);
      $memory['language']=content_language_batch($row,$memory['language']);
+     $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory);
+    }
+    if($row['shared']){
+     // Generic catalogue: no client identity, resources, metrics or curated private references.
+     $memory=['name'=>'','description'=>'Independent educational and inspirational editorial collection about '.AUTO_STOCK_TOPICS[$row['topic']].'. No brand, business claims or logos.','language'=>'es','favorites'=>[],'recent_publications'=>[],'recent_proposals'=>[],'performance_evidence'=>[],'curated_observations'=>[]];
+     $q=$db->prepare("SELECT i.spec FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=1 WHERE i.tenant_id=? AND i.brand_id=? ORDER BY i.id DESC LIMIT 16");$q->execute([$t,$b]);foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$prior=json_decode($raw,true)?:[];$memory['recent_proposals'][]=['title'=>mb_substr((string)($prior['title']??''),0,100),'caption'=>mb_substr((string)($prior['social_caption']??''),0,400)];}
      $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory);
     }
     if(($row['requested_kind']??'')==='carousel'&&!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';proposal_carousel_store($db,$row,$plan);return 1;}
@@ -263,7 +272,7 @@ function shared_proposal_rows(PDO $db,?int $id=null):array {
 function shared_proposal_entries(PDO $db):array {
  $out=[];foreach(shared_proposal_rows($db) as $r){
   $spec=json_decode($r['spec'],true)?:[];$kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
-  $out[]=['source'=>'shared_neural','content_language'=>'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>'Muestra original del estudio. Adapta el concepto a tu negocio.','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
+  $out[]=['source'=>'shared_neural','content_language'=>'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>(string)($spec['subject']??'Inspiración neuronal'),'caption'=>(string)($spec['social_caption']??'Muestra original del estudio. Adapta el concepto a tu negocio.'),'brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Muestra neuronal revisada'];
  }
  return $out;
 }
