@@ -35,6 +35,27 @@ function auto_catalogue_bootstrap(PDO $db,int $operator,bool $daily=false):array
  foreach($topics as $platform=>$topic)$ids[]=auto_proposal_enqueue($db,$tenant,$brand,$operator,$platform,$topic,'neural',true);
  return $ids;
 }
+/** Explicit refresh of the shared catalogue: one additional batch per UTC day,
+ * serialized per workspace and never an authorization for a paid GPU job. */
+function auto_catalogue_refresh(PDO $db,int $operator):array {
+ $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
+ if(!$tenant)throw new InvalidArgumentException('Solo administración');
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.context=? AND b.name=? FOR UPDATE');
+  $q->execute([$tenant,AUTO_CATALOGUE_CONTEXT,AUTO_CATALOGUE_NAME]);$brand=(int)$q->fetchColumn();
+  if(!$brand)throw new InvalidArgumentException('Primero genera el catálogo inicial.');
+  $q=$db->prepare("SELECT id FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=1 AND day_key=UTC_DATE() AND sequence>0 LIMIT 1");
+  $q->execute([$tenant,$brand]);if($existing=(int)$q->fetchColumn()){$db->commit();return ['batch'=>$existing,'created'=>false];}
+  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=1 AND (a.status='queued' OR i.status IN ('pending','waiting')) LIMIT 1");
+  $q->execute([$tenant,$brand]);if($q->fetchColumn())throw new InvalidArgumentException('Ya hay recursos en preparación. Puedes solicitar otra colección al terminar.');
+  // Favor subjects with a strong practical concept and varied visual treatment.
+  $topics=['design','technology','education','food','sport','sea','craft','travel'];
+  $day=(int)floor(time()/86400);$channel=AUTO_PROPOSAL_CHANNELS[$day%count(AUTO_PROPOSAL_CHANNELS)];
+  $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,'neural',1,1,'all','es')");
+  $q->execute([$tenant,$brand,$operator,$channel,$topics[$day%count($topics)]]);$id=(int)$db->lastInsertId();
+  $db->commit();return ['batch'=>$id,'created'=>true];
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
 function auto_catalogue_operator_rows(PDO $db,int $operator):array {
  $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
