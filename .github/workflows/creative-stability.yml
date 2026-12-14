@@ -64,8 +64,10 @@ jobs:
       - name: Content series regression
         run: php tests/content_series_regression.php
 
-      - name: Owned text compute regression
-        run: php tests/owned_text_compute.php
+      - name: Owned text compute and provider regression
+        run: |
+          php tests/owned_text_compute.php
+          php tests/providers.php
       - name: GPU readiness and cancellation contracts
         run: php tests/gpu_readiness.php
       - name: Platform navigation contracts
@@ -147,6 +149,10 @@ jobs:
         run: php tests/http/saved_proposals.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
+      - name: Provider quota and failover regression
+        run: |
+          php tests/integration/provider_quota_routing.php
+          php tests/integration/intelligence_engine.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
       - name: Campaign orchestration
