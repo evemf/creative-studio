@@ -170,7 +170,7 @@ function auto_proposal_refill(PDO $db,array $cfg):int {
  $q=$db->prepare("SELECT b.id,b.tenant_id,
    (SELECT u.id FROM users u WHERE u.tenant_id=b.tenant_id AND u.active=1 AND u.must_change_password=0 AND (u.role IN ('owner','admin','editor') OR u.platform_admin=1) ORDER BY FIELD(u.role,'owner','admin','editor','viewer'),u.id LIMIT 1) actor
    FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1
-   WHERE b.context<>? AND b.name<>?
+   WHERE COALESCE(b.context,'')<>? AND b.name<>?
    AND NOT EXISTS (SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND (a.created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE OR a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))))
    AND (SELECT COUNT(*) FROM auto_proposal_batches a WHERE a.tenant_id=b.tenant_id AND a.brand_id=b.id AND a.shared=0 AND a.day_key=UTC_DATE() AND a.sequence>0)<4
    HAVING actor IS NOT NULL ORDER BY CRC32(CONCAT(b.id,':',FLOOR(UNIX_TIMESTAMP()/60))),b.id LIMIT 16");
@@ -256,7 +256,13 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  if($automatic){
   $q=$db->prepare("SELECT 1 FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND created_at>=UTC_TIMESTAMP()-INTERVAL 30 MINUTE LIMIT 1");$q->execute([$tenant,$brand]);$recent=(bool)$q->fetchColumn();
   $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind);
-  if($mode==='auto'&&$kind==='all'&&$inventory>=3&&proposal_feed_inventory($db,$tenant,$brand,'auto','reel')===0){$kind='reel';$inventory=0;}
+  if($mode==='auto'&&$kind==='all'){
+   // An abundant post inventory must not starve stories or reels.
+   foreach(['reel','story','post'] as $missingKind){
+    $available=proposal_feed_inventory($db,$tenant,$brand,'auto',$missingKind);
+    if($available<2){$kind=$missingKind;$inventory=$available;break;}
+   }
+  }
   if(($mode==='auto'&&$kind==='carousel')||!proposal_feed_needed($inventory,(int)$count,$recent)){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
