@@ -39,7 +39,7 @@ function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $a
  if(!in_array('stock',$sources,true))return null;
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');
- $meme=$kind==='image'&&!empty($piece['meme']);
+ $meme=!empty($piece['meme']);
  $keywords=$meme?stock_meme_query($need):stock_keywords($db,$cfg,$need);if($keywords==='')return null;
  $pick=stock_auto_select($db,$cfg,$tenant,$brand,$actor,$need,['kind'=>$kind,'orientation'=>$h>$w?'vertical':($w>$h?'horizontal':'square'),'min_edge'=>720,'technical_only'=>true,'meme'=>$meme,'exclude_resources'=>array_keys($used)],$kind==='video'?6.5:7.0);
  if(empty($pick['resource'])||empty($pick['chosen']))return null;

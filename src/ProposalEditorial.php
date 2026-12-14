@@ -63,6 +63,18 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  return ['passed'=>!$fail,'score'=>array_sum($points),'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
 
+/** Reserve one existing slot for humor without increasing production quotas. */
+function proposal_meme_slot(array $items,int $seed,string $topic,string $mode):?int {
+ if($topic==='culture'||$mode!=='auto')return null;
+ $eligible=[];foreach($items as $i=>$item)if(in_array($item['kind']??'',['post','reel_video'],true))$eligible[]=$i;
+ return $eligible?$eligible[max(0,$seed)%count($eligible)]:null;
+}
+function proposal_meme_caption(mixed $raw):?array {
+ if(!is_array($raw))return null;
+ $top=proposal_editorial_text($raw['top']??null,80);$bottom=proposal_editorial_text($raw['bottom']??null,80);
+ if(mb_strlen($top)<5||mb_strlen($bottom)<5||proposal_copy_key($top)===proposal_copy_key($bottom))return null;
+ return ['top'=>$top,'bottom'=>$bottom];
+}
 /** Parse only bounded candidate fields. Slot IDs prevent accidental format reassignment. */
 function proposal_editorial_candidates(array $response,array $slots):array {
  $items=$response['items']??$response['proposals']??(array_is_list($response)?$response:[]);
@@ -93,6 +105,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
   }
   $candidate['hashtags']=is_array($raw['hashtags']??null)?implode(' ',array_slice(array_filter($raw['hashtags'],'is_string'),0,8)):'';
   $candidate['stock_topic']=is_string($raw['stock_topic']??null)?$raw['stock_topic']:null;
+  if(!empty($slots[$slot]['engagement_meme']))$candidate['meme_caption']=proposal_meme_caption($raw['meme_caption']??null);
   // Do not convert an arbitrary caption into a made-up headline or visual direction.
   $out[$slot][]=$candidate;
  }
@@ -189,6 +202,7 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
   $best=null;$bestReport=null;$reasons=[];
   foreach($candidates[$slot]??[] as $candidate){
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
+   if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null)){$reasons[]='missing_meme_punchline';continue;}
    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
    if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
   }
@@ -221,6 +235,7 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
  }
  foreach(array_diff_key($slots,$accepted) as $slot=>$base){
   foreach($fallback as $candidate){
+   if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null))continue;
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
    $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt']];unset($diagnostics[$slot]);break;
   }
