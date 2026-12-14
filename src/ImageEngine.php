@@ -407,7 +407,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         if ($j['operation'] === 'outpaint') $bytes = image_composite_outpaint((string)$src, $bytes, $params['target']);
         $cat = image_engine_catalog()[$j['engine']];
         $provenance = ['job' => $id, 'operation' => $j['operation'], 'engine' => $cat['label'], 'model' => $j['model'], 'license' => $cat['models'][$j['model']]['license'] ?? '',
-            'prompt' => $j['prompt'], 'seed' => $params['seed'] ?? null, 'source' => $j['source_resource_id'] ? (int)$j['source_resource_id'] : null, 'references' => $params['references'] ?? [], 'created' => gmdate('c')];
+            'prompt' => $j['prompt'], 'seed' => $j['model'] === CF_SCHNELL ? null : ($params['seed'] ?? null), 'source' => $j['source_resource_id'] ? (int)$j['source_resource_id'] : null, 'references' => $params['references'] ?? [], 'created' => gmdate('c')];
         $identityNote = '';
         if(isset($params['avatar_id'])){
             $current=avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[]);
@@ -493,6 +493,7 @@ function image_cf_execute(array $settings, string $token, string $model, string 
     $h = $op === 'outpaint' ? $p['target'][1] : $p['height'];
     if ($op === 'edit' || $op === 'inpaint') { $im = getimagesize((string)$src); [$w, $h] = image_fit_dims($im[0], $im[1], 1024); }
     if ($model === CF_SCHNELL) {
+        // The REST schema only accepts prompt and steps; seed and dimensions are not controllable.
         [$status, $body] = $http('POST', $url, array_merge($auth, ['Content-Type: application/json']), json_encode(['prompt' => mb_substr($prompt, 0, 2048), 'steps' => 4]));
     } else {
         $instruction = match ($op) {
