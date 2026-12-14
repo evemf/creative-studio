@@ -16,7 +16,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   if(count($points)<2)continue;
   $style=['whiteboard','promo_series','airport_board','newspaper'][$index%4];
   $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$style==='promo_series'?'promo':'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'image_mode'=>'none','pack_style'=>$style]);
-  $brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;
+  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
   foreach($ps as $p){
    if($p['slots']||count($p['document']['pages'])<3)continue;

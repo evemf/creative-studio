@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /** Content locale is independent from the workspace UI locale. */
-const STUDIO_CONTENT_LANGUAGES = ['ca'=>'Català','es'=>'Castellano','en'=>'English'];
+const STUDIO_CONTENT_LANGUAGES = ['ca'=>'Català','es'=>'Castellano','en'=>'English','fr'=>'Français'];
 function content_language_validate(mixed $value): string {
     if (!is_string($value) || ($value !== '' && !isset(STUDIO_CONTENT_LANGUAGES[$value]))) throw new InvalidArgumentException('Idioma de contenido no válido');
     return $value;
@@ -16,7 +16,7 @@ function content_language_resolve(array $profile, string $brandName, string $pre
 function content_language_explicit_request(string $request): ?string {
     $lower=mb_strtolower($request);
     $lower=preg_replace('/[«"“][^»"”]*[»"”]/u',' ',$lower)??$lower;
-    foreach (['ca'=>'catal[aàá]n?|catalan','es'=>'castellano|castellà|español|espanyol|spanish','en'=>'ingl[eé]s|anglès|english'] as $lang=>$pattern) {
+    foreach (['ca'=>'catal[aàá]n?|catalan','es'=>'castellano|castellà|español|espanyol|spanish','en'=>'ingl[eé]s|anglès|english','fr'=>'franc[eé]s|francès|français|french'] as $lang=>$pattern) {
         if(preg_match('/\\b(?:en|in)\\s+(?:'.$pattern.')\\b/u',$lower))return $lang;
     }
     return null;
