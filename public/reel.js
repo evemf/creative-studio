@@ -383,6 +383,11 @@ function renderScenePanel() {
   pane.append(field('Color del texto', swatches(s.textColor, c => update('textColor', c, true)), 'wide'));
   pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
   pane.append(el('h3', { textContent: 'Imagen o vídeo' }));
+  if(D.canEdit){
+   const links=el('div',{className:'reel-asset-filters'});
+   links.append(el('a',{href:'stock.php?brand='+D.brand+'&kind=image',target:'_blank',rel:'noopener',textContent:'Buscar memes e imágenes ↗'}),el('a',{href:'stock.php?brand='+D.brand+'&kind=video&provider=commons',target:'_blank',rel:'noopener',textContent:'Buscar clips y escenas ↗'}));
+   const reload=el('button',{type:'button',textContent:'Actualizar biblioteca'});reload.onclick=async()=>{try{const r=await fetch(location.pathname+'?id='+D.job+'&library_refresh=1',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();if(!Array.isArray(j.assets))throw Error();D.assets=j.assets;renderScenePanel();}catch{status('No se pudo actualizar la biblioteca');}};links.append(reload);pane.append(links);
+  }
   const grid = el('div', { className: 'asset-grid' });
   const tools=el('div',{className:'reel-asset-filters'});
   const search=el('input',{type:'search',placeholder:'Buscar recursos',value:assetSearch});search.setAttribute('aria-label','Buscar recursos de la marca');

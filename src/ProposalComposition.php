@@ -163,5 +163,12 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
  $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),(string)($provenance['editorial_layout']??'lower'));
+ if(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
+  $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],'',brand_kit($db,$tenant,$brand),'photo');
+  [$W,$H]=DESIGN_FORMATS[$doc['format']];
+  foreach(['top'=>.06,'bottom'=>.76] as $band=>$y){$text=mb_substr(trim((string)($provenance['meme_caption'][$band]??'')),0,80);if($text==='')continue;
+   $doc['pages'][0]['layers'][]=cd_fit(cd_text('meme-'.$band,$text,(int)($W*.07),(int)($H*$y),(int)($W*.86),(int)($H*.17),'modern',700,'#ffffff',['shadow'=>true,'lineHeight'=>1.1]),32,(int)($W*.075));}
+  $doc=studio_document($doc);
+ }
  $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }

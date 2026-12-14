@@ -86,6 +86,7 @@ $s = $db->prepare("SELECT id,original_name,mime,source_provider,provenance FROM 
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
 foreach($assets as &$asset){$asset['origin']=resource_origin($asset);$meta=json_decode((string)($asset['provenance']??''),true);if(is_string($meta['display_title']??null)&&$meta['display_title']!=='')$asset['original_name']=$meta['display_title'];unset($asset['provenance'],$asset['source_provider']);}unset($asset);
+if(isset($_GET['library_refresh'])){header('Cache-Control: no-store');reel_json(200,['assets'=>$assets]);}
 $allowed = array_map('intval', array_column($assets, 'id'));
 $logoVariants=[];$imageIds=[];foreach($assets as $a)if(in_array($a['mime'],['image/png','image/jpeg'],true))$imageIds[]=(int)$a['id'];foreach(brand_profile($db,(int)$tenant,(int)$j['brand_id'])['logos']??[] as $l)if(in_array((int)($l['id']??0),$imageIds,true))$logoVariants[]=['id'=>(int)$l['id'],'usage'=>(string)($l['usage']??'Variante')];
 $s = $db->prepare("SELECT id,text,language,created_at FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND status='done' ORDER BY id DESC LIMIT 50");
@@ -254,7 +255,7 @@ $piperReady=false;try{$piperReady=$canEdit&&speech_service()!==null;}catch(Throw
 $personalVoice=$canEdit?personal_voice_status($db,(int)$tenant,$uid):['ok'=>false,'reason'=>'Accés de lectura'];
 require_once __DIR__.'/../src/I18n.php';
 $editorLabels=[];foreach(['select','cancel','montage','collage','pick','count','metadata','invalid','limit','changed','audio','done','replace','collageDone','safe'] as $key)$editorLabels[$key]=studio_translate('editor.selection.'.$key);
-$payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' => $id, 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
+$payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' => $id, 'brand'=>(int)$j['brand_id'], 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
