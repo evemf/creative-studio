@@ -55,6 +55,7 @@ jobs:
         run: |
           php tests/proposal_feed.php
           php tests/proposal_context.php
+          php tests/content_locale_variants.php
           php tests/proposal_editorial.php
 
       - name: Stock media URL regression

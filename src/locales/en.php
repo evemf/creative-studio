@@ -18,7 +18,7 @@ return [
     'workspace.switch' => 'Switch workspace',
     'workspace.admin' => 'Platform administration',
     'brand.content_language' => 'Content language',
-    'brand.content_language.auto' => 'Automatic (preference or context)',
+    'brand.content_language.auto' => 'Default (Spanish)',
     'brand.content_language.help' => 'Default generation language, independent of the interface language.',
     'brand.content_language.save' => 'Save language',
 

@@ -1,17 +1,25 @@
 <?php
 declare(strict_types=1);
 /** Content locale is independent from the workspace UI locale. */
-const STUDIO_CONTENT_LANGUAGES = ['ca'=>'Català','es'=>'Castellano','en'=>'English','fr'=>'Français'];
+const STUDIO_CONTENT_DEFAULT_LOCALE = 'es';
+const STUDIO_CONTENT_LANGUAGES = ['es'=>'Castellano','ca'=>'Català','en'=>'English','fr'=>'Français'];
 function content_language_validate(mixed $value): string {
     if (!is_string($value) || ($value !== '' && !isset(STUDIO_CONTENT_LANGUAGES[$value]))) throw new InvalidArgumentException('Idioma de contenido no válido');
     return $value;
 }
-function content_language_resolve(array $profile, string $brandName, string $previous='', string $detected='es'): string {
+/** An explicit brand setting wins; never infer a preference from a display name,
+ * prior translation, UI locale or the language of supplied reference documents.
+ * Legacy arguments remain accepted while older integrations migrate.
+ */
+function content_language_resolve(array $profile, string $brandName='', string $previous='', string $detected='es'): string {
     $explicit=$profile['content_language']??'';
     if (is_string($explicit)&&isset(STUDIO_CONTENT_LANGUAGES[$explicit])) return $explicit;
-    if (strcasecmp(trim($brandName),'EveliaX')===0) return 'ca';
-    if (isset(STUDIO_CONTENT_LANGUAGES[$previous])) return $previous;
-    return isset(STUDIO_CONTENT_LANGUAGES[$detected])?$detected:'es';
+    // The personal social account is distinct from the Creative Studio product.
+    foreach(($profile['accounts']??[]) as $account){
+        if(!is_array($account)||($account['platform']??'')!=='instagram'||!is_string($account['name']??null))continue;
+        if(strcasecmp(ltrim(trim($account['name']),'@'),'evelia__x')===0)return 'ca';
+    }
+    return STUDIO_CONTENT_DEFAULT_LOCALE;
 }
 function content_language_explicit_request(string $request): ?string {
     $lower=mb_strtolower($request);

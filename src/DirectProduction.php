@@ -59,7 +59,7 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
     $p = BriefInterpreter::interpret($request);
     $q=$db->prepare('SELECT name FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);$name=$q->fetchColumn();
     if($name!==false){
-        $p['language']=content_language_explicit_request($request)??content_language_resolve(brand_profile($db,$tenant,$brand),(string)$name,'',$p['language']);
+        $p['language']=content_language_explicit_request($request)??content_language_resolve(brand_profile($db,$tenant,$brand));
         foreach($p['items'] as &$piece)if($piece['kind']==='whiteboard_video'&&empty($piece['voice']))$piece['narration_language']=$p['language'];unset($piece);
     }
     $refined = null;
