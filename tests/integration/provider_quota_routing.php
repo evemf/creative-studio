@@ -54,4 +54,27 @@ $engine = new IntelligenceEngine($db,$cost,$config,function ($endpoint,$payload)
 check($engine->run($tenant,'copy',['brief'=>'c'],'quota:3','sys',$validate)['ok'] === true,'fallback beyond four candidates');
 check($calls === ['candidate-0','candidate-1','candidate-2','candidate-3','candidate-4','candidate-5'],'each candidate called once');
 check((int)$cost->budget($tenant)['spent_micros'] === 0,'no paid usage');
+// A large free catalogue or exhausted quota must never hide an authorized paid route.
+$db->exec('UPDATE ai_models SET enabled=0');
+for ($i=0;$i<13;$i++) test_model($db,'free_quota',['provider'=>'groq','model'=>'exhausted-'.$i,'priority'=>30-$i,'daily_request_limit'=>0]);
+$lastFree = test_model($db,'free_quota',['provider'=>'groq','model'=>'available-last','priority'=>0]);
+$paid = test_model($db,'paid',['provider'=>'openai','model'=>'hybrid-paid','input_micros_per_mtok'=>100000,'output_micros_per_mtok'=>200000,'priority'=>100]);
+$hybridConfig = array_replace($config,['provider_keys'=>['groq'=>'fake','openai'=>'fake']]);
+$calls = [];
+$hybrid = new IntelligenceEngine($db,$cost,$hybridConfig,function ($endpoint,$payload) use (&$calls) {
+    $calls[] = $payload['model'];
+    return ['status'=>200,'body'=>['choices'=>[['message'=>['content'=>'{"ok":true}']]]]];
+});
+check(count($hybrid->candidates($tenant,'copy'))===15,'no catalogue truncation');
+check($hybrid->run($tenant,'copy',['brief'=>'large'],'quota:large','sys',$validate)['ok']===true,'free fallback survives exhausted catalogue');
+check($calls===['available-last'],'blocked quotas do not consume outbound attempts');
+$explicit = array_column($hybrid->candidates($tenant,'copy','',[$paid['id'],$lastFree['id']]),'id');
+check(array_map('intval',$explicit)=== [(int)$lastFree['id'],(int)$paid['id']],'explicit selection still prefers free within permitted models');
+$freeOnly = new IntelligenceEngine($db,$cost,array_replace($hybridConfig,['generation_free_only'=>true]));
+check(!in_array($paid['id'],array_column($freeOnly->candidates($tenant,'copy'),'id')),'strict free-only excludes paid');
+$db->exec("UPDATE ai_models SET enabled=0 WHERE model='available-last'");
+$calls=[];
+expect(RuntimeException::class,fn()=>$hybrid->run($tenant,'copy',['brief'=>'no-free'],'quota:hybrid','sys',$validate),'paid still needs grant after exhausted free routes');
+check($calls===[],'no unapproved paid request');
+check((int)$db->query("SELECT COUNT(*) FROM ai_calls WHERE task_ref='quota:hybrid' AND provider='openai' AND error_class='spend_not_authorized'")->fetchColumn()===1,'paid fallback evaluated despite exhausted free catalogue');
 echo "Provider quota routing OK (".test_checks()." checks)\n";

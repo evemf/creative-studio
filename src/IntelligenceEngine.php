@@ -16,7 +16,8 @@ final class IntelligenceEngine {
     public const CLASS_RANK = ['self_hosted' => 0, 'free_quota' => 1, 'infra' => 2, 'paid' => 3, 'unknown' => 4];
     private const BREAKER_THRESHOLD = 3;
     private const BREAKER_SECONDS = 300;
-    private const MAX_CANDIDATES = 12;
+    private const MAX_FREE_ATTEMPTS = 12;
+    private const MAX_PAID_ATTEMPTS = 4;
     private const CACHE_TTL_DAYS = 30;
 
     /** @var callable */
@@ -94,7 +95,9 @@ final class IntelligenceEngine {
         }
         $rank = fn($m) => [self::CLASS_RANK[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
         if ($only === null) usort($out, fn($a, $b) => $rank($a) <=> $rank($b));
-        return array_slice($out, 0, self::MAX_CANDIDATES);
+        else usort($out, fn($a, $b) => (self::CLASS_RANK[$a['cost_class']] ?? 9) <=> (self::CLASS_RANK[$b['cost_class']] ?? 9)); // stable within each cost class
+        // Do not truncate the catalogue: exhausted or unauthorized entries must not hide valid fallbacks.
+        return $out;
     }
 
     /**
@@ -102,16 +105,22 @@ final class IntelligenceEngine {
      * @throws AuthorizationRequired when the only viable routes need a cost decision
      */
     public function run(int $tenant, string $stage, array $context, string $taskRef, string $system, callable $validate, int $maxTokens = 2000, ?array $only = null): array {
-        $language = (string)($context['language'] ?? '');
+        $language = (string)($context['content_language'] ?? $context['language'] ?? '');
         $userContent = json_encode($context, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         $cacheKey = hash('sha256', $tenant.'|'.($this->config['ai_execution_policy'] ?? 'auto').'|'.$stage.'|'.$maxTokens.'|'.$system.'|'.$userContent.($only !== null ? '|only:'.implode(',', $only) : ''));
         if (empty($context['no_cache']) && ($hit = $this->cacheGet($cacheKey)) !== null) {
             $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
             return $validate($hit);
         }
-        $pendingAuth = null; $reasons = [];
+        $pendingAuth = null; $reasons = []; $freeAttempts = 0; $paidAttempts = 0;
         foreach ($this->candidates($tenant, $stage, $language, $only) as $m) {
+            $free = in_array($m['cost_class'], ['self_hosted','free_quota'], true);
+            if (($free && $freeAttempts >= self::MAX_FREE_ATTEMPTS) || (!$free && $paidAttempts >= self::MAX_PAID_ATTEMPTS)) {
+                $reasons[] = 'attempt_limit'; continue;
+            }
             $estimate = CostEngine::estimate($m, strlen($system) + strlen($userContent), $maxTokens);
+            // Never let an incorrectly zero-priced paid model bypass SpendGuard.
+            if (!$free && $estimate !== null && $estimate <= 0) $estimate = null;
             $attemptKey = $taskRef.'|'.$m['id'].'|'.substr($cacheKey, 0, 16);
             // Billable routes need the operator's grant first (so a client approval is never
             // consumed by a request the platform cannot pay). Prompt tokens are bounded by bytes
@@ -121,6 +130,8 @@ final class IntelligenceEngine {
             if (($estimate ?? 0) > 0) {
                 try {
                     $quote = spend_llm_quote($m, strlen($system) + strlen($userContent) + 64, $maxTokens, (string)($this->config['billing_currency'] ?? studio_setting('billing_currency', 'USD')));
+                    $estimate = (int)$quote['max_total']; // reserve the same conservative bound in both ledgers
+                    if ($estimate <= 0) throw new SpendQuoteUnavailable('Modelo de pago sin cotización positiva');
                     $ticket = $guard->beginWithQuote($tenant, 'platform', $quote, 'llm:'.$attemptKey.'|'.bin2hex(random_bytes(4)));
                     compute_require_external_authorization((string)$m['provider'], $this->db, $ticket);
                 } catch (SpendBlocked | SpendQuoteUnavailable | SpendDoNotResubmit $e) {
@@ -154,6 +165,7 @@ final class IntelligenceEngine {
 
             // Exactly one outbound request per reservation. A failed free request can
             // still consume provider quota, so fail over instead of sending an unmetered retry.
+            if ($free) $freeAttempts++; else $paidAttempts++;
             $started = hrtime(true);
             try {
                 $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
