@@ -77,8 +77,8 @@ function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, arra
 }
 
 function gpu_job_settle(PDO $db, array $job, ?int $actual): void {
-    if ($job['reservation_id']) (new CostEngine($db))->settle((int)$job['reservation_id'], $actual ?? (int)$job['estimated_micros']);
-    if (!empty($job['spend_operation_id'])) (new SpendGuard($db))->settle((int)$job['spend_operation_id'], $actual ?? (int)$job['estimated_micros']);
+    if ($job['reservation_id']) (new CostEngine($db))->settle((int)$job['reservation_id'], $actual);
+    if (!empty($job['spend_operation_id'])) (new SpendGuard($db))->settle((int)$job['spend_operation_id'], $actual);
 }
 
 /**

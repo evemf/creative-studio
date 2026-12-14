@@ -18,6 +18,8 @@ try{
  media_ffmpeg('/usr/bin/ffmpeg',['-loop','1','-framerate','24','-i',$image,'-t','2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',$frozen]);
  $q=neural_quality_inspect([],$motion,'video',['width'=>320,'height'=>576,'frames'=>48,'fps'=>24]);
  neural_qa_assert($q['passed']&&$q['sample_count']===5);
+ $qa=neural_quality_inspect([],$motion,'video',['camera_motion_check'=>true]);neural_qa_assert(isset($qa['local_motion_pairs'])&&count($qa['local_motion_samples'])===4);
+ neural_qa_reject(fn()=>neural_quality_inspect([],$frozen,'video',['require_local_motion'=>true]));
  neural_qa_assert(neural_quality_inspect([],$image,'image')['passed']);
  neural_qa_reject(fn()=>neural_quality_inspect([],$frozen,'video'));
  neural_qa_reject(fn()=>neural_quality_inspect([],$motion,'video',['width'=>480,'height'=>832]));

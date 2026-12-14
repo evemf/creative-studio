@@ -198,8 +198,8 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
 
 /** Settles client budget and operator grant together. $actual null = charge the maximum. */
 function voice_settle(PDO $db, array $j, ?int $actual): void {
-    if ($j['reservation_id']) (new CostEngine($db))->settle((int)$j['reservation_id'], $actual ?? (int)$j['estimated_micros']);
-    if (!empty($j['spend_operation_id'])) (new SpendGuard($db))->settle((int)$j['spend_operation_id'], $actual ?? (int)$j['estimated_micros']);
+    if ($j['reservation_id']) (new CostEngine($db))->settle((int)$j['reservation_id'], $actual);
+    if (!empty($j['spend_operation_id'])) (new SpendGuard($db))->settle((int)$j['spend_operation_id'], $actual);
 }
 
 function voice_poll(PDO $db, RunPod $client, array $j): void {

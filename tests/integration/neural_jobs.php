@@ -88,7 +88,7 @@ check(preg_match('/^studio-[a-f0-9]{32}\.jpg$/', $sent['input']['images'][0]['na
 check($sent['policy']['executionTimeout'] === 420 * 1000, 'hard execution timeout for the draft preset');
 neural_work($db, $cfg, $http);
 $nj = $db->query('SELECT * FROM neural_jobs WHERE id='.(int)$item['neural_job_id'])->fetch();
-check($nj['status'] === 'done' && (int)$nj['cost_micros'] === 240 * 500, 'clip stored and billed by real GPU seconds: '.json_encode($nj));
+check($nj['status'] === 'done' && (int)$nj['cost_micros'] === (420+120+5)*500, 'clip stored and maximum retained pending invoice: '.json_encode($nj));
 $prov = json_decode((string)$db->query('SELECT provenance FROM brand_resources WHERE id='.(int)$nj['result_resource_id'])->fetchColumn(), true);
 check($prov['model'] === 'Wan-AI/Wan2.2-TI2V-5B' && $prov['license'] === 'Apache-2.0', 'provenance with model and licence');
 production_tick($db, $cfg, $A);
