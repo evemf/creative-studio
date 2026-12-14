@@ -16,7 +16,7 @@ final class IntelligenceEngine {
     public const CLASS_RANK = ['self_hosted' => 0, 'free_quota' => 1, 'infra' => 2, 'paid' => 3, 'unknown' => 4];
     private const BREAKER_THRESHOLD = 3;
     private const BREAKER_SECONDS = 300;
-    private const MAX_CANDIDATES = 4;
+    private const MAX_CANDIDATES = 12;
     private const CACHE_TTL_DAYS = 30;
 
     /** @var callable */
@@ -79,6 +79,15 @@ final class IntelligenceEngine {
             if ($this->keyFor($m['provider'], $m['model']) === '') continue;
             $langs = $m['languages'] ? json_decode($m['languages'], true) : [];
             $m['language_match'] = !$language || !$langs || in_array(strtolower(substr($language, 0, 2)), $langs, true);
+            // These are account-wide ceilings, not independent allowances for each model.
+            if ($m['cost_class'] === 'free_quota') {
+                $limits = $this->config['provider_free_daily_limits'] ?? [];
+                if (is_array($limits) && array_key_exists($m['provider'], $limits)) {
+                    $limit = $limits[$m['provider']];
+                    if (!is_int($limit) || $limit < 0) continue; // invalid operator configuration fails closed
+                    $m['provider_daily_request_limit'] = $limit;
+                }
+            }
             $out[] = $m;
         }
         $rank = fn($m) => [self::CLASS_RANK[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
@@ -136,56 +145,50 @@ final class IntelligenceEngine {
             ], 'max_tokens' => $maxTokens];
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota') $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0]];
 
-            $attempts = 0;
-            while (true) {
-                $attempts++;
-                $started = hrtime(true);
-                try {
-                    $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
-                    if ($m['provider'] === 'ollama') {
-                        // Native API: explicit thinking control and JSON mode, which the OpenAI-compatible route does not expose.
-                        $endpoint['url'] = (string)preg_replace('~/v1/chat/completions$~', '/api/chat', $endpoint['url']);
-                        $resp = ($this->transport)($endpoint, ollama_chat_payload($m, $payload));
-                        $resp['body'] = ollama_chat_normalize($resp['body'] ?? []);
-                    } else $resp = ($this->transport)($endpoint, $payload);
-                    $latency = (int)((hrtime(true) - $started) / 1e6);
-                    $status = (int)($resp['status'] ?? 0);
-                    if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
-                    $body = $resp['body'] ?? [];
-                    $raw = trim((string)($body['choices'][0]['message']['content'] ?? ''));
-                    $raw = (string)preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw);
-                    $out = json_decode($raw, true);
-                    if (!is_array($out)) throw new ProviderError('invalid_output', 200);
-                    $out = $validate($out);
-                    $tin = isset($body['usage']['prompt_tokens']) ? (int)$body['usage']['prompt_tokens'] : null;
-                    $tout = isset($body['usage']['completion_tokens']) ? (int)$body['usage']['completion_tokens'] : null;
-                    $actual = ($tin !== null && $tout !== null) ? CostEngine::price($m, $tin, $tout) : null;
-                    $this->cost->settle($reservation['id'], $actual);
-                    if ($ticket) { $g = new SpendGuard($this->db); $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, $actual); }
-                    $this->health((int)$m['id'], null);
-                    $this->trace($tenant, $taskRef, $stage, $m, 'ok', $latency, $tin, $tout, $actual ?? $reservation['estimated'], false, null);
-                    if (empty($context['no_cache'])) $this->cachePut($cacheKey, $tenant, $stage, $out);
-                    return $out;
-                } catch (Throwable $e) {
-                    $latency = (int)((hrtime(true) - $started) / 1e6);
-                    $class = $e instanceof ProviderError ? $e->kind : ($e instanceof RuntimeException ? 'invalid_output' : 'error');
-                    $retryable = $e instanceof ProviderError && in_array($e->kind, ['unavailable'], true) && $attempts < 2 && $reservation['estimated'] === 0 && $m['provider'] !== 'ollama';
-                    if ($retryable && $this->callQuota) { $retryable = false; }
-                    if ($retryable) { usleep($e->kind === 'rate_limited' ? 1_500_000 : 400_000); continue; }
-                    // A request that reached the provider may still be billed: settle at estimate for paid routes, release free ones.
-                    if ($reservation['estimated'] > 0) $this->cost->settle($reservation['id'], null);
-                    else $this->cost->release($reservation['id']);
-                    if ($ticket) {
-                        $g = new SpendGuard($this->db);
-                        if ($e instanceof ProviderError && in_array($e->kind, ['rejected', 'rate_limited'], true)) $g->markRejected($ticket, 'HTTP '.$e->status);
-                        elseif ($e instanceof ProviderError && $e->kind === 'unavailable') $g->markUncertain($ticket->id, 'LLM '.$e->kind.' HTTP '.$e->status);
-                        else { $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, null); }
-                    }
-                    if ($class !== 'invalid_output') $this->health((int)$m['id'], $class);
-                    $this->trace($tenant, $taskRef, $stage, $m, 'failed', $latency, null, null, 0, false, $class);
-                    $reasons[] = $class;
-                    break;
+            // Exactly one outbound request per reservation. A failed free request can
+            // still consume provider quota, so fail over instead of sending an unmetered retry.
+            $started = hrtime(true);
+            try {
+                $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
+                if ($m['provider'] === 'ollama') {
+                    // Native API: explicit thinking control and JSON mode, which the OpenAI-compatible route does not expose.
+                    $endpoint['url'] = (string)preg_replace('~/v1/chat/completions$~', '/api/chat', $endpoint['url']);
+                    $resp = ($this->transport)($endpoint, ollama_chat_payload($m, $payload));
+                    $resp['body'] = ollama_chat_normalize($resp['body'] ?? []);
+                } else $resp = ($this->transport)($endpoint, $payload);
+                $latency = (int)((hrtime(true) - $started) / 1e6);
+                $status = (int)($resp['status'] ?? 0);
+                if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
+                $body = $resp['body'] ?? [];
+                $raw = trim((string)($body['choices'][0]['message']['content'] ?? ''));
+                $raw = (string)preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw);
+                $out = json_decode($raw, true);
+                if (!is_array($out)) throw new ProviderError('invalid_output', 200);
+                $out = $validate($out);
+                $tin = isset($body['usage']['prompt_tokens']) ? (int)$body['usage']['prompt_tokens'] : null;
+                $tout = isset($body['usage']['completion_tokens']) ? (int)$body['usage']['completion_tokens'] : null;
+                $actual = ($tin !== null && $tout !== null) ? CostEngine::price($m, $tin, $tout) : null;
+                $this->cost->settle($reservation['id'], $actual);
+                if ($ticket) { $g = new SpendGuard($this->db); $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, $actual); }
+                $this->health((int)$m['id'], null);
+                $this->trace($tenant, $taskRef, $stage, $m, 'ok', $latency, $tin, $tout, $actual ?? $reservation['estimated'], false, null);
+                if (empty($context['no_cache'])) $this->cachePut($cacheKey, $tenant, $stage, $out);
+                return $out;
+            } catch (Throwable $e) {
+                $latency = (int)((hrtime(true) - $started) / 1e6);
+                $class = $e instanceof ProviderError ? $e->kind : ($e instanceof RuntimeException ? 'invalid_output' : 'error');
+                // A request that reached the provider may still be billed: settle at estimate for paid routes, release free ones.
+                if ($reservation['estimated'] > 0) $this->cost->settle($reservation['id'], null);
+                else $this->cost->release($reservation['id']);
+                if ($ticket) {
+                    $g = new SpendGuard($this->db);
+                    if ($e instanceof ProviderError && in_array($e->kind, ['rejected', 'rate_limited'], true)) $g->markRejected($ticket, 'HTTP '.$e->status);
+                    elseif ($e instanceof ProviderError && $e->kind === 'unavailable') $g->markUncertain($ticket->id, 'LLM '.$e->kind.' HTTP '.$e->status);
+                    else { $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, null); }
                 }
+                if ($class !== 'invalid_output') $this->health((int)$m['id'], $class);
+                $this->trace($tenant, $taskRef, $stage, $m, 'failed', $latency, null, null, 0, false, $class);
+                $reasons[] = $class;
             }
         }
         if ($pendingAuth) throw $pendingAuth;
@@ -208,6 +211,12 @@ final class IntelligenceEngine {
 
     private function health(int $modelId, ?string $error): void {
         if ($error === null) { $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures) VALUES(?,0) ON DUPLICATE KEY UPDATE consecutive_failures=0,open_until=NULL')->execute([$modelId]); return; }
+        if ($error === 'rate_limited') {
+            // HTTP 429 means this route is unavailable now; do not make every job rediscover it.
+            $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures,last_error,open_until) VALUES(?,1,?,UTC_TIMESTAMP() + INTERVAL 60 SECOND)
+                ON DUPLICATE KEY UPDATE consecutive_failures=consecutive_failures+1,last_error=VALUES(last_error),open_until=GREATEST(COALESCE(open_until,UTC_TIMESTAMP()),VALUES(open_until))')->execute([$modelId,$error]);
+            return;
+        }
         $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures,last_error) VALUES(?,1,?)
             ON DUPLICATE KEY UPDATE consecutive_failures=consecutive_failures+1,last_error=VALUES(last_error),
             open_until=IF(consecutive_failures >= ?, UTC_TIMESTAMP() + INTERVAL ? SECOND, open_until)')

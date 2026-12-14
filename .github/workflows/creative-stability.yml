@@ -145,6 +145,8 @@ jobs:
         run: php tests/http/saved_proposals.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
+      - name: Provider quota and failover regression
+        run: php tests/integration/provider_quota_routing.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
       - name: Campaign orchestration

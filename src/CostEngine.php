@@ -179,6 +179,18 @@ final class CostEngine {
             $s = $this->db->prepare('SELECT id,tenant_id,model_id,task_ref,estimated_micros,status FROM cost_reservations WHERE idempotency_key=? FOR UPDATE');
             $s->execute([$key]);
             if ($existing = $s->fetch()) { $this->validateExisting($existing,$tenant,$model,$taskRef,0); $this->db->commit(); return ['id' => (int)$existing['id'], 'estimated' => 0]; }
+            // Reserve the shared provider allowance atomically, before the per-model cap.
+            // OpenRouter's standard free-account allowance is shared across :free models.
+            $provider = (string)($model['provider'] ?? '');
+            $providerLimit = $model['provider_daily_request_limit'] ?? ($provider === 'openrouter' ? 50 : null);
+            if (($model['cost_class'] ?? '') === 'free_quota' && $providerLimit !== null) {
+                if (!is_int($providerLimit) || $providerLimit < 0 || $provider === '') throw new InvalidArgumentException('Cuota diaria de proveedor no válida');
+                $day = gmdate('Y-m-d');
+                $this->db->prepare('INSERT INTO free_usage_provider_daily(provider,day,requests) VALUES(?,?,0) ON DUPLICATE KEY UPDATE requests=requests')->execute([$provider,$day]);
+                $u = $this->db->prepare('UPDATE free_usage_provider_daily SET requests=requests+1 WHERE provider=? AND day=? AND requests<?');
+                $u->execute([$provider,$day,$providerLimit]);
+                if ($u->rowCount() !== 1) throw new FreeQuotaExhausted('Cuota gratuita compartida agotada para '.$provider);
+            }
             if (($model['daily_request_limit'] ?? null) !== null) {
                 $day = gmdate('Y-m-d');
                 $this->db->prepare('INSERT INTO free_usage_daily(model_id,day,requests) VALUES(?,?,0) ON DUPLICATE KEY UPDATE requests=requests')->execute([$model['id'], $day]);

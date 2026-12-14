@@ -22,6 +22,9 @@ return [
     'allow_api' => false,
     'monthly_api_calls' => 0,       // límite adicional de llamadas por cliente y mes (0 = sin llamadas)
     'billing_currency' => 'USD',
+    // Optional account-wide daily free-request caps. Set only from the actual provider plan.
+    // OpenRouter defaults to 50 shared free calls/day; 0 disables free calls for a provider.
+    'provider_free_daily_limits' => [],
     'provider_keys' => [/* 'groq' => '', 'openrouter' => '', 'google' => '', 'mistral' => '', 'cerebras' => '', 'cloudflare' => '' */],
     'cloudflare_account_id' => '',
     'ollama_url' => '',             // servidor propio compatible con OpenAI (https://…)

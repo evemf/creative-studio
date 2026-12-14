@@ -21,7 +21,7 @@ $engine = new IntelligenceEngine($db, $cost, $config, fn() => $ok);
 $ids = array_column($engine->candidates($tenant, 'copy'), 'id');
 check($ids === [$free1['id'], $free2['id'], $paid['id'], $unknown['id']], 'candidate order '.json_encode($ids));
 
-// Fallback: first free provider down (503 twice → retried once), second answers.
+// Fallback: first free provider down (503), second answers. Every request is reserved.
 $calls = [];
 $transport = function (array $p, array $payload) use (&$calls, $ok) {
     $calls[] = $payload['model'];
@@ -30,7 +30,7 @@ $transport = function (array $p, array $payload) use (&$calls, $ok) {
 $engine = new IntelligenceEngine($db, $cost, $config, $transport);
 $out = $engine->run($tenant, 'copy', ['brief' => 'uno'], 'job:1:copy', 'sys', $validate);
 check($out['caption'] === 'Hola', 'fallback output');
-check($calls === ['gpt-oss', 'gpt-oss', 'gemma'], 'retry once then fallback '.json_encode($calls));
+check($calls === ['gpt-oss', 'gemma'], 'one request per reservation then fallback '.json_encode($calls));
 check((int)$cost->budget($tenant)['spent_micros'] === 0, 'free route spends nothing');
 
 // Cache: identical request never reaches a provider.
