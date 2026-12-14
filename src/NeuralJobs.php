@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/GpuJobs.php';
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/NeuralQuality.php';
+require_once __DIR__.'/NeuralVideoWorkflow.php';
 require_once __DIR__.'/Assets.php';
 
 /**
@@ -24,27 +25,10 @@ function neural_wan22_graph(string $prompt, int $seed, string $preset, bool $ver
     if (!preg_match('//u', $prompt) || mb_strlen(trim($prompt)) < 3 || mb_strlen($prompt) > 2000) throw new InvalidArgumentException('Describe el vídeo (3–2000 caracteres)');
     if ($image !== null && !preg_match('/^studio-[a-f0-9]{32}\.(png|jpg)$/D', $image)) throw new InvalidArgumentException('Imagen de entrada no válida');
     [$w, $h] = $vertical ? [$p['w'], $p['h']] : [$p['h'], $p['w']];
-    $n = static fn(string $type, array $inputs) => ['class_type' => $type, 'inputs' => $inputs];
-    $latent = ['vae' => ['3', 0], 'width' => $w, 'height' => $h, 'length' => $p['frames'], 'batch_size' => 1];
-    $g = [
-        '1' => $n('UNETLoader', ['unet_name' => NEURAL_WAN22['unet'], 'weight_dtype' => 'default']),
-        '2' => $n('CLIPLoader', ['clip_name' => NEURAL_WAN22['encoder'], 'type' => 'wan', 'device' => 'default']),
-        '3' => $n('VAELoader', ['vae_name' => NEURAL_WAN22['vae']]),
-        '4' => $n('CLIPTextEncode', ['clip' => ['2', 0], 'text' => trim($prompt)]),
-        '5' => $n('CLIPTextEncode', ['clip' => ['2', 0], 'text' => 'blurry, low quality, distorted faces, extra fingers, watermark, text, subtitles, flicker, static frame, temporal warping, sudden scene cuts, inconsistent subject identity, geometry drift, duplicate objects, exposure pumping']),
-        '6' => $n('Wan22ImageToVideoLatent', $latent),
-        '7' => $n('ModelSamplingSD3', ['model' => ['1', 0], 'shift' => 8.0]),
-        '8' => $n('KSampler', ['model' => ['7', 0], 'positive' => ['4', 0], 'negative' => ['5', 0], 'latent_image' => ['6', 0], 'seed' => $seed, 'steps' => $p['steps'], 'cfg' => 5.0,
-            'sampler_name' => 'uni_pc', 'scheduler' => 'simple', 'denoise' => 1.0]),
-        '9' => $n('VAEDecode', ['samples' => ['8', 0], 'vae' => ['3', 0]]),
-        '10' => $n('CreateVideo', ['images' => ['9', 0], 'fps' => $p['fps']]),
-        '11' => $n('SaveVideo', ['video' => ['10', 0], 'filename_prefix' => 'studio/wan22', 'format' => 'mp4', 'codec' => 'h264']),
-    ];
-    if ($image !== null) {
-        $g['12'] = $n('LoadImage', ['image' => $image]);
-        $g['13'] = $n('ImageScale', ['image' => ['12', 0], 'upscale_method' => 'lanczos', 'width' => $w, 'height' => $h, 'crop' => 'center']);
-        $g['6']['inputs']['start_image'] = ['13', 0];
-    }
+    $g=NeuralVideoWorkflow::wan22(NEURAL_WAN22,$w,$h,$p['frames'],$p['fps'],$p['steps'],$image!==null);
+    $g['4']['inputs']['text']=trim($prompt);
+    $g['8']['inputs']['seed']=$seed;
+    if($image!==null)$g['12']['inputs']['image']=$image;
     return $g;
 }
 

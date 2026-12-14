@@ -19,6 +19,17 @@ function studio_neural_environment(array $env):array {
    if($valid($i)&&$valid($v))$routes['wan21-i2v']=$base+['kind'=>'video','label'=>'Wan 2.1 · imagen a vídeo','workflow_builder'=>'wan_i2v','models'=>$models+['unet'=>$i,'clip_vision'=>$v],'width'=>480,'height'=>832,'frames'=>81,'fps'=>16,'quality_score'=>85,'speed_score'=>35,'reference_image'=>true];
   }
  }
+ // Explicitly opt in only after confirming the dedicated owned GPU and weights.
+ if($get('STUDIO_WAN22_OWNED_READY')==='1'&&$get('STUDIO_WAN22_LICENSE_CONFIRMED')==='1'){
+  $models=['unet'=>$get('STUDIO_WAN22_UNET'),'encoder'=>$get('STUDIO_WAN22_ENCODER'),'vae'=>$get('STUDIO_WAN22_VAE')];
+  $valid=static fn(string $s):bool=>preg_match('/^[A-Za-z0-9_.-]+\.safetensors$/D',$s)===1;
+  if($valid($models['unet'])&&$valid($models['encoder'])&&$valid($models['vae'])){
+   // 5B unified model: native portrait 720p-class, 121 frames at 24 fps.
+   foreach(['t2v'=>false,'i2v'=>true] as $mode=>$reference){
+    $routes['wan22-'.$mode]=$base+['kind'=>'video','label'=>'Wan 2.2 5B · '.($reference?'imagen a vídeo':'texto a vídeo'),'workflow_builder'=>'wan22_'.$mode,'models'=>$models,'width'=>704,'height'=>1280,'frames'=>121,'fps'=>24,'steps'=>30,'quality_score'=>95,'speed_score'=>30,'reference_image'=>$reference];
+   }
+  }
+ }
  if($routes)$out['media_routes']=$routes;
  return $out;
 }

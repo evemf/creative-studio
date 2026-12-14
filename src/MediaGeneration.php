@@ -80,6 +80,13 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
   $m=$r['models']??[];
   $r['workflow']=NeuralVideoWorkflow::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),(int)($r['width']??480),(int)($r['height']??832),(int)($r['frames']??81),(int)($r['fps']??16));
  }
+ if(in_array($r['workflow_builder']??'',['wan22_t2v','wan22_i2v'],true)){
+  if($kind!=='video')throw new RuntimeException('Wan 2.2 requiere una ruta de vídeo');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $ref=$r['workflow_builder']==='wan22_i2v';
+  $r['workflow']=NeuralVideoWorkflow::wan22($r['models']??[],(int)($r['width']??704),(int)($r['height']??1280),(int)($r['frames']??121),(int)($r['fps']??24),(int)($r['steps']??30),$ref);
+  $r['reference_image']=$ref;
+ }
  $r['url']=$url;return $r;
 }
 function media_generation_routes(array $c):array {

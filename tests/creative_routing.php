@@ -38,3 +38,19 @@ $catalog['UNETLoader']['input']['required']['unet_name']=[['model.safetensors']]
 if(array_filter(media_neural_catalog_check($graph,$catalog)))throw new RuntimeException('Installed weight rejected');
 if(!media_neural_catalog_check($graph,[])['missing_nodes'])throw new RuntimeException('Missing node not detected');
 echo "Neural environment and actual model catalog checks OK\n";
+
+
+$wan22Env=$env+['STUDIO_WAN22_OWNED_READY'=>'1','STUDIO_WAN22_LICENSE_CONFIRMED'=>'1','STUDIO_WAN22_UNET'=>'wan2.2_ti2v_5B_fp16.safetensors','STUDIO_WAN22_ENCODER'=>'umt5_xxl_fp8_e4m3fn_scaled.safetensors','STUDIO_WAN22_VAE'=>'wan2.2_vae.safetensors'];
+foreach(['STUDIO_WAN22_OWNED_READY','STUDIO_WAN22_LICENSE_CONFIRMED','STUDIO_WAN22_VAE'] as $key){
+ $disabled=media_generation_routes(studio_neural_environment(array_replace($wan22Env,[$key=>''])));
+ if(isset($disabled['video:wan22-i2v'])||isset($disabled['video:wan22-t2v']))throw new RuntimeException('Unconfirmed Wan 2.2 accepted');
+}
+$cfg22=studio_neural_environment($wan22Env);
+$g22=media_generation_config($cfg22,'video','wan22-i2v')['workflow'];
+if($g22['6']['class_type']!=='Wan22ImageToVideoLatent'||$g22['6']['inputs']['width']!==704||$g22['6']['inputs']['length']!==121||$g22['10']['inputs']['fps']!==24||$g22['8']['inputs']['steps']!==30||$g22['3']['inputs']['vae_name']!=='wan2.2_vae.safetensors')throw new RuntimeException('Wan 2.2 graph mismatch');
+$g22=reference_media_graph(media_generation_graph($g22,'A camera moves smoothly past a cup',42),'studio-'.str_repeat('a',32).'.png');
+if($g22['12']['inputs']['image']!=='studio-'.str_repeat('a',32).'.png'||$g22['8']['inputs']['seed']!==42)throw new RuntimeException('Invalid Wan 2.2 reference/seed');
+$g22t=media_generation_config($cfg22,'video','wan22-t2v')['workflow'];
+if(isset($g22t['6']['inputs']['start_image'])||isset($g22t['12']))throw new RuntimeException('Text-only Wan 2.2 depends on reference');
+if(creative_route_select(media_generation_routes($cfg22),'video',true,'quality','self_hosted')!=='video:wan22-i2v')throw new RuntimeException('Quality route not preferred');
+echo "Opt-in native Wan 2.2 routes and graph contract OK\n";

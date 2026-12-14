@@ -22,4 +22,20 @@ final class NeuralVideoWorkflow {
    '11'=>$node('SaveVideo',['video'=>['10',0],'filename_prefix'=>'studio/wan','format'=>'mp4','codec'=>'h264'])
   ];
  }
+
+ /** Wan 2.2 TI2V 5B has its own VAE and latent node. Share the graph with RunPod. */
+ public static function wan22(array $models,int $width,int $height,int $frames,int $fps,int $steps,bool $reference):array {
+  if($width%32||$height%32||$steps<16||$steps>50)throw new InvalidArgumentException('Perfil Wan 2.2 inválido');
+  $g=self::wan((string)($models['unet']??''),(string)($models['encoder']??''),(string)($models['vae']??''),$width,$height,$frames,$fps);
+  $g['6']=['class_type'=>'Wan22ImageToVideoLatent','inputs'=>['vae'=>['3',0],'width'=>$width,'height'=>$height,'length'=>$frames,'batch_size'=>1]];
+  $g['8']['inputs']['steps']=$steps;
+  $g['8']['inputs']['cfg']=5.0;
+  $g['11']['inputs']['filename_prefix']='studio/wan22';
+  if($reference){
+   $g['12']=['class_type'=>'LoadImage','inputs'=>['image'=>'__REFERENCE_IMAGE__']];
+   $g['13']=['class_type'=>'ImageScale','inputs'=>['image'=>['12',0],'upscale_method'=>'lanczos','width'=>$width,'height'=>$height,'crop'=>'center']];
+   $g['6']['inputs']['start_image']=['13',0];
+  }
+  return $g;
+ }
 }
