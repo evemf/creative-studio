@@ -640,7 +640,8 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
             $layers = array_merge($layers, cd_signature($c, $p['muted'], 'left', $f['bottom'] + 16));
             break;
         case 'type_poster':
-            $layers[] = cd_rect('band', 0, $f['bottom'] - ($f['format'] === 'story' ? 330 : 250), $W, $H, $p['ink']);
+            $bandY = $f['bottom'] - ($f['format'] === 'story' ? 330 : 250);
+            $layers[] = cd_rect('band', 0, $bandY, $W, $H - $bandY, $p['ink']);
             $words = preg_split('/\s+/u', $copy['headline']) ?: [$copy['headline']];
             $stacked = implode("\n", count($words) <= 6 ? $words : [$copy['headline']]);
             $headH = $f['bottom'] - $f['top'] - ($f['format'] === 'story' ? 420 : 330);
