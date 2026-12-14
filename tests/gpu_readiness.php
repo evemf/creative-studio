@@ -82,3 +82,23 @@ $remote=runpod_endpoint_config('fake',static fn($body)=>['data'=>['myself'=>['en
 gpu_check(isset($remote['valid'])&&$remote['valid']['idle_timeout']===5&&!isset($remote['incomplete']));
 gpu_check(is_file(__DIR__.'/../bin/runpod-tariffs.php'));
 echo "Grouped runtime diagnostics and remote configuration checks OK\n";
+
+
+$account=['cap'=>10000000,'verified'=>true,'remaining'=>9000000,'balance_after_verification'=>9000000];
+$ep=['enabled'=>1,'endpoint_ref'=>'endpoint123','price_micros_per_second'=>373];
+$profile=['currency'=>'USD','unit'=>'second','micros_per_munit'=>373000000,'startup_max_seconds'=>420,'idle_seconds'=>300,'overhead_micros_per_second'=>373,'provider_retries'=>0,'storage_micros_per_request'=>0,'transfer_micros_per_request'=>0,'tax_rate_bp'=>0,'max_units'=>900];
+gpu_check(model_gpu_primary_readiness([$ep],false,true,$account,false,$profile)['ok']);
+gpu_check(!model_gpu_primary_readiness([$ep],false,true,$account,false,null)['ok']);
+gpu_check(!model_gpu_primary_readiness([$ep],true,true,$account,false,$profile)['ok']);
+gpu_check(!model_gpu_primary_readiness([$ep],false,true,array_replace($account,['verified'=>false]),false,$profile)['ok']);
+gpu_check(!model_gpu_primary_readiness([array_replace($ep,['price_micros_per_second'=>null]),$ep],false,true,$account,false,$profile)['ok']);
+$voicePass=['id'=>1,'task'=>'voice:ca:ca-ona','metric'=>'roundtrip_wer_v3','created_at'=>$recent,'passed'=>1];
+$voiceFail=['id'=>2,'task'=>'voice:es:es-dave','metric'=>'roundtrip_wer_v3','created_at'=>$recent,'passed'=>0];
+$ev=['piper'=>[$voicePass,$voiceFail]];
+gpu_check(model_evidence_state(model_speech_voice_evidence($ev,'ca-ona'),'roundtrip_wer_v3')==='passed');
+gpu_check(model_evidence_state(model_speech_voice_evidence($ev,'es-dave'),'roundtrip_wer_v3')==='failed');
+gpu_check(model_evidence_state(model_speech_voice_evidence($ev,'ca-pau'),'roundtrip_wer_v3')==='pending');
+gpu_check(model_speech_summary($ev)['state']==='configured');
+gpu_check(model_evidence_state([array_replace($fail,['created_at'=>gmdate('Y-m-d H:i:s',time()-90000)])])==='failed');
+gpu_check(runpod_endpoint_rows(['data'=>['myself'=>['endpoints'=>[['id'=>'abc','name'=>'x','gpuIds'=>['AMPERE_24','ADA_24'],'gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>300]]]]])['abc']['pools']===['AMPERE_24','ADA_24']);
+echo "Primary endpoint safety, independent voice evidence and remote pool parsing OK\n";

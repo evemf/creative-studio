@@ -20,9 +20,11 @@ function runpod_endpoint_rows(array $reply):array {
     if(!empty($reply['errors']))return [];
     $out=[];
     foreach($reply['data']['myself']['endpoints']??[] as $e){
-        if(!is_array($e)||!is_string($e['id']??null)||!is_string($e['name']??null)||!is_string($e['gpuIds']??null)
+        if(!is_array($e)||!is_string($e['id']??null)||!is_string($e['name']??null)||(!is_string($e['gpuIds']??null)&&!is_array($e['gpuIds']??null))
             ||!is_numeric($e['workersMin']??null)||!is_numeric($e['workersMax']??null)||!is_numeric($e['idleTimeout']??null))continue;
-        $ids=array_map('trim',explode(',',$e['gpuIds']));
+        $raw=is_array($e['gpuIds'])?$e['gpuIds']:explode(',',$e['gpuIds']);
+        if(array_filter($raw,static fn($id)=>!is_string($id)))continue;
+        $ids=array_values(array_unique(array_map('trim',$raw)));
         $out[$e['id']]=['name'=>$e['name'],'pools'=>array_values(array_filter($ids,fn($g)=>$g!==''&&$g[0]!=='-')),
             'excluded'=>array_values(array_map(fn($g)=>substr($g,1),array_filter($ids,fn($g)=>$g!==''&&$g[0]==='-'))),
             'workers_min'=>(int)$e['workersMin'],'workers_max'=>(int)$e['workersMax'],'idle_timeout'=>(int)$e['idleTimeout'],
