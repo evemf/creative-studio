@@ -4,6 +4,7 @@ require_once __DIR__.'/SpeechService.php';
 require_once __DIR__.'/SpeechEvaluation.php';
 require_once __DIR__.'/Gpu.php';
 require_once __DIR__.'/Services.php';
+require_once __DIR__.'/OllamaRuntime.php';
 
 /**
  * Registry of commercially eligible open neural models Creative Studio uses or plans to integrate.
@@ -143,11 +144,16 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
             if(!studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$config)){
                 $out['ollama']['state']='protected';$out['ollama']['ok']=false;$out['ollama']['detail']='Ollama accesible, pero falta autorización de infraestructura propia (STUDIO_OLLAMA_CONFIRMED=1 en Coolify).';
             }else{
-                $keys=['qwen3.5:4b'=>'qwen35-4b','qwen3.5:9b'=>'qwen35-9b','qwen3-embedding:0.6b'=>'qwen3-embedding-0.6b','qwen3-embedding:4b'=>'qwen3-embedding-4b'];
+                $keys=OLLAMA_MODEL_KEYS;
                 $installed=[];$missing=[];foreach($keys as $tag=>$key){if(in_array($tag,$models,true))$installed[$key]=$tag;else $missing[]=$tag;}
                 $ev=model_evidence_summary($installed,$evaluations);
                 $out['ollama']['state']=$missing&&$ev['state']==='verified'?'configured':$ev['state'];
                 $out['ollama']['detail']=($ev['detail']?:'Sin modelos del catálogo instalados').($missing?' · No descargados: '.implode(', ',$missing):'');
+                if(!empty($config['ollama_require_acceptance'])){
+                    $latest=ollama_latest_evidence($db);
+                    $held=[];foreach($keys as $tag=>$key)if(!str_starts_with($tag,'qwen3-embedding:')&&isset($installed[$key])&&!ollama_model_allowed($tag,$latest,true))$held[]=$tag;
+                    if($held)$out['ollama']['detail'].=' · Excluidos de generación de texto hasta superar la prueba: '.implode(', ',$held);
+                }
             }
         }
     } else $out['ollama'] = ['ok' => false, 'state'=>'not_configured','detail' => 'No configurado'];
