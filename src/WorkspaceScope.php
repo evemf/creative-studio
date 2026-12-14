@@ -16,3 +16,13 @@ function workspace_private_order_sql(string $alias): string {
     if(!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
     return "NOT EXISTS (SELECT 1 FROM auto_proposal_batches internal_batch WHERE internal_batch.tenant_id={$alias}.tenant_id AND internal_batch.brand_id={$alias}.brand_id AND internal_batch.order_id={$alias}.id AND internal_batch.shared=1)";
 }
+
+/** A personal content collection consists exclusively of saved publication drafts and published posts. */
+function workspace_own_publication_sql(string $alias='p'):string {
+ if(!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
+ return "$alias.status IN ('draft','published')";
+}
+function workspace_manual_order_sql(string $alias='o'):string {
+ if(!preg_match('/^[a-z][a-z0-9_]*$/D',$alias))throw new InvalidArgumentException('Invalid SQL alias');
+ return "NOT EXISTS (SELECT 1 FROM auto_proposal_batches generated_batch WHERE generated_batch.tenant_id={$alias}.tenant_id AND generated_batch.brand_id={$alias}.brand_id AND generated_batch.order_id={$alias}.id)";
+}

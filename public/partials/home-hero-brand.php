@@ -15,10 +15,8 @@ $slogan = studio_translate('home.hero.slogan', $uiLocale);
  </svg>
 </div>
 <div class="studio-hero-copy">
- <span class="studio-eyebrow"><?=$heroText('home.hero.eyebrow')?></span>
  <h1>Evelia<span class="studio-x">X</span></h1>
  <p class="studio-hero-slogan"><?=h($slogan)?></p>
- <p class="studio-hero-caption"><?=$heroText('home.hero.caption')?></p>
  <div class="studio-hero-links">
   <a href="proposals.php"><?=$heroText('home.hero.proposals')?> ↗</a>
   <button type="button" class="studio-rain-toggle" data-pause-label="<?=$heroText('motion.pause')?>" data-resume-label="<?=$heroText('motion.resume')?>" hidden><?=$heroText('motion.pause')?></button>
