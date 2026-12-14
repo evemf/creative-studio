@@ -215,7 +215,10 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
                     if (preg_match('/«(.+)»/u', $issue['message'], $m)) foreach ($layers as $x) if (($x['name'] !== '' ? $x['name'] : $x['type']) === $m[1]) $other = $x;
                     if ($other) {
                         $ob = DesignRenderer::textBlock($other)['height'];
-                        if ($l['y'] >= $other['y']) { $l['y'] = $other['y'] + $ob + 24; $changes[] = 'Texto «'.$issue['layer'].'» desplazado para no superponerse.'; }
+                        // Shrinking only works when the gap above can hold readable text (22 px minimum).
+                        $room = $other['y'] - $l['y'] - 24;
+                        $needed = DesignRenderer::textBlock(['size' => 22] + $l, 22)['height'];
+                        if ($l['y'] >= $other['y'] || $room < $needed) { $l['y'] = $other['y'] + $ob + 24; $changes[] = 'Texto «'.$issue['layer'].'» desplazado para no superponerse.'; }
                         else { $l = cd_fit($l, 22, (int)$l['size']); $l['h'] = min($l['h'], $other['y'] - $l['y'] - 24); $l = cd_fit($l, 22, (int)$l['size']); $changes[] = 'Texto «'.$issue['layer'].'» reducido para no superponerse.'; }
                     }
                     break;
