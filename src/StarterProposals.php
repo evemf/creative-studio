@@ -37,12 +37,28 @@ function starter_entries(?PDO $db=null,int $tenant=0):array {
 }
 /** Independent concepts remain available even after real catalogue media has been built. */
 function starter_template_entries():array {
- $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'),'has_media'=>$video,'style'=>$p['kind']==='reel'?'video':match($p['theme']){'steps'=>'data','choice'=>'typography',default=>'illustration'},'goal'=>match($p['theme']){'steps'=>'educativo','choice'=>'entretenimiento',default=>'branding'}];}
+ $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>starter_page_count($p),'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'),'has_media'=>$video,'style'=>$p['kind']==='reel'?'video':match($p['theme']){'steps'=>'data','choice'=>'typography',default=>'illustration'},'goal'=>match($p['theme']){'steps'=>'educativo','choice'=>'entretenimiento',default=>'branding'}];}
  return $out;
+}
+/** A carousel has a cover and an individual slide for each point. */
+function starter_page_count(array $p):int {
+ return $p['kind']==='carousel'?1+count($p['points']??[]):1;
+}
+function starter_carousel_svg(array $p,int $scene):string {
+ $count=starter_page_count($p);if($scene<0||$scene>=$count)throw new InvalidArgumentException('Página no disponible');
+ [$bg,$ink,$accent]=$p['colors'];$w=1080;$h=$p['platform']==='tiktok'?1920:1350;
+ $esc=static fn(string $v)=>htmlspecialchars($v,ENT_QUOTES|ENT_XML1,'UTF-8');
+ $headline=$scene===0?$p['lines']:preg_split('/\\s+/u',$p['points'][$scene-1],-1,PREG_SPLIT_NO_EMPTY);
+ if($scene>0){$rows=[];$line='';foreach($headline as $word){if($line!==''&&mb_strlen($line.' '.$word)>15){$rows[]=$line;$line=$word;}else $line=trim($line.' '.$word);}if($line!=='')$rows[]=$line;$headline=$rows;}
+ $texts='';foreach($headline as $i=>$line)$texts.='<text x="88" y="'.(330+$i*108).'" font-size="94" font-weight="700" letter-spacing="-3">'.$esc($line).'</text>';
+ $y=$h-570;$art=$scene===0?'<circle cx="740" cy="'.($y+200).'" r="210" fill="'.$accent.'"/><path d="M470 '.($y+400).' L910 '.($y+40).'" stroke="'.$ink.'" stroke-width="12"/><circle cx="470" cy="'.($y+400).'" r="32" fill="'.$ink.'"/>':'<rect x="88" y="'.$y.'" width="904" height="395" rx="18" fill="'.$accent.'"/><text x="132" y="'.($y+294).'" font-size="280" font-weight="700" fill="'.$bg.'">'.sprintf('%02d',$scene).'</text><path d="M565 '.($y+200).' H895 M820 '.($y+125).' L895 '.($y+200).' L820 '.($y+275).'" fill="none" stroke="'.$bg.'" stroke-width="12"/>';
+ $progress='';for($i=0;$i<$count;$i++)$progress.='<rect x="'.(88+$i*48).'" y="'.($h-90).'" width="36" height="6" rx="3" fill="'.$ink.'" opacity="'.($i===$scene?'1':'.3').'"/>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'"><rect width="100%" height="100%" fill="'.$bg.'"/><g fill="'.$ink.'" font-family="Arial,sans-serif"><text x="88" y="106" font-size="30" font-weight="700" letter-spacing="3">'.($scene===0?'GUÍA VISUAL':'PASO '.sprintf('%02d',$scene)).'</text><path d="M88 150H992" stroke="'.$ink.'" opacity=".45" stroke-width="2"/>'.$texts.$art.$progress.'<text x="992" y="'.($h-68).'" text-anchor="end" font-size="26">'.($scene+1).' / '.$count.'</text></g></svg>';
 }
 /** Original vector illustration, not a photograph or a claimed neural output. Fixed catalogue only. */
 function starter_svg(string $id,int $scene=0):string {
  $p=starter_proposal($id);
+ if($p['kind']==='carousel'&&empty($p['library']))return starter_carousel_svg($p,$scene);
  if($scene>0&&$p['kind']==='reel'){
   if($scene===1){$p['lines']=['Observa.','Prueba.'];$p['theme']='steps';$p['tag']='02 / EL PROCESO';}
   elseif($scene===2){$p['lines']=['Cada paso','cuenta.'];$p['theme']='object';$p['tag']='03 / EL RESULTADO';}
