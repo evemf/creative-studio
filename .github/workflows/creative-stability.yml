@@ -136,6 +136,8 @@ jobs:
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
         run: php tests/integration/spend_guard.php
+      - name: Production remote retry safety
+        run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation
         run: php tests/integration/curation_calendar.php
       - name: Install campaign rendering dependencies
