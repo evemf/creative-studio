@@ -38,3 +38,31 @@
 .creative-workspace .landing-preview .proposal-heart[aria-pressed=true] svg{fill:#94672f;stroke:#fff}
 .creative-workspace .landing-preview .proposal-heart.heart-pop::after{display:none}
 .creative-workspace .landing-preview .proposal-heart:focus-visible{outline:2px solid #fff;outline-offset:-3px;border-radius:6px}
+
+/* Platform chrome is separate from the artwork, and scales as a complete viewport. */
+.proposal-mobile-dialog .pm-phone{width:min(360px,100%);max-width:100%;border-radius:16px;font:13px/1.35 system-ui,sans-serif}
+.proposal-mobile-dialog .pm-phone[data-vertical=true]{width:min(100%,360px,calc(66dvh * 9 / 16));border:0;background:#111}
+.pm-phone[data-vertical=true] .pm-media{width:100%;aspect-ratio:9/16;height:auto;max-height:none;overflow:hidden;border-radius:12px}
+.pm-phone[data-vertical=true] .pm-media>img,.pm-phone[data-vertical=true] .pm-media>video{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+.pm-glyph{display:block;width:22px;height:22px;flex-shrink:0}
+.pm-vertical-top{position:absolute;z-index:2;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:12px;color:#fff;background:linear-gradient(#0009,transparent);text-shadow:0 1px 3px #000;pointer-events:none}
+.pm-phone[data-format=story] .pm-vertical-top{display:block;padding:9px 10px 24px}
+.pm-phone .pm-story-progress{position:static;display:flex;gap:3px;height:2px;background:none;margin-bottom:8px}
+.pm-story-progress span{flex:1;background:#ffffff55;border-radius:2px}.pm-story-progress .active{background:#fff}
+.pm-story-header{display:flex;align-items:center;gap:10px}.pm-story-header .pm-account{flex:1;padding:0;min-width:0}
+.pm-phone[data-vertical=true] .pm-initial{background:#333b;color:#fff;border:1px solid #fff9}
+.pm-phone[data-format=story] .pm-context.pm-story-reply{top:auto;bottom:0;left:0;right:0;display:flex;align-items:center;gap:12px;padding:24px 12px 12px;background:linear-gradient(transparent,#000b)}
+.pm-reply-field{flex:1;min-width:0;border:1px solid #fffc;border-radius:24px;padding:9px 12px;font-size:12px}
+.pm-phone[data-vertical=true] .pm-context:not(.pm-story-reply){bottom:16px;right:45px;padding:24px 8px 8px}
+.pm-phone[data-vertical=true] .pm-context .pm-caption{max-height:70px}
+.pm-overlay{right:12px;bottom:70px;gap:18px}.pm-overlay .pm-glyph{width:26px;height:26px;filter:drop-shadow(0 1px 2px #000)}
+.pm-sound{display:block;margin:4px 6px}
+.pm-phone .pm-account>.pm-glyph{margin-left:auto}
+.pm-phone .pm-actions{display:flex;align-items:center;gap:14px;padding:11px 12px;font-size:11px}
+.pm-phone[data-network=instagram] .pm-actions>.pm-glyph:last-child{margin-left:auto}
+.pm-phone[data-network=facebook] .pm-actions,.pm-phone[data-network=linkedin] .pm-actions{justify-content:space-around;gap:4px}
+.pm-actions>span{display:flex;align-items:center;gap:4px}.pm-actions>span .pm-glyph{width:16px;height:16px}
+.pm-feed-copy{padding:0 12px 10px}.pm-feed-copy .pm-caption{display:inline;padding:0 0 0 5px}
+.pm-phone:not([data-vertical=true]) .pm-media>img,.pm-phone:not([data-vertical=true]) .pm-media>video{width:100%;height:auto;max-height:none;object-fit:contain}
+.pm-phone[data-network=linkedin] .pm-top{font-weight:700;color:#0a66c2}.pm-phone[data-network=facebook] .pm-top{font-weight:700;color:#0866ff}
+.pm-phone[data-vertical=true] .pm-media>video{z-index:0}.pm-phone[data-vertical=true] .pm-context,.pm-phone[data-vertical=true] .pm-overlay{z-index:1}
