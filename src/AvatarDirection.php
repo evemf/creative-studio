@@ -18,7 +18,7 @@ function avatar_direction_prompt(array $p,string $scene):string{
   $v=$p[$key]??'';if(!is_string($v)||($v!==''&&!isset($allowed[$v])))throw new InvalidArgumentException('Personalización no válida');if($v!=='')$changes[]=match($key){'eyes'=>'Eye color: '.$v,'hair_color'=>'Hair color: '.$v,default=>'Framing: '.$allowed[$v]};
  }
  $hair=$p['hair_style']??'';if(!is_string($hair)||mb_strlen($hair)>80||!preg_match('//u',$hair))throw new InvalidArgumentException('Peinado no válido');if(trim($hair)!=='')$changes[]='Hairstyle: '.trim($hair);
- $prompt=$styles[$style]['prompt'].' Preserve the same adult person from the references. Keep unchanged facial features, eye and hair attributes unless explicitly requested otherwise. Requested changes: '.($changes?implode('; ',$changes):'none specified').'. Scene and custom direction: '.$scene;
+ $prompt=$styles[$style]['prompt'].' Preserve the same adult person from the references. Keep unchanged facial geometry, eye spacing, nose, jawline, age cues and hair attributes unless explicitly requested otherwise. Maintain natural anatomy, plausible hands, consistent proportions, no duplicate person, no artificial skin smoothing or unintended changes in identity. Requested changes: '.($changes?implode('; ',$changes):'none specified').'. Scene and custom direction: '.$scene;
  if(mb_strlen($prompt)>2000)throw new InvalidArgumentException('Reduce la descripción de la escena.');return $prompt;
 }
 function avatar_direction_seed(array $p):array{

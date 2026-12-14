@@ -5,6 +5,7 @@ require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/LanguageDetect.php';
 require_once __DIR__.'/CreativeEvidence.php';
+require_once __DIR__.'/SocialCuration.php';
 
 /** Bounded, live brand memory: no credentials, cross-tenant activity or browsing history. */
 function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
@@ -24,7 +25,7 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400)];}
  // Brand preference is durable; one translated post does not change it.
  $language=content_language_resolve(brand_profile($db,$tenant,$brand));
- return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand)];
+ return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */

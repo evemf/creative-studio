@@ -70,6 +70,8 @@ jobs:
         run: php tests/gpu_readiness.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
+      - name: Speech benchmark and curation contracts
+        run: php tests/speech_curation.php
       - name: ZipVoice installer syntax
         run: bash -n deployment/zipvoice/install.sh
 
