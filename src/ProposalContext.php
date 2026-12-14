@@ -6,6 +6,7 @@ require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/LanguageDetect.php';
 require_once __DIR__.'/CreativeEvidence.php';
 require_once __DIR__.'/SocialCuration.php';
+require_once __DIR__.'/EditorialInterests.php';
 
 /** Bounded, live brand memory: no credentials, cross-tenant activity or browsing history. */
 function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
@@ -24,8 +25,9 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  $q->execute([$tenant,$brand]);$ideas=[];
  foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400)];}
  // Brand preference is durable; one translated post does not change it.
- $language=content_language_resolve(brand_profile($db,$tenant,$brand));
- return ['name'=>(string)$b['name'],'description'=>$description,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
+ $profile=brand_profile($db,$tenant,$brand);$language=content_language_resolve($profile);
+ $interests=editorial_interests_normalize($profile['editorial_interests']??[]);
+ return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */
@@ -36,7 +38,7 @@ function proposal_brand_hook(string $name,string $language):string {
 
 /** Only an allowlisted generic subject may reach external stock search. */
 function proposal_public_stock_topic(string $description):string {
- $patterns=['coffee'=>'caf[eèé]|coffee','food'=>'restaurant|cocin[aá]|cuina|aliment|food','sport'=>'esport|deporte|billar|billiard|blackball|sport','education'=>'educaci|formaci|escuela|escola|training|education','technology'=>'tecnolog|software|web|programaci|developer','craft'=>'artesan|artesan[ií]a|cer[aàá]mic|ceramic|handmade|costura','nature'=>'naturaleza|natura|forest|bosque|bosc','travel'=>'viaj|viatg|turis|travel','wellness'=>'benestar|bienestar|wellness','sea'=>'ocean|mar[ií]tim|oce[aàá]','work'=>'oficin|office|workspace'];
+ $patterns=['coffee'=>'caf[eèé]|coffee','food'=>'restaurant|cocin[aá]|cuina|aliment|food|frut[ae]|vegan|verdura|vegetal','sport'=>'esport|deporte|billar|billiard|blackball|sport','education'=>'educaci|formaci|escuela|escola|training|education','technology'=>'tecnolog|software|web|programaci|developer','craft'=>'artesan|artesan[ií]a|cer[aàá]mic|ceramic|handmade|costura','nature'=>'naturaleza|natura|forest|bosque|bosc','travel'=>'viaj|viatg|turis|travel','wellness'=>'benestar|bienestar|wellness','sea'=>'ocean|mar[ií]tim|oce[aàá]','work'=>'oficin|office|workspace'];
  foreach($patterns as $key=>$pattern)if(preg_match('/(?:'.$pattern.')/iu',$description))return $key;
  return 'design';
 }
