@@ -99,3 +99,19 @@ function spend_overview_runpod(PDO $db, SpendGuard $guard, array $config): array
     $o['error'] = $error;
     return $o;
 }
+
+/** Small read-only snapshot for the operator. Unknown provider data stays null;
+ * internal reserves are not provider invoices. No attestation is changed. */
+function spend_live_runpod(PDO $db,SpendGuard $guard,array $config):array {
+    $usage=$guard->accountUsage('runpod','USD');
+    $cap=$guard->accountCap('runpod','USD');
+    $snap=null;
+    try{$snap=(new RunPod(service_key($db,$config,'runpod')))->accountSnapshot();}catch(Throwable $e){}
+    $verified=$cap['verified_balance_micros']??null;
+    $fmt=static fn(?int $v):string=>$v===null?'—':number_format($v/1000000,4,',','.').' USD';
+    return ['at'=>gmdate('Y-m-d H:i:s').' UTC','provider_available'=>$snap!==null,
+        'balance'=>$fmt($snap['balance_micros']??null),'rate'=>$fmt($snap['spend_per_hour_micros']??null),
+        'balance_delta'=>$fmt($snap!==null&&$verified!==null?(int)$verified-(int)$snap['balance_micros']:null),
+        'ledger'=>$fmt((int)$usage['spent']),'reserved'=>$fmt((int)$usage['reserved']),
+        'cap_left'=>$fmt($usage['remaining']),'stopped'=>$guard->stopped('runpod')];
+}

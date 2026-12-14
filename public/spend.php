@@ -35,6 +35,14 @@ function spend_str(string $k, int $max = 190): string {
     return $v;
 }
 
+if ($_SERVER['REQUEST_METHOD']==='GET'&&($_GET['live']??'')==='runpod') {
+    if(!$isRoot){http_response_code(403);exit;}
+    session_write_close();
+    require_once __DIR__.'/../src/SpendOverview.php';
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(spend_live_runpod($db,$guard,studio_config()),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    exit;
+}
 $guard->expireGrants();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
@@ -166,7 +174,7 @@ if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
 }
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=1" defer></script><?php endif;?></head>
 <body><main class="campaign-workspace spend">
 <?=auth_banner($db)?>
 <header class="workspace-heading"><div><small><?= $isRoot ? 'PLATAFORMA' : 'CLIENTE' ?></small><h1>Autorizaciones de gasto</h1>

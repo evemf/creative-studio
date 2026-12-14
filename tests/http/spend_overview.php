@@ -24,4 +24,7 @@ check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn() === 0,
 $o = new HttpClient($env); $o->login('owner@example.test', $pwO);
 $c = $o->get('spend.php');
 check(!str_contains($c['body'], 'RunPod · dinero real'), 'clients do not see the platform account');
+$live=$r->get('spend.php?live=runpod');$j=json_decode($live['body'],true);
+check($live['status']===200&&is_array($j)&&$j['provider_available']===false&&$j['balance']==='—'&&$j['rate']==='—','live snapshot keeps unavailable amounts unknown');
+check($o->get('spend.php?live=runpod')['status']===403,'client cannot read live provider balance');
 echo 'HTTP spend overview OK ('.test_checks()." checks)\n";

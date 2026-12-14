@@ -6,19 +6,20 @@ $poolNames = ['AMPERE_24' => 'GPU de 24 GB (A5000, A10, 3090, L4…)', 'ADA_24' 
 ?>
 <section class="card spend-overview" aria-labelledby="ov-title">
 <h2 id="ov-title">RunPod · dinero real</h2>
+<p class="muted" id="runpod-live-status" role="status">Consulta al cargar la página; actualización automática cada 45 segundos mientras esté visible.</p>
 <?php if ($o['error']): ?><p class="alert">No se pudo leer RunPod: <?=h($o['error'])?>. Las cifras del proveedor no están disponibles.</p><?php endif ?>
 <div class="ov-kpis">
-<article><small>Saldo actual (RunPod)</small><strong><?=h($m($o['balance']))?></strong><span><?= $o['spend_per_hour'] ? 'Gasto activo: '.h($m($o['spend_per_hour'])).'/h' : 'Sin GPU en marcha ahora' ?></span></article>
-<article><small>Facturado por RunPod</small><strong><?=h($m($o['confirmed_since_verification']))?></strong><span>Bajada del saldo desde <?=h((string)$o['verified_at'])?> UTC</span></article>
-<article><small>Consumo según el registro interno</small><strong><?=h($m($o['ledger_spent']))?></strong><span>Conservador: cuenta la espera en cola y liquida al máximo los trabajos caducados</span></article>
-<article><small>Reservado ahora</small><strong><?=h($m($o['reserved']))?></strong><span>Trabajos enviados sin liquidar</span></article>
+<article><small>Saldo actual (RunPod)</small><strong data-runpod-live="balance"><?=h($m($o['balance']))?></strong><span>Gasto activo informado: <span data-runpod-live="rate"><?=h($m($o['spend_per_hour']))?></span>/h</span></article>
+<article><small>Variación del saldo (no factura)</small><strong data-runpod-live="balance_delta"><?=h($m($o['confirmed_since_verification']))?></strong><span>Respecto al saldo verificado el <?=h((string)$o['verified_at'])?> UTC</span></article>
+<article><small>Consumo según el registro interno</small><strong data-runpod-live="ledger"><?=h($m($o['ledger_spent']))?></strong><span>Conservador: cuenta la espera en cola y liquida al máximo los trabajos caducados</span></article>
+<article><small>Reservado ahora</small><strong data-runpod-live="reserved"><?=h($m($o['reserved']))?></strong><span>Trabajos enviados sin liquidar</span></article>
 <article><small>Presupuesto restante de autorizaciones</small><strong><?=h($m($o['grant_budget_left']))?></strong><span>Suma de autorizaciones aprobadas y vigentes</span></article>
-<article><small>Techo de la cuenta</small><strong><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles en total</span></article>
+<article><small>Techo de la cuenta</small><strong data-runpod-live="cap_left"><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles en total</span></article>
 </div>
 <?php if ($o['difference'] !== null): ?>
 <p class="ov-diff">Diferencia entre lo registrado y lo facturado: <strong><?=h($m($o['difference']))?></strong>.
 <?= $o['difference'] > 0 ? 'El registro interno es más alto que la factura real: el control de gasto nunca subestima, pero agota antes las autorizaciones. ' : 'La factura real supera el registro: revisa cargos no conciliados. ' ?>
-Sin recarga automática, la bajada del saldo es la factura confirmada; RunPod no publica el detalle por trabajo en su API.</p>
+La variación del saldo puede incluir otros cargos o abonos. Contrástala con los extractos del proveedor; no equivale a una factura por trabajo.</p>
 <?php endif ?>
 
 <h3>Autorizaciones vigentes</h3>
@@ -36,7 +37,7 @@ Sin recarga automática, la bajada del saldo es la factura confirmada; RunPod no
 <?php foreach ($e['warnings'] as $w): ?><tr class="ov-warn"><td colspan="7">⚠ <?=h($w)?></td></tr><?php endforeach ?>
 <?php endforeach ?>
 </tbody></table>
-<p class="ov-note">Costes que no aparecen como línea propia: <strong>almacenamiento</strong> 0 $ (los pesos van dentro de la imagen; no hay volumen de red), <strong>inactividad</strong> incluida (<?= (int)($o['endpoints'][0]['idle'] ?? 5) ?> s por trabajo a la misma tarifa), <strong>arranque en frío</strong> presupuestado al máximo de cada perfil, <strong>impuestos</strong> 0 % en el perfil: RunPod aplica el IVA, si corresponde, al recargar saldo, no a cada trabajo. Con 0 workers mínimos no se paga nada mientras no haya trabajos.</p>
+<p class="ov-note">Hipótesis de los perfiles registrados, pendientes de contrastar con el proveedor: <strong>almacenamiento</strong> 0 $ (los pesos van dentro de la imagen; no hay volumen de red), <strong>inactividad</strong> incluida (<?= (int)($o['endpoints'][0]['idle'] ?? 5) ?> s por trabajo a la misma tarifa), <strong>arranque en frío</strong> presupuestado al máximo de cada perfil, <strong>impuestos</strong> 0 % en el perfil: RunPod aplica el IVA, si corresponde, al recargar saldo, no a cada trabajo. Con 0 workers mínimos se evita la GPU permanentemente activa; almacenamiento, inicialización u otros cargos pueden seguir aplicándose.</p>
 
 <h3>Siguientes generaciones pendientes</h3>
 <table class="spend-quote"><thead><tr><th>Trabajo</th><th>Uso máx.</th><th>Arranque</th><th>Inactividad</th><th>Impuestos</th><th>Coste máximo</th><th>Máximo acumulado tras autorizarlo</th></tr></thead><tbody>
