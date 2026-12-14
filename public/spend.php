@@ -166,9 +166,13 @@ require_once __DIR__.'/../src/SpendOverview.php';
 $overview = $isRoot ? spend_overview_runpod($db, $guard, studio_config()) : null;
 // Pre-filled request for the next validation step; it only becomes a grant after explicit approval below.
 $pre = [];
-$gpuTariff=null;
+$gpuTariff=null;$gpuLive=null;$gpuSaved=[];
 if($isRoot&&isset($_GET['gpu_tariff'])){
- $q=$db->prepare("SELECT id,model,capability,label,price_micros_per_second FROM ai_models WHERE id=? AND provider='runpod' AND kind='gpu'");$q->execute([(int)$_GET['gpu_tariff']]);$gpuTariff=$q->fetch(PDO::FETCH_ASSOC)?:null;
+ $q=$db->prepare("SELECT id,model,capability,label,endpoint_ref,price_micros_per_second FROM ai_models WHERE id=? AND provider='runpod' AND kind='gpu'");$q->execute([(int)$_GET['gpu_tariff']]);$gpuTariff=$q->fetch(PDO::FETCH_ASSOC)?:null;
+ if($gpuTariff){
+  $gpuLive=$overview['endpoint_config'][$gpuTariff['endpoint_ref']]??null;
+  foreach($profiles as $p)if($p['provider']==='runpod'&&$p['model']===$gpuTariff['model']&&$p['operation']===$gpuTariff['capability']){$gpuSaved=json_decode((string)$p['profile'],true)?:[];break;}
+ }
 }
 if ($isRoot && ($_GET['pre'] ?? '') === 'video' && $overview) {
     $ep = gpu_endpoints($db, 'video')[0] ?? null;
@@ -189,6 +193,7 @@ if($isRoot&&isset($_GET['gpu_grant'])){
   }catch(RuntimeException $e){}
  }
 }
+function tariff_decimal(?int $micros):string {return $micros===null?'':number_format($micros/1000000,6,'.','');}
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css?v=3"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=2" defer></script><?php endif;?><link rel="stylesheet" href="platform-nav.css?v=2"></head>
@@ -270,17 +275,17 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
 <?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>
 </tbody></table></div><?php endif ?>
-<details <?=$gpuTariff?'open':''?>><summary>Añadir o actualizar una tarifa</summary><?php if($gpuTariff):?><p>Endpoint: <?=h($gpuTariff['label'])?>. Comprueba el precio por segundo y todos los costes adicionales en RunPod antes de guardar. Esto no aprueba un presupuesto.</p><?php endif;?>
+<details <?=$gpuTariff?'open':''?>><summary>Añadir o actualizar una tarifa</summary><?php if($gpuTariff):?><p>Endpoint: <?=h($gpuTariff['label'])?>. Comprueba el precio por segundo y los costes adicionales en <a href="https://www.runpod.io/pricing" target="_blank" rel="noopener noreferrer">RunPod</a> antes de guardar. Esto no aprueba un presupuesto.</p><?php if($gpuLive):?><p>Configuración consultada: GPU <?=h(implode(', ',$gpuLive['pools']))?> · workers <?= (int)$gpuLive['workers_min']?>–<?= (int)$gpuLive['workers_max']?> · inactividad <?= (int)$gpuLive['idle_timeout']?> s. <?= $gpuLive['workers_min']>0?'Aviso: los workers permanentes generan coste.':''?></p><?php else:?><p>Configuración remota no disponible. Comprueba los parámetros en el panel del proveedor.</p><?php endif;?><p class="muted">El arranque, almacenamiento, transferencia, impuestos y reintentos deben confirmarse explícitamente; introduce cero solo si corresponde. El precio registrado es una referencia, no una tarifa verificada.</p><?php endif;?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="profile">
 <label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" value="<?=$gpuTariff?'runpod':''?>"></label><label>Modelo<input name="model" required value="<?=h($gpuTariff['model']??'')?>"></label><label>Operación<input name="operation" required value="<?=h($gpuTariff['capability']??'')?>"></label>
 <label>Moneda<input name="currency" required maxlength="3" value="USD"></label>
 <label>Unidad<select name="unit"><?php foreach ($units as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
-<label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019" value="<?=isset($gpuTariff['price_micros_per_second'])?h(number_format((int)$gpuTariff['price_micros_per_second']/1000000,6,'.','')):''?>"></label>
-<label>Arranque máximo (s)<input name="startup" type="number" min="0" value="0"></label><label>Inactividad (s)<input name="idle" type="number" min="0" value="0"></label>
-<label>Precio por segundo de arranque/inactividad<input name="overhead" inputmode="decimal" value="0"></label>
-<label>Reintentos internos del proveedor<input name="retries" type="number" min="0" max="5" value="0"></label>
-<label>Almacenamiento por solicitud<input name="storage" inputmode="decimal" value="0"></label><label>Transferencia por solicitud<input name="transfer" inputmode="decimal" value="0"></label>
-<label>Impuesto (%)<input name="tax" inputmode="decimal" value="0"></label><label>Máximo de unidades por solicitud<input name="max_units" type="number" min="1" required></label>
+<label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019" value="<?=h(tariff_decimal(isset($gpuSaved['micros_per_munit'])?(int)ceil($gpuSaved['micros_per_munit']/1000000):(isset($gpuTariff['price_micros_per_second'])?(int)$gpuTariff['price_micros_per_second']:null)))?>"></label>
+<label>Arranque máximo (s)<input name="startup" type="number" min="0" required value="<?=h((string)($gpuSaved['startup_max_seconds']??($gpuTariff?'':0)))?>"></label><label>Inactividad (s)<input name="idle" type="number" min="0" required value="<?=h((string)($gpuLive['idle_timeout']??$gpuSaved['idle_seconds']??($gpuTariff?'':0)))?>"></label>
+<label>Precio por segundo de arranque/inactividad<input name="overhead" inputmode="decimal" required value="<?=h(tariff_decimal(isset($gpuSaved['overhead_micros_per_second'])?(int)$gpuSaved['overhead_micros_per_second']:($gpuTariff?(isset($gpuTariff['price_micros_per_second'])?(int)$gpuTariff['price_micros_per_second']:null):0)))?>"></label>
+<label>Reintentos internos del proveedor<input name="retries" type="number" min="0" max="5" required value="<?=h((string)($gpuSaved['provider_retries']??($gpuTariff?'':0)))?>"></label>
+<label>Almacenamiento por solicitud<input name="storage" inputmode="decimal" required value="<?=h(isset($gpuSaved['storage_micros_per_request'])?tariff_decimal((int)$gpuSaved['storage_micros_per_request']):($gpuTariff?'':'0'))?>"></label><label>Transferencia por solicitud<input name="transfer" inputmode="decimal" required value="<?=h(isset($gpuSaved['transfer_micros_per_request'])?tariff_decimal((int)$gpuSaved['transfer_micros_per_request']):($gpuTariff?'':'0'))?>"></label>
+<label>Impuesto (%)<input name="tax" inputmode="decimal" required value="<?=h(isset($gpuSaved['tax_rate_bp'])?number_format($gpuSaved['tax_rate_bp']/100,2,'.',''):($gpuTariff?'':'0'))?>"></label><label>Máximo de unidades por solicitud<input name="max_units" type="number" min="1" required value="<?=h((string)($gpuSaved['max_units']??''))?>"></label>
 <label class="wide">URL oficial de la tarifa<input name="source" type="url" required pattern="https://.*"></label><label>Verificada el<input name="verified_at" type="date" required max="<?=h($today)?>" value="<?=h($today)?>"></label>
 <button>Guardar tarifa</button></form></details></section>
 

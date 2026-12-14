@@ -10,6 +10,7 @@ if (strlen(base64_decode($enc, true) ?: '') !== 32) throw new RuntimeException('
 $sign = $required('STUDIO_MEDIA_SIGNING_KEY');
 if (!preg_match('/^[a-f0-9]{64}$/D', $sign)) throw new RuntimeException('Invalid signing key');
 require_once __DIR__.'/../../src/NeuralEnvironment.php';
+require_once __DIR__.'/../../src/OllamaRuntime.php';
 return array_replace(require '/app/config.example.php', [
     'dsn'=>'mysql:host=db;dbname=studio;charset=utf8mb4',
     'user'=>'studio', 'password'=>$required('STUDIO_DB_PASSWORD'),
@@ -22,7 +23,8 @@ return array_replace(require '/app/config.example.php', [
     'ollama_owned_hardware_confirmed'=>getenv('STUDIO_OLLAMA_CONFIRMED') === '1',
     'ollama_private_docker_confirmed'=>getenv('STUDIO_OLLAMA_CONFIRMED') === '1',
     'visual_review_enabled'=>getenv('STUDIO_VISUAL_REVIEW_ENABLED') === '1',
-    'visual_review_model'=>getenv('STUDIO_VISUAL_REVIEW_MODEL') ?: 'qwen3.5:4b',
+    'ollama_require_acceptance'=>true,
+    'visual_review_model'=>getenv('STUDIO_VISUAL_REVIEW_MODEL') ?: OLLAMA_DEFAULT_CHAT,
     'allow_api'=>getenv('STUDIO_ALLOW_API') === '1',
     'allow_metrics'=>getenv('STUDIO_ALLOW_METRICS') === '1',
     'monthly_api_calls'=>max(0,min(1000,(int)getenv('STUDIO_MONTHLY_API_CALLS'))),

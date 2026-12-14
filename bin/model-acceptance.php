@@ -7,12 +7,13 @@ require_once __DIR__.'/../src/ModelRegistry.php';
 require_once __DIR__.'/../src/ImageAcceptance.php';
 require_once __DIR__.'/../src/OllamaAcceptance.php';
 
-$targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...OWNED_OLLAMA_ACCEPTANCE_TARGETS];
+$targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',...ollama_acceptance_targets()];
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
-$options = getopt('', ['run:','actor:','probe-runpod','help']);
+$options = getopt('', ['run:','actor:','probe-runpod','benchmark','help']);
 if (isset($options['help'])) {
-    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID]\n";
+    echo "php bin/model-acceptance.php [--probe-runpod] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark]\n";
     echo "Without --run: read-only configuration/health diagnostic.\n";
+    echo "--benchmark: two consecutive chat inferences, no forced unload, with detailed timing.\n";
     echo "Targets: ".implode(', ', $targets)."\n";
     exit(0);
 }
@@ -60,7 +61,7 @@ try {
                 $r = model_evaluate_speech($db,$cfg,$actor,null,$lang,$voice)[$lang];
                 $ok = $r['wer']<=0.05; $detail = 'WER '.round($r['wer']*100,1).'%';
             } else {
-                $r=model_evaluate_ollama($db,$cfg,$actor,$target);
+                $r=model_evaluate_ollama($db,$cfg,$actor,$target,isset($options['benchmark'])&&!str_starts_with($target,'qwen3-embedding:')?2:1);
                 $ok=$r['ok'];$detail=$r['detail'];
             }
             printf("%s %s · %s\n",$ok?'PASS':'FAIL',$target,$detail);

@@ -22,6 +22,18 @@ $config = ['ollama_url' => 'http://127.0.0.1:11434', 'ollama_owned_hardware_conf
 knowledge_add($db, $A, $bA, null, 'manual', 'Manual de tono', "Tono de voz\n\nHablamos de tú, frases cortas y cercanas. Nunca usamos la palabra «barato».");
 knowledge_add($db, $B, $bB, null, 'manual', 'Secreto de B', 'Tono de voz de la empresa B: confidencial, nunca usar en otros clientes.');
 
+// A failed owned model is excluded even when it was explicitly assigned as first choice.
+$strictCfg=$config+['ollama_require_acceptance'=>true];
+$strictEngine=new IntelligenceEngine($db,new CostEngine($db),$strictCfg);
+check($strictEngine->candidates($A,'copy','es',[$m4,$m9])===[],'unverified managed models excluded');
+$e=$db->prepare("INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,'language','technical_inference_v1',?,'ratio',?,'{}',?)");
+$e->execute(['qwen35-4b',0,0,$ua]);$e->execute(['qwen35-9b',1,1,$ua]);
+check(array_map('intval',array_column($strictEngine->candidates($A,'copy','es',[$m4,$m9]),'id'))===[$m9],'known failed model excluded from assigned fallback list');
+$e->execute(['qwen35-4b',1,1,$ua]);
+check(array_map('intval',array_column($strictEngine->candidates($A,'copy','es',[$m4,$m9]),'id'))===[$m4,$m9],'successful retest readmits model');
+$e->execute(['qwen35-4b',0,0,$ua]);
+check(array_map('intval',array_column($strictEngine->candidates($A,'copy','es',[$m4,$m9]),'id'))===[$m9],'latest failure quarantines again');
+
 // ---- Scripted model: decides from the real transcript it receives.
 $script = []; $seen = [];
 $transport = function (array $endpoint, array $payload) use (&$script, &$seen): array {
