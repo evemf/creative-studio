@@ -18,6 +18,11 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
    auto_catalogue_bootstrap($db,(int)$ctx['user']['id']);
    header('Location: proposals.php?catalogue=1#catalogue-production');exit;
   }
+  if(($_POST['action']??'')==='refresh_catalogue'){
+   $refresh=auto_catalogue_refresh($db,(int)$ctx['user']['id']);
+   $_SESSION['proposal_gallery_notice']=$refresh['created']?'Nueva colección solicitada.':'La colección adicional de hoy ya está solicitada.';
+   header('Location: proposals.php?catalogue=1#catalogue-production');exit;
+  }
   if(($_POST['action']??'')==='retry_catalogue_validation'){
    if(empty($ctx['user']['platform_admin']))throw new InvalidArgumentException('Solo administración');
    $item=(int)($_POST['item']??0);
@@ -54,7 +59,7 @@ $galleryFull=true;
  }
 ?><details id="catalogue-production" class="assistant-card catalogue-admin" <?=(!$brandOptions||isset($_GET['catalogue']))?'open':''?>>
  <summary>Catálogo creativo · administración</summary>
- <div class="catalogue-toolbar"><p>Recursos originales para adaptar a cualquier marca.</p><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="action" value="catalogue">Generar recursos</button></form></div>
+ <div class="catalogue-toolbar"><p>Recursos originales para adaptar a cualquier marca.</p><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="action" value="<?=$catalogue?'refresh_catalogue':'catalogue'?>"><?=$catalogue?'Nueva colección':'Generar recursos'?></button></form></div>
  <?php if($catalogueReady):?><div class="landing-grid catalogue-ready-grid">
  <?php foreach($catalogueReady as $r):
   $rawKind=(string)($r['kind']??'');$isVideo=in_array($rawKind,['reel_video','story_video'],true);
