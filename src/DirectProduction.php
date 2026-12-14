@@ -505,7 +505,16 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 [$clipPath] = production_resource_file($db, $tenant, $brand, $clip, ['video/mp4']);
                 $clipSeconds = media_streams(production_ffprobe($config), $clipPath)['duration'];
                 // Proactive reels use the actual available moving footage, not repeated or reversed frames.
-                if(!empty($spec['auto_proposal'])&&$clipSeconds>=2.0)$seconds=min($seconds,(float)$clipSeconds);
+                if(!empty($spec['auto_proposal'])){
+                    if($clipSeconds<3.0)throw new RuntimeException('La secuencia es demasiado corta para una propuesta de vídeo.');
+                    if(in_array($spec['motion']??'',['neural','neural_runpod'],true)){
+                        require_once __DIR__.'/CatalogueAdmission.php';
+                        $native=neural_quality_inspect($config,$clipPath,'video',['camera_motion_check'=>true]);
+                        if(!catalogue_admission_video_quality($native))throw new RuntimeException('El vídeo necesita más movimiento real o mayor resolución original.');
+                    }
+                    $seconds=min($seconds,(float)$clipSeconds);
+                    $spec['seconds']=$seconds;
+                }
                 production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds);
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
@@ -859,7 +868,10 @@ function production_hook_canvas(int $w,int $h,string $text,array $kit,string $st
  $im=imagecreatetruecolor($w,$h);imagealphablending($im,false);imagesavealpha($im,true);imagefill($im,0,0,imagecolorallocatealpha($im,0,0,0,127));
  $upper=$style==='upper';$paper=$style==='paper';
  [$r,$g0,$b]=cd_rgb($paper?$roles['light']:$roles['dark']);
- if($paper){
+ if($panel=proposal_editorial_panel($w,$h,$style,$g)){
+  imagefilledrectangle($im,$panel['x'],$panel['y'],$panel['x']+$panel['w']-1,$panel['y']+$panel['h']-1,imagecolorallocate($im,$r,$g0,$b));
+  [$ar,$ag,$ab]=cd_rgb($roles['accent']);imagefilledrectangle($im,$g['x'],$g['y']-12,$g['x']+(int)round($w*.09),$g['y']-8,imagecolorallocate($im,$ar,$ag,$ab));
+ }elseif($paper){
   imagefilledrectangle($im,0,$g['fade_y'],$w-1,$h-1,imagecolorallocate($im,$r,$g0,$b));
  }else{
   $from=$upper?0:$g['fade_y'];$to=$upper?$g['fade_y']:$h;
