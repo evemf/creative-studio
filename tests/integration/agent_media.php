@@ -88,7 +88,7 @@ check(auto_proposals_tick($db,['generation_free_only'=>true],true,$editor)===1,'
 $q=$db->prepare('SELECT order_id,mode FROM auto_proposal_batches WHERE id=?');$q->execute([$shared]);$batchRow=$q->fetch();
 check($batchRow['mode']==='neural'&&(int)$batchRow['order_id']>0,'shared batch uses only original generation');
 $view=production_order_view($db,$A,(int)$batchRow['order_id']);
-check(count($view['items'])===3&&$view['items'][0]['platform']==='tiktok','structured channel-specific production items queued');
+check(count($view['items'])===2&&$view['items'][0]['platform']==='tiktok'&&in_array('post',array_column($view['items'],'kind'),true)&&in_array('reel_video',array_column($view['items'],'kind'),true),'TikTok receives post and video, not an incompatible story');
 check(auto_proposals_tick($db,['proposals_auto_refill'=>false])===0,'no duplicate dispatch');
 expect(InvalidArgumentException::class,fn()=>auto_proposal_share($db,$view['items'][0]['id'],$user),'queued output cannot be shared');
 check(shared_proposal_entries($db)===[],'unreviewed neural outputs not visible to clients');
