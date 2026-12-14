@@ -66,10 +66,19 @@ try {
                     echo 'Gasto activo informado: '.money($snap['spend_per_hour_micros'],'USD')."/h\n";
                 } catch(Throwable $e) { echo "Saldo real no disponible: consulta el panel RunPod.\n"; }
             }
+            require_once __DIR__.'/../src/SpendOverview.php';
+            $live=[];
+            if($key!=='')try{$live=runpod_endpoint_config($key);}catch(Throwable $e){}
             $rows=$db->query("SELECT capability,model,endpoint_ref,enabled,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,model")->fetchAll();
             if(!$rows)echo "No hay endpoints registrados.\n";
             foreach($rows as $r){
                 printf("%s | %s | endpoint=%s | %s | tarifa=%s/h\n",$r['capability'],$r['model'],$r['endpoint_ref']??'—',$r['enabled']?'habilitado':'deshabilitado',$r['price_micros_per_second']===null?'sin tarifa':money((int)$r['price_micros_per_second']*3600,'USD'));
+            }
+            foreach($rows as $r){
+                $e=$live[$r['endpoint_ref']]??null;
+                echo $r['capability'].' · configuración real: '.($e?'GPU '.implode(', ',$e['pools']).' · workers '.$e['workers_min'].'–'.$e['workers_max'].' · inactividad '.$e['idle_timeout'].' s':'no disponible').PHP_EOL;
+                try{$g->profile('runpod',(string)$r['model'],(string)$r['capability']);echo "  Tarifa verificada vigente\n";}
+                catch(SpendQuoteUnavailable $ex){echo "  Falta verificar tarifa (el precio registrado no basta)\n";}
             }
             echo "Consulta de solo lectura: no crea workers ni trabajos.\n";
             break;
