@@ -147,7 +147,10 @@ jobs:
       - name: Spend overview and live account privacy
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
-        run: php tests/integration/spend_guard.php
+        run: |
+          php tests/integration/spend_guard.php
+          php tests/integration/publication_reuse.php
+          php tests/integration/knowledge_security.php
       - name: Production remote retry safety
         run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation
