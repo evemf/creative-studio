@@ -96,6 +96,7 @@ final class RunPod {
         $me = $r['body']['data']['myself'] ?? null;
         if ($r['status'] !== 200 || !is_array($me) || !is_numeric($me['clientBalance'] ?? null)) throw new RuntimeException('RunPod no devolvió el saldo de la cuenta (HTTP '.$r['status'].')');
         return ['balance_micros' => (int)floor((float)$me['clientBalance'] * 1_000_000), 'spend_per_hour_micros' => (int)ceil((float)($me['currentSpendPerHr'] ?? 0) * 1_000_000),
+            'spend_rate_verified' => is_numeric($me['currentSpendPerHr'] ?? null) && (float)$me['currentSpendPerHr'] >= 0,
             'spend_limit' => is_numeric($me['spendLimit'] ?? null) ? (float)$me['spendLimit'] : null];
     }
     public function cancel(string $endpoint, string $job): void {

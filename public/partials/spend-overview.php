@@ -12,10 +12,10 @@ $poolNames = ['AMPERE_24' => 'GPU de 24 GB (A5000, A10, 3090, L4…)', 'ADA_24' 
 <div class="ov-kpis">
 <article><small>Saldo actual (RunPod)</small><strong data-runpod-live="balance"><?=h($m($o['balance']))?></strong><span>Gasto activo informado: <span data-runpod-live="rate"><?=h($m($o['spend_per_hour']))?></span>/h</span></article>
 <article><small>Variación del saldo (no factura)</small><strong data-runpod-live="balance_delta"><?=h($m($o['confirmed_since_verification']))?></strong><span>Respecto al saldo verificado el <?=h((string)$o['verified_at'])?> UTC</span></article>
-<article><small>Consumo según el registro interno</small><strong data-runpod-live="ledger"><?=h($m($o['ledger_spent']))?></strong><span>Conservador: cuenta la espera en cola y liquida al máximo los trabajos caducados</span></article>
+<article><small>Consumo del periodo según el registro interno</small><strong data-runpod-live="ledger"><?=h($m($o['ledger_spent']))?></strong><span>Conservador: cuenta la espera en cola y liquida al máximo los trabajos caducados</span></article>
 <article><small>Reservado ahora</small><strong data-runpod-live="reserved"><?=h($m($o['reserved']))?></strong><span>Trabajos enviados sin liquidar</span></article>
 <article><small>Presupuesto restante de autorizaciones</small><strong><?=h($m($o['grant_budget_left']))?></strong><span>Suma de autorizaciones aprobadas y vigentes</span></article>
-<article><small>Techo de la cuenta</small><strong data-runpod-live="cap_left"><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles en total</span></article>
+<article><small>Presupuesto mensual disponible</small><strong data-runpod-live="cap_left"><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles este mes</span></article>
 </div>
 <?php if ($o['difference'] !== null): ?>
 <p class="ov-diff">Diferencia entre lo registrado y lo facturado: <strong><?=h($m($o['difference']))?></strong>.
