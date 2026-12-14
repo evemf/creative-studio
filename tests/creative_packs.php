@@ -17,7 +17,7 @@ foreach(creative_pack_examples() as $style=>$example){
   $b=creative_pack_brief($example,$style,$network,'carousel');$doc=creative_pack_reel($b,$kit);
   $assert(array_sum(array_column($doc['scenes'],'duration'))===30||array_sum(array_column($doc['scenes'],'duration'))===30.0,'30-second editable timeline');
   $assert($doc['platform']===$network&&$doc['scenes'][0]['text']===$b['headline'],'Destination and original copy');
-  $assert($doc['scenes'][0]['boardStyle']===$style&&$doc['scenes'][0]['textAnimation']===($style==='airport_board'?'none':($style==='whiteboard'?'write':'pop')),'Persistent visual hook');
+  $assert($doc['scenes'][0]['boardStyle']===($style==='editorial_series'?'none':$style)&&$doc['scenes'][0]['textAnimation']===($style==='airport_board'?'none':($style==='whiteboard'?'write':'pop')),'Persistent visual hook');
   $ps=cd_proposals($b,['kit'=>$kit,'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
   $assert(count($ps)===1&&count($ps[0]['document']['pages'])===5&&!$ps[0]['slots'],'Fully composed local pack');
   [$fixed]=design_autofix($ps[0]['document']);$quality=design_quality($fixed);
@@ -50,3 +50,6 @@ try{
  $assert(abs($v['duration']-3)<.2&&$v['video']['width']===720&&$v['video']['height']===1280,'Real MP4 overlay export');
 }finally{foreach(glob($dir.'/*') as $f)@unlink($f);@rmdir($dir);}
 echo "Creative packs: rendered PNGs, editable timelines, brand review and real MP4 hooks OK\n";
+
+$assert(studio_network_hashtags('instagram','#Diseño #diseño #fyp #Web #UX #Accesibilidad #Frontend #Extra')===['#Diseño','#Web','#UX','#Accesibilidad','#Frontend'],'Bounded deduplicated tags');
+$assert(str_contains(studio_network_editorial_caption('linkedin','Un texto útil','#Diseño #UX'),'#UX'),'Tags persist in delivery caption');

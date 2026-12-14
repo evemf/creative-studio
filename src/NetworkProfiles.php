@@ -70,3 +70,17 @@ function studio_proposal_default_target(string $kind,string $preferred='',string
  if(!$networks)throw new InvalidArgumentException('No hay destinos compatibles.');
  return $networks[0];
 }
+
+/** Editorial recommendations, not guaranteed ranking signals or platform API limits. */
+function studio_network_hashtags(string $network,string $raw):array {
+ studio_network($network);$limit=match($network){'facebook','linkedin'=>3,default=>5};
+ preg_match_all('/#[\p{L}\p{N}_]{2,60}/u',$raw,$m);$seen=[];$out=[];
+ foreach($m[0] as $tag){$k=mb_strtolower($tag);if(isset($seen[$k])||in_array($k,['#fyp','#viral','#followforfollow','#likeforlike'],true))continue;$seen[$k]=true;$out[]=$tag;if(count($out)>=$limit)break;}
+ return $out;
+}
+function studio_network_editorial_caption(string $network,string $text,string $tags=''):string {
+ $all=studio_network_hashtags($network,$text.' '.$tags);
+ $text=trim(preg_replace('/(?<![\p{L}\p{N}])#[\p{L}\p{N}_]+/u','',$text)??$text);
+ $suffix=$all?"\n\n".implode(' ',$all):'';
+ return studio_network_caption_suggestion($network,$text).((mb_strlen($text.$suffix)<=studio_network_caption_limit($network))?$suffix:'');
+}
