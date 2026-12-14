@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/SpendGuard.php';
 require_once __DIR__.'/ComputeSafety.php';
+require_once __DIR__.'/OllamaRuntime.php';
 
 /**
  * Intelligence Engine: picks the best authorized model for each task, falls
@@ -61,7 +62,11 @@ final class IntelligenceEngine {
         } else {
             $rows = array_values(array_filter($rows, fn($m) => empty($m['custom_version_id'])));
         }
+        // Real acceptance is mandatory for managed models on deployed instances.
+        $strict = !empty($this->config['ollama_require_acceptance']);
+        $evidence = $strict ? ollama_latest_evidence($this->db) : [];
         foreach ($rows as $m) {
+            if ($strict && $m['provider'] === 'ollama' && !ollama_model_allowed($m['model'], $evidence, true)) continue;
             if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
             $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
             if ($only === null && $stages && !in_array($stage, $stages, true)) continue;
@@ -164,7 +169,7 @@ final class IntelligenceEngine {
                 } catch (Throwable $e) {
                     $latency = (int)((hrtime(true) - $started) / 1e6);
                     $class = $e instanceof ProviderError ? $e->kind : ($e instanceof RuntimeException ? 'invalid_output' : 'error');
-                    $retryable = $e instanceof ProviderError && in_array($e->kind, ['unavailable'], true) && $attempts < 2 && $reservation['estimated'] === 0;
+                    $retryable = $e instanceof ProviderError && in_array($e->kind, ['unavailable'], true) && $attempts < 2 && $reservation['estimated'] === 0 && $m['provider'] !== 'ollama';
                     if ($retryable && $this->callQuota) { $retryable = false; }
                     if ($retryable) { usleep($e->kind === 'rate_limited' ? 1_500_000 : 400_000); continue; }
                     // A request that reached the provider may still be billed: settle at estimate for paid routes, release free ones.
@@ -216,6 +221,7 @@ final class IntelligenceEngine {
 
     /** @return array{status:int,body:array} */
     public static function httpTransport(array $p, array $payload): array {
+        if (str_ends_with($p['url'], '/api/chat')) return ollama_native_request($p['url'], $p['key'], $payload);
         $ch = curl_init($p['url']);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$p['key']],
@@ -249,7 +255,7 @@ function ollama_chat_payload(array $m, array $payload): array {
         $messages[0]['content'] = $inf['system']."\n\n---\nInstrucciones de esta tarea:\n".$messages[0]['content'];
     }
     return ['model' => $payload['model'], 'messages' => $messages, 'stream' => false, 'format' => 'json', 'think' => $think,
-        'options' => ['num_predict' => (int)$payload['max_tokens']], 'keep_alive' => is_string($inf['keep_alive'] ?? null) && preg_match('/^\d{1,4}[smh]$/D', $inf['keep_alive']) ? $inf['keep_alive'] : '10m'];
+        'options' => ['num_predict' => (int)$payload['max_tokens']] + (empty($m['custom_version_id']) ? ['num_ctx' => max(2048,min(8192,(int)($inf['num_ctx']??4096)))] : []), 'keep_alive' => is_string($inf['keep_alive'] ?? null) && preg_match('/^\d{1,4}[smh]$/D', $inf['keep_alive']) ? $inf['keep_alive'] : OLLAMA_DEFAULT_KEEP_ALIVE];
 }
 
 /** Maps a native Ollama chat response to the OpenAI-like shape the engine parses. */
