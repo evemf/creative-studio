@@ -45,8 +45,8 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  if(!$imageOk)$fail[]='weak_visual_direction';
  $points['visual']=$imageOk?(mb_strlen($image)>=150?15:11):0;
  $layout=$candidate['editorial_layout']??null;
- if(!in_array($layout,['photo','upper','lower','paper'],true))$fail[]='missing_layout';
- $points['layout']=in_array($layout,['photo','upper','lower','paper'],true)?5:0;
+ if(!in_array($layout,proposal_editorial_styles(),true))$fail[]='missing_layout';
+ $points['layout']=in_array($layout,proposal_editorial_styles(),true)?5:0;
  $isVideo=in_array($kind,['reel_video','story_video'],true);
  $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
@@ -107,11 +107,11 @@ function proposal_editorial_library(string $sector,string $lang):array {
  ['ca'=>['Quan la IA s’equivoca','Una resposta que sembla convincent no és una garantia. Contrasta les dades amb la font original, comprova els exemples i revisa allò que la IA ha donat per suposat abans de publicar o incorporar el resultat al projecte.','Revisa una resposta abans de reutilitzar-la.'],
   'es'=>['Cuando la IA se equivoca','Una respuesta que parece convincente no es una garantía. Contrasta los datos con la fuente original, comprueba los ejemplos y revisa lo que la IA ha dado por supuesto antes de publicar o incorporar el resultado al proyecto.','Revisa una respuesta antes de reutilizarla.'],
   'en'=>['When AI gets it wrong','A convincing answer is not a guarantee. Compare its facts with the original source, check its examples and examine its assumptions before publishing or incorporating the result into a project.','Verify one answer before reusing it.'],
-  'angle'=>'AI verification and human review','visual'=>'Editorial still life of a magnifying glass over printed abstract diagrams and an open notebook beside a laptop, directional daylight, refined warm neutral palette, crisp focal detail, no legible letters.','motion'=>'Slow lateral camera move along a notebook toward a magnifying glass, a hand adjusts the glass slightly, natural optical refraction and stable background.'],
+  'angle'=>'AI verification and human review','visual'=>'Editorial still life of a magnifying glass over printed abstract diagrams and an open notebook beside a laptop, directional daylight, refined warm neutral palette, crisp focal detail, no legible letters.','motion'=>'Locked oblique camera: a hand lifts the magnifying glass, moves it across two marks in the notebook and sets it down; visible optical refraction, stable background.'],
  ['ca'=>['El detall que ningú veu','Quan una web es carrega, no només importa el disseny. Revisa el pes de les imatges, elimina recursos que no fas servir i comprova què passa amb una connexió lenta. El rendiment també forma part de l’experiència.','Comprova el pes de la portada.'],
   'es'=>['El detalle que nadie ve','Cuando una web carga, no solo importa el diseño. Revisa el peso de las imágenes, elimina recursos que no usas y comprueba qué sucede con una conexión lenta. El rendimiento también forma parte de la experiencia.','Comprueba el peso de la portada.'],
   'en'=>['The detail nobody sees','When a website loads, design is only part of the experience. Check image sizes, remove unused resources and see what happens on a slow connection. Performance is part of the experience too.','Check the weight of your homepage.'],
-  'angle'=>'Web performance as user experience','visual'=>'Macro editorial photograph of a laptop keyboard and a small stopwatch beside it, subtle warm window light, shallow depth of field, strong diagonal composition, no readable text or digits.','motion'=>'A controlled macro slide past the keyboard toward the stopwatch, stable objects, subtle depth parallax, no jump cuts or distorted keys.'],
+  'angle'=>'Web performance as user experience','visual'=>'Macro editorial photograph of a laptop keyboard and a small stopwatch beside it, subtle warm window light, shallow depth of field, strong diagonal composition, no readable text or digits.','motion'=>'Locked macro shot: a fingertip presses the stopwatch button, then the hand moves onto the keyboard and presses two keys in succession; stable objects, crisp action, no distorted keys.'],
  ['ca'=>['Un error és una pista','Abans de modificar codi a l’atzar, reprodueix l’error amb el mínim de passos, anota què esperaves i què ha passat, i canvia una sola variable cada vegada. Això ajuda a trobar la causa i no només a amagar el símptoma.','Escriu els passos per reproduir un error.'],
   'es'=>['Un error es una pista','Antes de modificar código al azar, reproduce el error con el mínimo de pasos, anota qué esperabas y qué ocurrió, y cambia una sola variable cada vez. Así puedes encontrar la causa y no solo esconder el síntoma.','Escribe los pasos para reproducir un error.'],
   'en'=>['A bug is a clue','Before changing code at random, reproduce the bug with the fewest steps possible, record what you expected and what happened, and change one variable at a time. Find the cause rather than hiding the symptom.','Write down the steps to reproduce a bug.'],
@@ -121,13 +121,13 @@ function proposal_editorial_library(string $sector,string $lang):array {
  ['ca'=>['El cafè comença abans del glop','Quan prepares cafè, fixa’t en l’aroma abans de tastar-lo. Deixa que es refredi una mica i compara com canvia la percepció del gust. No cal tenir un vocabulari expert per descobrir què t’agrada.','Tasta el mateix cafè a dues temperatures.'],
   'es'=>['El café empieza antes del sorbo','Cuando prepares café, fíjate en el aroma antes de probarlo. Deja que se enfríe un poco y compara cómo cambia la percepción del sabor. No necesitas vocabulario experto para descubrir qué te gusta.','Prueba el mismo café a dos temperaturas.'],
   'en'=>['Before the first sip','When you prepare coffee, notice its aroma before tasting it. Let it cool a little and compare how your perception of flavour changes. You do not need expert vocabulary to discover what you enjoy.','Taste the same coffee at two temperatures.'],
-  'angle'=>'Coffee tasting ritual','visual'=>'Macro still life of a ceramic cup of coffee beside a few roasted beans on a textured wooden table, warm window light, steam, tactile detail, calm upper left.','motion'=>'Close camera slides slowly toward a ceramic cup with subtle rising steam and stable coffee surface, warm consistent side light.']
+  'angle'=>'Coffee tasting ritual','visual'=>'Macro editorial close-up of a hand holding a small coffee pitcher above a ceramic cup, coffee beginning to pour, roasted beans and contrasting blue glazed ceramics, hard angled sunlight, tactile detail.','motion'=>'Locked close camera as a continuous stream of coffee pours from the pitcher into the cup, the surface rises and swirls; the hand tilts the pitcher upright, the stream stops and ripples settle.']
  ],
  'craft'=>[
  ['ca'=>['El procés també forma part','Abans de valorar una peça acabada, observa el material, les unions i els petits detalls. El procés ajuda a entendre les decisions que donen forma a l’objecte i per què el resultat no sempre és idèntic.','Fixa’t en un detall d’una peça feta a mà.'],
   'es'=>['El proceso también cuenta','Antes de valorar una pieza acabada, observa el material, las uniones y los pequeños detalles. El proceso ayuda a entender las decisiones que dan forma al objeto y por qué el resultado no siempre es idéntico.','Fíjate en un detalle de una pieza hecha a mano.'],
   'en'=>['The process matters too','Before judging a finished piece, look at its material, joints and small details. The process helps explain the decisions that shape an object and why the result is not always identical.','Notice one detail in a handmade object.'],
-  'angle'=>'Material craftsmanship','visual'=>'Editorial detail of a woodworking bench with a hand inspecting the grain of a small finished wooden object, natural sidelight and tactile surfaces, no branded tools or text.','motion'=>'Slow macro tracking shot across a wooden surface as a hand turns the object gently, consistent grain and geometry, subtle natural light.']
+  'angle'=>'Material craftsmanship','visual'=>'Editorial detail of a woodworking bench with a hand inspecting the grain of a small finished wooden object, natural sidelight and tactile surfaces, no branded tools or text.','motion'=>'Locked macro camera: a hand turns the wooden object through a quarter turn, traces the grain with a fingertip and places it down; visible action and consistent geometry.']
  ],
  'design'=>[
  ['ca'=>['Què mires primer?','Abans d’afegir un element a un disseny, pregunta’t què hauria de veure primer la persona que el mira. Prova de reduir els elements secundaris i compara si la idea principal es distingeix millor.','Prova de treure un element secundari.'],
@@ -140,7 +140,7 @@ function proposal_editorial_library(string $sector,string $lang):array {
  foreach($catalog[$sector]??[] as $i=>$entry){
   if(!isset($entry[$lang]))continue;
   [$title,$body,$cta]=$entry[$lang];
-  $out[]=['title'=>$title,'social_caption'=>$body."\n\n".$cta,'cta'=>$cta,'angle'=>$entry['angle'],'image_prompt'=>$entry['visual'],'video_prompt'=>$entry['motion'],'editorial_layout'=>['upper','paper','lower','photo'][$i%4],'stock_topic'=>match($sector){'coffee'=>'coffee','craft'=>'craft','technology'=>$i===3?'technology':null,default=>null}];
+  $out[]=['title'=>$title,'social_caption'=>$body."\n\n".$cta,'cta'=>$cta,'angle'=>$entry['angle'],'image_prompt'=>$entry['visual'],'video_prompt'=>$entry['motion'],'editorial_layout'=>['poster','label','photo','upper','paper','lower'][$i%6],'stock_topic'=>match($sector){'coffee'=>'coffee','craft'=>'craft','technology'=>$i===3?'technology':null,default=>null}];
  }
  return $out;
 }
