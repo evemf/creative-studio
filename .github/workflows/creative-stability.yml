@@ -165,6 +165,8 @@ jobs:
         run: php tests/http/saved_proposals.php
       - name: Automatic editable design slots and retry integrity
         run: php tests/integration/auto_design_slots.php
+      - name: Neural proposal quality and atomic job attachment
+        run: php tests/integration/neural_proposal_quality.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Provider quota and failover regression

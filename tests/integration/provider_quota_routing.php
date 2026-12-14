@@ -78,3 +78,19 @@ expect(RuntimeException::class,fn()=>$hybrid->run($tenant,'copy',['brief'=>'no-f
 check($calls===[],'no unapproved paid request');
 check((int)$db->query("SELECT COUNT(*) FROM ai_calls WHERE task_ref='quota:hybrid' AND provider='openai' AND error_class='spend_not_authorized'")->fetchColumn()===1,'paid fallback evaluated despite exhausted free catalogue');
 echo "Provider quota routing OK (".test_checks()." checks)\n";
+
+// Valid JSON without an editorial-quality candidate is not a successful inference.
+require_once TEST_ROOT.'/src/ProposalEditorial.php';
+$db->exec('UPDATE ai_models SET enabled=0');
+test_model($db,'free_quota',['provider'=>'groq','model'=>'generic-first','priority'=>10]);
+test_model($db,'free_quota',['provider'=>'groq','model'=>'editorial-second','priority'=>1]);
+$slots=['piece_1'=>['kind'=>'post']];$memory=['name'=>'Example','language'=>'es'];
+$good=proposal_editorial_library('technology','es')[0];$bad=$good;$bad['title']='Descubre Example';
+$calls=[];
+$editor=new IntelligenceEngine($db,$cost,$config,static function($endpoint,$payload)use(&$calls,$good,$bad){
+ $calls[]=$payload['model'];$candidate=$payload['model']==='generic-first'?$bad:$good;
+ return ['status'=>200,'body'=>['choices'=>[['message'=>['content'=>json_encode(['items'=>[['slot'=>'piece_1','kind'=>'post']+$candidate]],JSON_THROW_ON_ERROR)]]]]];
+});
+$out=$editor->run($tenant,'copy',['language'=>'es','no_cache'=>true],'editorial:quality','sys',static fn($r)=>proposal_editorial_validate_response($r,$slots,$memory,[]));
+check($calls===['generic-first','editorial-second']&&$out['items'][0]['title']===$good['title'],'editorial rejection triggers authorized free-first provider fallback');
+echo "Editorial router fallback OK\n";
