@@ -16,12 +16,14 @@ function runpod_endpoint_config(string $key, ?callable $post = null): array {
         $ch = curl_init('https://api.runpod.io/graphql');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_TIMEOUT => 15,
             CURLOPT_HTTPHEADER => ['Authorization: Bearer '.$key, 'Content-Type: application/json']]);
-        $r = curl_exec($ch);
-        return is_string($r) ? json_decode($r, true) : null;
+        try{$r=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);}
+        finally{curl_close($ch);}
+        return $status===200&&is_string($r)?json_decode($r,true):null;
     };
     $r = $post('{"query":"query { myself { endpoints { id name gpuIds workersMin workersMax idleTimeout } } }"}');
     $out = [];
     foreach ($r['data']['myself']['endpoints'] ?? [] as $e) {
+        if(!is_array($e)||!is_string($e['id']??null)||!is_string($e['name']??null)||!isset($e['gpuIds'])||!is_numeric($e['workersMin']??null)||!is_numeric($e['workersMax']??null)||!is_numeric($e['idleTimeout']??null))continue;
         $ids = array_map('trim', explode(',', (string)$e['gpuIds']));
         $out[$e['id']] = ['name' => (string)$e['name'], 'pools' => array_values(array_filter($ids, fn($g) => $g !== '' && $g[0] !== '-')),
             'excluded' => array_values(array_map(fn($g) => substr($g, 1), array_filter($ids, fn($g) => $g !== '' && $g[0] === '-'))),

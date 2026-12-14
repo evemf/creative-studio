@@ -74,7 +74,7 @@ function model_gpu_readiness(array $rows, bool $freeOnly, bool $hasKey, bool $ac
     return ['ok'=>!$why,'state'=>$why?'protected':'configured','detail'=>$prefix.($why?' · '.implode('; ',$why):' · requiere tarifa verificada, autorización por cliente e inferencia real')];
 }
 function model_health_label(array $row): string {
-    return ['ready'=>'ACTIVO','configured'=>'POR VALIDAR','not_configured'=>'SIN CONFIGURAR','protected'=>'BLOQUEADO','error'=>'ERROR','verified'=>'VERIFICADO'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
+    return ['ready'=>'ACTIVO','configured'=>'POR VALIDAR','not_configured'=>'SIN CONFIGURAR','protected'=>'BLOQUEADO','error'=>'ERROR','verified'=>'VERIFICADO','optional'=>'OPCIONAL'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
 }
 /** Explicit, read-only provider probes. Never submits, starts or retries a job. */
 function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {
@@ -130,8 +130,8 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (evaluación conjunta, última voz probada)';
     }
     if(!empty($out['zipvoice']['ok'])){
-        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations);
-        $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · referencia sintética; no verifica parecido';
+        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v1');
+        $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · inteligibilidad con referencia sintética; no verifica parecido';
     }
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
@@ -197,9 +197,10 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
             if(!$verified)$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Endpoints habilitados; falta tarifa verificada vigente para '.$cap];
         }
         if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
-        if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]['detail'].=' · opcional, FLUX es una ruta independiente';
+        if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]=['ok'=>false,'state'=>'optional','detail'=>'Ruta adicional no instalada; no bloquea la generación de imágenes mediante FLUX'];
     }
-    $out['paid_generation']=['ok'=>true,'state'=>$free?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':'Sujeta a autorización, tarifa, saldo y presupuesto'];
+    $readyCaps=[];$pendingCaps=[];foreach(['tts','sfx','music','video'] as $cap){if(!empty($out['runpod:'.$cap]['ok']))$readyCaps[]=$cap;else $pendingCaps[]=$cap;}
+    $out['paid_generation']=['ok'=>!$free&&(bool)$readyCaps,'state'=>$free||!$readyCaps?'protected':'configured','detail'=>$free?'Bloqueada (modo gratuito)':('Preparación económica: '.count($readyCaps).'/4 rutas con conexión/configuración y tarifa. '.($pendingCaps?'Pendientes: '.implode(', ',$pendingCaps).'. ':'').'Autorización y presupuesto por cliente se comprueban antes del envío.')];
     require_once __DIR__.'/RuntimeHealth.php';
     $worker=runtime_health_status('worker');$out['worker']=['ok'=>$worker['state']==='recent','state'=>$worker['state']==='recent'?'ready':'protected','detail'=>$worker['detail']];
     return $out;

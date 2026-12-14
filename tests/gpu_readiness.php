@@ -72,3 +72,13 @@ $t=ollama_timing(['load_duration'=>1000000000,'eval_duration'=>2000000000,'eval_
 gpu_check($t['load_duration_seconds']===1.0&&$t['tokens_per_second']===4.0&&$t['http']===200);
 gpu_check(ollama_timing([],180,0,28)['curl_errno']===28);
 echo "Ollama quarantine and inference telemetry OK\n";
+
+require_once __DIR__.'/../src/SpendOverview.php';
+gpu_check(model_health_label(['state'=>'optional','ok'=>false])==='OPCIONAL');
+$remote=runpod_endpoint_config('fake',static fn($body)=>['data'=>['myself'=>['endpoints'=>[
+ ['id'=>'valid','name'=>'Valid','gpuIds'=>'GPU','workersMin'=>0,'workersMax'=>1,'idleTimeout'=>5],
+ ['id'=>'incomplete','name'=>'Incomplete','gpuIds'=>'GPU','workersMin'=>0,'workersMax'=>1,'idleTimeout'=>null]
+]]]]);
+gpu_check(isset($remote['valid'])&&$remote['valid']['idle_timeout']===5&&!isset($remote['incomplete']));
+gpu_check(is_file(__DIR__.'/../bin/runpod-tariffs.php'));
+echo "Grouped runtime diagnostics and remote configuration checks OK\n";
