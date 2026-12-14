@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   php bin/spend.php reconcile <provider> <file.csv> [invoice|usage_export|manual]
  *       CSV lines: external_ref,remote_ref,amount,currency,YYYY-MM-DD
  *   php bin/spend.php expire                         marks expired grants
- *   php bin/spend.php account [provider] [currency]  lifetime ceiling, committed, remaining, verification
+ *   php bin/spend.php account [provider] [currency]  account budget, committed, remaining, verification
  *   php bin/spend.php runpod-verify --autoreload-off  reads the real RunPod balance (read-only API) and records it
  */
 require __DIR__.'/../src/core.php';
@@ -54,8 +54,8 @@ try {
             $config = studio_config();
             echo 'Modo de pago: '.(studio_free_only($config) ? 'BLOQUEADO (modo gratuito)' : 'HABILITADO, sujeto a autorizaciones')."\n";
             $u = $g->accountUsage('runpod', 'USD');
-            echo 'Techo acumulado: '.($u['cap'] === null ? 'NO CONFIGURADO' : money((int)$u['cap'], 'USD'))."\n";
-            echo 'Comprometido: '.money((int)$u['committed'], 'USD')."\n";
+            echo 'Presupuesto mensual: '.($u['cap'] === null ? 'NO CONFIGURADO' : money((int)$u['cap'], 'USD'))."\n";
+            echo 'Comprometido este mes: '.money((int)$u['committed'], 'USD')."\n";
             echo 'Verificación de saldo vigente: '.($u['verified'] ? 'sí' : 'NO')."\n";
             $key=service_key($db,$config,'runpod');
             echo 'Credencial RunPod: '.($key !== '' ? 'configurada' : 'NO CONFIGURADA')."\n";

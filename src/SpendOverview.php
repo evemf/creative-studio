@@ -66,7 +66,7 @@ function spend_overview_build(array $usage, ?array $snapshot, array $grants, arr
         'verified_balance' => $usage['verified_balance'] ?? null, 'verified_at' => $usage['verified_at'] ?? null,
         'confirmed_since_verification' => $confirmed, 'ledger_since_verification' => $ledgerSince,
         'difference' => $confirmed !== null && $ledgerSince !== null ? $ledgerSince - $confirmed : null,
-        'ledger_spent' => (int)$usage['spent'], 'reserved' => (int)$usage['reserved'], 'committed' => $committed,
+        'ledger_spent' => (int)$usage['spent'], 'period'=>$usage['period']??null, 'lifetime_spent'=>$usage['lifetime_spent']??(int)$usage['spent'], 'reserved' => (int)$usage['reserved'], 'committed' => $committed,
         'cap' => $usage['cap'], 'cap_left' => $usage['remaining'], 'grant_budget_left' => $budget, 'grants' => $gl,
         'endpoints' => $rows, 'next' => $plan,
     ];
