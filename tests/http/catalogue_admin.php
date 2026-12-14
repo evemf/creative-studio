@@ -15,6 +15,8 @@ check(!str_contains($r['body'],'Guía de configuración'),'setup guide not in cr
 check($client->get('proposals.php?brand='.$brand.'&q=%3Cscript%3E')['status']===200,'search accepts arbitrary text');
 check(!str_contains($client->get('proposals.php?q=%3Cscript%3Ex')['body'],'<script>x'),'search value escaped');
 
+$library=$client->get('resources.php?view=shared&brand='.$brand);check($library['status']===200&&str_contains($library['body'],'Biblioteca compartida'),'client can browse shared library');
+check($client->get('shared-library-media.php?id=999999&part=image')['status']===404,'unknown shared resource rejected');
 check($client->get('catalogue-admin.php')['status']>=300,'client cannot open catalogue administration');
 $before=(int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn();
 $client->post('catalogue-admin.php',['action'=>'catalogue']);
