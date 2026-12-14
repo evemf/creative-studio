@@ -32,10 +32,19 @@ function editorial_interest_angles(int $seed,int $count=4,bool $hasEvidence=fals
 /** Small, curated evidence starter pool. Never claim these facts apply to a particular business.
  * Keep claims narrow, URLs fixed and separated from any client data. */
 function editorial_interest_evidence(array $memory,bool $generic=false):array {
- $topic=implode(' ',array_filter($memory['interests']??[],'is_string')).' '.($memory['description']??'');
+ $topic=$generic?'':implode(' ',array_filter($memory['interests']??[],'is_string')).' '.($memory['description']??'');
  $facts=[];
  if($generic||preg_match('/\b(?:astronom[ií]a|astronomy|espacio|espai|space|planeta[s]?|venus|universo|univers)\b/iu',$topic)){
   $facts[]=['id'=>'nasa-venus-rotation','source'=>'NASA Science','url'=>'https://science.nasa.gov/venus/venus-facts/','claim'=>'Venus takes about 243 Earth days to rotate once on its axis and about 225 to orbit the Sun; a solar day is a different measure.'];
+ }
+ if($generic||preg_match('/(?:histori|volc[aàá]|clim[aàá]|geolog|weather)/iu',$topic)){
+  $facts[]=['id'=>'noaa-tambora','source'=>'NOAA','url'=>'https://repository.library.noaa.gov/view/noaa/45591','claim'=>'The 1815 Tambora eruption contributed to unusual cold in 1816, known as the year without a summer; summer frosts damaged crops in New England.'];
+ }
+ if($generic||preg_match('/(?:fotograf|photograph|camera|c[aàá]mera|histori)/iu',$topic)){
+  $facts[]=['id'=>'loc-photography','source'=>'Library of Congress','url'=>'https://www.loc.gov/item/today-in-history/november-18/','claim'=>'Joseph Nicéphore Niépce developed a process to take a permanent photograph in 1826–27; he partnered with Daguerre in 1829.'];
+ }
+ if($generic||preg_match('/(?:animal|vegan|pulpo|pop\b|octopus|marin|ocean)/iu',$topic)){
+  $facts[]=['id'=>'smithsonian-octopus','source'=>'Smithsonian National Zoo','url'=>'https://nationalzoo.si.edu/news/what-name-smithsonians-national-zoo-opens-octopus-naming-public-vote','claim'=>'An octopus has three hearts.'];
  }
  if(preg_match('/(?:vegan|alimentaci[oó]|healthy food|comida saludable|menjar saludable|nutrici[oó]|plant.based)/iu',$topic)){
   $facts[]=['id'=>'nhs-vegan-balanced','source'=>'NHS','url'=>'https://www.nhs.uk/live-well/eat-well/how-to-eat-a-balanced-diet/the-vegan-diet/','claim'=>'A varied, well-planned vegan diet can meet nutrient needs; fortified foods or supplements may be needed, especially for vitamin B12. Do not promise universal health benefits.'];

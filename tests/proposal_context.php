@@ -26,8 +26,9 @@ echo "Evidence routing and same-format baseline OK\n";
 $interests=editorial_interests_normalize("#Fruta, comida saludable\nveganismo; fruta");
 if($interests!==['Fruta','comida saludable','veganismo'])throw new RuntimeException('Invalid interest normalization');
 $vegan=editorial_interest_brief(['interests'=>$interests,'description'=>''],1);
-if(count($vegan['angles'])!==4||count(array_unique($vegan['angles']))!==4||($vegan['evidence'][0]['id']??null)!=='nhs-vegan-balanced')throw new RuntimeException('Invalid editorial strategy');
+if(count($vegan['angles'])!==4||count(array_unique($vegan['angles']))!==4||!in_array('nhs-vegan-balanced',array_column($vegan['evidence'],'id'),true))throw new RuntimeException('Invalid editorial strategy');
 if(editorial_interest_evidence(['interests'=>['software'],'description'=>''])!==[])throw new RuntimeException('Unrelated evidence');
-if(editorial_interest_brief(['interests'=>['veganismo']],1,4,true)['interests']!==[])throw new RuntimeException('Shared catalogue leaked interests');
+$shared=editorial_interest_brief(['interests'=>['veganismo']],1,4,true);
+if($shared['interests']!==[]||in_array('nhs-vegan-balanced',array_column($shared['evidence'],'id'),true))throw new RuntimeException('Shared catalogue leaked interests');
 try{editorial_interests_normalize(['<script>']);throw new LogicException('Invalid interest accepted');}catch(InvalidArgumentException){}
 echo "Editorial interests and evidence routing OK\n";
