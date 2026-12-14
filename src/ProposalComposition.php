@@ -9,9 +9,10 @@ function proposal_headline_geometry(int $w,int $h):array {
  $y=$bottom-$height;
  return ['x'=>$x,'y'=>$y,'w'=>(int)round($w*($vertical?.72:.85)),'h'=>$height,'fade_y'=>(int)round($h*($vertical?.53:.57)),'bottom'=>$bottom,'max_size'=>(int)round($w*.054)];
 }
+function proposal_editorial_styles():array {return ['photo','upper','lower','paper','poster','label'];}
 /** Stable composition choices, with photo-led pieces that need no text on the image. */
 function proposal_editorial_layout(int $batch,string $kind): string {
-    $styles=$kind==='reel_video'?['photo','lower','upper']:['photo','upper','lower','paper'];
+    $styles=$kind==='reel_video'?['photo','lower','upper']:proposal_editorial_styles();
     return $styles[(max(0,$batch)+($kind==='story_image'?1:0))%count($styles)];
 }
 function proposal_editorial_direction(string $style): string {
@@ -19,6 +20,8 @@ function proposal_editorial_direction(string $style): string {
         'upper'=>'Place the subject below the upper safe area; reserve calm space at upper left for a short editorial headline.',
         'lower'=>'Place the subject above the lower safe area; leave a calm lower-left text zone.',
         'paper'=>'Keep the subject within the upper and central region; the bottom editorial margin is reserved for a short title.',
+        'poster'=>'Strong asymmetric graphic composition with the entire subject below the upper quarter; reserve the upper band for a bold editable masthead.',
+        'label'=>'Keep the focal subject above the lower safe zone; reserve a quiet lower-left area for an inset caption card, no generated lettering.',
         default=>'Create a complete image-led composition with no reserved text space; let the image tell the story.'
     };
 }
@@ -35,7 +38,21 @@ function proposal_editorial_geometry(int $w,int $h,string $style): array {
         $g['y']=$g['fade_y']+(int)round($w*.045);
         $g['bottom']=$g['y']+$g['h'];
     }
+    if($style==='poster'){
+        $g['y']=(int)round($h*($vertical?.16:.085));$g['h']=(int)round($w*.17);
+        $g['bottom']=$g['y']+$g['h'];$g['max_size']=(int)round($w*.065);
+    }elseif($style==='label'){
+        $g['x']=(int)round($w*.105);$g['w']=(int)round($w*.66);
+        $g['bottom']=(int)round($h*($vertical?.75:.87));$g['h']=(int)round($w*.14);
+        $g['y']=$g['bottom']-$g['h'];
+    }
     return $g;
+}
+/** Identical panel geometry for raster previews and editable design documents. */
+function proposal_editorial_panel(int $w,int $h,string $style,array $g):?array {
+    if($style==='poster')return ['x'=>0,'y'=>0,'w'=>$w,'h'=>$g['bottom']+(int)round($w*.045)];
+    if($style==='label'){$pad=(int)round($w*.035);return ['x'=>$g['x']-$pad,'y'=>$g['y']-$pad,'w'=>$g['w']+2*$pad,'h'=>$g['h']+2*$pad];}
+    return null;
 }
 function proposal_headline_useful(string $text,string $brand=''):bool {
  $s=mb_strtolower(trim(preg_replace('/\s+/u',' ',$text)??''));
@@ -103,7 +120,7 @@ function proposal_zone_score(GdImage $im,array $g):float {
 }
 function proposal_choose_image_layout(GdImage $im,string $preferred):string {
  if($preferred==='photo')return 'photo';
- if($preferred==='paper')return 'paper';
+ if($preferred==='paper'||$preferred==='poster'||$preferred==='label')return $preferred;
  $w=imagesx($im);$h=imagesy($im);
  $scores=[];foreach(['upper','lower'] as $style)$scores[$style]=proposal_zone_score($im,proposal_editorial_geometry($w,$h,$style))+($style===$preferred?0:.025);
  asort($scores);$best=array_key_first($scores);
@@ -118,7 +135,10 @@ function proposal_image_document(int $resource,int $w,int $h,string $hook,array 
  $roles=cd_brand_roles($kit);
  $layers=[['type'=>'image','name'=>'image:original','resource'=>$resource,'x'=>0,'y'=>0,'w'=>$W,'h'=>$H,'fit'=>'cover']];
  if(trim($hook)!==''&&$style!=='photo'){
-  if($style==='paper'){
+  if($panel=proposal_editorial_panel($W,$H,$style,$g)){
+   $layers[]=cd_rect('editorial-panel',$panel['x'],$panel['y'],$panel['w'],$panel['h'],$roles['dark']);
+   $layers[]=cd_rect('editorial-accent',$g['x'],$g['y']-12,(int)round($W*.09),4,$roles['accent']);
+  }elseif($style==='paper'){
    $layers[]=cd_rect('editorial-paper',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['light']);
    $layers[]=cd_rect('editorial-rule',$g['x'],$g['y']-18,(int)round($W*.1),3,$roles['dark']);
   }else{

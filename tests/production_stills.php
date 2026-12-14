@@ -17,7 +17,7 @@ try{
 // Real GD overlay for each typography variant, without a network or GPU.
 require_once __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/DirectProduction.php';
-foreach(['lower','upper','paper'] as $style){
+foreach(['lower','upper','paper','poster','label'] as $style){
  [$overlay,$layout]=production_hook_canvas(1080,1350,'Ideas que toman forma',[],$style);
  try{
   if(imagesx($overlay)!==1080||imagesy($overlay)!==1350||$layout['size']<40)throw new RuntimeException('Invalid rendered editorial overlay: '.$style);
