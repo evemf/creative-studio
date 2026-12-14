@@ -73,7 +73,14 @@ try {
     }
     if(isset($options['probe-neural'])){
         $routes=media_generation_routes($cfg);
-        if(!$routes){echo "ComfyUI: sin rutas propias autorizadas; no se ha enviado ninguna inferencia.\n";$failed=true;}
+        if(!$routes){
+            require_once __DIR__.'/../src/ReleaseHealth.php';
+            $report=release_neural_report($db,$cfg);
+            echo "ComfyUI propio: opcional, sin gateway. RunPod usa un worker independiente.\n";
+            echo "ComfyUI RunPod: ".$report['runpod_comfyui']['state'].PHP_EOL;
+            foreach($report['runpod_comfyui']['blockers'] as $why)echo "  - ".$why.PHP_EOL;
+            if(!$report['ready_for_test'])$failed=true;
+        }
         foreach($routes as $key=>$route){
             [$kind,$id]=explode(':',$key,2);
             try{

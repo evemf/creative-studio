@@ -28,3 +28,23 @@ function release_runtime_identity(array $config,?callable $env=null):array {
   'generation_free_only'=>studio_free_only($config),
   'allow_api'=>!empty($config['allow_api']),'proposals_auto_refill'=>($config['proposals_auto_refill']??true)===true];
 }
+
+/** The RunPod worker includes its own ComfyUI. Do not equate the absence
+ * of an optional owned gateway with a missing paid video integration.
+ * Classification is pure; remote evidence never certifies actual inference. */
+function release_neural_summary(array $owned,array $gpu):array {
+ $video=$gpu['routes']['video']??null;
+ $registered=is_array($video)&&!empty($video['registered']);
+ $blockers=$video['blockers']??[];
+ $state=!$registered?'not_configured':($blockers?'blocked':'ready_for_test');
+ return ['owned_comfyui'=>['state'=>$owned?'configured':'optional_not_configured','routes'=>array_keys($owned)],
+  'runpod_comfyui'=>['state'=>$state,'endpoint_registered'=>$registered,'blockers'=>$blockers,
+   'remote_configuration'=>$video['remote']??null,'quote'=>$video['quote']??null,
+   'worker_health_http'=>$video['health_http']??null,'worker_counts'=>$video['workers']??null,
+   'inference_verified'=>false,'detail'=>'La configuración y /health no acreditan una generación real.'],
+  'ready_for_test'=>$state==='ready_for_test'];
+}
+function release_neural_report(PDO $db,array $cfg):array {
+ require_once __DIR__.'/RuntimeRepair.php';
+ return release_neural_summary(media_generation_routes($cfg),runtime_runpod_repair($db,$cfg,false));
+}

@@ -73,7 +73,7 @@ def validate(data):
         if not isinstance(node, dict) or node.get("class_type") not in ALLOWED_NODES or not isinstance(node.get("inputs"), dict):
             raise ValueError("node not allowed: " + str(node.get("class_type") if isinstance(node, dict) else nid)[:60])
         for key, value in node["inputs"].items():
-            if key in ("unet_name", "clip_name", "vae_name") and (not isinstance(value, str) or not MODEL_NAME.match(value)):
+            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.match(value)):
                 raise ValueError("invalid model name")
             if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.match(value)):
                 raise ValueError("invalid input image name")
@@ -92,6 +92,34 @@ def validate(data):
             raise ValueError("invalid image size")
         decoded.append((name, raw))
     return wf, decoded
+
+
+MODEL_INPUTS = {"UNETLoader": "unet_name", "CLIPLoader": "clip_name",
+                "VAELoader": "vae_name", "CLIPVisionLoader": "clip_name"}
+
+
+def preflight_workflow(wf):
+    """Check actual native nodes and loader choices inside the already authorized
+    worker. No new GPU job, weight download or customer input is sent."""
+    catalog = {}
+    for node in wf.values():
+        cls = node["class_type"]
+        if cls not in catalog:
+            info = http("GET", "/object_info/" + cls, timeout=15)
+            detail = info.get(cls) if isinstance(info, dict) else None
+            if not isinstance(detail, dict):
+                raise RuntimeError("comfyui missing native node: " + cls)
+            catalog[cls] = detail
+        field = MODEL_INPUTS.get(cls)
+        if field is None:
+            continue
+        required = catalog[cls].get("input", {}).get("required", {})
+        value = node["inputs"].get(field)
+        choices = required.get(field)
+        if not isinstance(choices, (list, tuple)) or not choices or not isinstance(choices[0], list):
+            raise RuntimeError("comfyui cannot verify loader: " + cls)
+        if not isinstance(value, str) or value not in choices[0]:
+            raise RuntimeError("comfyui missing model: " + cls + "/" + str(value)[:100])
 
 
 def upload(name, raw):
@@ -133,6 +161,7 @@ def handler(job):
         return {"error": str(e)[:200]}
     try:
         start_comfy()
+        preflight_workflow(wf)
         for name, raw in images:
             upload(name, raw)
         prompt_id = http("POST", "/prompt", {"prompt": wf, "client_id": "studio"})["prompt_id"]

@@ -4,9 +4,10 @@ require_once __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/MediaGeneration.php';
 $config=studio_config();
 $routes=media_generation_routes($config);
-$expected=['image:sdxl-portrait','image:sdxl-reference','video:wan21-t2v','video:wan21-i2v'];
-foreach($expected as $key)if(!isset($routes[$key]))echo json_encode(['capability'=>$key,'state'=>'not_configured','generation_verified'=>false],JSON_UNESCAPED_UNICODE).PHP_EOL;
-if(!$routes){fwrite(STDERR,"No hay motores neuronales autorizados configurados. No se ha enviado ninguna generación.\n");exit(2);}
+require_once __DIR__.'/../src/ReleaseHealth.php';
+$remote=release_neural_report(db(),$config);
+echo json_encode($remote,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR).PHP_EOL;
+if(!$routes){echo "Gateway propio opcional; ComfyUI de RunPod se ejecuta dentro de su worker. No se han enviado generaciones.\n";exit($remote['ready_for_test']?0:2);}
 $failed=0;
 foreach($routes as $key=>$route){
  [$kind,$id]=explode(':',$key,2);
