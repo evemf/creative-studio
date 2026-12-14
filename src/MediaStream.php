@@ -48,3 +48,40 @@ function media_stream_file(string $path): void {
         }
     } finally { fclose($f); }
 }
+
+/** A small, actual frame, never a placeholder. Cache is private and access must be checked first. */
+function media_video_poster(string $path,string $digest,string $ffmpeg): void {
+    if(!preg_match('/^[a-f0-9]{64}$/D',$digest)||!is_file($path)){http_response_code(404);return;}
+    require_once __DIR__.'/MediaTools.php';
+    $dir=sys_get_temp_dir().'/studio-video-posters-v1';
+    if(!is_dir($dir)&&!@mkdir($dir,0700)&&!is_dir($dir)){http_response_code(503);return;}
+    $cached=$dir.'/'.$digest.'.jpg';
+    if(!is_file($cached)){
+        // Keep only one extraction in flight per web container. No GPU or new media generation.
+        $lock=@fopen($dir.'/.lock','c');
+        if(!$lock){http_response_code(503);return;}
+        $tmp=null;
+        try{
+            if(!flock($lock,LOCK_EX)){http_response_code(503);return;}
+            if(!is_file($cached)){
+                $tmp=tempnam($dir,'frame-');
+                if($tmp===false)throw new RuntimeException('Temporal no disponible');
+                media_ffmpeg($ffmpeg,['-threads','1','-i',$path,'-map','0:v:0','-frames:v','1','-filter_threads','1','-vf','scale=360:640:force_original_aspect_ratio=decrease:force_divisible_by=2','-an','-threads','1','-q:v','4','-f','image2','-update','1',$tmp],15);
+                $info=@getimagesize($tmp);
+                if(!$info||$info['mime']!=='image/jpeg'||filesize($tmp)>512*1024)throw new RuntimeException('Portada no válida');
+                if(!@rename($tmp,$cached))throw new RuntimeException('No se pudo conservar la portada');
+                // Bound disposable cache, never remove original files.
+                $files=glob($dir.'/*.jpg')?:[];
+                if(count($files)>256){
+                    usort($files,static fn($a,$b)=>filemtime($a)<=>filemtime($b));
+                    foreach(array_slice($files,0,count($files)-256) as $old)if($old!==$cached)@unlink($old);
+                }
+            }
+        }catch(Throwable $e){http_response_code(422);return;}
+        finally{if(is_string($tmp)&&is_file($tmp))@unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
+    }
+    header('Content-Type: image/jpeg');
+    header('Cache-Control: private, max-age=300');
+    header('X-Content-Type-Options: nosniff');
+    media_stream_file($cached);
+}
