@@ -92,7 +92,7 @@ if ($tenant > 0) {
 $allSubs = $isRoot ? $db->query("SELECT s.*, t.name tenant_name, p.name plan_name FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id JOIN billing_plans p ON p.id=s.plan_id ORDER BY s.status='canceled', s.id DESC LIMIT 50")->fetchAll() : [];
 $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'uncollectible' => 'Incobrable'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plan y facturación · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body><main class="campaign-workspace spend">
 <?=auth_banner($db)?><?=platform_navigation($db,'billing.php')?>
 <header class="workspace-heading"><div><small>FACTURACIÓN · <?=h(strtoupper($config['billing_mode'] ?? 'sandbox'))?></small><h1>Plan y facturación</h1><p><?=($config['billing_mode'] ?? 'sandbox') === 'transfer' ? 'Transferencia bancaria: conciliación manual por superadministración.' : 'Entorno de pruebas: ningún pago mueve dinero real.'?></p></div>

@@ -1,0 +1,25 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/SocialCuration.php';
+$db=test_db_fresh();
+$a=test_tenant($db,'Curation A');$b=test_tenant($db,'Curation B');
+$db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,'A','A')")->execute([$a]);$brand=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO users(tenant_id,email,password) VALUES(?,'curation@test','x')")->execute([$a]);$actor=(int)$db->lastInsertId();
+curation_add($db,$a,$brand,$actor,'https://instagram.com/p/ABC','demo','Useful composition','carousel');
+curation_add($db,$a,$brand,$actor,'https://instagram.com/p/ABC/?x=1','demo','Duplicate','carousel');
+$rows=curation_rows($db,$a,$brand);check(count($rows)===1,'canonical dedupe');$id=(int)$rows[0]['id'];
+check(curation_rows($db,$b,$brand)===[],'tenant isolation');
+$when=(new DateTimeImmutable('+2 days',new DateTimeZone('Europe/Madrid')))->format('Y-m-d\TH:i');
+expect(InvalidArgumentException::class,fn()=>curation_schedule($db,$a,$brand,$id,$when,true),'pending is not approved');
+curation_review($db,$a,$brand,$id,'native_share');
+expect(InvalidArgumentException::class,fn()=>curation_schedule($db,$a,$brand,$id,$when,false),'native permission confirmation required');
+expect(InvalidArgumentException::class,fn()=>curation_schedule($db,$b,$brand,$id,$when,true),'other tenant cannot schedule');
+curation_schedule($db,$a,$brand,$id,$when,true);
+$range=['2000-01-01','2100-01-01'];check(count(curation_calendar($db,$a,...$range))===1,'visible in calendar');
+check(curation_calendar($db,$b,...$range)===[],'calendar tenant isolation');
+expect(InvalidArgumentException::class,fn()=>curation_complete($db,$a,$brand,$id,$actor,false),'confirmation required');
+curation_complete($db,$a,$brand,$id,$actor,true);
+check(curation_calendar($db,$a,...$range)[0]['completed_at']!==null,'manual completion recorded');
+check((int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn()===0,'no automated publication created');
+echo "Curation calendar isolation OK\n";

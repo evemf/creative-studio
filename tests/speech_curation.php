@@ -13,5 +13,6 @@ verify(curation_post('https://instagram.com/p/ABC_123/?utm_source=test')['url']=
 verify(curation_post('https://www.tiktok.com/@demo/video/1234')['platform']==='tiktok');
 verify(curation_post('https://www.linkedin.com/feed/update/urn:li:activity:123')['platform']==='linkedin');
 verify(curation_post('https://www.facebook.com/demo/posts/123')['platform']==='facebook');
+verify(curation_post('https://www.instagram.com/stories/demo/1234/')['platform']==='instagram');
 foreach(['https://instagram.com.evil.test/p/abc','http://instagram.com/p/abc','https://user@instagram.com/p/abc','https://instagram.com:443/p/abc','https://127.0.0.1/p/abc','https://instagram.com/p/../abc'] as $url){try{curation_post($url);throw new LogicException('Invalid URL accepted');}catch(InvalidArgumentException $e){}}
 echo "Speech edit distance and curation URL contracts OK\n";
