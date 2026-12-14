@@ -69,6 +69,17 @@ Revisión visual de los diseños automáticos renderizados (servidor, mismo rend
 
 **Fase 5-6**: agentes, plantillas, QA transversal, similitud perceptual, router de proveedores: ver encargo; sin cambios en esta sesión.
 
+## 4b. Estado real de los motores (medido 14-12, 23:00–23:30)
+
+| Motor | Estado | Evidencia |
+|---|---|---|
+| Cloudflare FLUX.2 Klein 4B | **Verificado** | `bin/model-acceptance.php --run=cloudflare-klein` PASS; foto editorial 1024² en 3,0 s revisada visualmente (manos de ceramista, luz natural, sin artefactos) |
+| Cloudflare FLUX.1 Schnell | **Verificado** | PASS; 3,2 s. Calidad inferior: añade texto ilegible en superficies. Klein queda como opción preferente para fotografía |
+| Groq (gpt-oss-20b/120b, qwen3.8-27b, whisper-large-v3-turbo) | **Clave válida; modelos bloqueados a propósito** | `GET /models` 200. En `ai_models` constan con coste y uso comercial «unknown» y `enabled=0`: el router exige clasificar coste (plan gratuito sin tarjeta) antes de habilitarlos |
+| RunPod (vídeo, voz, música, SFX) | **Bloqueado: credencial rechazada** | Las cuatro `/health` devuelven 401 «invalid api key»; la API GraphQL de saldo, también. La clave guardada se ha revocado o rotado. Autorizaciones restantes: concesión #1 0,11 $ de 0,70 $; #2 (voz) 0,16 $ de 0,30 $; ambas caducan el 17-12 |
+| Speech (Piper + Whisper), ZipVoice, Ollama | **Sin configurar en local** | Viven en Contabo; sin túnel ni URL en esta máquina |
+| Coolify / producción | **No servido** | `studio.eveliax.com` → certificado por defecto de Traefik y HTTP 503. SSH con la clave de despliegue requiere frase/agente; no hay token de API de Coolify |
+
 ## 5. Decisiones pendientes de dirección
 - Lista de GPU permitidas en los endpoints RunPod de vídeo y voz (hoy sin capacidad disponible) y nuevo presupuesto de validación.
 - Confirmar en Coolify qué rama sirve studio.eveliax.com. *Medido 14-12 22:40*: `https://studio.eveliax.com` responde con el certificado por defecto de Traefik (autofirmado) y `http://` devuelve **503**: el dominio no está enrutado a ningún contenedor sano en este momento. Tras desplegar, `curl https://studio.eveliax.com/version.php` debe devolver el commit esperado.
