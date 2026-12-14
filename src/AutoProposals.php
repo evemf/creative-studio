@@ -60,6 +60,14 @@ function auto_catalogue_operator_rows(PDO $db,int $operator):array {
  $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
 }
+/** Clear a catalogue admission verdict so the admission tick reviews the item again.
+ * Only items of the operator's internal catalogue workspace in state "attention". */
+function auto_catalogue_retry_admission(PDO $db,int $operator,int $item):bool {
+ $allowed=array_map('intval',array_column(auto_catalogue_operator_rows($db,$operator),'item_id'));
+ if(!in_array($item,$allowed,true))throw new InvalidArgumentException('Muestra no disponible');
+ $q=$db->prepare("UPDATE production_items SET qa=JSON_REMOVE(qa,'$.catalogue_admission') WHERE id=? AND JSON_UNQUOTE(JSON_EXTRACT(qa,'$.catalogue_admission.state'))='attention'");
+ $q->execute([$item]);return $q->rowCount()>0;
+}
 /** Original, topic-specific opening lines. No invented numbers, claims or offers. */
 function auto_visual_hook(string $topic,string $platform):string {
  $hooks=[
@@ -271,6 +279,14 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
      $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory,$editor);
     }
     if(($row['requested_kind']??'')==='carousel'&&!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';proposal_carousel_store($db,$row,$plan);return 1;}
+    // Self-made designs for part of the stills: vector, typographic, data or client photographs.
+    if(!$row['shared']){require_once __DIR__.'/ProposalCarousel.php';$designed=[];
+     $slots=proposal_design_slots($row,$plan);$prior=proposal_design_count($db,$row);
+     // Retry after a failure: the designs exist already; the editorial plan may differ, so count per batch.
+     if($prior>=count($slots))$designed=$slots;else foreach($slots as $slot){try{if(proposal_single_design_store($db,$row,$plan,$plan['items'][$slot],$slot))$designed[]=$slot;}catch(InvalidArgumentException $e){error_log('Auto design slot skipped: '.$e->getMessage());}}
+     if($designed){$plan['items']=array_values(array_diff_key($plan['items'],array_flip($designed)));
+      if(!$plan['items']){$db->prepare("UPDATE auto_proposal_batches SET status='completed',error=NULL WHERE id=? AND status='queued'")->execute([$id]);return 1;}}
+    }
     $order=production_create($db,$t,$b,$u,$plan);
    }
    $db->prepare("UPDATE auto_proposal_batches SET status='dispatched',order_id=?,error=NULL WHERE id=?")->execute([$order,$id]);

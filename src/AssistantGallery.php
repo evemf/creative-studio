@@ -88,5 +88,5 @@ function assistant_gallery_page(array $entries,string $format,int $page=1):array
 }
 function assistant_gallery_page_count(array $entries,string $format):int {
  if($format!=='all')return max(1,(int)ceil(count(array_filter($entries,fn($e)=>$e['kind']===$format))/16));
- $counts=array_count_values(array_column($entries,'kind'));return max(1,(int)ceil(max(0,...array_values($counts))/4));
+ $counts=array_count_values(array_column($entries,'kind'));return max(1,(int)ceil(max([0,...array_values($counts)])/4));
 }

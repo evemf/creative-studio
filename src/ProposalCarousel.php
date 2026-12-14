@@ -37,3 +37,66 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   $db->prepare("UPDATE auto_proposal_batches SET status='completed',error=NULL WHERE id=?")->execute([$id]);$db->commit();return count($ready);
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+/** Still slots of an automatic batch that the art director builds itself instead of
+ * asking for a neural image: about one in three stills, at least one when there are
+ * stills, rotated by batch so the share is stable but not always the same position.
+ * Neural mode and the shared catalogue keep every slot neural. */
+function proposal_design_slots(array $batch,array $plan):array {
+ if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return [];
+ $stills=[];foreach($plan['items'] as $i=>$item)if(in_array($item['kind']??'',['post','story_image'],true))$stills[]=$i;
+ if(!$stills)return [];
+ $n=max(1,intdiv(count($stills),3));$offset=(int)$batch['id']%count($stills);$out=[];
+ for($k=0;$k<$n;$k++)$out[]=$stills[($offset+$k*3)%count($stills)];
+ return array_values(array_unique($out));
+}
+/** Designs already stored for an automatic batch (idempotency across retries). */
+function proposal_design_count(PDO $db,array $batch):int {
+ if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return 0;
+ $q=$db->prepare("SELECT COUNT(*) FROM design_briefs WHERE tenant_id=? AND brand_id=? AND variation=? AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_design'))='true'");
+ $q->execute([(int)$batch['tenant_id'],(int)$batch['brand_id'],(int)$batch['id']]);return (int)$q->fetchColumn();
+}
+/** Uploaded client photographs (not logos, AI results, stock or starter copies). */
+function proposal_design_client_photos(PDO $db,int $tenant,int $brand,int $seed):array {
+ require_once __DIR__.'/ResourceOrigin.php';require_once __DIR__.'/CreativeSources.php';
+ $sources=creative_sources($db,$tenant,$brand);if(!in_array('brand',$sources,true))return [];
+ $q=$db->prepare("SELECT id,provenance,source_provider FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp') ORDER BY id DESC LIMIT 60");
+ $q->execute([$tenant,$brand]);$ids=[];
+ foreach($q->fetchAll() as $r){$p=json_decode((string)($r['provenance']??''),true)?:[];if(resource_origin($r)==='brand'&&($p['origin']??'')==='manual_upload')$ids[]=(int)$r['id'];}
+ if(count($ids)<1)return [];
+ $start=$seed%count($ids);return array_values(array_unique([$ids[$start],$ids[($start+1)%count($ids)]]));
+}
+/** One editable single-page design for an automatic slot, with the existing art
+ * director: typographic, vector, data, geometric or client-photo compositions.
+ * Returns false when no concept passes the design review (the slot then stays neural). */
+function proposal_single_design_store(PDO $db,array $batch,array $plan,array $item,int $index):bool {
+ $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
+ $row=design_brand_row($db,$tenant,$brand);$kit=brand_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);
+ $caption=trim((string)($item['social_caption']??''));$cta=mb_substr(trim((string)($item['editorial_cta']??'')),0,40);
+ $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=trim($s);if(mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
+ // Alternate own photographs and pure graphic design so neither dominates.
+ $photos=($id+$index)%2===0?proposal_design_client_photos($db,$tenant,$brand,$id+$index):[];
+ $piece=count($points)>=3?'infographic':(count($points)===2?'educational':'post');
+ $headline=mb_substr(trim((string)($item['title']??'')),0,120);if(mb_strlen($headline)<2)return false;
+ // Idempotent across batch retries: one design per batch and slot.
+ $q=$db->prepare("SELECT 1 FROM design_briefs WHERE tenant_id=? AND brand_id=? AND variation=? AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_design'))='true' AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_slot'))=? LIMIT 1");
+ $q->execute([$tenant,$brand,$id,(string)$index]);if($q->fetchColumn())return true;
+ // Single-message pieces carry the caption as body copy so the layout has real content.
+ $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
+ $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
+ $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
+ $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;
+ foreach(cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]) as $p){
+  if($p['slots'])continue;
+  [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);
+  if(!empty($quality['errors']))continue;
+  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'client_photo_design':'graphic_design'];
+  $db->beginTransaction();try{
+   $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,json_encode($brief,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
+   $bid=(int)$db->lastInsertId();
+   $db->prepare('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)')->execute([$bid,$tenant,0,$p['concept'],json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),json_encode($meta,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+   $db->commit();
+  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+  return true;
+ }
+ return false;
+}

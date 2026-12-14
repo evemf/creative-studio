@@ -1,0 +1,45 @@
+/* Proposals page: compact header, view switch and status strip. The previews stay the main content. */
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.creative-workspace .proposals-head{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:4px 0 10px;margin-bottom:10px;border-bottom:1px solid var(--cw-line)}
+.proposals-title{display:flex;align-items:baseline;gap:10px;min-width:0}
+.creative-workspace .proposals-title h1{margin:0;font-size:22px;line-height:1.2}
+.proposals-brand{font-size:13px;color:var(--cw-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+.proposals-views{display:flex;gap:2px;margin-right:auto;overflow-x:auto;scrollbar-width:none}
+.proposals-views::-webkit-scrollbar{display:none}
+.proposals-views a{padding:6px 10px;border-radius:6px;color:var(--cw-muted);text-decoration:none;font-size:13px;white-space:nowrap}
+.proposals-views a:hover{color:var(--cw-ink);background:#f3efe7}
+.proposals-views a[aria-current=page]{color:var(--cw-ink);background:#ece6da;font-weight:600}
+.creative-workspace .proposals-head .cw-primary{padding:8px 14px;font-size:13px}
+/* Recent batches: one line per batch, state visible at a glance. */
+.proposals-batches{margin:0 0 12px}
+.proposals-batches h2{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--cw-muted);margin:0 0 6px}
+.proposals-batches ul{list-style:none;margin:0;padding:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}
+.proposals-batches li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;max-width:420px;padding:6px 10px;border:1px solid var(--cw-line);border-radius:6px;background:#fff;font-size:12px}
+.proposals-batches .pb-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.proposals-batches .pb-state{padding:1px 6px;border-radius:4px;background:#f1ece2;color:var(--cw-ink)}
+.proposals-batches li[data-state=failed] .pb-state{background:#fbe7e3;color:#8a2a1b}
+.proposals-batches li[data-state=queued] .pb-state,.proposals-batches li[data-state=producing] .pb-state,.proposals-batches li[data-state=planned] .pb-state{background:#eef0fb;color:#2c3a7a}
+.proposals-batches .pb-error{flex-basis:100%;color:#8a2a1b;white-space:normal}
+.proposals-batches form{margin:0}
+.proposals-auto{margin:16px 0;border-top:1px solid var(--cw-line);padding-top:10px}
+.proposals-auto summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--cw-ink)}
+.proposals-auto-note{font-size:12px;color:var(--cw-muted);margin:6px 0}
+.creative-workspace .catalogue-filters .filter-search{grid-column:span 2}
+.creative-workspace .catalogue-filters .filter-search input{width:100%}
+@media(max-width:640px){
+ .creative-workspace .proposals-head{gap:6px}
+ .proposals-views{order:3;flex-basis:100%;margin:0}
+ .creative-workspace .proposals-head .cw-primary{margin-left:auto}
+ .creative-workspace .catalogue-filters .filter-search{grid-column:1/-1}
+}
+/* Filters: four visible controls, the rest folded. */
+.creative-workspace .catalogue-filters .filter-more{grid-column:1/-1;font-size:13px}
+.creative-workspace .catalogue-filters .filter-more>summary{cursor:pointer;color:var(--cw-muted);font-weight:600;padding:2px 0}
+.creative-workspace .catalogue-filters .filter-more[open]>summary{margin-bottom:6px}
+.filter-more-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.creative-workspace .proposals-views{flex-wrap:nowrap}
+@media(max-width:640px){
+ .creative-workspace .proposals-head .cw-primary{display:none}
+ .filter-more-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .proposals-brand{max-width:55vw}
+}

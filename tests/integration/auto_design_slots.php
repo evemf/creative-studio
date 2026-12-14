@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+// Automatic batches mix techniques: part of the stills are self-made editable designs
+// (vector, typographic, data or the client's uploaded photos) instead of neural images.
+// Real disposable DB and the real art director; no inference or paid calls.
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/DirectProduction.php';
+require_once TEST_ROOT.'/src/AutoProposals.php';
+require_once TEST_ROOT.'/src/ProposalCarousel.php';
+require_once TEST_ROOT.'/src/ProposalFeed.php';
+putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
+$db=test_db_fresh();$A=test_tenant($db,'Agencia A');
+$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'editor')")->execute([$A,'design-a@test','x']);$user=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,'Marca A','Estudio de cerámica artesanal en Barcelona']);$brand=(int)$db->lastInsertId();
+$editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot)$items[]=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i%count($ideas)];return ['items'=>$items];};
+
+// Slot policy: auto mode only, at least one still, never the shared catalogue or neural mode.
+$plan=['items'=>[['kind'=>'post'],['kind'=>'reel_video'],['kind'=>'story_image']]];
+check(count(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],$plan))===1,'one designed still in a mixed batch');
+check(proposal_design_slots(['id'=>7,'mode'=>'neural','shared'=>0],$plan)===[],'neural mode keeps every slot neural');
+check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>1],$plan)===[],'shared catalogue keeps original generation');
+check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],['items'=>[['kind'=>'reel_video']]])===[],'video-only batch untouched');
+$four=['items'=>array_fill(0,4,['kind'=>'post'])];$seen=[];for($b=1;$b<=8;$b++)foreach(proposal_design_slots(['id'=>$b,'mode'=>'auto','shared'=>0],$four) as $s)$seen[$s]=true;
+check(count($seen)===4,'designed position rotates across batches');
+
+// Real tick: designs stored as editable layered documents; remaining slots go to production.
+$batch=auto_proposal_enqueue($db,$A,$brand,$user,'instagram','craft','auto');
+check(auto_proposals_tick($db,['generation_free_only'=>true],false,$editor)===1,'batch processed');
+$designs=$db->query("SELECT p.id,p.concept,p.document,p.meta,d.brief FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE p.tenant_id=$A AND JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_design'))='true'")->fetchAll();
+check(count($designs)===1,'one self-made design for the batch: '.count($designs));
+$doc=json_decode($designs[0]['document'],true);$meta=json_decode($designs[0]['meta'],true);$brief=json_decode($designs[0]['brief'],true);
+check(count($doc['pages'])===1&&count($doc['pages'][0]['layers'])>=3,'editable layers kept, not a flat image');
+$types=array_column($doc['pages'][0]['layers'],'type');check(in_array('text',$types,true),'headline is an editable text layer');
+check(!array_filter(array_column($doc['pages'][0]['layers'],'name'),fn($n)=>str_starts_with((string)$n,'slot:')),'no pending neural slot');
+check(empty($meta['quality']['errors'])&&$meta['technique']==='graphic_design','passed design review without client photos');
+check((int)$brief['auto_batch_id']===$batch&&$brief['content_language']==='es','traceable to its batch and language');
+$order=(int)$db->query("SELECT order_id FROM auto_proposal_batches WHERE id=$batch")->fetchColumn();
+$kinds=$db->query("SELECT kind FROM production_items WHERE order_id=$order ORDER BY position")->fetchAll(PDO::FETCH_COLUMN);
+$st=$db->query("SELECT status,error FROM auto_proposal_batches WHERE id=$batch")->fetch();check(count($kinds)===2&&in_array('reel_video',$kinds,true),'designed slot not sent to neural production: '.implode(',',$kinds).' '.json_encode($st,JSON_UNESCAPED_UNICODE));
+check(auto_proposals_tick($db,['proposals_auto_refill'=>false],false,$editor)===0,'no duplicate dispatch');
+$row=$db->query("SELECT * FROM auto_proposal_batches WHERE id=$batch")->fetch();$plan=auto_proposal_editorial_plan($db,[],$row,auto_proposal_plan($row,[]),proposal_context($db,$A,$brand,$user),$editor);
+$slot=proposal_design_slots($row,$plan)[0]??0;check(isset($plan["items"][$slot]["kind"]),"designed slot present in plan");
+$db->prepare("UPDATE auto_proposal_batches SET status='queued',order_id=NULL WHERE id=?")->execute([$batch]);$db->prepare('DELETE FROM production_items WHERE order_id=?')->execute([$order]);$db->prepare('DELETE FROM production_orders WHERE id=?')->execute([$order]);
+check(auto_proposals_tick($db,['generation_free_only'=>true],false,$editor)===1,'failed batch retried');
+check(proposal_design_count($db,$row)===1&&(int)$db->query("SELECT COUNT(*) FROM design_briefs")->fetchColumn()===1,'retry stores no duplicate design');
+
+// Client photographs: uploaded files are composed; logos and AI results are not.
+$im=imagecreatetruecolor(1200,1500);imagefilledrectangle($im,0,0,1200,1500,0x9a6b4f);imagefilledellipse($im,600,800,700,700,0xe8d8c4);
+if(!is_dir(asset_root()))mkdir(asset_root(),0700,true);$photos=[];foreach(['manual_upload','manual_upload','brand_logo_upload'] as $k=>$origin){$name=bin2hex(random_bytes(24));imagejpeg($im,asset_root().'/'.$name,88);
+ $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'image/jpeg',?,?)")->execute([$A,$brand,$name,"foto$k.jpg",filesize(asset_root().'/'.$name),json_encode(['origin'=>$origin])]);$photos[$origin][]=(int)$db->lastInsertId();}
+$picked=proposal_design_client_photos($db,$A,$brand,2);
+check(count($picked)===2&&!array_intersect($picked,$photos['brand_logo_upload']),'only uploaded photographs, never logos');
+$row['id']=1000;$made=0;$techniques=[];
+foreach([0,1] as $index){$item=$plan['items'][$slot];$item['title']='Taller abierto '.$index;
+ if(proposal_single_design_store($db,$row,$plan,$item,$index))$made++;}
+$techniques=$db->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(meta,'$.technique')) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000")->fetchAll(PDO::FETCH_COLUMN);
+check($made===2&&in_array('client_photo_design',$techniques,true)&&in_array('graphic_design',$techniques,true),'client photo and pure graphic designs alternate: '.implode(',',$techniques));
+$withPhoto=$db->query("SELECT p.document FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000 AND JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.technique'))='client_photo_design'")->fetchColumn();
+check(str_contains((string)$withPhoto,'"resource"'),'client photograph referenced as an image layer');
+
+// Render the self-made design with the server renderer used by previews and export.
+require_once TEST_ROOT.'/src/DesignRender.php';
+$img=(new DesignRenderer(design_media_resolver($db,$A,$brand)))->page(json_decode($designs[0]['document'],true),0,540);
+if($out=getenv('STUDIO_TEST_RENDER_OUT'))imagepng($img,$out);check($img!==false&&imagesx($img)===540,'renders to a real raster preview');
+$colours=[];for($x=10;$x<540;$x+=53)for($y=10;$y<imagesy($img);$y+=67)$colours[imagecolorat($img,$x,$y)]=true;check(count($colours)>3,'preview is not a blank canvas');
+if($dir=getenv('STUDIO_TEST_RENDER_DIR'))foreach($db->query('SELECT p.id,p.concept,p.document FROM design_proposals p') as $r)imagepng((new DesignRenderer(design_media_resolver($db,$A,$brand)))->page(json_decode($r['document'],true),0,400),$dir.'/design-'.$r['id'].'-'.$r['concept'].'.png');
+echo "Automatic batches mix self-made designs with neural production OK (".test_checks()." checks)\n";

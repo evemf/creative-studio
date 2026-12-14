@@ -7,7 +7,7 @@ function platform_nav_groups(bool $voiceOwner=false):array {
         'Plataforma'=>[
             'admin.php?tab=overview'=>'Resumen','control.php'=>'Centro de control',
             'admin.php?tab=clients'=>'Clientes','admin.php?tab=users'=>'Usuarios',
-            'admin.php?tab=activity'=>'Auditoría','office-global.php'=>'Actividad global'],
+            'admin.php?tab=activity'=>'Auditoría','office-global.php'=>'Actividad global','catalogue-admin.php'=>'Catálogo global'],
         'Motores e infraestructura'=>[
             'admin.php?tab=services'=>'Servicios y claves','models.php'=>'Centro de modelos',
             'admin.php?tab=models'=>'Catálogo de IA','admin.php?tab=gpu'=>'GPU · RunPod',

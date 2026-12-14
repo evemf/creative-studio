@@ -17,7 +17,7 @@ foreach (model_registry() as $k => $m) {
     check(in_array($m['status'], ['integrated', 'candidate', 'review', 'rejected'], true), "$k: valid status");
     if (in_array($m['status'], ['integrated', 'candidate'], true)) check(!preg_match('/non-?commercial|NC\b|no comercial/i', $m['weights']) || str_contains($m['weights'], 'depende'), "$k: no non-commercial weights in use");
 }
-check(model_registry()['hunyuanvideo']['status'] === 'rejected' && model_registry()['xtts-v2']['status'] === 'rejected', 'incompatible licences rejected');
+check(!isset(model_registry()['hunyuanvideo']) && !isset(model_registry()['xtts-v2']), 'incompatible licences excluded from operational registry');
 
 $o = new HttpClient($env); $o->login('owner-a@example.test', $pwO);
 check($o->get('models.php')['status'] === 403, 'client owner cannot open the model centre');
