@@ -41,6 +41,20 @@ $clone = function (string $text, array $m) use (&$asked, $tmp): string {
 };
 putenv('STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000'); putenv('STUDIO_ZIPVOICE_TOKEN='.str_repeat('t', 40));
 
+require_once TEST_ROOT.'/src/VoicePreview.php';
+$previewId=voice_preview_enqueue($db,$O,$ob,$owner,'Bon dia, aquesta és una prova.',0,'narracio');
+expect(InvalidArgumentException::class,fn()=>voice_preview_enqueue($db,$O,$ob,$owner,'Una altra prova.',0,'narracio'),'no concurrent preview');
+expect(InvalidArgumentException::class,fn()=>voice_preview_enqueue($db,$C,$cb,$cu,'Bon dia a tothom.',0,''),'client cannot test private corpus');
+$previewCalls=0;
+voice_preview_tick($db,static function($text,$model)use($tmp,&$previewCalls){$previewCalls++;return (string)file_get_contents("$tmp/take.wav");});
+$preview=voice_preview_list($db,$O,$ob,$owner)[0];
+check((int)$preview['id']===$previewId&&$preview['status']==='done'&&(int)$preview['resource_id']>0&&$previewCalls===1,'private preview generates and saves WAV without active model');
+$q=$db->prepare('SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$O,$ob,$preview['resource_id']]);check(is_file(asset_root().'/'.$q->fetchColumn()),'preview output stored in owner library');
+voice_preview_tick($db,static function()use(&$previewCalls){$previewCalls++;throw new RuntimeException('Unexpected retry');});check($previewCalls===1,'finished preview not repeated');
+check(voice_preview_list($db,$C,$cb,$cu)===[],'preview history scoped to owner and brand');
+$bad=voice_preview_enqueue($db,$O,$ob,$owner,'Segona prova.',0,'narracio');
+voice_preview_tick($db,static function(){throw new RuntimeException('Servicio de voz no disponible (HTTP 504)');});
+$failed=voice_preview_list($db,$O,$ob,$owner)[0];check((int)$failed['id']===$bad&&$failed['status']==='failed'&&$failed['resource_id']===null&&str_contains($failed['error'],'temps màxim'),'failed inference has actionable error and no fake resource');
 require_once TEST_ROOT.'/src/PrivateVoice.php';
 @mkdir(private_voice_root(),0700,true);$privateName=bin2hex(random_bytes(24));copy("$tmp/take.wav",private_voice_root().'/'.$privateName);
 $db->prepare("INSERT INTO private_voice_profiles(tenant_id,brand_id,owner_user_id,label,filename,transcript,sha256,metrics,consent_at) VALUES(?,?,?,?,?,?,?,'{}',UTC_TIMESTAMP())")->execute([$C,$cb,$cu,'Private',$privateName,'Bon dia a tothom.',hash_file('sha256',private_voice_root().'/'.$privateName)]);$privateId=(int)$db->lastInsertId();
