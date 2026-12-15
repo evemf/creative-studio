@@ -21,7 +21,7 @@ final class HttpEnv {
         $cfg = $extraConfig + [
             'dsn' => getenv('STUDIO_TEST_DSN'), 'user' => (string)getenv('STUDIO_TEST_USER'), 'password' => (string)getenv('STUDIO_TEST_PASS'),
             'public_url' => $this->base, 'oauth_encryption_key' => base64_encode(random_bytes(32)), 'media_signing_key' => bin2hex(random_bytes(32)),
-            'asset_root' => $this->dir.'/assets', 'voice_root' => $this->dir.'/voices', 'allow_api' => false, 'allow_publish' => false,
+            'asset_root' => $this->dir.'/assets', 'voice_root' => $this->dir.'/voices', 'trivia_discovery' => false, 'allow_api' => false, 'allow_publish' => false,
             'monthly_api_calls' => 0, 'provider_keys' => [], 'meta_graph_version' => 'v23.0', 'facebook_accounts' => [], 'instagram_accounts' => [],
         ];
         $this->configFile = $this->dir.'/config.php';

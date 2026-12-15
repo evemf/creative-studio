@@ -92,4 +92,18 @@ check($c->get('catalan-voice.php')['status'] === 403, 'clients cannot open the o
 check($c->get('voice.php?audio='.$s3)['status'] === 404, 'clients cannot download the owner takes');
 $use = $c->get('catalan-voice-use.php');
 check($use['status'] === 200 && str_contains($use['body'], 'No se substitueix per cap altra veu') && str_contains($use['body'], 'disabled'), 'authorised client sees the honest unavailable state, no fallback');
+// Independent voices over HTTP: create, separate corpus, restart without deletion, restore; clients excluded.
+$page = $o->get('catalan-voice.php?brand='.$brand);
+check(str_contains($page['body'], 'id="veus"') && str_contains($page['body'], 'Veu principal') && str_contains($page['body'], 'value="full"'), 'voices section and full-corpus option shown');
+$takesBefore = (int)$db->query('SELECT COUNT(*) FROM voice_samples')->fetchColumn();
+$main = (int)$db->query("SELECT id FROM voice_identities WHERE brand_id=$brand ORDER BY id LIMIT 1")->fetchColumn();
+check($o->post('catalan-voice.php', ['action' => 'identity_create', 'brand' => $brand, 'name' => 'Narració pausada'])['status'] === 302, 'voice created');
+$page = $o->get('catalan-voice.php?brand='.$brand); $plain = preg_replace('/\s+/', ' ', strip_tags($page['body']));
+check(str_contains($plain, '1. Enregistrament · Narració pausada') && str_contains($plain, 'Narració pausada · en ús'), 'new voice in use');
+check(str_contains($o->post('catalan-voice.php', ['action' => 'identity_reset', 'brand' => $brand, 'identity' => $main])['body'], 'Confirma el reinici'), 'restart needs confirmation');
+check($o->post('catalan-voice.php', ['action' => 'identity_reset', 'brand' => $brand, 'identity' => $main, 'confirm' => '1'])['status'] === 302, 'corpus restarted');
+check((int)$db->query('SELECT COUNT(*) FROM voice_samples')->fetchColumn() === $takesBefore && $db->query("SELECT status FROM voice_identities WHERE id=$main")->fetchColumn() === 'archived', 'takes kept, old corpus archived');
+check($o->post('catalan-voice.php', ['action' => 'identity_restore', 'brand' => $brand, 'identity' => $main])['status'] === 302 && $db->query("SELECT status FROM voice_identities WHERE id=$main")->fetchColumn() === 'active', 'corpus restored');
+$c->post('catalan-voice.php', ['action' => 'identity_reset', 'brand' => $brand, 'identity' => $main, 'confirm' => '1']);
+check($db->query("SELECT status FROM voice_identities WHERE id=$main")->fetchColumn() === 'active', 'clients cannot restart the owner corpus');
 echo 'HTTP Catalan voice studio OK ('.test_checks()." checks)\n";

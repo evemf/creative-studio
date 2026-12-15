@@ -92,7 +92,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $b = voice_model_benchmark($db, $tenant, $brand, $actor, (int)($_POST['id'] ?? 0));
             $back('Prova de referència feta: '.count($b['items']).' frases'.($b['wer_mean'] !== null ? ' · WER mitjà '.$b['wer_mean'].' (pitjor: '.(CATALAN_REGISTERS[$b['worst']] ?? $b['worst']).')' : ' · sense transcriptor configurat').($b['pace_ratio'] !== null ? ' · ritme ×'.$b['pace_ratio'] : '').'.'); exit;
         }
-        if ($action === 'finetune_request') { $r = voice_finetune_request($db, $tenant, $brand, $actor); $back('Sol·licitud d’ajust fi #'.$r['id'].' creada en esborrany ('.$r['gpu_seconds'].' s de GPU pressupostats'.($r['quote'] ? ', màxim '.money((int)$r['quote']['max_total'], 'USD') : ', sense endpoint ni tarifa').'). No s’ha executat res.'); exit; }
+        if ($action === 'identity_select') { voice_identity_select($db, $tenant, $brand, (int)($_POST['identity'] ?? 0)); $back('Veu seleccionada.'); exit; }
+        if ($action === 'identity_create') { voice_identity_create($db, $tenant, $brand, $actor, (string)($_POST['name'] ?? ''), (string)($_POST['description'] ?? '')); $back('Veu nova creada: comença a gravar el seu corpus.'); exit; }
+        if ($action === 'identity_reset') { if (empty($_POST['confirm'])) throw new InvalidArgumentException('Confirma el reinici del corpus.'); voice_identity_reset($db, $tenant, $brand, $actor, (int)($_POST['identity'] ?? 0)); $back('Corpus reiniciat. L’anterior queda arxivat amb totes les preses i versions, i es pot restaurar.'); exit; }
+        if ($action === 'identity_archive' || $action === 'identity_restore') { voice_identity_archive($db, $tenant, $brand, $actor, (int)($_POST['identity'] ?? 0), $action === 'identity_restore'); $back($action === 'identity_restore' ? 'Veu restaurada.' : 'Veu arxivada sense esborrar res.'); exit; }
+        if ($action === 'finetune_request') { $r = voice_finetune_request($db, $tenant, $brand, $actor, ['mode' => ($_POST['mode'] ?? '') === 'full' ? 'full' : 'holdout']); $back('Sol·licitud d’ajust fi #'.$r['id'].' creada en esborrany ('.$r['gpu_seconds'].' s de GPU pressupostats'.($r['quote'] ? ', màxim '.money((int)$r['quote']['max_total'], 'USD') : ', sense endpoint ni tarifa').'). No s’ha executat res.'); exit; }
         if ($action === 'finetune_launch') { $r = voice_finetune_launch($db, studio_config(), $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, !empty($_POST['consent_transfer'])); $back($r['remote'] ? 'Entrenament enviat a la GPU.' : 'Resultat incert en enviar: no es reenvia.'); exit; }
         if ($action === 'lexicon') { voice_lexicon_save($db, $tenant, $brand, (string)($_POST['term'] ?? ''), (string)($_POST['spoken'] ?? ''), (string)($_POST['kind'] ?? 'word')); $back('Pronunciació desada.'); exit; }
         if ($action === 'lexicon_delete') { voice_lexicon_delete($db, $tenant, $brand, (int)($_POST['id'] ?? 0)); $back('Pronunciació eliminada.'); exit; }
@@ -107,14 +111,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (InvalidArgumentException $e) { $flash = $e->getMessage(); }
     catch (Throwable $e) { error_log('Catalan voice: '.$e->getMessage()); $flash = 'No s’ha pogut completar la tasca. Comprova el servei privat i els registres.'; }
 }
+$identities = $brand ? voice_identities($db, $tenant, $brand) : []; $identity = $brand ? voice_identity_current($db, $tenant, $brand) : 0;
+$identityName = ''; foreach ($identities as $vi) if ((int)$vi['id'] === $identity) $identityName = $vi['name'];
 $samples = $brand ? catalan_samples($db, $tenant, $brand) : [];
 $progress = catalan_corpus_progress($samples);
 $previews=$brand?voice_preview_list($db,$tenant,$brand,$actor):[];
 $latest=$previews[0]??null;$previewBusy=$latest&&in_array($latest['status'],['queued','running'],true);
-$models = $brand ? voice_models_list($db, $tenant, $brand) : [];
+$models = $brand ? voice_models_list($db, $tenant, $brand, $identity) : [];
 $activeId = (int)voice_owner_get($db, 'active_model', '0');
 $lexicon = $brand ? voice_lexicon_list($db, $tenant, $brand) : [];
-$ready = $brand ? voice_finetune_readiness($db, $tenant, $brand) : null;
+$ready = $brand ? voice_finetune_readiness($db, $tenant, $brand) : null; $readyFull = $brand ? voice_finetune_readiness($db, $tenant, $brand, null, true) : null;
 $allowedIds = array_map('intval', array_filter(explode(',', voice_owner_get($db, 'allowed_tenants', (string)getenv('STUDIO_CATALAN_SHARED_TENANT_IDS')))));
 $allTenants = $db->query('SELECT id,name FROM tenants WHERE active=1 ORDER BY name')->fetchAll();
 $deps = []; foreach ($samples as $s) $deps[$s['id']] = catalan_sample_dependencies($db, $tenant, $brand, (int)$s['id']);
@@ -126,7 +132,7 @@ $ok = (string)($_GET['ok'] ?? '');
 $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="brand" value="'.$brand.'">';
 $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=3">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=4">
 <script src="studio.js" defer></script><script src="catalan-voice.js?v=3" defer></script><script src="catalan-continuous.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="studio-steps.css"></head>
 <body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?><?=platform_navigation($db,'catalan-voice.php')?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, revisió de cada presa, corpus i veu neuronal personal.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
@@ -135,8 +141,21 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <?php if ($ok !== ''): ?><p role="status" class="ca-ok"><?=h($ok)?></p><?php endif ?>
 <?php if ($brand): ?>
 <nav class="studio-steps" aria-label="Passos per crear la veu"><a href="#estudi"><strong>1. Enregistra</strong><small>Gravació guiada o lectura contínua</small></a><a href="#corpus"><strong>2. Revisa</strong><small>Escolta i valida les preses</small></a><a href="#prova"><strong>3. Prova la veu</strong><small>Escolta una síntesi real</small></a><a href="#versions"><strong>4. Versions</strong><small>Activa o gestiona el model</small></a></nav><section class="panel ca-voice-readiness" aria-label="Estat de la veu personal"><h2>Estat del teu model de veu</h2><p><strong>Servei ZipVoice-CA:</strong> <?=$configured?'Configurat (cal una prova de síntesi per verificar-lo).':'No configurat.'?> · <strong>Versió activa:</strong> <?=$activeId?'#'.$activeId:'Cap'?> · <strong>Preses:</strong> <?=count($samples)?>.</p><?php if($ready):?><p><strong>Corpus d’entrenament vàlid:</strong> <?=$fmt($ready['train_minutes'])?> / <?=VOICE_FINETUNE_MIN_MINUTES?> minuts mínims. <?=$ready['ready']?'Corpus preparat per sol·licitar ajust fi.':'Encara no està preparat per entrenar.'?></p><?php endif;?><p class="ca-hint">Primer grava i aprova les preses, després prova una referència i activa una versió. L’ajust fi és opcional i només es llança amb autorització expressa. <a href="#lexic">Correccions de pronúncia →</a></p></section><div class="ca-studio-grid">
+<section class="panel ca-identities" id="veus" aria-labelledby="ca-identities-title"><h2 id="ca-identities-title">Veus</h2>
+<p class="ca-hint">Cada veu té el seu corpus i les seves versions, independents de les altres (per exemple, narració i publicitat). Reiniciar un corpus l’arxiva amb totes les preses i en comença un de buit; no s’esborra res.</p>
+<div class="ca-identity-list"><?php foreach ($identities as $vi): $current = (int)$vi['id'] === $identity; ?>
+<article class="ca-identity<?= $current ? ' is-current' : '' ?><?= $vi['status'] !== 'active' ? ' is-archived' : '' ?>"><h3><?=h($vi['name'])?><?= $current ? ' <small>· en ús</small>' : '' ?><?= $vi['status'] !== 'active' ? ' <small>· arxivada '.h(substr((string)$vi['archived_at'], 0, 10)).'</small>' : '' ?></h3>
+<p><?=(int)$vi['takes']?> preses · <?=$fmt(round((int)$vi['ms'] / 60000, 1))?> min · <?=(int)$vi['versions']?> versions<?= $vi['description'] !== '' ? '<br>'.h($vi['description']) : '' ?></p>
+<div class="ca-identity-actions">
+<?php if ($vi['status'] === 'active' && !$current): ?><form method="post"><?=$t()?><input type="hidden" name="action" value="identity_select"><input type="hidden" name="identity" value="<?=(int)$vi['id']?>"><button class="secondary">Fes-la servir</button></form><?php endif ?>
+<?php if ($vi['status'] === 'active'): ?><form method="post"><?=$t()?><input type="hidden" name="action" value="identity_reset"><input type="hidden" name="identity" value="<?=(int)$vi['id']?>"><label class="check"><input type="checkbox" name="confirm" value="1" required> Arxiva aquest corpus i comença’n un de nou</label><button class="secondary">Reinicia el corpus</button></form>
+<form method="post"><?=$t()?><input type="hidden" name="action" value="identity_archive"><input type="hidden" name="identity" value="<?=(int)$vi['id']?>"><button class="secondary">Arxiva</button></form>
+<?php else: ?><form method="post"><?=$t()?><input type="hidden" name="action" value="identity_restore"><input type="hidden" name="identity" value="<?=(int)$vi['id']?>"><button class="secondary">Restaura</button></form><?php endif ?>
+</div></article><?php endforeach ?></div>
+<details class="ca-identity-new"><summary>Crea una veu nova</summary><form method="post"><?=$t()?><input type="hidden" name="action" value="identity_create"><label>Nom<input name="name" maxlength="80" required placeholder="Per exemple: Narració pausada"></label><label>Ús previst (opcional)<input name="description" maxlength="240"></label><button>Crea la veu</button></form></details>
+</section>
 <section class="panel" id="estudi">
-<h2>1. Enregistrament</h2>
+<h2>1. Enregistrament · <?=h($identityName)?></h2>
 <section id="ca-continuous" class="ca-continuous" data-brand="<?=$brand?>" data-csrf="<?=h($csrf)?>">
 <h3>Lectura contínua · fins a 5 minuts</h3>
 <p>Enregistra un text complet d'una sola vegada. Fes una pausa d'un segon entre paràgrafs. Et proposarem els punts de tall segons els silencis; comprova que cada fragment coincideixi amb el text abans de desar-lo.</p>
@@ -259,7 +278,11 @@ foreach ($models as $m): $ev = $m['metrics']['evaluation'] ?? null; $rt = $m['me
 <h3>Ajust fi dels pesos</h3>
 <?php if ($ready): ?><p>Corpus vàlid per entrenar: <strong><?=$fmt($ready['train_minutes'])?> min</strong> d’entrenament (<?=$ready['train']?> preses), <?=$fmt($ready['dev_minutes'])?> min de validació i <?=$fmt($ready['test_minutes'])?> min de prova reservats. Mínim <?=VOICE_FINETUNE_MIN_MINUTES?> min, recomanat <?=$ready['recommended']?>.<?= $ready['excluded'] ? ' Excloses: '.count($ready['excluded']).' preses per qualitat.' : '' ?></p>
 <?php if ($ready['blocking']): ?><p class="ca-warn"><?=h(implode(' · ', $ready['blocking']))?></p><?php endif ?>
-<form method="post"><?=$t()?><input type="hidden" name="action" value="finetune_request"><button class="secondary" <?=$ready['ready'] ? '' : 'disabled'?>>Prepara una sol·licitud d’ajust fi (no s’executa)</button></form>
+<form method="post" class="ca-finetune-mode"><?=$t()?><input type="hidden" name="action" value="finetune_request">
+<fieldset><legend>Preses per entrenar</legend>
+<label><input type="radio" name="mode" value="holdout" checked> Reserva validació i prova (<?=$fmt($ready['train_minutes'])?> min d’entrenament): permet una avaluació honesta amb frases que el model no ha sentit.</label>
+<label><input type="radio" name="mode" value="full" <?=$readyFull && $readyFull['ready'] ? '' : 'disabled'?>> Corpus complet (<?=$fmt($readyFull['train_minutes'] ?? 0)?> min): entrena amb totes les preses vàlides; la prova ja no és independent.</label></fieldset>
+<button class="secondary" <?=$ready['ready'] || ($readyFull['ready'] ?? false) ? '' : 'disabled'?>>Prepara una sol·licitud d’ajust fi (no s’executa)</button></form>
 <?php foreach ($models as $m): if ($m['kind'] !== 'finetune' || $m['status'] !== 'draft') continue; $qt = $m['metrics']['quote'] ?? null; ?>
 <form method="post" class="ca-launch" data-confirm="S’enviarà el corpus de la versió #<?=(int)$m['id']?> al proveïdor de GPU i es reservarà el cost màxim."><?=$t()?><input type="hidden" name="action" value="finetune_launch"><input type="hidden" name="id" value="<?=(int)$m['id']?>">
 <p>Sol·licitud #<?=(int)$m['id']?> · <?=(int)($m['params']['gpu_seconds'] ?? 0)?> s de GPU · <?= $qt ? 'cost màxim '.h(money((int)$qt['max_total'], 'USD')) : 'sense endpoint ni tarifa verificada: no es pot executar' ?></p>

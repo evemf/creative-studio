@@ -27,7 +27,7 @@ check($a->request('POST', 'assistant.php', ['action' => 'plan', 'brand' => (stri
 $r = $a->post('assistant.php', ['action' => 'plan', 'brand' => (string)$brand, 'question' => $request]);
 check($r['status'] === 302 && str_contains($r['headers'], 'assistant.php#plan'), 'plan created');
 $r = $a->get('assistant.php');
-check(str_contains($r['body'], 'Plan de producción') && str_contains($r['body'], 'Story en vídeo') && str_contains($r['body'], 'Meme'), 'plan lists the deliverables');
+check(str_contains($r['body'], 'Revisa lo que vamos a crear') && str_contains($r['body'], 'Story en vídeo') && str_contains($r['body'], 'Meme'), 'plan lists the deliverables');
 check(!str_contains($r['body'], '<script>alert(1)</script>') && str_contains($r['body'], '&lt;script&gt;'), 'request escaped');
 check(str_contains($r['body'], 'no es vídeo neuronal') && str_contains($r['body'], 'Modo gratuito activo'), 'plan shows honest motion label and free-mode audio blocker');
 check(str_contains($r['body'], 'value="cuando pides ramen"'), 'meme caption prefilled from quotes');

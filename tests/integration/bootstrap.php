@@ -11,7 +11,7 @@ if (!getenv('STUDIO_CONFIG') && getenv('STUDIO_TEST_DSN')) {
     $tmp = sys_get_temp_dir().'/studio-int-'.getmypid();
     @mkdir($tmp, 0700, true);
     file_put_contents("$tmp/config.php", '<?php return '.var_export(['dsn' => getenv('STUDIO_TEST_DSN'), 'user' => (string)getenv('STUDIO_TEST_USER'), 'password' => (string)getenv('STUDIO_TEST_PASS'),
-        'generation_free_only' => false, 'asset_root' => "$tmp/assets", 'voice_root' => "$tmp/voices"], true).';');
+        'generation_free_only' => false, 'trivia_discovery' => false, 'asset_root' => "$tmp/assets", 'voice_root' => "$tmp/voices"], true).';');
     putenv("STUDIO_CONFIG=$tmp/config.php");
     register_shutdown_function(static function () use ($tmp) { if (getmypid() && is_dir($tmp)) exec('rm -rf '.escapeshellarg($tmp)); });
 }

@@ -128,8 +128,9 @@ function catalan_sample_save(PDO $db, int $tenant, int $brand, array $file, stri
         $bytes = (int)filesize($path); $sha = hash_file('sha256', $path);
         $metrics = ['original' => $a['metrics'], 'normalized' => $after, 'normalization' => $norm, 'warnings' => $a['verdict']['warnings']];
         $db->beginTransaction();
-        $db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,transcript,language,register,prompt_index,duration_ms,sha256,metrics) VALUES(?,?,?,?,?,?,'ca',?,?,?,?,?)")
-            ->execute([$tenant, $brand, $name, 'audio/wav', $bytes, $transcript, $register, $promptIndex, (int)round($after['duration'] * 1000), $sha, json_encode($metrics, JSON_THROW_ON_ERROR)]);
+        $identity = voice_identity_current($db, $tenant, $brand);
+        $db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,transcript,language,register,prompt_index,duration_ms,sha256,metrics,identity_id) VALUES(?,?,?,?,?,?,'ca',?,?,?,?,?,?)")
+            ->execute([$tenant, $brand, $name, 'audio/wav', $bytes, $transcript, $register, $promptIndex, (int)round($after['duration'] * 1000), $sha, json_encode($metrics, JSON_THROW_ON_ERROR), $identity]);
         $id = (int)$db->lastInsertId();
         $impact = null;
         if ($replaceId !== null) $impact = catalan_sample_delete_tx($db, $tenant, $brand, $replaceId, $actor, 'Substituïda per la presa #'.$id);
@@ -206,9 +207,11 @@ function catalan_sample_update(PDO $db, int $tenant, int $brand, int $id, string
     $db->prepare('UPDATE voice_samples SET transcript=?,register=?,prompt_index=? WHERE id=?')->execute([$transcript, $register, $promptIndex, $id]);
 }
 
-function catalan_samples(PDO $db, int $tenant, int $brand): array {
-    $q = $db->prepare("SELECT id,filename,sha256,transcript,register,prompt_index,duration_ms,bytes,metrics,created_at FROM voice_samples WHERE tenant_id=? AND brand_id=? AND language='ca' AND transcript IS NOT NULL ORDER BY id DESC");
-    $q->execute([$tenant, $brand]);
+/** Takes of one voice (default: the brand's current voice). Other voices and archived corpora are never mixed in. */
+function catalan_samples(PDO $db, int $tenant, int $brand, ?int $identity = null): array {
+    $identity ??= voice_identity_current($db, $tenant, $brand);
+    $q = $db->prepare("SELECT id,filename,sha256,transcript,register,prompt_index,duration_ms,bytes,metrics,created_at FROM voice_samples WHERE tenant_id=? AND brand_id=? AND language='ca' AND transcript IS NOT NULL AND identity_id=? ORDER BY id DESC");
+    $q->execute([$tenant, $brand, $identity]);
     return array_map(function ($r) { $r['metrics'] = json_decode((string)$r['metrics'], true) ?: null; return $r; }, $q->fetchAll());
 }
 
@@ -244,15 +247,15 @@ function voice_model_create_reference(PDO $db, int $tenant, int $brand, int $sam
     if (($m['original']['snr_db'] ?? 0) < 25 || ($m['normalized']['duration'] ?? 0) < 3 || ($m['normalized']['duration'] ?? 99) > 20)
         throw new InvalidArgumentException('Per a referència cal una presa analitzada de 3 a 20 s i senyal/soroll ≥ 25 dB');
     $label = trim($label) !== '' ? mb_substr(trim($label), 0, 120) : 'Referència #'.$sampleId.' · '.(CATALAN_REGISTERS[$s['register']] ?? $s['register']);
-    $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,reference_sample_id,corpus,params,created_by) VALUES(?,?,'reference','ready',?,?,?,?,?,?)")
-        ->execute([$tenant, $brand, $label, 'ebellob/ZipVoice-CA', $sampleId, json_encode(['samples' => [['id' => $sampleId, 'sha256' => $s['sha256']]]]), json_encode(['num_step' => 25, 'guidance_scale' => 1.0]), $actor]);
+    $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,reference_sample_id,corpus,params,created_by,identity_id) VALUES(?,?,'reference','ready',?,?,?,?,?,?,?)")
+        ->execute([$tenant, $brand, $label, 'ebellob/ZipVoice-CA', $sampleId, json_encode(['samples' => [['id' => $sampleId, 'sha256' => $s['sha256']]]]), json_encode(['num_step' => 25, 'guidance_scale' => 1.0]), $actor, $s['identity_id'] ?? voice_identity_current($db, $tenant, $brand)]);
     $id = (int)$db->lastInsertId();
     audit($db, $actor, $tenant, 'voice.model_created', 'voice_model:'.$id, ['kind' => 'reference', 'sample' => $sampleId]);
     return $id;
 }
 
-function voice_models_list(PDO $db, int $tenant, int $brand): array {
-    $q = $db->prepare('SELECT * FROM voice_models WHERE tenant_id=? AND brand_id=? ORDER BY id DESC'); $q->execute([$tenant, $brand]);
+function voice_models_list(PDO $db, int $tenant, int $brand, ?int $identity = null): array {
+    $q = $db->prepare('SELECT * FROM voice_models WHERE tenant_id=? AND brand_id=?'.($identity ? ' AND identity_id=?' : '').' ORDER BY id DESC'); $q->execute($identity ? [$tenant, $brand, $identity] : [$tenant, $brand]);
     return array_map(function ($m) { foreach (['corpus', 'params', 'metrics'] as $k) $m[$k] = json_decode((string)$m[$k], true) ?: []; return $m; }, $q->fetchAll());
 }
 
@@ -313,4 +316,81 @@ function voice_lexicon_save(PDO $db, int $tenant, int $brand, string $term, stri
 }
 function voice_lexicon_delete(PDO $db, int $tenant, int $brand, int $id): void {
     $db->prepare('DELETE FROM voice_lexicon WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$id, $tenant, $brand]);
+}
+
+// ---------------------------------------------------------------- independent voices
+
+/** Voices of a brand with their corpus size; archived corpora stay listed and restorable. */
+function voice_identities(PDO $db, int $tenant, int $brand): array {
+    voice_identity_current($db, $tenant, $brand);
+    $q = $db->prepare("SELECT i.*,(SELECT COUNT(*) FROM voice_samples s WHERE s.identity_id=i.id AND s.tenant_id=i.tenant_id) takes,(SELECT COALESCE(SUM(duration_ms),0) FROM voice_samples s WHERE s.identity_id=i.id AND s.tenant_id=i.tenant_id) ms,(SELECT COUNT(*) FROM voice_models m WHERE m.identity_id=i.id AND m.tenant_id=i.tenant_id AND m.status<>'retired') versions FROM voice_identities i WHERE i.tenant_id=? AND i.brand_id=? ORDER BY i.status='active' DESC,i.id");
+    $q->execute([$tenant, $brand]);
+    return $q->fetchAll();
+}
+function voice_identity_get(PDO $db, int $tenant, int $brand, int $id): array {
+    $q = $db->prepare('SELECT * FROM voice_identities WHERE id=? AND tenant_id=? AND brand_id=?'); $q->execute([$id, $tenant, $brand]);
+    return $q->fetch() ?: throw new InvalidArgumentException('Veu no trobada');
+}
+/** The voice being recorded and trained now; the first one is created on demand and adopts takes without a voice. */
+function voice_identity_current(PDO $db, int $tenant, int $brand): int {
+    $key = 'identity:'.$tenant.':'.$brand; $id = (int)voice_owner_get($db, $key, '0');
+    $valid = false;
+    if ($id) { $q = $db->prepare("SELECT id FROM voice_identities WHERE id=? AND tenant_id=? AND brand_id=? AND status='active'"); $q->execute([$id, $tenant, $brand]); $valid = (bool)$q->fetchColumn(); }
+    if (!$valid) {
+        $q = $db->prepare("SELECT id FROM voice_identities WHERE tenant_id=? AND brand_id=? AND status='active' ORDER BY id LIMIT 1"); $q->execute([$tenant, $brand]); $id = (int)$q->fetchColumn();
+        if (!$id) { $db->prepare("INSERT INTO voice_identities(tenant_id,brand_id,name) VALUES(?,?,'Veu principal')")->execute([$tenant, $brand]); $id = (int)$db->lastInsertId(); }
+        voice_owner_set($db, $key, (string)$id);
+    }
+    // Takes or versions stored without a voice (before voices existed) belong to the voice in use.
+    $db->prepare("UPDATE voice_samples SET identity_id=? WHERE tenant_id=? AND brand_id=? AND language='ca' AND identity_id IS NULL")->execute([$id, $tenant, $brand]);
+    $db->prepare('UPDATE voice_models SET identity_id=? WHERE tenant_id=? AND brand_id=? AND identity_id IS NULL')->execute([$id, $tenant, $brand]);
+    return $id;
+}
+function voice_identity_name(string $name): string {
+    $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
+    if (mb_strlen($name) < 2 || mb_strlen($name) > 80 || preg_match('/[\x00-\x1F\x7F<>]/u', $name)) throw new InvalidArgumentException('Nom de veu de 2 a 80 caràcters');
+    return $name;
+}
+function voice_identity_select(PDO $db, int $tenant, int $brand, int $id): void {
+    $i = voice_identity_get($db, $tenant, $brand, $id);
+    if ($i['status'] !== 'active') throw new InvalidArgumentException('Restaura aquesta veu abans de fer-la servir');
+    voice_owner_set($db, 'identity:'.$tenant.':'.$brand, (string)$id);
+}
+/** A separate voice: its own takes, its own versions; nothing is shared with the others. */
+function voice_identity_create(PDO $db, int $tenant, int $brand, int $actor, string $name, string $description = ''): int {
+    $name = voice_identity_name($name); $description = mb_substr(trim($description), 0, 240);
+    $q = $db->prepare("SELECT COUNT(*) FROM voice_identities WHERE tenant_id=? AND brand_id=? AND status='active'"); $q->execute([$tenant, $brand]);
+    if ((int)$q->fetchColumn() >= 8) throw new InvalidArgumentException('Màxim 8 veus actives per marca: arxiva’n una abans');
+    $db->prepare('INSERT INTO voice_identities(tenant_id,brand_id,name,description,created_by) VALUES(?,?,?,?,?)')->execute([$tenant, $brand, $name, $description, $actor]); $id = (int)$db->lastInsertId();
+    voice_owner_set($db, 'identity:'.$tenant.':'.$brand, (string)$id);
+    audit($db, $actor, $tenant, 'voice.identity_created', 'voice_identity:'.$id, ['name' => $name]);
+    return $id;
+}
+/** Restart a corpus: the current takes and versions are archived (not deleted) and an empty corpus with the same name starts. */
+function voice_identity_reset(PDO $db, int $tenant, int $brand, int $actor, int $id): int {
+    $i = voice_identity_get($db, $tenant, $brand, $id);
+    if ($i['status'] !== 'active') throw new InvalidArgumentException('Aquesta veu ja està arxivada');
+    $active = (int)voice_owner_get($db, 'active_model', '0');
+    if ($active) { $q = $db->prepare('SELECT identity_id FROM voice_models WHERE id=?'); $q->execute([$active]); if ((int)$q->fetchColumn() === $id) throw new InvalidArgumentException('La versió activa pertany a aquest corpus: desactiva-la o activa’n una altra abans de reiniciar'); }
+    $db->beginTransaction();
+    try {
+        $db->prepare("UPDATE voice_identities SET status='archived',archived_at=UTC_TIMESTAMP() WHERE id=?")->execute([$id]);
+        $db->prepare("INSERT INTO voice_identities(tenant_id,brand_id,name,description,created_by) VALUES(?,?,?,?,?)")->execute([$tenant, $brand, $i['name'], $i['description'], $actor]); $new = (int)$db->lastInsertId();
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+    voice_owner_set($db, 'identity:'.$tenant.':'.$brand, (string)$new);
+    audit($db, $actor, $tenant, 'voice.corpus_reset', 'voice_identity:'.$id, ['new' => $new]);
+    return $new;
+}
+function voice_identity_archive(PDO $db, int $tenant, int $brand, int $actor, int $id, bool $restore): void {
+    $i = voice_identity_get($db, $tenant, $brand, $id);
+    if (!$restore) {
+        $active = (int)voice_owner_get($db, 'active_model', '0');
+        if ($active) { $q = $db->prepare('SELECT identity_id FROM voice_models WHERE id=?'); $q->execute([$active]); if ((int)$q->fetchColumn() === $id) throw new InvalidArgumentException('La versió activa pertany a aquesta veu: desactiva-la abans d’arxivar'); }
+    } else {
+        $q = $db->prepare("SELECT COUNT(*) FROM voice_identities WHERE tenant_id=? AND brand_id=? AND status='active'"); $q->execute([$tenant, $brand]);
+        if ((int)$q->fetchColumn() >= 8) throw new InvalidArgumentException('Màxim 8 veus actives per marca');
+    }
+    $db->prepare('UPDATE voice_identities SET status=?,archived_at='.($restore ? 'NULL' : 'UTC_TIMESTAMP()').' WHERE id=?')->execute([$restore ? 'active' : 'archived', $id]);
+    audit($db, $actor, $tenant, $restore ? 'voice.identity_restored' : 'voice.identity_archived', 'voice_identity:'.$id, ['name' => $i['name']]);
 }
