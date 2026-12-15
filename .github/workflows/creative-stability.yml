@@ -42,6 +42,9 @@ jobs:
           python3 gpu-workers/musetalk/test_local.py
           php tests/avatar_lipsync.php
           php tests/avatar_presenter.php
+          php tests/avatar_speech.php
+          python3 gpu-workers/avatar-speech/test_local.py
+          python3 -m py_compile gpu-workers/avatar-speech/handler.py
           php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l

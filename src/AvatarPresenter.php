@@ -25,14 +25,15 @@ function avatar_presenter_scenes(int $resource,float $duration,array $segments):
  return $out;
 }
 function avatar_presenter_take(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,int $id):array {
- $q=$db->prepare("SELECT j.*,r.filename,r.bytes,r.original_name,r.provenance,r.source_license,r.source_provider,r.source_author,r.source_url FROM neural_jobs j JOIN brand_resources r ON r.id=j.result_resource_id AND r.tenant_id=j.tenant_id AND r.brand_id=j.brand_id WHERE j.id=? AND j.tenant_id=? AND j.brand_id=? AND j.avatar_id=? AND j.user_id=? AND j.workflow=? AND j.status='done' AND r.mime='video/mp4'");
- $q->execute([$id,$tenant,$brand,$avatar,$actor,AVATAR_LIP_ENGINE]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ $q=$db->prepare("SELECT j.*,r.filename,r.bytes,r.original_name,r.provenance,r.source_license,r.source_provider,r.source_author,r.source_url FROM neural_jobs j JOIN brand_resources r ON r.id=j.result_resource_id AND r.tenant_id=j.tenant_id AND r.brand_id=j.brand_id WHERE j.id=? AND j.tenant_id=? AND j.brand_id=? AND j.avatar_id=? AND j.user_id=? AND j.workflow IN (?,?) AND j.status='done' AND r.mime='video/mp4'");
+ $q->execute([$id,$tenant,$brand,$avatar,$actor,AVATAR_LIP_ENGINE,AVATAR_SPEECH_ENGINE]);$r=$q->fetch(PDO::FETCH_ASSOC);
  if(!$r||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path=asset_root().'/'.$r['filename'])||filesize($path)!==(int)$r['bytes'])throw new InvalidArgumentException('Toma no disponible.');
  avatar_video_reference($db,$tenant,$brand,$avatar,$actor,(string)$r['avatar_reference_sha']);
+ $segments=[];if($r['workflow']===AVATAR_SPEECH_ENGINE){$a=avatar_speech_job_assets($db,$cfg,$r);$segments=is_array($a['audio']['segments'])?$a['audio']['segments']:[];}
  if(!empty($r['avatar_motion_source_id']))avatar_motion_source($db,$tenant,$brand,$avatar,$actor,(int)$r['avatar_motion_source_id']);
  $p=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',$path);
  if(!$p['video']||!$p['audio']||!is_finite($p['duration'])||$p['duration']<1.5||$p['duration']>15.5)throw new InvalidArgumentException('La toma no contiene vídeo y voz válidos.');
- return ['resource'=>(int)$r['result_resource_id'],'path'=>$path,'duration'=>$p['duration']];
+ return ['resource'=>(int)$r['result_resource_id'],'path'=>$path,'duration'=>$p['duration'],'segments'=>$segments];
 }
 function avatar_presenter_transcribe(array $cfg,array $take,string $language):array {
  // Use only the operator's explicitly confirmed private speech service, and send audio only.
@@ -57,7 +58,7 @@ function avatar_presenter_create(PDO $db,array $cfg,int $tenant,int $brand,int $
  foreach($ids as $id){
   if(!ctype_digit((string)$id))throw new InvalidArgumentException('Toma no válida.');
   $take=avatar_presenter_take($db,$cfg,$tenant,$brand,$avatar,$actor,(int)$id);$takes[]=$take;
-  $segments=$captions?avatar_presenter_transcribe($cfg,$take,$language):[];
+  $segments=$captions?($take['segments']?:avatar_presenter_transcribe($cfg,$take,$language)):[];
   $scenes=array_merge($scenes,avatar_presenter_scenes($take['resource'],$take['duration'],$segments));$resources[]=$take['resource'];
   foreach($segments as $s)$script[]=$s['text'];
  }

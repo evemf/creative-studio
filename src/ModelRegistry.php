@@ -31,6 +31,8 @@ const MODEL_REGISTRY = [
     'qwen-image-edit-2511' => ['task'=>'image_edit','label'=>'Qwen Image Edit 2511','repo'=>'Qwen/Qwen-Image-Edit-2511','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'ComfyUI GPU propia','status'=>'integrated','notes'=>'Edición por instrucciones con referencia privada. Preflight e inferencia pendientes.'],
     'kandinsky6-lite-distill'=>['task'=>'video','label'=>'Kandinsky 6 Lite · vídeo y sonido','repo'=>'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers','revision'=>null,'weights'=>'MIT','runtime'=>'RunPod · worker video_av','status'=>'integrated','notes'=>'Adaptador y prueba real por separado de Wan. Requiere despliegue, pesos y autorización; no acredita inferencia.'],
     // ---- Avatars
+    'echo-v3-flash'=>['task'=>'avatar','label'=>'EchoMimicV3 Flash','repo'=>'BadToBest/EchoMimicV3','revision'=>null,'weights'=>'Apache-2.0; review base and audio encoder','runtime'=>'RunPod speech_video','status'=>'integrated','notes'=>'Audio drives portrait and upper-body motion. 12 GB vendor claim; runtime acceptance and commercial dependencies required.'],
+    'wan22-s2v'=>['task'=>'avatar','label'=>'Wan 2.2 S2V 14B','repo'=>'Wan-AI/Wan2.2-S2V-14B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'RunPod speech_video','status'=>'integrated','notes'=>'Direct speech-driven animation; upstream single GPU example 80 GB. Runtime acceptance required.'],
     'musetalk' => ['task' => 'avatar', 'label' => 'MuseTalk', 'repo' => 'TMElyralab/MuseTalk', 'revision' => 'c7513c27150a86d8c11222a5058940269fd06196', 'weights' => 'MIT code; dependencies and training rights require review', 'runtime' => 'RunPod lip_sync', 'status' => 'integrated', 'notes' => 'Sincronización de clip de avatar con locución real. Despliegue, auditoría comercial y aceptación de inferencia pendientes.'],
     // ---- Voice
     'zipvoice-ca' => ['task'=>'voice','label'=>'ZipVoice-CA','repo'=>'ebellob/ZipVoice-CA','revision'=>'e895347631e9fea67e6ca40c5f8ce61484d5b0d1','weights'=>'Apache-2.0','runtime'=>'Servicio CPU propio (eveliax-zipvoice)','status'=>'integrated','notes'=>'Clonación catalana por referencia y perfiles privados. El ajuste de pesos usa un endpoint separado voice_finetune. No acredita inferencia.'],
@@ -238,12 +240,13 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $usage=$guard->accountUsage('runpod','USD');
     $free=studio_free_only($config);$stopped=$guard->stopped('runpod');
     $hasKey=false;try{$hasKey=service_key($db,$config,'runpod')!=='';}catch(Throwable $e){}
-    foreach (['tts','sfx','music','video','video_av','lip_sync','image','voice_finetune'] as $cap) {
+    foreach (['tts','sfx','music','video','video_av','lip_sync','speech_video','image','voice_finetune'] as $cap) {
         $rows=gpu_endpoints($db,$cap,false);
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
         $primary=$enabled[0]??null;$profile=null;
         if($primary)try{$profile=$guard->profile('runpod',(string)$primary['model'],$cap)['profile'];}catch(Throwable){}
         $out['runpod:'.$cap]=model_gpu_primary_readiness($rows,$free,$hasKey,$usage,$stopped,$profile);
+        if($cap==='speech_video'&&(empty($config['avatar_speech_commercial_approved'])||empty($config['avatar_speech_runtime_confirmed'])))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Pendiente de revisión comercial y aceptación del worker de actuación'];
         if($cap==='lip_sync'&&getenv('STUDIO_MUSETALK_COMMERCIAL_APPROVED')!=='1')$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Pendiente de revisión comercial y despliegue del worker'];
         if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
         if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]=['ok'=>false,'state'=>'optional','detail'=>'Ruta adicional no instalada; no bloquea la generación de imágenes mediante FLUX'];
