@@ -75,7 +75,7 @@ function seasonal_editorial_catalogue():array {
  [-6,'carousel','Preguntas para consumir con criterio','Antes de elegir, pregunta por duración, mantenimiento y alternativas. Las respuestas importan más que las etiquetas bonitas.','Checklist editorial y símbolos simples, sin sellos de certificación.','Guárdalo como referencia.'],
  [-2,'reel','Menos desperdicio, más creatividad','Transformar algo que ya tienes puede ser una oportunidad para aprender una habilidad nueva.','Proceso real paso a paso, evitar cifras no verificadas.','Comparte tu idea.'],
  [0,'feed','Compromisos que se pueden comprobar','Las buenas intenciones ganan sentido cuando se convierten en acciones concretas y verificables.','Composición minimalista con una acción escrita en capa.','¿Qué acción puedes medir?']]],
- 'sant_joan'=>['title'=>'Sant Joan y solsticio','month'=>6,'date'=>'06-24','category'=>'culture','objective'=>'Tradición y convivencia','pieces'=>[
+ 'sant_joan'=>['title'=>'Sant Joan y comienzo del verano','month'=>6,'date'=>'06-24','category'=>'culture','objective'=>'Tradición y convivencia','pieces'=>[
  [-5,'carousel','Preparar una verbena con cuidado','Organiza el encuentro pensando en el espacio, el descanso y la convivencia con quienes lo viven de otra manera.','Mesa de verbena, guirnaldas, lista de preparación; consultar normas locales si procede.','Comparte con tu grupo.'],
  [-1,'reel','La noche de las pequeñas luces','Una celebración puede ser especial sin grandes preparativos. La compañía y el ambiente hacen mucho.','Luces decorativas y mesa de coca, sin mostrar usos peligrosos.','¿Qué tradición mantienes?'],
  [0,'feed','Bon Sant Joan','Que la celebración deje buenos recuerdos y espacio para todas las maneras de disfrutarla.','Amanecer mediterráneo, paleta cálida.','Comparte un recuerdo de la verbena.']]],
@@ -210,6 +210,7 @@ function seasonal_long_pieces(string $key):array {
  ['Antes del último día','Recupera tu lista y confirma lo que aún necesita respuesta. Si hay dudas importantes, pregúntalas.','carousel','Lista con casillas pendientes.'],
  ['Último repaso','Precio final, entrega, condiciones y necesidad real. Cuatro comprobaciones antes de confirmar.','carousel','Cuatro tarjetas de cierre.'],
  ['Tu elección, tu ritmo','No hay una compra obligatoria. Decide con la información que tienes y el presupuesto que te has marcado.','feed','Cartel tipográfico con reloj y espacio negativo.'],
+ ['La decisión de mañana','Si aún tienes preguntas, resuélvelas antes de confirmar. Una decisión tranquila es mejor que una compra que no entiendes.','story','Pregunta vertical con espacio para dudas concretas.'],
  ],
  'christmas'=>[
  ['Diciembre empieza con una lista distinta','Además de las tareas, reserva tiempo para las personas y los pequeños momentos que quieres disfrutar.','carousel','Planificador con tres bloques: hacer, compartir, descansar.'],

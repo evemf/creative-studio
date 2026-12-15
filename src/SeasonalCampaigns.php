@@ -43,7 +43,7 @@ function seasonal_slots(string $key,int $year):array {
  foreach($days as $i=>[$day,$event]){
   if($event){$title=$event;[$copy,$visual,$cta]=seasonal_long_event($event);$format='feed';$phase='Fecha clave';}
   else{
-   [$title,$copy,$format,$visual]=$bank[$regular%count($bank)];$regular++;
+   [$title,$copy,$format,$visual]=$bank[$regular++]??throw new LogicException('Falta una propuesta editorial para esta fecha.');
    $cta=match($format){'carousel'=>'Guarda esta idea.','reel'=>'¿Te identificas? Comparte tu versión.','story'=>'Responde a la pregunta.',default=>'Cuéntanos tu experiencia.'};
    $phase=$i<max(1,(int)(count($days)*.25))?'Anticipación':($i>=(int)(count($days)*.8)?'Cierre':'Desarrollo');
   }
