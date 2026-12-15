@@ -32,6 +32,13 @@ const assert=require('node:assert/strict');
     const bb=await bar.boundingBox();assert.ok(bb.width<=viewport.width,'bulk bar fits');
     await page.screenshot({path:`${shots}/proposals-selection-${tag}.png`,fullPage:false});
     await bar.locator('[data-bulk-clear]').click();await bar.waitFor({state:'hidden'});}
+   // Superadmin credential diagnosis (no key in the fixture: no provider call).
+   await page.goto(base+'/admin.php?tab=services');
+   await Promise.all([page.waitForURL(/credential-diagnosis/),page.locator('#credential-diagnosis button',{hasText:'Diagnosticar RunPod'}).click()]);
+   await page.locator('.cred-result').waitFor();
+   assert.match(await page.locator('.cred-verdict').innerText(),/Sin clave/);
+   const o3=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);assert.ok(o3<=1,`diagnosis overflow ${o3}`);
+   await page.locator('#credential-diagnosis').screenshot({path:`${shots}/credential-diagnosis-${tag}.png`});
    assert.deepEqual(errors,[],errors.join('\n'));
    await ctx.close();
   }
