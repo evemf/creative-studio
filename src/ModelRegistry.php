@@ -134,7 +134,6 @@ function model_speech_summary(array $evaluations):array {
 function model_gpu_primary_readiness(array $rows,bool $free,bool $key,array $account,bool $stopped,?array $profile):array {
     $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
     $primary=$enabled[0]??null;
-    $base=model_gpu_readiness($primary?[$primary]:$rows,$free,$key,true,$stopped);
     $why=[];
     if(!$rows)$why[]='Registrar endpoint';
     elseif(!$primary)$why[]='Habilitar endpoint principal';
@@ -166,7 +165,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     $out = [];
     $evaluations=model_latest_evaluations($db);
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
-    if ($svc) { [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st.' '.mb_substr($body, 0, 120)]; }
+    if ($svc) { [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
     $zip = catalan_voice_service();
@@ -181,6 +180,10 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     if(!empty($out['zipvoice']['ok'])){
         $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v1');
         $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · inteligibilidad con referencia sintética; no verifica parecido';
+        $latest=array_values(array_filter($evaluations['zipvoice-ca']??[],static fn($e)=>$e['metric']==='synthetic_reference_wer_v1'));
+        usort($latest,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+        $last=json_decode((string)($latest[0]['detail']??''),true);
+        if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(preg_match('/^(HTTP [0-9]{1,3}|error de inferencia o audio)$/D',$reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}
     }
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {

@@ -49,6 +49,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {
         switch ((string)($_POST['action'] ?? '')) {
+            case 'gpu_batch':
+                if(!$isRoot)throw new InvalidArgumentException('Solo la superadministración verifica tarifas');
+                if(($_POST['confirmed']??'')!=='1')throw new InvalidArgumentException('Confirma los máximos reales de todos los endpoints seleccionados.');
+                require_once __DIR__.'/../src/RunPodBatch.php';
+                $selected=$_POST['endpoint']??[];$rates=$_POST['rate']??[];
+                if(!is_array($selected)||!is_array($rates)||count($selected)>4)throw new InvalidArgumentException('Selección no válida');
+                $terms=['startup_max_seconds'=>spend_int('startup',0,3600),'provider_retries'=>spend_int('retries',0,5),'storage_micros_per_request'=>money_parse(spend_str('storage',30)),'transfer_micros_per_request'=>money_parse(spend_str('transfer',30)),'tax_rate_bp'=>spend_int('tax_bp',0,10000),'max_units'=>spend_int('max_units',1,3600)];
+                $key=service_key($db,studio_config(),'runpod');
+                if($key==='')throw new InvalidArgumentException('Falta la credencial RunPod');
+                $plan=runpod_batch_plan($db,runpod_endpoint_config($key),$selected,$rates,$terms);
+                if(($_POST['mode']??'')==='save'){
+                    runpod_batch_save($db,$plan,(int)$user['id']);$flash=count($plan).' tarifas verificadas guardadas. No se han autorizado gastos ni lanzado trabajos.';
+                }else{
+                    $batchQuotes=$plan;$flash='Presupuesto máximo calculado. Todavía no se ha guardado ninguna tarifa.';
+                }
+                break;
             case 'profile':
                 if (!$isRoot) throw new InvalidArgumentException('Solo la superadministración verifica tarifas');
                 $profile = [
@@ -285,6 +301,22 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <?php endforeach ?></section>
 
 <section class="card" id="tarifas"><h2>Tarifas verificadas</h2>
+<?php require_once __DIR__.'/../src/RunPodBatch.php';$batchRows=runpod_batch_candidates($db,$overview['endpoint_config']??[]);?>
+<details <?=isset($_GET['gpu_batch'])||($_POST['action']??'')==='gpu_batch'?'open':''?>><summary>Configurar las cuatro rutas RunPod en bloque</summary>
+<p>Se consultan los endpoints reales y su tiempo de inactividad. Comprueba los precios y costes adicionales en <a href="https://www.runpod.io/pricing" target="_blank" rel="noopener noreferrer">RunPod</a>. Los importes sugeridos son referencias, no una confirmación de tu factura. No se modifican los permisos de gasto.</p>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="gpu_batch">
+<?php foreach($batchRows as $cap=>$row):?><div class="wide"><strong><?=h($row['label']??$cap)?></strong> · <?=h($cap)?><?php if($row['error']):?><p><?=h($row['error'])?></p><?php else:?><label><input type="checkbox" name="endpoint[<?=h($cap)?>]" value="<?=(int)$row['id']?>" <?=($_SERVER['REQUEST_METHOD']!=='POST'||isset($_POST['endpoint'][$cap]))?'checked':''?>> Incluir</label><p>GPU: <?=h(implode(', ',$row['remote']['pools']))?> · inactividad: <?=(int)$row['remote']['idle_timeout']?> s · prueba: <?=(int)$row['units']?> s</p><label>Máximo USD por segundo<input name="rate[<?=h($cap)?>]" inputmode="decimal" value="<?=h((string)($_POST['rate'][$cap]??tariff_decimal($row['rate'])))?>" required></label><?php endif;?></div><?php endforeach;?>
+<p class="wide">Indica máximos que cubran todos los endpoints seleccionados. Introduce cero en costes adicionales únicamente si lo has comprobado.</p>
+<label>Arranque máximo (s)<input name="startup" type="number" min="0" max="3600" required value="<?=h((string)($_POST['startup']??''))?>"></label>
+<label>Reintentos internos<input name="retries" type="number" min="0" max="5" required value="<?=h((string)($_POST['retries']??''))?>"></label>
+<label>Almacenamiento máximo USD/solicitud<input name="storage" inputmode="decimal" required value="<?=h((string)($_POST['storage']??''))?>"></label>
+<label>Transferencia máxima USD/solicitud<input name="transfer" inputmode="decimal" required value="<?=h((string)($_POST['transfer']??''))?>"></label>
+<label>Impuestos (puntos básicos; 21% = 2100)<input name="tax_bp" type="number" min="0" max="10000" required value="<?=h((string)($_POST['tax_bp']??''))?>"></label>
+<label>Máximo de segundos de ejecución<input name="max_units" type="number" min="1" max="3600" required value="<?=h((string)($_POST['max_units']??''))?>"></label>
+<label class="wide"><input type="checkbox" name="confirmed" value="1" required <?=!empty($_POST['confirmed'])?'checked':''?>> He comprobado que los valores cubren los costes reales de todos los endpoints marcados.</label>
+<button name="mode" value="preview">Calcular máximos</button><button name="mode" value="save">Guardar tarifas verificadas</button></form>
+<?php if(!empty($batchQuotes)):?><h3>Máximo estimado de cada prueba</h3><?php foreach($batchQuotes as $cap=>$entry):?><p><strong><?=h($cap)?>: <?=h(tariff_decimal($entry['quote']['max_total']))?> USD</strong></p><ul><?php foreach(spend_quote_lines($entry['quote']) as $line):?><li><?=h(implode(': ',$line))?></li><?php endforeach;?></ul><?php endforeach;?><?php endif;?>
+</details>
 <?php if ($profiles): ?><div class="table-scroll"><table><thead><tr><th>Ruta</th><th>Precio</th><th>Arranque / inactividad</th><th>Impuesto</th><th>Verificada</th></tr></thead><tbody>
 <?php foreach ($profiles as $p): $pr = json_decode((string)$p['profile'], true); ?><tr><td><?=h($p['provider'].' · '.$p['model'].' · '.$p['operation'])?></td><td><?=h(money(intdiv((int)$pr['micros_per_munit'], 1_000_000), $pr['currency']))?> / <?=h($units[$pr['unit']] ?? $pr['unit'])?></td><td><?= (int)$pr['startup_max_seconds'] ?> s / <?= (int)$pr['idle_seconds'] ?> s</td><td><?=h(number_format($pr['tax_rate_bp'] / 100, 2, ',', '.'))?> %</td><td><?=h($p['verified_at'])?> · <a href="<?=h($p['source_url'])?>" rel="noopener noreferrer" target="_blank">fuente</a></td></tr><?php endforeach ?>
 </tbody></table></div><?php endif ?>

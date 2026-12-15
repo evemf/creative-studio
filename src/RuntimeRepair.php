@@ -25,7 +25,7 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
         $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;$tariffSuggestion=null;$healthHttp=null;$workers=null;
         if($ep){
             $remoteConfig=$remote[$ep['endpoint_ref']]??null;
-            if($remoteConfig!==null)try{$tariffSuggestion=runpod_tariff_suggestion(['currency'=>'USD','unit'=>'second'],$remoteConfig);}catch(InvalidArgumentException $e){$why[]=$e->getMessage();}
+            if($remoteConfig!==null)try{$tariffSuggestion=runpod_tariff_suggestion(['currency'=>'USD','unit'=>'second','micros_per_munit'=>(int)($ep['price_micros_per_second']??0)*1000000,'overhead_micros_per_second'=>(int)($ep['price_micros_per_second']??0)],$remoteConfig);}catch(InvalidArgumentException $e){$why[]=$e->getMessage();}
             try{
                 $record=$guard->profile('runpod',(string)$ep['model'],$cap);
                 $profile=spend_profile_validate($record['profile']);

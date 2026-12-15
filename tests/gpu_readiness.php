@@ -102,3 +102,13 @@ gpu_check(model_speech_summary($ev)['state']==='configured');
 gpu_check(model_evidence_state([array_replace($fail,['created_at'=>gmdate('Y-m-d H:i:s',time()-90000)])])==='failed');
 gpu_check(runpod_endpoint_rows(['data'=>['myself'=>['endpoints'=>[['id'=>'abc','name'=>'x','gpuIds'=>['AMPERE_24','ADA_24'],'gpuCount'=>1,'workersMin'=>0,'workersMax'=>1,'idleTimeout'=>300]]]]])['abc']['pools']===['AMPERE_24','ADA_24']);
 echo "Primary endpoint safety, independent voice evidence and remote pool parsing OK\n";
+
+
+$remoteConfig=['pools'=>['AMPERE_24','ADA_24'],'gpu_count'=>1,'workers_min'=>0,'workers_max'=>1,'idle_timeout'=>300];
+$terms=['startup_max_seconds'=>420,'provider_retries'=>0,'storage_micros_per_request'=>0,'transfer_micros_per_request'=>0,'tax_rate_bp'=>2100,'max_units'=>900];
+$confirmed=runpod_confirmed_batch_profile($terms,$remoteConfig,373,300);
+gpu_check($confirmed['idle_seconds']===300&&$confirmed['micros_per_munit']===373000000&&$confirmed['tax_rate_bp']===2100);
+foreach([[$terms,$remoteConfig,200,300],[$terms,array_replace($remoteConfig,['workers_min'=>1]),373,300],[array_diff_key($terms,['provider_retries'=>1]),$remoteConfig,373,300],[$terms,$remoteConfig,373,901]] as [$t,$e,$r,$u]){
+ try{runpod_confirmed_batch_profile($t,$e,$r,$u);throw new LogicException('Unsafe batch tariff admitted');}catch(InvalidArgumentException){}
+}
+echo "Grouped RunPod tariff confirmation, maximum quote inputs and scaling safety OK\n";
