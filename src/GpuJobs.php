@@ -6,10 +6,10 @@ require_once __DIR__.'/CostEngine.php';
 require_once __DIR__.'/ModelAcceptanceGuard.php';
 
 /**
- * Shared lifecycle of a paid RunPod Serverless job stored in a queue table
+ * Shared lifecycle of a paid asynchronous GPU job stored in a queue table
  * (audio_jobs, neural_jobs): SpendGuard ticket against the payer's grant and the
  * account ceiling → client budget (CostEngine) → submit with the quoted hard timeout →
- * poll → settle both ledgers with the real GPU seconds. Uncertain submissions are never resent.
+ * poll → settle both ledgers conservatively pending invoice reconciliation. Uncertain submissions are never resent.
  * Tables need: id, tenant_id, status, attempts, payer, model_id, remote_id, reservation_id,
  * spend_operation_id, estimated_micros, cost_micros, error, updated_at.
  */
@@ -23,13 +23,14 @@ function gpu_job_fail(PDO $db, string $table, int $id, string $msg, ?int $cost =
     $db->prepare('UPDATE '.gpu_job_table($table)." SET status='failed',error=?,cost_micros=COALESCE(?,cost_micros) WHERE id=? AND status IN ('queued','running')")->execute([mb_substr($msg, 0, 300), $cost, $id]);
 }
 
-/** Reserve, authorize and submit one queued job. $input is sent as RunPod job input. */
-function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, array $endpoint, string $operation, int $units, array $input): void {
+/** Reserve, authorize and submit one queued job. $input is passed to the selected transport. */
+function gpu_job_submit(PDO $db, string $table, GpuTransport $client, array $job, array $endpoint, string $operation, int $units, array $input): void {
     $table = gpu_job_table($table);
     $fresh = $db->prepare("SELECT status FROM $table WHERE id=?"); $fresh->execute([$job['id']]);
     if ($fresh->fetchColumn() !== 'queued') return;
+    gpu_assert_transport($client, $endpoint);
     $guard = new SpendGuard($db);
-    try { $quote = $guard->quote('runpod', (string)$endpoint['model'], $operation, $units); }
+    try { $quote = $guard->quote($client->provider(), (string)$endpoint['model'], $operation, $units); }
     catch (SpendQuoteUnavailable $e) { gpu_job_fail($db, $table, (int)$job['id'], 'Sin tarifa verificada: '.$e->getMessage()); return; }
     try{model_acceptance_assert($db,$table,$job,$endpoint,$quote);}catch(RuntimeException $e){gpu_job_fail($db,$table,(int)$job['id'],$e->getMessage());return;}
     $estimate = (int)$quote['max_total'];
@@ -90,21 +91,21 @@ function gpu_job_settle(PDO $db, array $job, ?int $actual): void {
  * Poll a running job. $store(array $output): int stores the result and returns the resource id.
  * $job needs 'age' (seconds since last update).
  */
-function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callable $store, int $maxAgeSeconds = 1200): void {
+function gpu_job_poll(PDO $db, string $table, GpuTransport $client, array $job, callable $store, int $maxAgeSeconds = 1200): void {
     $table = gpu_job_table($table);
     $s = $db->prepare("SELECT * FROM ai_models WHERE id=? AND kind='gpu'"); $s->execute([$job['model_id']]);
     $ep = $s->fetch();
     if (!$ep || !$job['remote_id']) { gpu_job_settle($db, $job, null); gpu_job_fail($db, $table, (int)$job['id'], 'Trabajo remoto perdido'); return; }
+    gpu_assert_transport($client, $ep);
     $r = $client->status((string)$ep['endpoint_ref'], (string)$job['remote_id']);
     $body = $r['body'];
     $state = $r['status'] === 200 ? (string)($body['status'] ?? '') : '';
-    $seconds = (int)ceil(((int)($body['executionTime'] ?? 0) + (int)($body['delayTime'] ?? 0)) / 1000);
     // Execution/delay are not a bill: the selected GPU, startup, idle and
     // additional charges are not reliably itemised. Keep the approved maximum
     // until invoice reconciliation rather than releasing funds prematurely.
     $actual = null;
     if ($r['status'] === 404 && (int)$job['age'] > 120) {
-        $message='RunPod no encuentra el trabajo remoto (HTTP 404). Comprueba el endpoint y concilia el coste; no se reenvía automáticamente.';
+        $message='El proveedor GPU no encuentra el trabajo remoto (HTTP 404). Comprueba el endpoint y concilia el coste; no se reenvía automáticamente.';
         if(!empty($job['spend_operation_id']))(new SpendGuard($db))->markUncertain((int)$job['spend_operation_id'],$message);
         $db->prepare("UPDATE $table SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$job['id']]);
         return;
@@ -133,7 +134,7 @@ function gpu_job_poll(PDO $db, string $table, RunPod $client, array $job, callab
     }
 }
 
-/** Advance queued/running jobs of a table. $submit(array $job, RunPod $client) and $poll(array $job, RunPod $client). */
+/** Advance queued/running jobs of a table. $submit(array $job, callable $resolveTransport) and $poll(array $job, GpuTransport $client). */
 function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, callable $poll, ?callable $http = null, int $max = 4, bool $proposalOnly=false,bool $avatarOnly=false): int {
     $table = gpu_job_table($table);
     if($proposalOnly&&$table!=='neural_jobs')throw new InvalidArgumentException('Invalid proposal GPU queue');
@@ -150,8 +151,8 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
             $q=$db->prepare("SELECT j.*, TIMESTAMPDIFF(SECOND,j.updated_at,NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.id=? AND j.status IN ('queued','running')");
             $q->execute([$j['id']]);$fresh=$q->fetch();if(!$fresh)continue;$j=$fresh;
             if($j['status']==='queued'&&!empty($j['spend_operation_id'])){
-                $q=$db->prepare("SELECT status,remote_ref FROM spend_operations WHERE id=? AND tenant_id=? AND provider='runpod'");
-                $q->execute([$j['spend_operation_id'],$j['tenant_id']]);$op=$q->fetch();
+                $q=$db->prepare("SELECT s.status,s.remote_ref FROM spend_operations s JOIN ai_models m ON m.id=? AND m.provider=s.provider WHERE s.id=? AND s.tenant_id=?");
+                $q->execute([$j['model_id'],$j['spend_operation_id'],$j['tenant_id']]);$op=$q->fetch();
                 if($op&&$op['status']==='submitted'&&preg_match('/^[A-Za-z0-9_-]{6,120}$/D',(string)$op['remote_ref'])){
                     $db->prepare("UPDATE $table SET status='running',remote_id=?,error=NULL WHERE id=? AND status='queued'")->execute([$op['remote_ref'],$j['id']]);
                 }elseif($op&&$op['status']==='released'){
@@ -165,8 +166,22 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
                 }
                 $done++;continue;
             }
-            $client = new RunPod(service_key($db, $config, 'runpod'), $http);
-            $j['status'] === 'queued' ? $submit($j, $client) : $poll($j, $client);
+            // The submission callback selects the endpoint before resolving credentials.
+            // Polling must use the persisted model, never a newly preferred provider.
+            if ($j['status'] === 'queued') {
+                $submit($j, static fn(array $ep): GpuTransport => gpu_transport($db, $config, (string)$ep['provider'], $http));
+            } else {
+                $model = $db->prepare("SELECT provider FROM ai_models WHERE id=? AND kind='gpu'");
+                $model->execute([$j['model_id']]);
+                $provider = $model->fetchColumn();
+                if (!is_string($provider)) {
+                    $message = 'Modelo remoto no disponible: concilia el trabajo antes de repetirlo.';
+                    if (!empty($j['spend_operation_id'])) (new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'], $message);
+                    $db->prepare("UPDATE $table SET status='uncertain',error=? WHERE id=? AND status='running'")->execute([$message,$j['id']]);
+                } else {
+                    $poll($j, gpu_transport($db, $config, $provider, $http));
+                }
+            }
             $done++;
         } catch (InvalidArgumentException $e) {
             if ($j['status'] === 'queued') gpu_job_fail($db, $table, (int)$j['id'], $e->getMessage());

@@ -129,11 +129,12 @@ function neural_job_view(PDO $db, int $tenant, int $id): ?array {
 }
 
 function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 3, bool $proposalOnly=false,bool $avatarOnly=false): int {
-    return gpu_jobs_work($db, $config, 'neural_jobs', function (array $j, RunPod $client) use ($db, $config): void {
+    return gpu_jobs_work($db, $config, 'neural_jobs', function (array $j, callable $resolveTransport) use ($db, $config): void {
         $workflow=(string)($j['workflow']??'wan22_ti2v');
         $why = neural_video_blocker($db, $config, (string)$j['preset'],$workflow);
         if ($why !== null) { gpu_job_fail($db, 'neural_jobs', (int)$j['id'], $why); return; }
         $ep = neural_endpoint($db,$workflow) ?? throw new InvalidArgumentException('Endpoint de vídeo no disponible');
+        $client = $resolveTransport($ep);
         if($workflow===AVATAR_SPEECH_ENGINE){$a=avatar_speech_job_assets($db,$config,$j,true);gpu_job_submit($db,'neural_jobs',$client,$j,$ep,'speech_video',AVATAR_SPEECH_TIMEOUT,avatar_speech_payload($a,$j));return;}
         if($workflow===AVATAR_LIP_ENGINE){
             $a=avatar_lip_job_assets($db,$config,$j);
@@ -168,7 +169,7 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
             $input=neural_av_payload((string)$j['prompt'],(int)$j['seed'],$images);
         }else $input=['workflow'=>neural_wan22_graph((string)$j['prompt'],(int)$j['seed'],(string)$j['preset'],true,$name),'images'=>$images];
         gpu_job_submit($db,'neural_jobs',$client,$j,$ep,neural_capability($workflow),neural_timeout((string)$j['preset'],$workflow),$input);
-    }, fn(array $j, RunPod $client) => gpu_job_poll($db, 'neural_jobs', $client, $j, fn(array $out): int => neural_store_result($db, $config, $j, $out), 1800), $http, $max,$proposalOnly,$avatarOnly);
+    }, fn(array $j, GpuTransport $client) => gpu_job_poll($db, 'neural_jobs', $client, $j, fn(array $out): int => neural_store_result($db, $config, $j, $out), 1800), $http, $max,$proposalOnly,$avatarOnly);
 }
 
 /** Store the first MP4 returned by the worker after measuring it (H.264, expected length and size). */

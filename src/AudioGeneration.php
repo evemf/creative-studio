@@ -74,15 +74,16 @@ function audio_job_view(PDO $db, int $tenant, int $id): ?array {
 
 /** Advance audio jobs (shared RunPod lifecycle in GpuJobs.php). */
 function audio_work(PDO $db, array $config, ?callable $http = null, int $max = 4): int {
-    return gpu_jobs_work($db, $config, 'audio_jobs', function (array $j, RunPod $client) use ($db, $config): void {
+    return gpu_jobs_work($db, $config, 'audio_jobs', function (array $j, callable $resolveTransport) use ($db, $config): void {
         $engine = (string)$j['engine'];
         $why = audio_engine_blocker($db, $config, $engine);
         if ($why !== null) { audio_fail($db, (int)$j['id'], $why); return; }
         $ep = audio_endpoint($db, $engine) ?? throw new InvalidArgumentException('Endpoint de audio no disponible');
+        $client = $resolveTransport($ep);
         $input = ['engine' => $engine, 'prompt' => $j['prompt'], 'seconds' => (float)$j['seconds'], 'seed' => (int)$j['seed'], 'format' => 'mp3'];
         if ($engine === 'music' && $j['lyrics'] !== null) $input['lyrics'] = $j['lyrics'];
         gpu_job_submit($db, 'audio_jobs', $client, $j, $ep, $engine, audio_execution_timeout($engine, (float)$j['seconds']), $input);
-    }, fn(array $j, RunPod $client) => gpu_job_poll($db, 'audio_jobs', $client, $j, fn(array $out): int => audio_store_result($db, $config, $j, $out)), $http, $max);
+    }, fn(array $j, GpuTransport $client) => gpu_job_poll($db, 'audio_jobs', $client, $j, fn(array $out): int => audio_store_result($db, $config, $j, $out)), $http, $max);
 }
 
 /** Decode, measure with ffprobe (real audio stream, duration within 0.5 s) and store in the brand library. */

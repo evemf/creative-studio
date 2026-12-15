@@ -53,7 +53,31 @@ function gpu_http(): callable {
     };
 }
 
-final class RunPod {
+/** Transport contract for paid asynchronous GPU inference. Implementations must
+ * enforce the live spend ticket and normalize terminal states and output. */
+interface GpuTransport {
+    public function provider(): string;
+    public function submit(string $endpoint, array $input, PDO $db, SpendTicket $ticket, int $ttlMs = 900000): string;
+    public function status(string $endpoint, string $job): array;
+    public function cancelConfirmed(string $endpoint, string $job): void;
+}
+
+/** Resolve credentials only for the selected provider. Unknown providers fail closed. */
+function gpu_transport(PDO $db, array $config, string $provider, ?callable $http = null): GpuTransport {
+    return match ($provider) {
+        'runpod' => new RunPod(service_key($db, $config, 'runpod'), $http),
+        default => throw new InvalidArgumentException('Proveedor GPU sin adaptador operativo: '.$provider),
+    };
+}
+
+function gpu_assert_transport(GpuTransport $client, array $endpoint): void {
+    if (($endpoint['provider'] ?? null) !== $client->provider()) {
+        throw new InvalidArgumentException('El proveedor del trabajo no coincide con el transporte GPU');
+    }
+}
+
+final class RunPod implements GpuTransport {
+    public function provider(): string { return 'runpod'; }
     private const BASE = 'https://api.runpod.ai/v2/';
     /** @var callable */
     private $http;
@@ -136,7 +160,7 @@ final class RunPod {
 
 /** A cancellation response is not a terminal status or a bill. Keep reservations
  * and require reconciliation; never retry the original generation automatically. */
-function gpu_cancel_pending(RunPod $client,string $endpoint,string $remote):string {
+function gpu_cancel_pending(GpuTransport $client,string $endpoint,string $remote):string {
     try {
         $client->cancelConfirmed($endpoint,$remote);
         return 'Tiempo agotado. Solicitud de cancelación aceptada; resultado y coste pendientes de conciliación. No reenviar.';

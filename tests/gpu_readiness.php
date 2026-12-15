@@ -112,3 +112,13 @@ foreach([[$terms,$remoteConfig,200,300],[$terms,array_replace($remoteConfig,['wo
  try{runpod_confirmed_batch_profile($t,$e,$r,$u);throw new LogicException('Unsafe batch tariff admitted');}catch(InvalidArgumentException){}
 }
 echo "Grouped RunPod tariff confirmation, maximum quote inputs and scaling safety OK\n";
+
+// Transport identity is enforced before submission or polling.
+$transport = new RunPod('offline-test');
+gpu_check($transport instanceof GpuTransport && $transport->provider() === 'runpod');
+gpu_assert_transport($transport, ['provider'=>'runpod']);
+try {
+    gpu_assert_transport($transport, ['provider'=>'other']);
+    throw new LogicException('Provider mismatch accepted');
+} catch (InvalidArgumentException) {}
+echo "GPU transport identity contract OK\n";
