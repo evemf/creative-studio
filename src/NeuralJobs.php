@@ -54,7 +54,7 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     if($workflow===AVATAR_LIP_ENGINE&&!avatar_lip_enabled())return 'Motor labial pendiente de autorización comercial y despliegue.';
     if (studio_free_only($config)) return 'Modo gratuito activo: el vídeo neuronal usa GPU de pago (RunPod) y está bloqueado.';
     $ep = neural_endpoint($db,$workflow);
-    if (!$ep) return 'No hay ningún endpoint RunPod con capacidad «'.neural_capability($workflow).'» ('.($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui').').';
+    if (!$ep) return 'No hay ningún endpoint RunPod con capacidad «'.neural_capability($workflow).'» ('.($workflow===AVATAR_LIP_ENGINE?'gpu-workers/musetalk':($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui')).').';
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de vídeo no tiene precio por segundo configurado.';
     if (service_key($db, $config, 'runpod') === '') return 'Falta la clave de RunPod.';
     $guard = new SpendGuard($db);
@@ -203,7 +203,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
             if($workflow===AVATAR_LIP_ENGINE){
                 $prov['engine']='runpod:musetalk';$prov['model']='TMElyralab/MuseTalk v1.5';$prov['license']='commercial-use-reviewed';
                 $prov['lip_sync_generated']=true;$prov['lip_sync_review_required']=true;
-                $prov['source_clip_id']=(int)$j['avatar_clip_id'];$prov['source_audio_id']=(int)$j['avatar_audio_id'];
+                $prov['source_clip_id']=(int)$j['avatar_clip_id'];$prov['source_audio_id']=(int)$j['avatar_audio_id'];$prov['avatar_motion_source_id']=(int)($j['avatar_motion_source_id']??0);$prov['rights_review_required']=true;
             }
             avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
         }
