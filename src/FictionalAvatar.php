@@ -30,3 +30,27 @@ function fictional_avatar_roots(PDO $db,int $tenant,int $brand,int $actor):array
  $q=$db->prepare("SELECT j.id,j.result_resource_id FROM image_jobs j JOIN brand_resources r ON r.id=j.result_resource_id AND r.tenant_id=j.tenant_id AND r.brand_id=j.brand_id WHERE j.tenant_id=? AND j.brand_id=? AND j.user_id=? AND j.slot='avatar-fiction' AND j.status='completed' ORDER BY j.id DESC LIMIT 100");
  $q->execute([$tenant,$brand,$actor]);return $q->fetchAll();
 }
+
+/** A fictional identity must originate from the actor's completed fictional-image job. */
+function fictional_avatar_reference(PDO $db,int $tenant,int $brand,int $actor,int $resource,?string $expected=null):array {
+ $q=$db->prepare("SELECT r.filename,r.bytes,r.mime FROM brand_resources r JOIN image_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id JOIN users u ON u.id=j.user_id AND u.tenant_id=j.tenant_id AND u.active=1 JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND j.user_id=? AND j.slot IN ('avatar-fiction','avatar-fiction-scene') AND j.status='completed' AND r.mime IN ('image/png','image/jpeg')");
+ $q->execute([$resource,$tenant,$brand,$actor]);$r=$q->fetch();
+ if(!$r||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path=asset_root().'/'.$r['filename']))throw new InvalidArgumentException('Referencia ficticia no disponible.');
+ $sha=hash_file('sha256',$path);if(!$sha||($expected!==null&&!hash_equals($expected,$sha))||filesize($path)!==(int)$r['bytes']||filesize($path)>12*1024*1024)throw new InvalidArgumentException('Referencia alterada o demasiado grande.');
+ return ['path'=>$path,'sha'=>$sha];
+}
+function fictional_avatar_video_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $reference,string $action,string $style,string $preset,bool $consent,string $nonce):int {
+ require_once __DIR__.'/NeuralJobs.php';require_once __DIR__.'/AvatarVideo.php';
+ if(!$consent||!preg_match('/^[a-f0-9]{32}$/D',$nonce))throw new InvalidArgumentException('Autoriza la animación del personaje ficticio.');
+ $ref=fictional_avatar_reference($db,$tenant,$brand,$actor,$reference);
+ if($why=neural_video_blocker($db,$cfg,$preset))throw new InvalidArgumentException($why);
+ $prompt=avatar_performance_prompt($action,$style);
+ $db->beginTransaction();try{
+ $id=neural_job_enqueue($db,$tenant,$brand,$actor,$prompt,$preset,$reference,'fictional-video:'.$actor.':'.$nonce);
+ $db->prepare('UPDATE neural_jobs SET fictional_reference_id=?,fictional_reference_sha=?,avatar_video_consent_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND fictional_reference_id IS NULL')->execute([$reference,$ref['sha'],$id,$tenant,$brand,$actor]);
+ audit($db,$actor,$tenant,'avatar.fictional_video_consent','resource:'.$reference,['job'=>$id]);$db->commit();return $id;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function fictional_avatar_video_jobs(PDO $db,int $tenant,int $brand,int $actor):array {
+ $q=$db->prepare("SELECT id,status,error,result_resource_id,workflow,fictional_reference_id FROM neural_jobs WHERE tenant_id=? AND brand_id=? AND user_id=? AND fictional_reference_id IS NOT NULL ORDER BY id DESC LIMIT 40");$q->execute([$tenant,$brand,$actor]);return $q->fetchAll();
+}

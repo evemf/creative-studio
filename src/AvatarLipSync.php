@@ -5,10 +5,10 @@ const AVATAR_LIP_CONSENT='Autorizo procesar mi clip sintético y esta locución 
 const AVATAR_LIP_ENGINE='musetalk_v15';
 const AVATAR_LIP_TIMEOUT=420;
 function avatar_lip_enabled():bool {return getenv('STUDIO_MUSETALK_COMMERCIAL_APPROVED')==='1';}
-function avatar_lip_assets(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,int $clip,int $audio):array {
- avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
- $q=$db->prepare("SELECT r.* FROM brand_resources r JOIN neural_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND r.mime='video/mp4' AND j.avatar_id=? AND j.user_id=? AND j.status='done' AND j.workflow='wan22_ti2v'");
- $q->execute([$clip,$tenant,$brand,$avatar,$actor]);$v=$q->fetch(PDO::FETCH_ASSOC);
+function avatar_lip_assets(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,int $clip,int $audio,?int $fictional=null):array {
+ if($fictional!==null){require_once __DIR__.'/FictionalAvatar.php';fictional_avatar_reference($db,$tenant,$brand,$actor,$fictional);}else avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
+ $q=$db->prepare("SELECT r.* FROM brand_resources r JOIN neural_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND r.mime='video/mp4' AND ".($fictional!==null?'j.fictional_reference_id=? AND j.avatar_id IS NULL':'j.avatar_id=?')." AND j.user_id=? AND j.status='done' AND j.workflow='wan22_ti2v'");
+ $q->execute([$clip,$tenant,$brand,$fictional??$avatar,$actor]);$v=$q->fetch(PDO::FETCH_ASSOC);
  $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/aac','audio/ogg','audio/webm')");
  $q->execute([$audio,$tenant,$brand]);$a=$q->fetch(PDO::FETCH_ASSOC);
  $asset=static function($r,int $limit):array{
@@ -36,10 +36,23 @@ function avatar_lip_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avata
   $db->commit();return $id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+function fictional_avatar_lip_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $reference,int $clip,int $audio,bool $consent,string $nonce):int {
+ require_once __DIR__.'/FictionalAvatar.php';require_once __DIR__.'/NeuralJobs.php';
+ if(!$consent||!preg_match('/^[a-f0-9]{32}$/D',$nonce)||!avatar_lip_enabled())throw new InvalidArgumentException('Confirma los derechos de la voz y la autorización del motor labial.');
+ $ref=fictional_avatar_reference($db,$tenant,$brand,$actor,$reference);
+ $assets=avatar_lip_assets($db,$cfg,$tenant,$brand,0,$actor,$clip,$audio,$reference);
+ if($why=neural_video_blocker($db,$cfg,'standard',AVATAR_LIP_ENGINE))throw new InvalidArgumentException($why);
+ $db->beginTransaction();try{
+ $id=neural_job_enqueue($db,$tenant,$brand,$actor,'Audio-driven mouth animation preserving original head and body movement.','standard',null,'fictional-lip:'.$actor.':'.$clip.':'.$audio.':'.$nonce,AVATAR_LIP_ENGINE);
+ $db->prepare('UPDATE neural_jobs SET fictional_reference_id=?,fictional_reference_sha=?,avatar_video_consent_at=UTC_TIMESTAMP(),avatar_clip_id=?,avatar_audio_id=?,avatar_clip_sha=?,avatar_audio_sha=? WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND fictional_reference_id IS NULL')->execute([$reference,$ref['sha'],$clip,$audio,$assets['clip']['sha'],$assets['audio']['sha'],$id,$tenant,$brand,$actor]);
+ audit($db,$actor,$tenant,'avatar.fictional_lip_consent','resource:'.$reference,['job'=>$id,'clip'=>$clip,'audio'=>$audio]);$db->commit();return $id;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
 function avatar_lip_job_assets(PDO $db,array $cfg,array $j):array {
  if(!avatar_lip_enabled()||empty($j['avatar_video_consent_at']))throw new InvalidArgumentException('Falta autorización vigente.');
- avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
- $a=avatar_lip_assets($db,$cfg,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(int)$j['avatar_clip_id'],(int)$j['avatar_audio_id']);
+ $fictional=(int)($j['fictional_reference_id']??0)?:null;
+ if($fictional!==null){require_once __DIR__.'/FictionalAvatar.php';fictional_avatar_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['user_id'],$fictional,(string)$j['fictional_reference_sha']);}else avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
+ $a=avatar_lip_assets($db,$cfg,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(int)$j['avatar_clip_id'],(int)$j['avatar_audio_id'],$fictional);
  foreach(['clip','audio'] as $k)if(!hash_equals((string)$j['avatar_'.$k.'_sha'],$a[$k]['sha']))throw new InvalidArgumentException('El archivo autorizado ha cambiado.');
  return $a;
 }

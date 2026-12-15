@@ -228,7 +228,7 @@ function production_create(PDO $db, int $tenant, int $brand, int $user, array $p
                 [, $sourceMime]=production_resource_file($db,$tenant,$brand,$source,$mimes);
                 if($sourceMime==='video/mp4')$item['motion']='library_clip';
             }
-            if(in_array($item['kind'],PRODUCTION_VISUAL,true)){$material=production_material_request((string)($o['material_mode']??'auto'),$source?:null,$sourceMime,(string)($o['material_instruction']??''),!empty($o['material_consent']));if($material['mode']!=='auto')$item['material']=$material;}
+            if(in_array($item['kind'],PRODUCTION_VISUAL,true)){$material=production_material_request((string)($o['material_mode']??'auto'),$source?:null,$sourceMime,(string)($o['material_instruction']??''),!empty($o['material_consent']));if($material['mode']!=='auto')$item['material']=$material;if($source){$item['selected_source']=['resource'=>$source,'source'=>'explicit_library','review_required'=>true];}}
             if ($item['kind'] === 'meme' && trim((string)($item['caption']['bottom'] ?? '')) === '' && trim((string)($item['caption']['top'] ?? '')) === '') throw new InvalidArgumentException('Escribe el texto del meme antes de producir.');
             $ins->execute([$order, $tenant, $brand, $i, $item['kind'], json_encode($item, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $source]);
         }
@@ -422,7 +422,7 @@ function production_step(PDO $db, array $config, array $row): bool {
         $v = image_job_view($db, $tenant, (int)$row['image_job_id']);
         if (!$v) return production_item_fail($db, $id, 'Trabajo de imagen perdido');
         if ($v['status'] === 'failed'&&!$transform&&$materialMode!=='original'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
-        if ($v['status'] === 'failed' && $kind !== 'whiteboard_video') return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
+        if ($v['status'] === 'failed' && ($transform||$kind !== 'whiteboard_video')) return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
         if ($v['status'] === 'failed') $image = null;
         elseif ($v['status'] !== 'completed' || !$v['resource']) $pending = true; else $image = (int)$v['resource'];
     } elseif ($row['source_resource_id']) {

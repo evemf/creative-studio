@@ -141,6 +141,9 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
             $name='studio-'.bin2hex(random_bytes(16)).'.jpg';
             $bytes=file_get_contents($ref['path']);if(!is_string($bytes)||!hash_equals($ref['sha'],hash('sha256',$bytes)))throw new InvalidArgumentException('Referencia alterada.');
             $images[]=['name'=>$name,'b64'=>base64_encode($bytes)];
+        } elseif (!empty($j['fictional_reference_id'])) {
+            require_once __DIR__.'/FictionalAvatar.php';if(empty($j['avatar_video_consent_at'])||(int)$j['reference_resource_id']!==(int)$j['fictional_reference_id'])throw new InvalidArgumentException('Falta autorización de personaje ficticio.');
+            $ref=fictional_avatar_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['user_id'],(int)$j['fictional_reference_id'],(string)$j['fictional_reference_sha']);$bytes=file_get_contents($ref['path']);if(!is_string($bytes)||!hash_equals($ref['sha'],hash('sha256',$bytes)))throw new InvalidArgumentException('Referencia alterada.');$name='studio-'.bin2hex(random_bytes(16)).(asset_type($ref['path'])==='image/png'?'.png':'.jpg');$images[]=['name'=>$name,'b64'=>base64_encode($bytes)];
         } elseif ($j['reference_resource_id']) {
             $s = $db->prepare("SELECT filename,mime FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
             $s->execute([$j['reference_resource_id'], $j['tenant_id'], $j['brand_id']]);
@@ -190,7 +193,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
             $streams=media_streams((string)($config['ffprobe_binary']??'/usr/bin/ffprobe'),$path);
             if(empty($streams['audio'])||($streams['audio']['codec']??'')!=='aac')throw new RuntimeException('El motor audiovisual no devolvió audio válido');
             $quality['audio_stream_verified']=true;
-        }else $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps'],'camera_motion_check'=>true,'require_local_motion'=>!empty($j['avatar_id'])]);
+        }else $quality=neural_quality_inspect($config,$path,'video',['width'=>$preset['w'],'height'=>$preset['h'],'frames'=>$preset['frames'],'fps'=>$preset['fps'],'camera_motion_check'=>true,'require_local_motion'=>!empty($j['avatar_id'])||!empty($j['fictional_reference_id'])]);
         $prov = ['engine' => $workflow===NEURAL_KANDINSKY?'runpod:kandinsky':'runpod:comfyui', 'model' => $workflow===NEURAL_KANDINSKY?'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers':NEURAL_WAN22['model'], 'license' => $workflow===NEURAL_KANDINSKY?'MIT':NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
             'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
         if(!empty($j['avatar_id'])){
@@ -202,6 +205,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
             }
             avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
         }
+        if(!empty($j['fictional_reference_id'])){require_once __DIR__.'/FictionalAvatar.php';fictional_avatar_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['user_id'],(int)$j['fictional_reference_id'],(string)$j['fictional_reference_sha']);$prov['fictional_reference_id']=(int)$j['fictional_reference_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['avatar_motion_only']=$workflow!==AVATAR_LIP_ENGINE;$prov['lip_sync_verified']=false;if($workflow===AVATAR_LIP_ENGINE){$prov['engine']='runpod:musetalk';$prov['model']='TMElyralab/MuseTalk v1.5';$prov['license']='commercial-use-reviewed';$prov['lip_sync_generated']=true;$prov['lip_sync_review_required']=true;$prov['source_clip_id']=(int)$j['avatar_clip_id'];$prov['source_audio_id']=(int)$j['avatar_audio_id'];}}
         $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'video/mp4',?,?)")
             ->execute([$j['tenant_id'], $j['brand_id'], $name, 'video-neuronal-'.$j['id'].'.mp4', strlen($bytes), json_encode($prov, JSON_UNESCAPED_UNICODE)]);
         return (int)$db->lastInsertId();

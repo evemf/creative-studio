@@ -133,7 +133,7 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
     $table = gpu_job_table($table);
     if($proposalOnly&&$table!=='neural_jobs')throw new InvalidArgumentException('Invalid proposal GPU queue');
     $scope=$proposalOnly?" AND EXISTS (SELECT 1 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.status='dispatched' WHERE i.tenant_id=j.tenant_id AND i.brand_id=j.brand_id AND i.neural_job_id=j.id)":'';
-    if($avatarOnly){if($table!=='neural_jobs')throw new InvalidArgumentException('Cola de identidad inválida');$scope.=" AND j.avatar_id IS NOT NULL";}
+    if($avatarOnly){if($table!=='neural_jobs')throw new InvalidArgumentException('Cola de identidad inválida');$scope.=" AND (j.avatar_id IS NOT NULL OR j.fictional_reference_id IS NOT NULL)";}
     $rows = $db->query("SELECT j.*, TIMESTAMPDIFF(SECOND, j.updated_at, NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','running')$scope ORDER BY j.status='running' DESC, j.id LIMIT ".(int)$max)->fetchAll();
     $done = 0;
     foreach ($rows as $j) {

@@ -10,3 +10,6 @@ check_fiction($b['operation']==='reference'&&$b['references']===[42]&&$b['slot']
 foreach(['bad',''] as $format){try{fictional_avatar_request('Valid description',$format);throw new RuntimeException('Invalid format accepted');}catch(InvalidArgumentException $e){}}
 try{fictional_avatar_request(' ','portrait');throw new RuntimeException('Empty prompt accepted');}catch(InvalidArgumentException $e){}
 echo "Fictional avatar request validation OK\n";
+
+require_once __DIR__.'/../src/AvatarVideo.php';
+$p=avatar_performance_prompt('Explain one idea','teacher');if(!str_contains($p,'teacher-like')||!str_contains($p,'lips unobstructed'))throw new RuntimeException('Performance direction missing');try{avatar_performance_prompt('Action','unknown');throw new LogicException('Invalid direction accepted');}catch(InvalidArgumentException){}

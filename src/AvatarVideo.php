@@ -26,14 +26,22 @@ function avatar_capture_video_frame(PDO $db,int $tenant,int $brand,int $avatar,i
   avatar_save_reference($db,$tenant,$brand,$avatar,$actor,$pose,$out);
  }finally{@unlink($out);}
 }
-function avatar_video_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,string $prompt,string $preset,bool $consent):int {
+function avatar_performance_prompt(string $action,string $style='natural'):string {
+ $styles=['natural'=>'Relaxed, conversational delivery, soft breathing, occasional asynchronous blinks and small motivated gestures.',
+ 'teacher'=>'Warm, clear teacher-like delivery, a deliberate explanatory gesture, short natural pauses, attention to camera.',
+ 'story'=>'Engaged storytelling, subtle shifts of expression, a motivated glance and return to camera, controlled expressive hands.',
+ 'product'=>'Natural demonstrator, eyes alternate between the object and camera, purposeful gestures, accurate object handling.'];
+ $action=trim($action);if(!isset($styles[$style])||!preg_match('//u',$action)||mb_strlen($action)<3||mb_strlen($action)>1000)throw new InvalidArgumentException('Describe la actuación y elige una interpretación válida.');
+ return 'Preserve the adult subject identity, face and body proportions from the reference. '.$styles[$style].' Natural physically plausible motion, consistent appearance, stable framing and temporal anatomy. Keep the whole face visible, lips unobstructed. Avoid frozen expression, repetitive nodding, exaggerated gestures, rubber-like anatomy, duplicated features and camera-only motion. Performance direction: '.$action;
+}
+function avatar_video_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,string $prompt,string $preset,bool $consent,string $style='natural'):int {
  require_once __DIR__.'/NeuralJobs.php';
  if(!$consent)throw new InvalidArgumentException('Autoriza expresamente la animación de tu imagen.');
  $ref=avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
  $why=neural_video_blocker($db,$cfg,$preset);if($why!==null)throw new InvalidArgumentException($why);
  $prompt=trim($prompt);if(!preg_match('//u',$prompt)||mb_strlen($prompt)<3||mb_strlen($prompt)>1000)throw new InvalidArgumentException('Describe el movimiento (3–1000 caracteres).');
  $db->beginTransaction();try{
-  $id=neural_job_enqueue($db,$tenant,$brand,$actor,'Preserve the adult subject identity, face and body proportions from the reference. Natural physically plausible subject motion, consistent appearance across frames, stable framing, temporally coherent anatomy. The subject moves independently of the camera: relaxed shoulders, subtle natural breathing, occasional asynchronous blinks, motivated small head turns and anatomically plausible gestures with a clear beginning and end. Use a stable camera and keep the whole face visible, lips unobstructed. Avoid frozen expression, repetitive nodding, exaggerated gestures, rubber-like anatomy, duplicated features, a static portrait with a zoom or pan. '.$prompt,$preset,null,'avatar:'.$avatar.':'.bin2hex(random_bytes(12)));
+  $id=neural_job_enqueue($db,$tenant,$brand,$actor,avatar_performance_prompt($prompt,$style),$preset,null,'avatar:'.$avatar.':'.bin2hex(random_bytes(12)));
   $db->prepare('UPDATE neural_jobs SET avatar_id=?,avatar_reference_sha=?,avatar_video_consent_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$avatar,$ref['sha'],$id,$tenant,$brand]);
   audit($db,$actor,$tenant,'avatar.video_consent','avatar:'.$avatar,['job'=>$id,'consent'=>AVATAR_VIDEO_CONSENT,'sha256'=>$ref['sha']]);$db->commit();return $id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
