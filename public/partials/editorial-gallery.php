@@ -76,7 +76,7 @@ $designReady=static fn($e)=>!empty($e['has_media'])||(empty($e['pending'])&&(int
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']!=='design'||$designReady($e)));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&!$designReady($e)));
 $actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
-$concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries(),editorial_template_entries(),$starterTpl);
+$concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries($galleryEffectiveLanguage==='all'?$galleryDefaultLanguage:$galleryEffectiveLanguage),editorial_template_entries(),$starterTpl);
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
 $gallery=$galleryTemplates?$concepts:$actual;
 if(!$galleryTemplates)usort($gallery,static fn($a,$b)=>((int)($b['brand_id']>0)<=>(int)($a['brand_id']>0))?:strcmp((string)($b['idea_updated']??$b['updated']??''),(string)($a['idea_updated']??$a['updated']??'')));

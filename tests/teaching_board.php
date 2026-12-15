@@ -41,3 +41,5 @@ foreach(['editorial'=>'lesson_editorial','culture'=>'lesson_culture'] as $style=
 echo "OK editorial presenter compositions\n";
 
 foreach(teaching_presenter_examples() as $p){$v=teaching_reel_document(['title'=>$p['title'],'steps'=>$p['steps'],'format'=>'story','style'=>$p['style'],'design'=>$p],'instagram');if($v['scenes'][1]['boardStyle']!==$p['presenter_layout']||$v['scenes'][1]['lessonNumber']!=='1'||$v['scenes'][1]['text']!==$p['steps'][0]||$v['narration']!==null)throw new RuntimeException('Presenter preset must remain editable and optional');}
+
+foreach(['ca','en'] as $lang){$p=teaching_presenter_examples($lang)['presenter-web'];if($p['content_language']!==$lang||$p['title']==='¿Qué es una API?')throw new RuntimeException('Locale not applied');$entries=teaching_template_entries($lang);if(!str_contains(teaching_preset_svg('presenter-web',$lang),htmlspecialchars($p['title'],ENT_QUOTES|ENT_XML1,'UTF-8'))&&$lang==='en')throw new RuntimeException('Localized preview missing');}
