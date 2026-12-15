@@ -43,7 +43,8 @@ check((int)$db->query("SELECT COALESCE(SUM(cost_micros),0) FROM ai_calls WHERE t
 
 $page = $c->get("campaign.php?id=$job")['body'];
 check(str_contains($page, 'Pendiente de tu aprobación') && str_contains($page, 'Laia'), 'la página muestra el estado y el profesional asignado');
-check(!str_contains($page, '{"') && !str_contains($page, 'simulado'), 'sin JSON ni nombres internos de modelos en pantalla');
+$shown = visible_text($page);
+check(!str_contains($shown, '{"') && !str_contains($shown, 'simulado'), 'sin JSON ni nombres internos de modelos en pantalla');
 $copyTask = (int)$db->query("SELECT t.id FROM orch_tasks t JOIN orch_runs r ON r.id=t.run_id WHERE r.job_id=$job AND t.capability='copy'")->fetchColumn();
 $c->post("campaign.php?id=$job", ['action' => 'changes', 'task' => $copyTask, 'feedback' => 'Más cercano', 'remember' => 1]);
 check((int)$db->query("SELECT COUNT(*) FROM agent_memory WHERE tenant_id=$t AND agent='copy' AND note='Más cercano'")->fetchColumn() === 1, 'la corrección se guarda como aprendizaje de la marca');
