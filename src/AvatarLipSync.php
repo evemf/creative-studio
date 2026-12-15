@@ -11,8 +11,8 @@ function avatar_lip_assets(PDO $db,array $cfg,int $tenant,int $brand,int $avatar
  if($fictional!==null){require_once __DIR__.'/FictionalAvatar.php';fictional_avatar_reference($db,$tenant,$brand,$actor,$fictional);}else avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
  if($motion!==null&&($fictional!==null||$clip!==0))throw new InvalidArgumentException('Referencia de actuación inválida.');
  $v=null;if($motion===null){
- $q=$db->prepare("SELECT r.* FROM brand_resources r JOIN neural_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND r.mime='video/mp4' AND ".($fictional!==null?'j.fictional_reference_id=? AND j.avatar_id IS NULL':'j.avatar_id=?')." AND j.user_id=? AND j.status='done' AND j.workflow='wan22_ti2v'");
- $q->execute([$clip,$tenant,$brand,$fictional??$avatar,$actor]);$v=$q->fetch(PDO::FETCH_ASSOC);}
+ $q=$db->prepare("SELECT r.*,j.avatar_scene_sha,j.reference_resource_id AS avatar_scene_id FROM brand_resources r JOIN neural_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND r.mime='video/mp4' AND ".($fictional!==null?'j.fictional_reference_id=? AND j.avatar_id IS NULL':'j.avatar_id=?')." AND j.user_id=? AND j.status='done' AND j.workflow='wan22_ti2v'");
+ $q->execute([$clip,$tenant,$brand,$fictional??$avatar,$actor]);$v=$q->fetch(PDO::FETCH_ASSOC);if($v&&!empty($v['avatar_scene_sha']))avatar_scene_reference($db,$tenant,$brand,$avatar,$actor,(int)$v['avatar_scene_id'],(string)$v['avatar_scene_sha']);}
  $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/aac','audio/ogg','audio/webm')");
  $q->execute([$audio,$tenant,$brand]);$a=$q->fetch(PDO::FETCH_ASSOC);
  if($a)studio_license_assert_sources([studio_license_resource($a)]);

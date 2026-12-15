@@ -46,3 +46,44 @@ function avatar_video_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $ava
   audit($db,$actor,$tenant,'avatar.video_consent','avatar:'.$avatar,['job'=>$id,'consent'=>AVATAR_VIDEO_CONSENT,'sha256'=>$ref['sha']]);$db->commit();return $id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** A generated still belongs to this identity and actor, not just to the tenant. */
+function avatar_scene_reference(PDO $db,int $tenant,int $brand,int $avatar,int $actor,int $resource,?string $expected=null):array {
+ avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
+ $q=$db->prepare("SELECT r.*,j.params FROM brand_resources r JOIN image_jobs j ON j.result_resource_id=r.id AND j.tenant_id=r.tenant_id AND j.brand_id=r.brand_id WHERE r.id=? AND r.tenant_id=? AND r.brand_id=? AND j.user_id=? AND j.status='completed' AND JSON_UNQUOTE(JSON_EXTRACT(j.params,'$.avatar_id'))=? AND r.mime IN ('image/jpeg','image/png')");
+ $q->execute([$resource,$tenant,$brand,$actor,(string)$avatar]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$r||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path=asset_root().'/'.$r['filename'])||filesize($path)!==(int)$r['bytes']||filesize($path)>12*1024*1024)throw new InvalidArgumentException('Escena de esta identidad no disponible.');
+ $params=json_decode($r['params'],true,32,JSON_THROW_ON_ERROR);
+ avatar_job_references($db,$tenant,$brand,$avatar,$params['avatar_hashes']??[]);
+ $prov=json_decode($r['provenance']??'{}',true)?:[];
+ if((int)($prov['avatar_id']??0)!==$avatar||(($prov['identity_check']['status']??'')==='checked'&&($prov['identity_check']['match']??false)!==true))throw new InvalidArgumentException('El resultado no supera la comprobación de identidad.');
+ $sha=hash_file('sha256',$path);
+ if($expected!==null&&!hash_equals($expected,$sha))throw new InvalidArgumentException('La escena autorizada ha cambiado.');
+ return ['path'=>$path,'sha'=>$sha,'mime'=>$r['mime']];
+}
+function avatar_scene_prompt(string $setting,string $framing,string $wardrobe):string {
+ $setting=trim($setting);$wardrobe=trim($wardrobe);
+ $frames=['medium'=>'Medium shot, waist up','close'=>'Natural close-up, shoulders and head','seated'=>'Seated medium shot with hands visible','standing'=>'Standing three-quarter body shot'];
+ if(!isset($frames[$framing])||!preg_match('//u',$setting.$wardrobe)||mb_strlen($setting)<3||mb_strlen($setting)>500||mb_strlen($wardrobe)>200)throw new InvalidArgumentException('Describe el escenario y elige un plano.');
+ return 'Photorealistic cinematic vertical frame of the exact consenting adult in the reference portraits. Preserve facial identity, hair, age, body proportions and skin texture. '.$frames[$framing].', clear unobstructed face looking toward camera, realistic hands, natural lighting and depth of field. Scene: '.$setting.'. Wardrobe: '.($wardrobe?:'consistent with reference').'. No lettering, no captions or watermark.';
+}
+function avatar_scene_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,string $setting,string $framing,string $wardrobe,bool $consent):int {
+ if(!$consent)throw new InvalidArgumentException('Confirma la autorización de imagen.');
+ avatar_video_reference($db,$tenant,$brand,$avatar,$actor);
+ require_once __DIR__.'/ImageEngine.php';
+ return image_job_enqueue($db,$cfg,$tenant,$brand,$actor,['operation'=>'reference','prompt'=>avatar_scene_prompt($setting,$framing,$wardrobe),'width'=>720,'height'=>1280],$avatar);
+}
+function avatar_scene_motion_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,int $scene,string $action,string $style,bool $consent,string $nonce):int {
+ require_once __DIR__.'/NeuralJobs.php';
+ if(!$consent||!preg_match('/^[a-f0-9]{32}$/D',$nonce))throw new InvalidArgumentException('Confirma que has revisado la escena y autorizas su animación.');
+ $front=avatar_video_reference($db,$tenant,$brand,$avatar,$actor);$ref=avatar_scene_reference($db,$tenant,$brand,$avatar,$actor,$scene);
+ if($why=neural_video_blocker($db,$cfg,'standard'))throw new InvalidArgumentException($why);
+ $db->beginTransaction();try{
+ $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+ $id=neural_job_enqueue($db,$tenant,$brand,$actor,avatar_performance_prompt($action,$style),'standard',$scene,'avatar-scene:'.$actor.':'.$avatar.':'.$scene.':'.$nonce);
+ $q=$db->prepare('UPDATE neural_jobs SET avatar_id=?,avatar_reference_sha=?,avatar_scene_sha=?,avatar_video_consent_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND avatar_id IS NULL');
+ $q->execute([$avatar,$front['sha'],$ref['sha'],$id,$tenant,$brand,$actor]);
+ if($q->rowCount())audit($db,$actor,$tenant,'avatar.scene_motion','avatar:'.$avatar,['job'=>$id,'scene'=>$scene,'consent'=>AVATAR_VIDEO_CONSENT]);
+ $db->commit();return $id;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}

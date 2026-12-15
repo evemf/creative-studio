@@ -140,7 +140,10 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
             require_once __DIR__.'/AvatarVideo.php';
             if(empty($j['avatar_video_consent_at']))throw new InvalidArgumentException('Falta autorización de vídeo.');
             $ref=avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
-            $name='studio-'.bin2hex(random_bytes(16)).'.jpg';
+            if(!empty($j['avatar_scene_sha'])){
+                $ref=avatar_scene_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(int)$j['reference_resource_id'],(string)$j['avatar_scene_sha']);
+            }
+            $name='studio-'.bin2hex(random_bytes(16)).(($ref['mime']??'image/jpeg')==='image/png'?'.png':'.jpg');
             $bytes=file_get_contents($ref['path']);if(!is_string($bytes)||!hash_equals($ref['sha'],hash('sha256',$bytes)))throw new InvalidArgumentException('Referencia alterada.');
             $images[]=['name'=>$name,'b64'=>base64_encode($bytes)];
         } elseif (!empty($j['fictional_reference_id'])) {
@@ -169,6 +172,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
     if(!empty($j['avatar_id'])){
         require_once __DIR__.'/AvatarVideo.php';
         avatar_video_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(string)$j['avatar_reference_sha']);
+        if(!empty($j['avatar_scene_sha']))avatar_scene_reference($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$j['avatar_id'],(int)$j['user_id'],(int)$j['reference_resource_id'],(string)$j['avatar_scene_sha']);
     }
     $file = null;
     foreach ((array)($out['files'] ?? []) as $f) if (($f['mime'] ?? '') === 'video/mp4' && is_string($f['b64'] ?? null)) { $file = $f; break; }
@@ -200,7 +204,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
         $prov = ['engine' => $workflow===NEURAL_KANDINSKY?'runpod:kandinsky':'runpod:comfyui', 'model' => $workflow===NEURAL_KANDINSKY?'kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers':NEURAL_WAN22['model'], 'license' => $workflow===NEURAL_KANDINSKY?'MIT':NEURAL_WAN22['license'], 'prompt' => $j['prompt'], 'seed' => (int)$j['seed'], 'preset' => $j['preset'],
             'reference_resource' => $j['reference_resource_id'] ? (int)$j['reference_resource_id'] : null, 'duration' => $quality['duration'], 'neural_quality'=>$quality, 'origin' => 'neural_job:'.$j['id'], 'generated' => true];
         if(!empty($j['avatar_id'])){
-            $prov['avatar_id']=(int)$j['avatar_id'];$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['lip_sync_verified']=false;$prov['avatar_motion_only']=$workflow!==AVATAR_LIP_ENGINE;
+            $prov['avatar_id']=(int)$j['avatar_id'];if(!empty($j['avatar_scene_sha'])){$prov['avatar_scene_resource']=(int)$j['reference_resource_id'];$prov['rights_review_required']=true;}$prov['ai_generated']=true;$prov['identity_review_required']=true;$prov['lip_sync_verified']=false;$prov['avatar_motion_only']=$workflow!==AVATAR_LIP_ENGINE;
             if($workflow===AVATAR_LIP_ENGINE){
                 $prov['engine']='runpod:musetalk';$prov['model']='TMElyralab/MuseTalk v1.5';$prov['license']='commercial-use-reviewed';
                 $prov['lip_sync_generated']=true;$prov['lip_sync_review_required']=true;

@@ -13,3 +13,7 @@ $d=creative_project(['aspect'=>'9:16','scenes'=>$s], [42]);
 ap_check($d['scenes'][1]['clipVolume']===1.0&&$d['scenes'][1]['transition']==='cut'&&$d['scenes'][1]['textAnimation']==='none');
 try{avatar_presenter_scenes(42,4,[['start'=>1,'end'=>9,'text'=>'Invalid']]);throw new LogicException('Invented timing accepted');}catch(InvalidArgumentException){}
 echo "Avatar presenter timing and duration contracts OK\n";
+
+$prompt=avatar_scene_prompt('At a restaurant','seated','Black sweater');
+ap_check(str_contains($prompt,'At a restaurant')&&str_contains($prompt,'Seated medium shot')&&str_contains($prompt,'Black sweater'));
+try{avatar_scene_prompt('Restaurant','invalid','');throw new LogicException('Invalid framing accepted');}catch(InvalidArgumentException){}
