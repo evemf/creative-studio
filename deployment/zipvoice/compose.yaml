@@ -5,6 +5,9 @@ services:
     env_file: .env
     environment:
       HF_HOME: /tmp/hf
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      XDG_CONFIG_HOME: /tmp/config
       ZIPVOICE_THREADS: ${ZIPVOICE_THREADS:-2}
       ZIPVOICE_STEPS: ${ZIPVOICE_STEPS:-25}
     volumes:
