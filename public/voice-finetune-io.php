@@ -5,6 +5,9 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/VoiceFinetune.php';
 header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+header('Referrer-Policy: no-referrer');
 $config = studio_config(); $db = db();
 try {
     $token = (string)($_GET['t'] ?? '');

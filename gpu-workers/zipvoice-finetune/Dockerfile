@@ -9,5 +9,8 @@ RUN pip install --no-cache-dir -r /opt/zipvoice/requirements_zipvoice.txt runpod
 # Fail the build if the recipe no longer exposes the expected stages.
 RUN grep -oE "zipvoice\.bin\.(train_zipvoice[a-z_]*|prepare_dataset|prepare_tokens|compute_fbank|generate_averaged_model)" /opt/zipvoice/egs/zipvoice/run_finetune.sh | sort -u | tee /opt/recipe-modules.txt && test "$(wc -l < /opt/recipe-modules.txt)" -ge 5
 COPY handler.py /app/handler.py
+RUN useradd --create-home --uid 10011 studio && chown -R studio:studio /opt/zipvoice
+ENV HOME=/home/studio HF_HOME=/home/studio/.cache/huggingface
+USER studio
 WORKDIR /opt/zipvoice
 CMD ["python", "-u", "/app/handler.py"]

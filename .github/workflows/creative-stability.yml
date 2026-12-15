@@ -200,10 +200,6 @@ jobs:
         run: php tests/integration/trivia.php
       - name: Monthly budgets and spending isolation
         run: php tests/integration/spend_budgets.php
-      - name: GPU gateway transport and quota accounting
-        run: php tests/integration/gpu_gateway.php
-      - name: TikTok dispatch lifecycle (simulated provider)
-        run: php tests/integration/tiktok_dispatch.php
       - name: Install campaign rendering dependencies
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
@@ -211,6 +207,10 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg
           fi
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
+      - name: GPU gateway transport and quota accounting
+        run: php tests/integration/gpu_gateway.php
+      - name: TikTok dispatch lifecycle (simulated provider)
+        run: php tests/integration/tiktok_dispatch.php
       - name: Saved proposal lifecycle and exploration queue HTTP
         run: php tests/http/saved_proposals.php
       - name: Brandless global catalogue generation and format queues

@@ -5,7 +5,7 @@ Nothing is kept on the worker: the working directory is deleted at the end.
 Stages follow egs/zipvoice/run_finetune.sh of the pinned ZipVoice-CA commit,
 starting from the ZipVoice-CA checkpoint instead of the multilingual base.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, tarfile, time, urllib.request
+import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.request
 import runpod
 from huggingface_hub import hf_hub_download
 
@@ -22,27 +22,37 @@ def sha256(path):
 def run(args, log):
     t = time.time()
     p = subprocess.run(args, cwd=CODE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    log.append({"cmd": args[2] if len(args) > 2 else args[0], "seconds": round(time.time() - t, 1), "tail": p.stdout[-1500:]})
+    log.append({"cmd": args[2] if len(args) > 2 else args[0], "seconds": round(time.time() - t, 1)})
     if p.returncode != 0: raise RuntimeError(f"stage failed: {args[2] if len(args) > 2 else args}")
     return p.stdout
 
 def handler(job):
     inp = job["input"]; params = inp["params"]; log = []
-    work = pathlib.Path("/tmp/ft-%d" % int(inp["version"]))
-    shutil.rmtree(work, ignore_errors=True); (work / "data").mkdir(parents=True)
+    work = pathlib.Path(tempfile.mkdtemp(prefix="zipvoice-ft-"))
+    (work / "data").mkdir()
     try:
         pkg = work / "corpus.tar.gz"
         urllib.request.urlretrieve(inp["corpus_url"], pkg)
         if sha256(pkg) != inp["corpus_sha256"]: raise RuntimeError("corpus hash mismatch")
         with tarfile.open(pkg) as t:
-            for m in t.getmembers():
-                if m.name.startswith("/") or ".." in m.name or m.issym() or m.islnk(): raise RuntimeError("unsafe corpus entry")
-            t.extractall(work / "data")
+            members = t.getmembers()
+            if len(members) > 20000 or sum(m.size for m in members) > 3 * 1024**3:
+                raise RuntimeError("corpus exceeds extraction limits")
+            for m in members:
+                if pathlib.PurePosixPath(m.name).is_absolute() or ".." in pathlib.PurePosixPath(m.name).parts or not (m.isfile() or m.isdir()):
+                    raise RuntimeError("unsafe corpus entry")
+            t.extractall(work / "data", members=members, filter="data")
         pkg.unlink()
         data = work / "data"
         for subset in ("train", "dev"):   # recipe TSV: {uniq_id}\t{text}\t{wav_path}; make paths absolute
             rows = [l.split("\t") for l in (data / f"custom_{subset}.tsv").read_text().splitlines() if l.strip()]
-            (data / f"custom_{subset}.tsv").write_text("".join(f"{i}\t{t}\t{data / p}\n" for i, t, p in rows))
+            normalized = []
+            for i, t, p in rows:
+                audio = (data / p).resolve()
+                if not audio.is_relative_to(data.resolve()) or not audio.is_file():
+                    raise RuntimeError("invalid corpus audio path")
+                normalized.append(f"{i}\t{t}\t{audio}\n")
+            (data / f"custom_{subset}.tsv").write_text("".join(normalized))
         man, fb = work / "manifests", work / "fbank"
         for subset in ("train", "dev"):
             run(["python3", "-m", "zipvoice.bin.prepare_dataset", "--tsv-path", str(data / f"custom_{subset}.tsv"), "--prefix", "custom-finetune", "--subset", f"raw_{subset}", "--num-jobs", "4", "--output-dir", str(man)], log)
@@ -66,7 +76,7 @@ def handler(job):
         return {"ok": True, "sha256": digest, "bytes": weights.stat().st_size, "uploaded": uploaded, "losses": losses, "stages": log, "train_module": TRAIN,
                 "model_json_sha256": sha256(model_json), "tokens_sha256": sha256(tokens)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:500], "stages": log}
+        return {"ok": False, "error": "fine-tuning failed: " + type(e).__name__, "stages": log}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
