@@ -38,7 +38,7 @@
   const nextLink=doc.querySelector('[data-load-more]'),nextUrl=nextLink?new URL(nextLink.getAttribute('href'),location.href).href:'';if(nextUrl){more.href=nextUrl;more.textContent=label;}else more.remove();
   const total=Number(doc.querySelector('[data-gallery-total]')?.dataset.galleryTotal)||grid.children.length;gallery.dataset.galleryTotal=String(total);const note=gallery.querySelector('[data-feed-note]');if(note)note.textContent=nextLink?'Hay más propuestas disponibles.':'Has visto todas las propuestas de estos filtros.';
   gallery.querySelector('[data-feed-count]').textContent=grid.children.length+' de '+total+' propuestas';feedback('Colección actualizada.');
- }catch(err){more.textContent=label;feedback(err.message);}finally{loading=false;more.removeAttribute('aria-busy');if(progressed&&more.isConnected)observeNextPage();}});
+ }catch(err){more.textContent=label;feedback(err.message);}finally{loading=false;more.removeAttribute('aria-busy');if(progressed&&more.isConnected)observeNextPage();if(!more.isConnected)maybeDemand();}});
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-generate-more]');if(!b||b.disabled)return;const controls=Array.from(gallery.querySelectorAll('[data-generate-more]'));controls.forEach(x=>x.disabled=true);try{let bid=b.dataset.batchBrand||gallery.querySelector('.catalogue-filters [name=brand]')?.value;if(!bid||bid==='0'){bid=Object.keys(brands).length===1?Object.keys(brands)[0]:await chooseBrand();}if(!bid)return;
   const network=gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all';const result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,brand:bid,network,batch:b.dataset.batch||'0',batches:b.dataset.batches||'',collection:'1',language:requestedContentLanguage(),mode:gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto',kind:gallery.querySelector('[name=format]')?.value||'all'});for(const x of controls){clearTimeout(x._proposalTimer);x.dataset.batch=result.batch||'';x.dataset.batches=Array.isArray(result.batches)?result.batches.join(','):'';x.dataset.batchBrand=result.batch?bid:'';}if(result.batch){clearTimeout(b._proposalTimer);b._proposalTimer=setTimeout(()=>{if(!document.hidden&&b.isConnected&&!b.disabled&&b.dataset.batch)b.click();},15000);}const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=result.message;feedback(result.message);for(const x of controls)x.textContent=result.batch?'Comprobar nuevas propuestas':(gallery.querySelector('[name=templates]')?.value==='1'?'Generar nuevas ideas':'Generar más para mi marca');if(!result.batch&&result.refresh){const u=new URL(location.href);u.searchParams.delete('page');u.searchParams.set('templates',result.ideas?'1':'0');u.searchParams.set('brand',bid);u.searchParams.set('origin','mine');u.searchParams.delete('exclude');location.assign(u.href);}
  }catch(err){feedback(err.message);const n=gallery.querySelector('[data-feed-note]');if(n)n.textContent=err.message;}finally{controls.forEach(x=>x.disabled=false);}});
@@ -49,13 +49,14 @@
  const autoBrands=gallery?.dataset.autoBrand&&gallery.dataset.autoBrand!=='0'?[gallery.dataset.autoBrand]:Object.keys(brands);
  async function mergeNewProposals(){
   const res=await fetch(location.href,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar las nuevas propuestas.');
-  const doc=new DOMParser().parseFromString(await res.text(),'text/html');const next=doc.querySelector('[data-proposal-grid]');if(!next)return;
-  let grid=gallery.querySelector('[data-proposal-grid]');if(!grid){const empty=gallery.querySelector('.landing-empty');if(!empty)return;grid=document.createElement('div');grid.className='landing-grid';grid.dataset.proposalGrid='';empty.replaceWith(grid);}
-  const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
+  const doc=new DOMParser().parseFromString(await res.text(),'text/html');const next=doc.querySelector('[data-proposal-grid]');if(!next)return 0;
+  let grid=gallery.querySelector('[data-proposal-grid]');if(!grid){const empty=gallery.querySelector('.landing-empty');if(!empty)return 0;grid=document.createElement('div');grid.className='landing-grid';grid.dataset.proposalGrid='';empty.replaceWith(grid);}
+  const before=grid.children.length;const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
   for(const node of added){if(!feedFooter&&grid.children.length>=16)break;grid.append(node);updateCard(node);}
   const total=Number(doc.querySelector('[data-gallery-total]')?.dataset.galleryTotal)||grid.children.length;gallery.dataset.galleryTotal=String(total);const count=gallery.querySelector('[data-feed-count]');if(count)count.textContent=grid.children.length+' de '+total+' propuestas';
   // The worker can add results after the previous last page was reached.
   if(feedFooter&&added.length&&grid.children.length<total&&!feedFooter.querySelector('[data-load-more]')){const link=doc.querySelector('[data-load-more]');if(link){feedFooter.insertBefore(document.importNode(link,true),feedFooter.querySelector('[data-feed-note]'));observeNextPage();}}
+  return grid.children.length-before;
  }
  async function proactive(){
   if(autoRunning||document.hidden||gallery?.dataset.autoProposals!=='1'||!autoBrands.length)return;autoRunning=true;
@@ -68,6 +69,55 @@
   finally{autoRunning=false;clearTimeout(autoTimer);autoTimer=setTimeout(proactive,autoBatch?15000:60000);}
  }
  if(gallery?.dataset.autoProposals==='1'){autoTimer=setTimeout(proactive,0);document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(autoTimer);proactive();}});}
+ // Demand refill uses the same server-side quotas, role checks and worker as manual requests.
+ // A failed/empty batch never creates a tight retry loop. Leave the end of the feed after
+ // fresh cards arrive to arm another request; existing load-more remains the fallback.
+ const demandScope=gallery?.dataset.feedDemand||'';
+ let demandRunning=false,demandRequested=false,demandCanRearm=false;
+ function nearFeedEnd(){if(!feedFooter)return false;const r=feedFooter.getBoundingClientRect();return r.top<=window.innerHeight+240&&r.bottom>=0;}
+ function demandStatus(message){const n=feedFooter?.querySelector('[data-feed-note]');if(n)n.textContent=message;}
+ async function maybeDemand(){
+  if(!demandScope||demandRunning||demandRequested||loading||document.hidden||!nearFeedEnd()||feedFooter.querySelector('[data-load-more]'))return;
+  demandRequested=true;demandRunning=true;
+  const format=gallery.querySelector('[name=format]')?.value||'all';
+  const language=requestedContentLanguage();
+  try{
+   let result;
+   if(demandScope==='shared'){
+    // Prefer whichever supported format is least represented in the current mixed feed.
+    const counts={post:0,story:0,reel:0};for(const card of gallery.querySelectorAll('[data-proposal-card]'))if(Object.hasOwn(counts,card.dataset.format))counts[card.dataset.format]++;
+    const kind=format==='all'?Object.keys(counts).sort((a,b)=>counts[a]-counts[b])[0]:format;
+    result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,scope:'shared',kind,language});
+   }else{
+    const brand=autoBrands[0];if(!brand)throw Error('Selecciona una marca para generar más propuestas.');
+    result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,brand,network:gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all',kind:format,mode:gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto',language});
+   }
+   if(!result.batch)throw Error(result.message||'No hay nuevas propuestas disponibles.');
+   demandStatus('Preparando nuevas propuestas. Las piezas revisadas aparecerán aquí.');
+   let attempts=0;
+   const poll=async()=>{
+    if(document.hidden){setTimeout(poll,15000);return;}
+    try{
+     attempts++;const added=await mergeNewProposals();
+     if(added>0){demandRunning=false;demandCanRearm=true;if(!nearFeedEnd()){demandRequested=false;demandCanRearm=false;}demandStatus('Nuevas propuestas disponibles.');return;}
+     if(attempts<12){setTimeout(poll,15000);return;}
+     demandStatus('Las propuestas siguen en preparación. Puedes volver a consultar el catálogo o solicitar más desde las opciones de generación.');
+    }catch(err){demandStatus(err.message);}
+    demandRunning=false;
+   };
+   setTimeout(poll,15000);
+  }catch(err){demandRunning=false;demandStatus(err.message);}
+ }
+ if(demandScope&&feedFooter&&'IntersectionObserver' in window){
+  const demandObserver=new IntersectionObserver(entries=>{
+   for(const entry of entries){
+    if(entry.isIntersecting)maybeDemand();
+    else if(demandCanRearm&&!demandRunning){demandRequested=false;demandCanRearm=false;}
+   }
+  },{rootMargin:'0px 0px 240px 0px'});
+  demandObserver.observe(feedFooter);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeNextPage();maybeDemand();}});
+ }
  const brandId=card=>String(card.querySelector('.landing-card-form [name=brand]')?.value??card.dataset.brand??'');
  function cardPages(card){try{const data=JSON.parse(card.querySelector('[data-preview-info]')?.dataset.previewInfo||'{}');return Array.isArray(data.pages)?data.pages:[];}catch{return [];}}
  function showCardPage(card,index){const pages=cardPages(card),nav=card.querySelector('[data-card-slides]'),img=card.querySelector('.landing-preview>img');if(!nav||!img||pages.length<2)return;const next=Math.max(0,Math.min(pages.length-1,index));let url;try{url=new URL(pages[next],location.href);if(url.origin!==location.origin||!['http:','https:'].includes(url.protocol))return;}catch{return;}card.dataset.slide=String(next);img.src=url.href;img.alt='Página '+(next+1)+' de '+pages.length;nav.hidden=false;nav.querySelector('[data-card-position]').textContent=(next+1)+' / '+pages.length;nav.querySelector('[data-card-step="-1"]').disabled=next===0;nav.querySelector('[data-card-step="1"]').disabled=next===pages.length-1;}
