@@ -4,10 +4,10 @@ foreach(DESIGN_FORMATS as $format=>[$w,$h])foreach(['chalk','paper','digital','w
 
 $presets=teaching_presets();if(count($presets)<6||count(teaching_template_entries())!==count($presets))throw new RuntimeException('Faltan plantillas');
 foreach($presets as $key=>$p){
- $input=['title'=>$p['title'],'steps'=>$p['steps'],'format'=>$p['format'],'style'=>$p['style'],'design'=>$p,'background_resource'=>$p['style']==='photo_chalk'?42:0];
+ $input=['title'=>$p['title'],'steps'=>$p['steps'],'format'=>$p['format'],'style'=>$p['style'],'design'=>$p,'background_resource'=>isset(teaching_photo_catalog()[$p['style']])?42:0];
  $d=teaching_board($input);$video=teaching_reel_document($input,'instagram');
  if(count($video['scenes'])!==count($p['steps'])+2||$video['scenes'][0]['text']!==$p['title']||$video['platform']!=='instagram')throw new RuntimeException('Secuencia formativa incorrecta');
- if($p['style']==='photo_chalk'&&($d['pages'][0]['layers'][0]['resource']!==42||$video['scenes'][0]['asset']!==42||$video['scenes'][0]['motion']!=='none'))throw new RuntimeException('Fondo no conservado');
+ if(isset(teaching_photo_catalog()[$p['style']])&&($d['pages'][0]['layers'][0]['resource']!==42||$video['scenes'][0]['asset']!==42||$video['scenes'][0]['motion']!=='none'))throw new RuntimeException('Fondo no conservado');
  if(!str_contains(teaching_preset_svg($key),'<svg'))throw new RuntimeException('Vista previa no disponible');
 }
 try{teaching_board(['title'=>'X','steps'=>['A','B'],'style'=>'photo_chalk','format'=>'wide']);throw new LogicException('Pizarra deformada');}catch(InvalidArgumentException){}
@@ -43,3 +43,6 @@ echo "OK editorial presenter compositions\n";
 foreach(teaching_presenter_examples() as $p){$v=teaching_reel_document(['title'=>$p['title'],'steps'=>$p['steps'],'format'=>'story','style'=>$p['style'],'design'=>$p],'instagram');if($v['scenes'][1]['boardStyle']!==$p['presenter_layout']||$v['scenes'][1]['lessonNumber']!=='1'||$v['scenes'][1]['text']!==$p['steps'][0]||$v['narration']!==null)throw new RuntimeException('Presenter preset must remain editable and optional');}
 
 foreach(['ca','en'] as $lang){$p=teaching_presenter_examples($lang)['presenter-web'];if($p['content_language']!==$lang||$p['title']==='¿Qué es una API?')throw new RuntimeException('Locale not applied');$entries=teaching_template_entries($lang);if(!str_contains(teaching_preset_svg('presenter-web',$lang),htmlspecialchars($p['title'],ENT_QUOTES|ENT_XML1,'UTF-8'))&&$lang==='en')throw new RuntimeException('Localized preview missing');}
+
+foreach(teaching_photo_catalog() as $style=>$spec){$path=teaching_photo_path($style);if(!is_file($path)||asset_type($path)!==$spec['mime'])throw new RuntimeException('Invalid background '.$style);$d=teaching_board(['title'=>'Una idea','steps'=>['Primer paso','Segundo paso'],'style'=>$style,'format'=>$spec['format'],'background_resource'=>42,'design'=>['layout'=>'single']]);if($d['pages'][0]['layers'][0]['resource']!==42)throw new RuntimeException('Background lost '.$style);}
+echo "OK all five original backgrounds\n";

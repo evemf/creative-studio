@@ -9,7 +9,7 @@ function teaching_presets(string $language='es'):array {
  'process-map'=>['name'=>'Mapa visual · paso a paso','title'=>'Del problema a la solución','steps'=>['Identifica el problema concreto.','Prueba una solución pequeña.','Mide el resultado y ajusta.'],'style'=>'white','format'=>'portrait','kind'=>'carousel','font'=>'modern','layout'=>'cards','align'=>'left','seconds'=>4,'title_size'=>82,'body_size'=>48,'footer'=>'Método en tres pasos','tag'=>'GUÍA VISUAL / 1'],
  'field-notes'=>['name'=>'Cuaderno de práctica','title'=>'Aprende a formular mejores preguntas','steps'=>['Define qué quieres saber.','Añade el contexto necesario.','Comprueba si la respuesta resuelve el objetivo.'],'style'=>'paper','format'=>'portrait','kind'=>'carousel','font'=>'classic','layout'=>'list','align'=>'left','seconds'=>5,'title_size'=>90,'body_size'=>54,'footer'=>'Ponlo en práctica','tag'=>'CUADERNO / 1'],
  'challenge'=>['name'=>'Reto interactivo · descubre la respuesta','title'=>'¿Qué automatizarías primero?','steps'=>['Piensa en una tarea frecuente y repetitiva.','Comprueba si tiene reglas claras.','Si puedes medir el resultado, ya tienes una candidata.'],'style'=>'digital','format'=>'story','kind'=>'story','font'=>'rounded','layout'=>'cards','align'=>'left','seconds'=>5,'title_size'=>88,'body_size'=>50,'footer'=>'Responde antes de continuar','tag'=>'RETO / 1'],
- ]+teaching_video_presets()+teaching_presenter_examples($language);
+ ]+teaching_photo_presets($language)+teaching_video_presets()+teaching_presenter_examples($language);
 }
 function teaching_video_presets():array {
  $rows=[
@@ -58,7 +58,55 @@ function teaching_presenter_examples(string $language='es'):array {
  if(isset($localized[$language]))foreach(array_keys($out) as $i=>$key){[$name,$title,$steps,$tag]=$localized[$language][$i];$out[$key]=array_replace($out[$key],['name'=>$name,'title'=>$title,'steps'=>$steps,'tag'=>$tag,'footer'=>$language==='ca'?'Una idea a cada microclasse':'One idea in each micro-lesson','content_language'=>$language]);}
  return $out;
 }
-function teaching_photo_path():string {return dirname(__DIR__).'/public/visual/teaching-chalkboard.jpg';}
+/** Original, immutable background files; geometry describes their writable safe area. */
+function teaching_photo_catalog():array {
+ return [
+ 'photo_chalk'=>['file'=>'teaching-chalkboard.jpg','mime'=>'image/jpeg','label'=>'Pizarra verde fotográfica','format'=>'story','colors'=>['#184934','#184934','#f9f4e3','#e6ce84'],'margin'=>.09,'top'=>.12,'bottom'=>.83],
+ 'photo_blackboard'=>['file'=>'teaching-blackboard.png','mime'=>'image/png','label'=>'Pizarra negra fotográfica','format'=>'portrait','colors'=>['#242424','#242424','#ffffff','#f0d496'],'margin'=>.14,'top'=>.20,'bottom'=>.80],
+ 'photo_whiteboard'=>['file'=>'teaching-whiteboard.png','mime'=>'image/png','label'=>'Pizarra blanca fotográfica','format'=>'portrait','colors'=>['#ffffff','#ffffff','#243744','#176eab'],'margin'=>.17,'top'=>.21,'bottom'=>.85],
+ 'photo_notebook'=>['file'=>'teaching-notebook.png','mime'=>'image/png','label'=>'Libreta de espiral','format'=>'story','colors'=>['#d5a45e','#d5a45e','#302315','#50300e'],'margin'=>.19,'top'=>.19,'bottom'=>.81],
+ 'photo_cinema'=>['file'=>'teaching-cinema.png','mime'=>'image/png','label'=>'Pantalla de cine','format'=>'story','colors'=>['#ffffff','#ffffff','#222222','#8d2023'],'margin'=>.18,'top'=>.17,'bottom'=>.68],
+ ];
+}
+function teaching_photo_path(string $style='photo_chalk'):string {
+ $p=teaching_photo_catalog()[$style]??throw new InvalidArgumentException('Fondo no disponible');
+ return dirname(__DIR__).'/public/visual/'.$p['file'];
+}
+function teaching_photo_presets(string $language='es'):array {
+ $rows=[
+ 'photo_blackboard'=>['blackboard-curiosity','Pizarra negra · curiosidad','¿Por qué vemos fases de la Luna?',['La Luna refleja la luz del Sol.','Desde la Tierra vemos distintas partes de su mitad iluminada.'],'carousel','script','¿Lo sabías?'],
+ 'photo_whiteboard'=>['whiteboard-explain','Pizarra blanca · explicación','¿Qué es una contraseña segura?',['Utiliza una contraseña larga y única.','Activa un segundo factor de autenticación.'],'carousel','modern','Guarda este consejo'],
+ 'photo_notebook'=>['notebook-notes','Libreta · notas de aprendizaje','Cómo recordar mejor una idea',['Intenta explicarla con tus propias palabras.','Recupérala de memoria antes de volver a leer.'],'story','editorial','Ponlo en práctica'],
+ 'photo_cinema'=>['cinema-story','Cine · relato breve','Una historia en dos escenas',['Una decisión cambia el rumbo.','El desenlace invita a una nueva pregunta.'],'reel','modern','Continuará…'],
+ ];
+ $ca=[
+ ['Pissarra negra · curiositat','Per què veiem fases de la Lluna?',['La Lluna reflecteix la llum del Sol.','Des de la Terra veiem parts diferents de la meitat il·luminada.'],'Ho sabies?'],
+ ['Pissarra blanca · explicació','Què és una contrasenya segura?',['Utilitza una contrasenya llarga i única.','Activa un segon factor d’autenticació.'],'Desa aquest consell'],
+ ['Llibreta · notes d’aprenentatge','Com recordar millor una idea',['Intenta explicar-la amb les teves paraules.','Recupera-la de memòria abans de tornar a llegir.'],'Posa-ho en pràctica'],
+ ['Cinema · relat breu','Una història en dues escenes',['Una decisió canvia el rumb.','El desenllaç convida a una nova pregunta.'],'Continuarà…'],
+ ];
+ $en=[
+ ['Blackboard · curiosity','Why do we see lunar phases?',['The Moon reflects sunlight.','From Earth we see different portions of its illuminated half.'],'Did you know?'],
+ ['Whiteboard · explanation','What makes a secure password?',['Use a long, unique password.','Enable a second authentication factor.'],'Save this tip'],
+ ['Notebook · learning notes','How to remember an idea',['Explain it in your own words.','Recall it before reading it again.'],'Try it yourself'],
+ ['Cinema · short story','A story in two scenes',['A decision changes the course.','The ending invites another question.'],'To be continued…'],
+ ];
+ $out=[];$i=0;foreach($rows as $style=>[$id,$name,$title,$steps,$kind,$font,$footer]){
+  $localized=match($language){'ca'=>$ca[$i],'en'=>$en[$i],default=>null};$i++;
+  if($localized)[$name,$title,$steps,$footer]=$localized;
+  $out[$id]=['name'=>$name,'title'=>$title,'steps'=>$steps,'style'=>$style,'format'=>teaching_photo_catalog()[$style]['format'],'kind'=>$kind,'font'=>$font,'layout'=>'single','align'=>'center','seconds'=>5,'title_size'=>72,'body_size'=>48,'footer'=>$footer,'tag'=>match($language){'ca'=>'UNA IDEA','en'=>'ONE IDEA',default=>'UNA IDEA'},'content_language'=>in_array($language,['ca','en'],true)?$language:'es'];
+ }return $out;
+}
+/** Reduce only the SVG catalogue thumbnail, never the source background. */
+function teaching_photo_preview_data(string $style):string {
+ $p=teaching_photo_catalog()[$style];$file=teaching_photo_path($style);
+ if(!is_file($file)||filesize($file)>3000000)return '';
+ if(function_exists('imagecreatetruecolor')){
+  $im=$p['mime']==='image/png'?@imagecreatefrompng($file):@imagecreatefromjpeg($file);
+  if($im){$w=540;$h=(int)round(imagesy($im)*$w/imagesx($im));$thumb=imagecreatetruecolor($w,$h);imagecopyresampled($thumb,$im,0,0,0,0,$w,$h,imagesx($im),imagesy($im));ob_start();imagejpeg($thumb,null,85);$bytes=ob_get_clean();imagedestroy($thumb);imagedestroy($im);if(is_string($bytes)&&$bytes!=='')return 'data:image/jpeg;base64,'.base64_encode($bytes);}
+ }
+ return 'data:'.$p['mime'].';base64,'.base64_encode(file_get_contents($file));
+}
 function teaching_template_entries(string $language='es'):array {
  $out=[];foreach(teaching_presets($language) as $id=>$p){
   $out[]=['source'=>'teaching','content_language'=>$p['content_language']??'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id.'&language='.($p['content_language']??'es'),'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id.'&language='.($p['content_language']??'es'),'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo','editorial_tags'=>$p['editorial_tags']??[]];
@@ -66,24 +114,26 @@ function teaching_template_entries(string $language='es'):array {
 }
 function teaching_preset_svg(string $id,string $language='es'):string {
  $p=teaching_presets($language)[$id]??throw new InvalidArgumentException('Plantilla no disponible');
+ $photo=teaching_photo_catalog()[$p['style']]??null;
  [$bg,$ink,$accent]=match($p['style']){'photo_chalk'=>['#184934','#f9f4e3','#e6ce84'],'paper'=>['#f5eddb','#392f26','#ad552f'],'digital'=>['#10263d','#f7f6f1','#76e4d4'],default=>['#eef2ee','#253d45','#267b73']};
+ if($photo)[$bg,,$ink,$accent]=$photo['colors'];
  if(($p['presenter_layout']??'')==='lesson_editorial')[$bg,$ink,$accent]=['#f3eddf','#252525','#aa8b50'];elseif(($p['presenter_layout']??'')==='lesson_culture')[$bg,$ink,$accent]=['#273a33','#f3e8cd','#c5a363'];
  $h=$p['format']==='story'?1920:1350;$w=1080;
  $esc=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_XML1,'UTF-8');
  $wrap=static function(string $value,int $max):array{$lines=[];$line='';foreach(explode(' ',$value) as $word){if($line!==''&&mb_strlen($line.' '.$word)>$max){$lines[]=$line;$line='';}$line.=($line===''?'':' ').$word;}if($line!=='')$lines[]=$line;return $lines;};
  $text=static function(array $lines,int $x,int $y,int $size,int $lh,string $ink,int $weight=400)use($esc):string{$out='';foreach($lines as $i=>$line)$out.='<text x="'.$x.'" y="'.($y+$i*$lh).'" fill="'.$ink.'" font-size="'.$size.'" font-weight="'.$weight.'">'.$esc($line).'</text>';return $out;};
  $art='<rect width="1080" height="'.$h.'" fill="'.$bg.'"/>';
- if($p['style']==='photo_chalk'){if(is_file(teaching_photo_path())&&filesize(teaching_photo_path())<3000000)$art.='<image width="1080" height="'.$h.'" href="data:image/jpeg;base64,'.base64_encode(file_get_contents(teaching_photo_path())).'" preserveAspectRatio="xMidYMid meet"/>';else $art.='<rect x="30" y="115" width="1020" height="1640" rx="18" fill="none" stroke="#c6c3b9" stroke-width="24"/>';}
+ if($photo){$uri=teaching_photo_preview_data($p['style']);if($uri!=='')$art.='<image width="1080" height="'.$h.'" href="'.$uri.'" preserveAspectRatio="xMidYMid meet"/>';}
  elseif($p['style']==='paper'){$art.='<path d="M75 0V'.$h.'" stroke="'.$accent.'" stroke-width="3" opacity=".35"/>';for($y=100;$y<$h;$y+=70)$art.='<path d="M0 '.$y.'H1080" stroke="'.$ink.'" opacity=".06"/>';}
  elseif($p['style']==='digital')$art.='<circle cx="960" cy="260" r="220" fill="'.$accent.'" opacity=".09"/><path d="M810 0V'.$h.'" stroke="'.$accent.'" opacity=".13"/>';
  else $art.='<rect x="38" y="38" width="1004" height="'.($h-76).'" rx="24" fill="none" stroke="#b7c8c0" stroke-width="4"/>';
- $top=$p['style']==='photo_chalk'?245:155;$x=120;
+ $top=$photo?(int)($h*$photo['top']):155;$x=$photo?(int)($w*$photo['margin']):120;
  $art.='<g font-family="Arial,sans-serif">'.$text([$p['tag']],$x,$top,29,38,$accent,700);
- $headline=$wrap($p['title'],19);$art.=$text($headline,$x,$top+120,78,88,$ink,700);
- $y=$top+120+count($headline)*88+40;$art.='<path d="M120 '.$y.'H960" stroke="'.$accent.'" stroke-width="5"/>';
+ $headline=$wrap($p['title'],$photo?20:19);$art.=$text($headline,$x,$top+85,$photo?60:78,$photo?68:88,$ink,700);
+ $y=$top+85+count($headline)*($photo?68:88)+30;$art.='<path d="M'.$x.' '.$y.'H'.($w-$x).'" stroke="'.$accent.'" stroke-width="5"/>';
  $steps=$p['layout']==='single'?array_slice($p['steps'],0,1):$p['steps'];$y+=92;
- foreach($steps as $i=>$step){$lines=$wrap($step,31);if($p['layout']==='cards')$art.='<rect x="106" y="'.($y-49).'" width="868" height="'.(count($lines)*54+44).'" rx="14" fill="'.$accent.'" opacity=".09"/>';
- $art.=$text([sprintf('%d',$i+1)],$x,$y,36,45,$accent,700).$text($lines,$x+102,$y,43,54,$ink,400);$y+=count($lines)*54+65;}
- $foot=$p['style']==='photo_chalk'?1550:$h-110;$art.=$text([$p['footer']],$x,$foot,31,40,$accent,700).'</g>';
+ foreach($steps as $i=>$step){$lines=$wrap($step,$photo?25:31);if($p['layout']==='cards')$art.='<rect x="106" y="'.($y-49).'" width="868" height="'.(count($lines)*54+44).'" rx="14" fill="'.$accent.'" opacity=".09"/>';
+ $art.=$text([sprintf('%d',$i+1)],$x,$y,36,45,$accent,700).$text($lines,$x+($photo?65:102),$y,$photo?36:43,$photo?43:54,$ink,400);$y+=count($lines)*($photo?43:54)+65;}
+ $foot=$photo?(int)($h*$photo['bottom']):$h-110;$art.=$text([$p['footer']],$x,$foot,31,40,$accent,700).'</g>';
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'">'.$art.'</svg>';
 }
