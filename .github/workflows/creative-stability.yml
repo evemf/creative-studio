@@ -50,6 +50,7 @@ jobs:
         run: |
           php tests/creative_brief.php
           php tests/cultural_editorial.php
+          php tests/cultural_discovery.php
 
       - name: Independent Instagram publishing regression
         run: php tests/instagram_direct.php

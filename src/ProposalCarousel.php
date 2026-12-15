@@ -16,7 +16,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   if(count($points)<2)continue;
   $style=['whiteboard','promo_series','airport_board','newspaper'][$index%4];
   $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$style==='promo_series'?'promo':'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'image_mode'=>'none','pack_style'=>$style]);
-  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;
+  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
   foreach($ps as $p){
    if($p['slots']||count($p['document']['pages'])<3)continue;
@@ -91,7 +91,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
  $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
- $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;
+ $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  foreach(cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]) as $p){
   if($p['slots'])continue;
   [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);

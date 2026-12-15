@@ -38,13 +38,14 @@ function cultural_editorial_cards(string $lang):array {
   $out[]=['title'=>$title,'social_caption'=>$body."\n".$notice."\n".$cta."\n".$label.': '.$e[1].' — '.$e[2],'cta'=>$cta,'angle'=>'Documented cultural or scientific discovery: '.$e[0],'image_prompt'=>$e[6],'video_prompt'=>$e[7],'editorial_layout'=>$layout,'stock_topic'=>null,'hashtags'=>'','fact_reference'=>['id'=>$e[0],'source'=>$e[1],'url'=>$e[2],'visual_notice'=>$notice]];
  }return $out;
 }
-function cultural_editorial_resolve(array $slots,array $memory,array $seen,int $seed):array {
+function cultural_editorial_resolve(array $slots,array $memory,array $seen,int $seed,array $discovered=[]):array {
  $pool=cultural_editorial_cards($memory['language']);if($pool){$offset=$seed%count($pool);$pool=array_merge(array_slice($pool,$offset),array_slice($pool,0,$offset));}
+ $pool=array_merge($discovered,$pool);
  $accepted=[];$diagnostics=[];
  foreach($slots as $slot=>$base){
   foreach($pool as $c){
    $qa=proposal_editorial_quality($c,$memory,$seen,$base['kind']);if(!$qa['passed'])continue;
-   $accepted[$slot]=['candidate'=>$c,'quality'=>$qa,'origin'=>'curated_fact'];
+   $accepted[$slot]=['candidate'=>$c,'quality'=>$qa,'origin'=>!empty($c['fact_reference']['review_required'])?'public_source_discovery':'curated_fact'];
    $seen[]=['title'=>$c['title'],'caption'=>$c['social_caption'],'image_prompt'=>$c['image_prompt']];break;
   }
   if(!isset($accepted[$slot]))$diagnostics[$slot]=['no_unused_curated_fact'];

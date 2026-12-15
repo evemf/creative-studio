@@ -56,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($action === 'make_reference') { $id = voice_model_create_reference($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, (string)($_POST['label'] ?? '')); $back('Versió #'.$id.' creada (referència, sense reentrenament).'); exit; }
         if ($action === 'activate') { voice_model_activate($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor); $back('Versió #'.(int)$_POST['id'].' activa per a tota la plataforma.'); exit; }
+        if ($action === 'deactivate') { $current=(int)voice_owner_get($db,'active_model','0'); if($current){voice_model_get($db,$tenant,$brand,$current);voice_owner_set($db,'active_model','0');audit($db,$actor,$tenant,'voice.model_deactivated','voice_model:'.$current,[]);} $back('Veu desactivada. Es conserven les gravacions i les versions.'); exit; }
         if ($action === 'retire') { voice_model_retire($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, 'Retirada per la titular'); $back('Versió retirada.'); exit; }
         if ($action === 'rate') { voice_model_rate($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $_POST); $back('Valoració desada.'); exit; }
         if ($action === 'evaluate') {
@@ -166,6 +167,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 </li>
 <?php endforeach ?>
 </ol>
+<?php if($activeId&&in_array($activeId,array_map('intval',array_column($models,'id')),true)):?><form method="post" data-confirm="Desactivar la veu compartida? No s’elimina cap gravació ni versió."><?=$t()?><input type="hidden" name="action" value="deactivate"><button class="secondary">Desactiva la veu actual (conserva el corpus)</button></form><?php endif;?>
 <form method="post" action="voice-corpus.php"><?=$t()?><label class="check"><input type="checkbox" name="consent" required> Autoritzo l’exportació privada del corpus.</label><button class="secondary" <?=$samples ? '' : 'disabled'?>>Exporta corpus</button></form>
 </section>
 
@@ -174,7 +176,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <p>ZipVoice-CA · Apache 2.0 · sense reentrenar pesos. <?= $configured ? 'Servei privat configurat.' : 'Servei privat pendent de desplegar: no es generarà cap àudio ni se substituirà per una altra veu.' ?></p>
 <?php if(($_POST['action']??'')==='generate'&&$flash):?><p role="alert" class="ca-alert"><?=h($flash)?></p><?php endif;?>
 <form method="post" id="ca-generate"><?=$t()?><input type="hidden" name="action" value="generate">
-<label>Registre de veu<select name="reference_register"><option value="">Automàtic · millor presa de tot el corpus</option><?php foreach(CATALAN_REGISTERS as $k=>$label):?><option value="<?=h($k)?>" <?=$k==='conversa'?'selected':''?>><?=h($label)?> · <?=count(voice_preview_candidates($samples,$k))?> preses compatibles</option><?php endforeach;?></select></label>
+<label>Registre de veu<select name="reference_register"><option value="">Automàtic · millor presa de tot el corpus</option><?php foreach(CATALAN_REGISTERS as $k=>$label):?><option value="<?=h($k)?>"><?=h($label)?> · <?=count(voice_preview_candidates($samples,$k))?> preses compatibles</option><?php endforeach;?></select></label>
 <p class="ca-hint">Es valoren totes les preses del registre i se’n tria una de compatible amb ZipVoice-CA. No cal entrenar ni activar cap versió per provar-la.</p>
 <details><summary>Tria una presa manualment (opcional)</summary><label>Referència<select name="sample_id"><option value="0">Selecció automàtica</option><?php foreach(voice_preview_candidates($samples,'') as $s):?><option value="<?=(int)$s['id']?>">#<?=(int)$s['id']?> · <?=h(CATALAN_REGISTERS[$s['register']]??'')?> · <?=h(mb_strimwidth((string)$s['transcript'],0,70,'…'))?></option><?php endforeach;?></select></label></details>
 <label>Text nou (que no hagis pronunciat)<textarea name="text" maxlength="500" required rows="4" placeholder="Avui us explicaré una història…"><?=h((string)($_POST['text']??$latest['script']??''))?></textarea></label>

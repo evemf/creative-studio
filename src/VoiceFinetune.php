@@ -20,11 +20,14 @@ const VOICE_FINETUNE_DEFAULTS = ['base_lr' => 0.0001, 'num_iters' => 3000, 'save
 
 /** Pure: choose usable takes and split deterministically by content hash (dev ≈ 8 %, test ≈ 5 %, min 3 each). */
 function voice_finetune_split(array $samples): array {
-    $ok = []; $excluded = [];
+    $ok = []; $excluded = []; $hashes = [];
     foreach ($samples as $s) {
         $m = $s['metrics'] ?? null;
         $why = !$m ? 'sense anàlisi' : (($m['original']['snr_db'] ?? 0) < VOICE_FINETUNE_MIN_SNR ? 'soroll' : (($m['original']['clipped_ratio'] ?? 1) > 0.0005 ? 'saturació' : null));
         if ($why) { $excluded[] = ['id' => (int)$s['id'], 'reason' => $why]; continue; }
+        $hash=(string)($s['sha256']??'');
+        if($hash!==''&&isset($hashes[$hash])){$excluded[]=['id'=>(int)$s['id'],'reason'=>'gravació duplicada'];continue;}
+        if($hash!=='')$hashes[$hash]=true;
         $ok[] = $s + ['bucket' => hexdec(substr((string)($s['sha256'] ?: hash('sha256', (string)$s['id'])), 0, 6)) % 100];
     }
     usort($ok, fn($a, $b) => $a['bucket'] <=> $b['bucket'] ?: $a['id'] <=> $b['id']);

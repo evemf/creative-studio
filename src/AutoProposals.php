@@ -6,6 +6,7 @@ require_once __DIR__.'/ProposalFeed.php';
 require_once __DIR__.'/ProposalContext.php';
 require_once __DIR__.'/ProposalEditorial.php';
 require_once __DIR__.'/CulturalEditorial.php';
+require_once __DIR__.'/CulturalDiscovery.php';
 require_once __DIR__.'/ArtDirection.php';
 
 const AUTO_PROPOSAL_CHANNELS=['instagram','facebook','tiktok','linkedin'];
@@ -61,7 +62,8 @@ function auto_catalogue_refresh(PDO $db,int $operator):array {
 /** An operator can add image-only or reel-only collections independently.
  * Tenant row serializes all manual requests; no grant, charge or publication.
  * A stuck video cannot starve the still-image queue. */
-function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $theme='mixed'):array {
+function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $theme='mixed',string $language='es'):array {
+ $language=content_language_validate($language)?:STUDIO_CONTENT_DEFAULT_LOCALE;
  if(!in_array($theme,['mixed','culture'],true))throw new InvalidArgumentException('Temática de colección no válida.');
  if(!in_array($kind,['post','story','reel'],true))throw new InvalidArgumentException('Formato de colección no válido.');
  $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
@@ -70,15 +72,15 @@ function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $them
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio interno no disponible.');
   $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND name=? AND context=? LIMIT 1');$q->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$q->fetchColumn();
   if(!$brand){$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$db->lastInsertId();}
-  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=1 AND a.requested_kind=? AND (?='mixed' OR a.topic='culture') AND (a.status='queued' OR i.status IN ('pending','waiting')) ORDER BY a.id DESC LIMIT 1");
-  $q->execute([$tenant,$brand,$kind,$theme]);if($existing=(int)$q->fetchColumn()){$db->commit();return ['batch'=>$existing,'created'=>false,'message'=>'Ya hay una colección de este formato en preparación.'];}
+  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=1 AND a.requested_kind=? AND a.content_language=? AND (?='mixed' OR a.topic='culture') AND (a.status='queued' OR i.status IN ('pending','waiting')) ORDER BY a.id DESC LIMIT 1");
+  $q->execute([$tenant,$brand,$kind,$language,$theme]);if($existing=(int)$q->fetchColumn()){$db->commit();return ['batch'=>$existing,'created'=>false,'message'=>'Ya hay una colección de este formato en preparación.'];}
   $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=1 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$seq]=$q->fetch(PDO::FETCH_NUM);
   if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro colecciones adicionales del catálogo por día alcanzado.');
   $seq=(int)$seq+1;$channels=$kind==='story'?['instagram','facebook']:AUTO_PROPOSAL_CHANNELS;
   // Rotate across independent editorial domains with local fallback coverage.
   $topics=['technology','nature','craft','design','work','coffee','culture'];
   $seed=(int)floor(time()/86400)+$seq;
-  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,'neural',1,?,?,'es')")->execute([$tenant,$brand,$operator,$channels[$seed%count($channels)],$theme==='culture'?'culture':$topics[$seed%count($topics)],$seq,$kind]);
+  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,'neural',1,?,?,?)")->execute([$tenant,$brand,$operator,$channels[$seed%count($channels)],$theme==='culture'?'culture':$topics[$seed%count($topics)],$seq,$kind,$language]);
   $id=(int)$db->lastInsertId();$db->commit();
   return ['batch'=>$id,'created'=>true,'message'=>'Colección solicitada: hasta 4 '.match($kind){'post'=>'publicaciones de imagen','story'=>'historias de imagen','reel'=>'vídeos neuronales'}.'. Las piezas validadas aparecerán aquí.'];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -194,7 +196,11 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   $system.=visual_realism_editorial_rules().' '.editorial_interest_rules().' Each slot must depict a genuinely distinct visual concept, not the same shot with a new headline. In a repair, retain the successful pieces and give the missing slot a different subject action or composition.';
   return $engine->run($tenant,'copy',$ctx,'auto-editorial:'.$id.':'.$attempt,$system,static fn(array $r):array=>proposal_editorial_validate_response($r,$pending,$memory,$history),min(3600,900*count($pending)));
  };
- $resolved=$row['topic']==='culture'?cultural_editorial_resolve($slots,$memory,$seen,$id):proposal_editorial_resolve($slots,$memory,$seen,$editor??$generate,$fallback);
+ $discovered=[];
+ if($row['topic']==='culture'&&($cfg['editorial_public_sources']??true)===true){
+  $discovered=cultural_discovery_unused($db,$tenant,$brand,$memory['language'],cultural_discovery_fetch($memory['language'],$id));
+ }
+ $resolved=$row['topic']==='culture'?cultural_editorial_resolve($slots,$memory,$seen,$id,$discovered):proposal_editorial_resolve($slots,$memory,$seen,$editor??$generate,$fallback);
  $plan['items']=[];
  foreach($slots as $slot=>$base){
   if(!isset($resolved['accepted'][$slot]))continue;
@@ -312,7 +318,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
     }
     if($row['shared']){
      // Generic catalogue: no client identity, resources, metrics or curated private references.
-     $memory=['name'=>'','description'=>'Independent educational and inspirational editorial collection about '.AUTO_STOCK_TOPICS[$row['topic']].'. No brand, business claims or logos.','language'=>'es','favorites'=>[],'recent_publications'=>[],'recent_proposals'=>[],'performance_evidence'=>[],'curated_observations'=>[]];
+     $memory=['name'=>'','description'=>'Independent educational and inspirational editorial collection about '.AUTO_STOCK_TOPICS[$row['topic']].'. No brand, business claims or logos.','language'=>content_language_batch($row,STUDIO_CONTENT_DEFAULT_LOCALE),'favorites'=>[],'recent_publications'=>[],'recent_proposals'=>[],'performance_evidence'=>[],'curated_observations'=>[]];
      $q=$db->prepare("SELECT i.spec FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=1 WHERE i.tenant_id=? AND i.brand_id=? ORDER BY i.id DESC LIMIT 16");$q->execute([$t,$b]);foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$prior=json_decode($raw,true)?:[];$memory['recent_proposals'][]=['title'=>mb_substr((string)($prior['title']??''),0,100),'caption'=>mb_substr((string)($prior['social_caption']??''),0,400),'image_prompt'=>mb_substr((string)($prior['editorial_visual_concept']??''),0,1300)];}
      $plan=auto_proposal_editorial_plan($db,$cfg,$row,$plan,$memory,$editor);
     }
