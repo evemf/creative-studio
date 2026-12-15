@@ -12,3 +12,8 @@ as_check(array_sum(array_column($d['scenes'],'duration'))===5.0||array_sum(array
 as_check(count(array_filter($d['scenes'],fn($s)=>$s['text']!==''))===2);
 as_check(avatar_speech_document(42,4,[],'instagram')['subtitles']===false);
 echo "Avatar speech contracts OK\n";
+
+avatar_speech_assert_transport(['audio'=>'small']);
+try{avatar_speech_assert_transport(['audio'=>str_repeat('a',10*1024*1024)]);throw new LogicException('Oversized payload accepted');}catch(InvalidArgumentException){}
+require_once __DIR__.'/../src/ModelOperations.php';
+as_check(model_operations_specs()['speech_video']['units']===AVATAR_SPEECH_TIMEOUT);

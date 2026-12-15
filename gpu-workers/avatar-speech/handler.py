@@ -15,7 +15,7 @@ from pathlib import Path
 REVISIONS = {"echo": "7e89489ca51c0d008fc1963ec6c03fc5bd0b9397", "wan": "1ea34ff48f87168174e12956e200b1d908b1c5ff"}
 MAX_AUDIO = 4 * 1024 * 1024
 MAX_IMAGE = 12 * 1024 * 1024
-MAX_OUTPUT = 18 * 1024 * 1024
+MAX_OUTPUT = 7 * 1024 * 1024
 MAX_SECONDS = {"echo": 8, "wan": 12}
 
 
@@ -90,6 +90,12 @@ def run(data):
         raise RuntimeError("runtime not pinned or not installed")
     # All weights must already be installed and reviewed; never fetch them per request.
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1")
+    import torch
+    if not torch.cuda.is_available():
+        raise RuntimeError('GPU unavailable')
+    minimum = 75 if engine == 'wan' else 11
+    if torch.cuda.get_device_properties(0).total_memory < minimum * 1024**3:
+        raise RuntimeError('GPU memory below approved engine class')
     from PIL import Image
     with tempfile.TemporaryDirectory(prefix="studio-actor-") as tmp:
         tmp = Path(tmp)

@@ -97,6 +97,8 @@ final class RunPod {
         compute_require_external_authorization('RunPod', $db, $ticket);
         $timeout = $ticket->executionTimeoutSeconds();
         if ($timeout === null || $timeout < 1) throw new SpendBlocked('El ticket de RunPod no fija un tiempo máximo de ejecución');
+        // TTL includes queue time. Leave a bounded queue window for actor inference.
+        if(($q['operation']??'')==='speech_video')$ttlMs=max($ttlMs,($timeout+300)*1000);
         $r = ($this->http)('POST', self::endpoint($endpoint).'/run', $this->key, ['input' => $input, 'policy' => ['executionTimeout' => $timeout * 1000, 'ttl' => $ttlMs]]);
         $id = $r['body']['id'] ?? '';
         if ($r['status'] === 200 && is_string($id) && preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $id)) return $id;
