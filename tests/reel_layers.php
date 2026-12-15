@@ -7,6 +7,14 @@ $doc=creative_project(['scenes'=>[$scene]],[1,2]);$s=$doc['scenes'][0];
 if($s['clipVolume']!==.7||$s['overlays'][0]['end']['x']!==80.0||$s['overlays'][0]['end']['opacity']!==.2)throw new RuntimeException('Layer animation and audio gain not saved');
 if(creative_project($doc,[1,2])!==$doc)throw new RuntimeException('Layer round trip');
 try{creative_project(['scenes'=>[$scene]],[1]);throw new RuntimeException('Unauthorized overlay accepted');}catch(InvalidArgumentException){}
+$presenter=['asset'=>2,'sourceStart'=>1.5,'volume'=>.8,'background'=>'green','keyStrength'=>42,'x'=>76,'y'=>72,'scale'=>42];
+$pd=creative_project(['scenes'=>[['duration'=>4,'asset'=>1,'overlays'=>[$presenter]]]],[1,2]);
+$l=$pd['scenes'][0]['overlays'][0];
+if($l['sourceStart']!==1.5||$l['volume']!==.8||$l['background']!=='green'||$l['keyStrength']!==42.0)throw new RuntimeException('Presenter layer lost');
+if(creative_project($pd,[1,2])!==$pd)throw new RuntimeException('Presenter round trip');
+require_once __DIR__.'/../src/PresenterLesson.php';
+$lesson=presenter_lesson_document('9:16','ca');
+if(count($lesson['scenes'])!==5||$lesson['scenes'][1]['text']!=='1. Defineix què vols saber'||$lesson['scenes'][0]['overlays']!==[])throw new RuntimeException('Editable lesson starter');
 $legacy=creative_project(['scenes'=>[['duration'=>3]]],[]);
 if($legacy['scenes'][0]['overlays']!==[]||$legacy['scenes'][0]['clipVolume']!==0.0)throw new RuntimeException('Legacy projects must stay silent');
 $dir=sys_get_temp_dir().'/studio-layer-test-'.bin2hex(random_bytes(6));mkdir($dir,0700);

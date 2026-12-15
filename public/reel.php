@@ -5,6 +5,7 @@ require __DIR__.'/../src/CreativeProject.php';
 require __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/TalkingReel.php';
+require_once __DIR__.'/../src/PresenterLesson.php';
 require_once __DIR__.'/../src/MediaGeneration.php';
 require_once __DIR__.'/../src/CinematicDirection.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
@@ -50,6 +51,7 @@ if (!$id) {
             $aspect = in_array($_POST['aspect'] ?? '', REEL_ASPECTS, true) ? $_POST['aspect'] : '9:16';
             $doc = creative_project(['aspect' => $aspect, 'scenes' => [['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle'], ['duration' => 4, 'text' => ''], ['duration' => 3, 'text' => '', 'textStyle' => 'title', 'textPos' => 'middle']]], []);
             if($scenes)$doc=creative_project(['aspect'=>$aspect,'scenes'=>$scenes],$resources);
+            elseif(($_POST['template']??'')==='presenter')$doc=presenter_lesson_document($aspect,(string)($_POST['language']??'es'));
             $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new, $tenant, json_encode($doc)]);
             audit($db, $uid, $tenant, 'reel.create', 'job:'.$new);
             $db->commit();
@@ -68,9 +70,9 @@ if (!$id) {
 <?php if ($canEdit): ?><section class="panel"><h2>Nuevo vídeo</h2><?php if (!$brands): ?><p>Crea primero una <a href="index.php?view=brands">marca</a>.</p><?php else: ?>
 <form method="post" class="reel-new"><input type="hidden" name="csrf" value="<?= h($csrf) ?>">
 <label>Título<input name="title" maxlength="200" placeholder="Ej.: 3 consejos para…"></label>
-<label>Marca<select name="brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
+<label>Marca<select name="brand"><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>" <?= (int)($_GET['brand']??0)===(int)$b['id']?'selected':''?>><?= h($b['name']) ?></option><?php endforeach; ?></select></label>
 <label>Formato<select name="aspect"><option value="9:16">Reel / Story (9:16)</option><option value="4:5">Feed vertical (4:5)</option><option value="16:9">Horizontal (16:9)</option><option value="1:1">Feed cuadrado (1:1)</option></select></label>
-<button>Crear vídeo</button></form><?php endif; ?></section><?php endif; ?>
+<label>Tipo de proyecto<select name="template"><option value="">Vídeo libre</option><option value="presenter" <?=($_GET['template']??'')==='presenter'?'selected':''?>>Microformación con presentador</option></select></label><label>Idioma de la plantilla<select name="language"><option value="es">Castellano</option><option value="ca">Català</option><option value="en">English</option><option value="fr">Français</option></select></label><p>En la microformación, añade un vídeo de tu biblioteca como presentador en primer plano. Puedes generar un avatar en <a href="avatar.php">Estudio de avatares</a> o grabarte. La plantilla no incluye una locución ya generada.</p><button>Crear vídeo</button></form><?php endif; ?></section><?php endif; ?>
 <section class="panel"><h2>Proyectos</h2><?php if (!$projects): ?><p>Aún no hay vídeos. Crea uno o genera una campaña con guion.</p><?php endif; ?>
 <?php foreach ($projects as $p): ?><div class="ops-line"><a href="reel.php?id=<?= (int)$p['id'] ?>"><strong><?= h(mb_strimwidth($p['brief'], 0, 90, '…')) ?></strong></a><small><?= h($p['brand']) ?> · <?= $p['status'] === 'manual' ? 'Proyecto manual' : 'Desde campaña' ?> · <?= $p['revision'] ? 'versión '.(int)$p['revision'] : 'sin guardar' ?></small></div><?php endforeach; ?>
 </section></main></body></html><?php
@@ -199,7 +201,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (strlen((string)($_POST['document'] ?? '')) > 400000) throw new InvalidArgumentException('Proyecto demasiado grande');
         $doc = creative_project(json_decode((string)$_POST['document'], true, 512, JSON_THROW_ON_ERROR), $allowed, $voiceIds, $audioIds);
         foreach($doc['scenes'] as $scene)if(!empty($scene['logoResource'])&&!in_array((int)$scene['logoResource'],$imageIds,true))throw new InvalidArgumentException('El logotipo de escena debe ser una imagen de la marca');
-        foreach($doc['scenes'] as $scene)foreach($scene['overlays'] as $layer)if(!in_array((int)$layer['asset'],$imageIds,true))throw new InvalidArgumentException('Las capas deben ser imágenes JPG o PNG de esta marca');
+        $videoIds=array_map('intval',array_column(array_filter($assets,static fn($a)=>$a['mime']==='video/mp4'),'id'));
+        foreach($doc['scenes'] as $scene){$used=[];foreach($scene['overlays'] as $layer){$rid=(int)$layer['asset'];if(in_array($rid,$videoIds,true)){if($rid===(int)$scene['asset']||isset($used[$rid]))throw new InvalidArgumentException('No repitas el mismo vídeo en varias capas de una escena');$used[$rid]=true;}elseif(!in_array($rid,$imageIds,true))throw new InvalidArgumentException('Capa no disponible para esta marca');}}
         $db->beginTransaction();
         $db->prepare('SELECT id FROM jobs WHERE id=? AND tenant_id=? FOR UPDATE')->execute([$id, $tenant]);
         $q = $db->prepare('SELECT revision FROM creative_projects WHERE job_id=? AND tenant_id=? FOR UPDATE');
@@ -260,7 +263,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
     'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=12"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=32" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=33presenter" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
