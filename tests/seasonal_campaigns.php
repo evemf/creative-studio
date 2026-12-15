@@ -13,3 +13,16 @@ $h=seasonal_slots('halloween',2027);season_check(str_starts_with(end($h)['when']
 $s=seasonal_slots('summer',2027);season_check(count($s)>=39&&count($s)<=43,'Summer three per week');
 try{seasonal_local_time('2027-03-28T02:30');throw new LogicException('DST accepted');}catch(InvalidArgumentException){}
 echo "Seasonal calendars: dates, holiday deduplication and DST OK\n";
+
+$catalogue=seasonal_templates();season_check(count($catalogue)>=28,'Annual campaign catalogue');
+foreach(range(1,12) as $month)season_check(in_array($month,array_column($catalogue,'month'),true),'Missing month '.$month);
+foreach([2026,2027,2028] as $year)foreach($catalogue as $key=>$template){
+ $slots=seasonal_slots($key,$year);season_check(count($slots)>=2,'Empty campaign '.$key);
+ season_check(count(array_unique(array_column($slots,'when')))===count($slots),'Duplicated date '.$key);
+ foreach($slots as $s){seasonal_local_time($s['when']);foreach(['Texto base:','Dirección visual:','Llamada a la acción:','Etiquetas sugeridas:','Fase:'] as $field)season_check(str_contains($s['brief'],$field),$key.' missing '.$field);}
+}
+season_check(seasonal_editorial_anchor('easter',2027)->format('Y-m-d')==='2027-03-28','Easter dynamic');
+season_check(seasonal_editorial_anchor('carnival',2027)->format('Y-m-d')==='2027-02-09','Carnival dynamic');
+season_check(seasonal_editorial_anchor('mother',2027)->format('Y-m-d')==='2027-05-02','Mother day Spain dynamic');
+season_check(seasonal_editorial_anchor('cyber_monday',2027)->format('Y-m-d')==='2027-11-29','Cyber Monday dynamic');
+echo "Complete annual campaigns with copy, creative brief and CTA OK\n";

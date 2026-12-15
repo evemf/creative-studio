@@ -3,14 +3,19 @@ declare(strict_types=1);
 require_once __DIR__.'/CreativeBrief.php';
 require_once __DIR__.'/Billing.php';
 require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/SeasonalEditorial.php';
 
 function seasonal_templates():array {
- return [
+ $base=[
  'black_friday'=>['title'=>'Black Friday','month'=>11,'description'=>'Una pieza diaria desde el 1 de noviembre hasta Black Friday, con anticipación, utilidad y cierre.'],
  'christmas'=>['title'=>'Navidad y fin de año','month'=>12,'description'=>'Lunes, miércoles y viernes de diciembre; también fechas festivas y celebraciones destacadas.'],
  'halloween'=>['title'=>'Halloween y Castañada','month'=>10,'description'=>'Una campaña de octubre que combina humor, tradición, participación y las fechas del 31 de octubre y 1 de noviembre.'],
  'summer'=>['title'=>'Verano','month'=>6,'description'=>'Tres publicaciones semanales de junio a agosto, con contenidos útiles, experiencias y comunidad.'],
  ];
+ foreach($base as $key=>&$t){$t['category']=$key==='black_friday'?'commercial':($key==='halloween'?'culture':'seasonal');$t['objective']=match($key){'black_friday'=>'Decisión informada y conversión','christmas'=>'Vínculos y comunidad','halloween'=>'Humor, cultura y participación',default=>'Inspiración y utilidad'};}unset($t);
+ foreach(seasonal_editorial_catalogue() as $key=>$t)$base[$key]=['title'=>$t['title'],'month'=>$t['month'],'description'=>$t['objective'].' · '.count($t['pieces']).' propuestas con texto y dirección visual.','category'=>$t['category'],'objective'=>$t['objective']];
+ uasort($base,static fn($a,$b)=>$a['month']<=>$b['month']?:strcmp($a['title'],$b['title']));
+ return $base;
 }
 function seasonal_local_time(string $raw):DateTimeImmutable {
  $d=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$raw,new DateTimeZone('Europe/Madrid'));
@@ -20,6 +25,7 @@ function seasonal_local_time(string $raw):DateTimeImmutable {
 /** Dates are local editorial suggestions, not actual delivery orders. */
 function seasonal_slots(string $key,int $year):array {
  if(!isset(seasonal_templates()[$key])||$year<2025||$year>2100)throw new InvalidArgumentException('Campaña o año no válido.');
+ if(isset(seasonal_editorial_catalogue()[$key]))return seasonal_event_slots($key,$year);
  $tz=new DateTimeZone('Europe/Madrid');$make=static fn($md)=>new DateTimeImmutable($year.'-'.$md,$tz);
  $start=$make(match($key){'black_friday'=>'11-01','christmas'=>'12-01','halloween'=>'10-01',default=>'06-01'});
  $end=match($key){'black_friday'=>$start->modify('fourth thursday of this month')->modify('+1 day'),'christmas'=>$make('12-31'),'halloween'=>$make('11-01'),default=>$make('08-31')};
@@ -40,9 +46,9 @@ function seasonal_slots(string $key,int $year):array {
   if($key!=='black_friday'&&!$event&&!in_array((int)$day->format('N'),[1,3,5],true))continue;
   $i=count($out);$title=$event??$angles[$i%count($angles)];
   if(!$event&&$i>=count($angles))$title.=' · '.['otra perspectiva','ejemplo práctico','nuevo enfoque','reto de comunidad'][((int)intdiv($i,count($angles))-1)%4];
-  $theme=seasonal_templates()[$key]['title'];
-  $brief="Campaña editorial de $theme. Enfoque: $title. Variante ".(1+intdiv($i,count($angles))).". Adapta la idea a la actividad, intereses y recursos reales de la marca; evita repetir conceptos de otras piezas. Usa recursos propios, externos autorizados, memes originales o generación según convenga. No inventes ofertas, precios, disponibilidad, descuentos ni datos. Incluye copy, dirección visual, CTA y hashtags pertinentes. Si hay una afirmación factual, exige evidencia; si no existe, formula una pregunta o una idea original.";
-  $out[]=['position'=>$i+1,'when'=>$day->format('Y-m-d').'T'.($event?'10:00':($i%2?'19:00':'12:00')),'title'=>$title,'brief'=>$brief,'format'=>$event?'feed':$formats[$i%count($formats)]];
+  $format=$event?'feed':$formats[$i%count($formats)];
+  $brief=seasonal_long_brief($key,$title,$i,max(1,(int)$start->diff($end)->days),$format,$event);
+  $out[]=['position'=>$i+1,'when'=>$day->format('Y-m-d').'T'.($event?'10:00':($i%2?'19:00':'12:00')),'title'=>$title,'brief'=>$brief,'format'=>$format];
  }
  return $out;
 }
