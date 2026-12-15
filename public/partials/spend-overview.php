@@ -5,17 +5,17 @@ $m = static fn(?int $v): string => $v === null ? '—' : money($v, 'USD');
 $poolNames = ['AMPERE_24' => 'GPU de 24 GB (A5000, A10, 3090, L4…)', 'ADA_24' => 'GPU de 24 GB Ada (4090)', 'AMPERE_16' => 'GPU de 16 GB', 'AMPERE_48' => 'GPU de 48 GB'];
 ?>
 <section class="card spend-overview" aria-labelledby="ov-title">
-<header class="ov-heading"><div><small class="spend-eyebrow">INFRAESTRUCTURA GPU</small><h2 id="ov-title">RunPod · dinero real</h2></div><div class="spend-actions"><button type="button" class="secondary" id="runpod-refresh">Actualizar saldo</button><a class="spend-link" href="models.php">Probar conexiones</a><a class="spend-link" href="admin.php?tab=gpu">Configurar GPU</a></div></header>
-<p class="muted" id="runpod-live-status" role="status">Consulta al cargar la página; actualización automática cada 45 segundos mientras esté visible.</p>
+<header class="ov-heading"><div><small class="spend-eyebrow">INFRAESTRUCTURA GPU</small><h2 id="ov-title">Saldo y actividad de RunPod</h2></div><div class="spend-actions"><button type="button" class="secondary" id="runpod-refresh">Actualizar saldo</button><a class="spend-link" href="models.php">Probar conexiones</a><a class="spend-link" href="admin.php?tab=gpu">Configurar GPU</a></div></header>
+<p class="muted" id="runpod-live-status" role="status">Saldo consultado al abrir esta página y cada 45 segundos mientras esté visible.</p>
 <?php if ($o['error']): ?><div class="spend-warning"><strong>Saldo del proveedor no disponible</strong><p><?=h($o['error'])?>. Si recibes HTTP 401/403, revisa los permisos de lectura de GraphQL de la clave; prueba los endpoints por separado. El registro interno no equivale al saldo de RunPod.</p></div><?php endif ?>
 <?php if($o['free_only']):?><p class="spend-warning"><strong>Generación de pago bloqueada.</strong> Modo gratuito activo; las pruebas de conexión no envían trabajos.</p><?php endif;?>
 <div class="ov-kpis">
-<article><small>Saldo actual (RunPod)</small><strong data-runpod-live="balance"><?=h($m($o['balance']))?></strong><span>Gasto activo informado: <span data-runpod-live="rate"><?=h($m($o['spend_per_hour']))?></span>/h</span></article>
-<article><small>Variación del saldo (no factura)</small><strong data-runpod-live="balance_delta"><?=h($m($o['confirmed_since_verification']))?></strong><span>Respecto al saldo verificado el <?=h((string)$o['verified_at'])?> UTC</span></article>
-<article><small>Consumo del periodo según el registro interno</small><strong data-runpod-live="ledger"><?=h($m($o['ledger_spent']))?></strong><span>Conservador: cuenta la espera en cola y liquida al máximo los trabajos caducados</span></article>
+<article class="ov-balance"><small>Saldo actual de RunPod</small><strong data-runpod-live="balance"><?=h($m($o['balance']))?></strong><span>Ritmo de gasto informado: <span data-runpod-live="rate"><?=h($m($o['spend_per_hour']))?></span>/h</span></article>
+<article><small>Presupuesto mensual disponible</small><strong data-runpod-live="cap_left"><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles este mes</span></article>
+<article><small>Consumo del periodo · registro interno</small><strong data-runpod-live="ledger"><?=h($m($o['ledger_spent']))?></strong><span>Estimación conservadora; incluye espera en cola y liquidación máxima de trabajos caducados.</span></article>
 <article><small>Reservado ahora</small><strong data-runpod-live="reserved"><?=h($m($o['reserved']))?></strong><span>Trabajos enviados sin liquidar</span></article>
 <article><small>Presupuesto restante de autorizaciones</small><strong><?=h($m($o['grant_budget_left']))?></strong><span>Suma de autorizaciones aprobadas y vigentes</span></article>
-<article><small>Presupuesto mensual disponible</small><strong data-runpod-live="cap_left"><?=h($m($o['cap_left']))?></strong><span>de <?=h($m($o['cap']))?> comprometibles este mes</span></article>
+<article><small>Variación del saldo</small><strong data-runpod-live="balance_delta"><?=h($m($o['confirmed_since_verification']))?></strong><span>No es una factura. Saldo verificado el <?=h((string)$o['verified_at'])?> UTC</span></article>
 </div>
 <?php if ($o['difference'] !== null): ?>
 <p class="ov-diff">Diferencia entre lo registrado y lo facturado: <strong><?=h($m($o['difference']))?></strong>.
@@ -30,7 +30,7 @@ La variación del saldo puede incluir otros cargos o abonos. Contrástala con lo
 <?php if (!$o['grants']): ?><tr><td colspan="8">Ninguna autorización aprobada: no se puede ejecutar nada facturable.</td></tr><?php endif ?>
 </tbody></table></div>
 
-<h3>Endpoints registrados</h3>
+<h3>Conexiones GPU registradas</h3>
 <?php if(!$o['registered']):?><div class="spend-empty">No hay motores GPU registrados. <a href="admin.php?tab=gpu">Configurar GPU</a></div><?php else:?><div class="spend-endpoints"><?php foreach($o['registered'] as $ep):?><article class="spend-endpoint"><header><strong><?=h($ep['label']?:$ep['model'])?></strong><span class="pill"><?=$ep['enabled']?'Habilitado':'Deshabilitado'?></span></header><small><?=h($ep['capability'])?> · <?=h((string)$ep['endpoint_ref'])?></small><div class="spend-endpoint-price"><?=$ep['price_micros_per_second']===null?'Tarifa pendiente':h($m((int)$ep['price_micros_per_second']*3600)).'/h'?></div><a href="admin.php?tab=gpu">Configurar y comprobar</a></article><?php endforeach;?></div><?php endif;?>
 <h3>Tarifas verificadas</h3>
 <?php if(!$o['endpoints']):?><div class="spend-empty">Todavía no hay perfiles de precio verificados. <a href="#tarifas">Registrar tarifa</a></div><?php endif;?>
