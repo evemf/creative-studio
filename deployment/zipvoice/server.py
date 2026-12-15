@@ -9,6 +9,8 @@ ROOT=pathlib.Path("/models")
 PERSONAL=pathlib.Path("/personal")
 CODE=pathlib.Path("/opt/zipvoice")
 LOCK=threading.BoundedSemaphore(1)
+THREADS=max(1,min(4,int(os.environ.get("ZIPVOICE_THREADS","2"))))
+STEPS=max(16,min(25,int(os.environ.get("ZIPVOICE_STEPS","25"))))
 
 def authorized(value):
     if len(TOKEN)<32: raise HTTPException(503,"service token missing")
@@ -21,7 +23,7 @@ def ready():
 def health(authorization:str|None=Header(default=None)):
     authorized(authorization)
     if not ready(): raise HTTPException(503,"model files missing")
-    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","inference_verified":False}
+    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","threads":THREADS,"steps":STEPS,"inference_verified":False}
 
 @app.post("/clone")
 def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),checkpoint:str|None=Form(default=None),authorization:str|None=Header(default=None)):
@@ -49,8 +51,8 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 with wave.open(str(ref)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
-                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step","16","--num-thread","2"]
-                subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step",str(STEPS),"--num-thread",str(THREADS)]
+                subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env={**os.environ,"OMP_NUM_THREADS":str(THREADS),"MKL_NUM_THREADS":str(THREADS)})
                 with wave.open(str(out)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 0.1<=duration<=300 or out.stat().st_size>20*1024*1024: raise HTTPException(422,"invalid output duration")

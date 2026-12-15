@@ -24,3 +24,8 @@ $eq($c[1]['pause'], 0.0, 'no trailing pause');
 $long = personal_voice_chunks(str_repeat('Una frase de prova bastant llarga, amb comes i paraules. ', 30));
 $eq(max(array_map(fn($x) => mb_strlen($x['text']), $long)) <= PERSONAL_VOICE_CHUNK, true, 'chunks within limit');
 echo "Personal voice OK ($n checks)\n";
+
+
+$previewChunks=personal_voice_chunks(str_repeat('Aquesta és una frase de prova. ',14),140);
+if(count($previewChunks)<2||max(array_map(static fn($c)=>mb_strlen($c['text']),$previewChunks))>140)throw new RuntimeException('Preview fragments exceed bounded size');
+echo "Voice preview uses bounded production synthesis chunks OK\n";
