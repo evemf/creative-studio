@@ -12,3 +12,5 @@ console.log('Office camera cover and agent focus geometry OK');
 
 assert.deepEqual(camera.spritePlan(6,null,true),{folder:'sprites',key:'6',frames:[1,2,3,4]});
 assert.deepEqual(camera.spritePlan(12,'blue',true),{folder:'office-cast',key:'11-blue',frames:[1]});
+
+assert.deepEqual(camera.spritePlan(12,null,true),{folder:'office-cast',key:'11-blue',frames:[1]});

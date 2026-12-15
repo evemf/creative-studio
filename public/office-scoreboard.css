@@ -48,3 +48,14 @@
 .office .avatar-body-preview{margin:0;padding:10px;border:1px solid #e6dfd3;border-radius:9px;background:#f6f2ea;text-align:center}
 .office #team-detail .avatar-body-preview .worker-full-body{height:clamp(200px,38dvh,350px);margin:0;background:transparent;object-fit:contain}
 .office .avatar-body-preview figcaption{font-size:11px;color:#655c4f;margin-top:8px}
+
+.office #avatar-gallery-grid[hidden],.office #avatar-inventory-detail[hidden]{display:none}
+.office #avatar-gallery-grid figcaption{display:grid;gap:6px}
+.office #avatar-gallery-grid figcaption button{font-size:11px;margin:0;padding:6px;min-height:30px;width:100%;white-space:normal}
+.office #avatar-inventory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.office #avatar-inventory-grid figure{margin:0;min-width:0;border:1px solid #e6dfd3;border-radius:9px;overflow:hidden;background:#fff}
+.office #avatar-inventory-grid a{display:block;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 0 0/16px 16px}
+.office #avatar-inventory-grid img{display:block;width:100%;height:180px;object-fit:contain}
+.office #avatar-inventory-grid img[hidden]{display:none}
+.office #avatar-inventory-grid figcaption{display:grid;gap:4px;padding:8px;font-size:11px;overflow-wrap:anywhere}
+.office #avatar-inventory-grid small{color:var(--muted,#655c4f)}
