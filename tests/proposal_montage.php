@@ -17,5 +17,12 @@ try{
  $seconds=proposal_montage_render('/usr/bin/ffmpeg',$plan,null,$out,320,568);
  $probe=media_streams('/usr/bin/ffprobe',$out);
  if($probe['video']['codec']!=='h264'||$probe['video']['width']!==320||$probe['video']['height']!==568||abs($probe['duration']-$seconds)>.2||$probe['audio'])throw new RuntimeException('Invalid real montage');
+ $av="$dir/av.mp4";$mix="$dir/mix.mp4";$mute="$dir/mute.mp4";
+ media_ffmpeg('/usr/bin/ffmpeg',['-i',$a,'-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','5','-c:v','copy','-c:a','aac',$av]);
+ $audible=proposal_montage_plan([['resource'=>4,'path'=>$av,'type'=>'video','duration'=>5,'has_audio'=>true],['resource'=>2,'path'=>$b,'type'=>'image']],8);
+ proposal_montage_render('/usr/bin/ffmpeg',$audible,null,$mix,320,568);
+ if(!media_streams('/usr/bin/ffprobe',$mix)['audio'])throw new RuntimeException('Original clip audio lost');
+ proposal_montage_render('/usr/bin/ffmpeg',$audible,null,$mute,320,568,false);
+ if(media_streams('/usr/bin/ffprobe',$mute)['audio'])throw new RuntimeException('Explicit mute ignored');
  echo "Mixed video/image proposal montage OK\n";
 }finally{foreach(glob("$dir/*") as $p)unlink($p);rmdir($dir);}

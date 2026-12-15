@@ -28,3 +28,9 @@ advanced_check(str_contains($prompt,'tracking shot')&&str_contains($prompt,'clos
 $invalid=false;try{cinematic_motion_prompt('A person walks','bad','auto');}catch(InvalidArgumentException $e){$invalid=true;}
 advanced_check($invalid,'Invalid camera rejected');
 echo "Advanced neural workflow contracts OK (no GPU or billing)\n";
+
+require_once __DIR__.'/../src/ProductionMaterial.php';
+$m=production_material_request('edit',42,'image/png','Change only the background',true);$r=production_material_image_request($m,42,768,1360,'edit-test');if($r['source']!==42||$r['operation']!=='edit'||$r['profile']!=='quality')throw new RuntimeException('Source edit lost');
+$m=production_material_request('reference',42,'image/jpeg','A new scene with same object',true);$r=production_material_image_request($m,42,768,1360,'ref-test');if($r['references']!==[42]||isset($r['source']))throw new RuntimeException('Reference generation lost');
+foreach([['original',42,'image/png','',false],['edit',42,'video/mp4','Change it',true],['reference',42,'image/png','Change it',false],['reuse',null,null,'',false]] as $bad){try{production_material_request(...$bad);throw new LogicException('Invalid source mode accepted');}catch(InvalidArgumentException){}}
+echo "Explicit source intent, consent and reference requests OK\n";

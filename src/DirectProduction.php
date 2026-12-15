@@ -195,6 +195,7 @@ function production_llm(PDO $db, int $tenant, array $config, ?int $brand = null)
 
 /** Persist an order from a plan. $overrides per position: caption, without_audio, motion, source_resource_id. */
 function production_create(PDO $db, int $tenant, int $brand, int $user, array $plan, array $overrides = []): int {
+    require_once __DIR__.'/ProductionMaterial.php';
     if (!$plan['items']) throw new InvalidArgumentException('El encargo no contiene ninguna pieza que se pueda producir aquí.');
     $db->beginTransaction();
     try {
@@ -221,11 +222,13 @@ function production_create(PDO $db, int $tenant, int $brand, int $user, array $p
             }
             if (($o['motion'] ?? '') === 'camera') $item['motion'] = 'camera';
             $source = isset($o['source_resource_id']) ? (int)$o['source_resource_id'] : null;
+            $sourceMime=null;
             if ($source) {
                 $mimes=in_array($item['kind'],['story_video','reel_video'],true)?['image/jpeg','image/png','video/mp4']:['image/jpeg','image/png'];
                 [, $sourceMime]=production_resource_file($db,$tenant,$brand,$source,$mimes);
                 if($sourceMime==='video/mp4')$item['motion']='library_clip';
             }
+            if(in_array($item['kind'],PRODUCTION_VISUAL,true)){$material=production_material_request((string)($o['material_mode']??'auto'),$source?:null,$sourceMime,(string)($o['material_instruction']??''),!empty($o['material_consent']));if($material['mode']!=='auto')$item['material']=$material;}
             if ($item['kind'] === 'meme' && trim((string)($item['caption']['bottom'] ?? '')) === '' && trim((string)($item['caption']['top'] ?? '')) === '') throw new InvalidArgumentException('Escribe el texto del meme antes de producir.');
             $ins->execute([$order, $tenant, $brand, $i, $item['kind'], json_encode($item, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $source]);
         }
@@ -314,6 +317,7 @@ function production_step(PDO $db, array $config, array $row): bool {
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $user = (int)$row['user_id']; $id = (int)$row['id'];
     $kind = (string)$row['kind'];
     $editorial=!empty($spec['auto_proposal'])&&($config['campaign_reel_editorial_fallback']??true)===true&&empty($spec['require_neural_video'])&&empty($spec['require_motion_clips'])&&is_executable(production_ffmpeg($config))&&is_executable(production_ffprobe($config));
+    $material=$spec['material']??['mode'=>'auto'];$materialMode=$material['mode']??'auto';$transform=in_array($materialMode,['edit','reference'],true);
     if ($row['status'] === 'pending') {
         $set = [];
         require_once __DIR__.'/CreativeSources.php';
@@ -323,7 +327,17 @@ function production_step(PDO $db, array $config, array $row): bool {
         if(!empty($spec['neural_only'])||!empty($spec['shared_editorial']))$sources=array_values(array_intersect($sources,['ai']));
         elseif($privateEditorial)$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Only allowlisted public topics can reach stock services.
         elseif(!empty($spec['auto_proposal'])&&empty($spec['stock_topic']))$sources=array_values(array_intersect($sources,['ai']));
-        if(in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
+        if($materialMode!=='auto'&&in_array($kind,PRODUCTION_VISUAL,true)){
+            if(in_array($materialMode,['original','edit','reference'],true)&&!in_array('ai',$sources,true))return production_item_block($db,$id,'Generación o edición IA no autorizada para esta marca.');
+            if($transform){
+                require_once __DIR__.'/ProductionMaterial.php';
+                $source=(int)$row['source_resource_id'];if(!$source)return production_item_block($db,$id,'Falta la imagen de referencia.');
+                $q=$db->prepare('SELECT original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$source]);$r=$q->fetch();
+                if(!$r||studio_license_resource($r)['state']==='blocked')return production_item_block($db,$id,'No se permite transformar este recurso. Revisa sus derechos.');
+                if(!$row['image_job_id']){[$w,$h]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];try{$set['image_job_id']=image_job_enqueue($db,$config,$tenant,$brand,$user,production_material_image_request($material,$source,$w,$h,'production-material:'.$id.':'.(int)$row['attempts']));}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;return production_item_block($db,$id,'Transformación de imagen: '.$e->getMessage());}}
+            }
+        }
+        if($materialMode==='auto'&&in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
             $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??''),'meme'=>$kind==='meme'||!empty($spec['engagement_meme'])];
             if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
             $kindMedia=in_array($kind,PRODUCTION_VIDEO,true)?'video':'image';
@@ -375,7 +389,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                 else $set['image_job_id'] = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => (string)$spec['image_prompt'], 'width' => $w, 'height' => $h, 'idem' => 'production:'.$id.':'.(int)$row['attempts']]);
             } catch (RuntimeException $e) {
                 if($e instanceof PDOException)throw $e;
-                if(proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
+                if($materialMode==='auto'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
                 return production_item_block($db, $id, 'Imagen: '.$e->getMessage());
             }
         }
@@ -401,13 +415,13 @@ function production_step(PDO $db, array $config, array $row): bool {
     if (!empty($row['owned_image_job_id'])) {
         require_once __DIR__.'/MediaGeneration.php';
         $v=media_owned_job($db,$tenant,$brand,(int)$row['owned_image_job_id'],'image');
-        if($v&&$v['status']==='failed'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
+        if($v&&$v['status']==='failed'&&$materialMode==='auto'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
         if(!$v||in_array($v['status'],['failed','uncertain'],true))return production_item_fail($db,$id,'Generación propia: '.($v['status']??'perdida'));
         if($v['status']!=='completed'||!$v['resource'])$pending=true;else $image=(int)$v['resource'];
     } elseif ($row['image_job_id']) {
         $v = image_job_view($db, $tenant, (int)$row['image_job_id']);
         if (!$v) return production_item_fail($db, $id, 'Trabajo de imagen perdido');
-        if ($v['status'] === 'failed'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
+        if ($v['status'] === 'failed'&&!$transform&&$materialMode!=='original'&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
         if ($v['status'] === 'failed' && $kind !== 'whiteboard_video') return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
         if ($v['status'] === 'failed') $image = null;
         elseif ($v['status'] !== 'completed' || !$v['resource']) $pending = true; else $image = (int)$v['resource'];
@@ -485,7 +499,7 @@ function production_proposal_montage(PDO $db,array $cfg,array $row,array $spec,?
  $shots=[];
  $add=static function(int $id)use($db,$cfg,$tenant,$brand,&$shots):void{
   [$path,$mime]=production_resource_file($db,$tenant,$brand,$id,['video/mp4','image/jpeg','image/png']);
-  if($mime==='video/mp4'){$p=media_streams(production_ffprobe($cfg),$path);if(!$p['video']||!is_finite($p['duration'])||$p['duration']<1.7)return;$shots[]=['resource'=>$id,'path'=>$path,'type'=>'video','duration'=>$p['duration']];}
+  if($mime==='video/mp4'){$p=media_streams(production_ffprobe($cfg),$path);if(!$p['video']||!is_finite($p['duration'])||$p['duration']<1.7)return;$shots[]=['resource'=>$id,'path'=>$path,'type'=>'video','duration'=>$p['duration'],'has_audio'=>!empty($p['audio'])];}
   elseif(getimagesize($path))$shots[]=['resource'=>$id,'path'=>$path,'type'=>'image'];
  };
  $add($first);if(!$shots)return [];
@@ -528,8 +542,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             try{
                 $montage=production_proposal_montage($db,$config,$row,$spec,$image,$clip);
                 if($montage&&!array_filter($montage,static fn($s)=>$s['type']==='video'))$montage=[];
-                if($montage)$seconds=proposal_montage_render(production_ffmpeg($config),$montage,$audioPath,$out,$w,$h);
-            }catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;$montage=[];$seconds=(float)$spec['seconds'];error_log('Editorial montage unavailable; using original source');}
+                if($montage){$seconds=proposal_montage_render(production_ffmpeg($config),$montage,$audioPath,$out,$w,$h,empty($spec['audio_declined']));$clipInfo['audio']=empty($spec['audio_declined'])&&(bool)array_filter($montage,static fn($s)=>!empty($s['has_audio']));}
+            }catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;$montage=[];$clipInfo=[];$seconds=(float)$spec['seconds'];error_log('Editorial montage unavailable; using original source');}
             if($montage){$spec['montage']=array_map(static fn($s)=>['resource'=>$s['resource'],'type'=>$s['type'],'start'=>$s['start'],'seconds'=>$s['seconds']],$montage);}
             elseif ($clip) {
                 [$clipPath] = production_resource_file($db, $tenant, $brand, $clip, ['video/mp4']);
@@ -546,6 +560,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                     $seconds=min($seconds,(float)$clipSeconds);
                     $spec['seconds']=$seconds;
                 }
+                if(!empty($spec['audio_declined']))$clipInfo['audio']=false;
                 production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds, !empty($clipInfo['audio']));
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
@@ -584,6 +599,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             }else $qa['notes'][]='Revisión estética automatizada no disponible; requiere valoración humana.';
         }
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
+        if(!empty($spec['material'])){$prov['material_mode']=$spec['material']['mode'];if(!empty($row['source_resource_id'])){$prov['source_resource']=(int)$row['source_resource_id'];$prov['rights_review_required']=true;}}
         if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
         if(!empty($spec['fact_reference']))$prov['fact_reference']=$spec['fact_reference'];
         if($kind==='meme'||!empty($spec['engagement_meme'])){$prov['editorial_family']='humor';$prov['meme_caption']=$spec['meme_caption']??$spec['caption']??[];}
@@ -641,7 +657,10 @@ function production_compose_motion(string $ffmpeg, string $image, ?string $audio
 function production_compose_clip(string $ffmpeg, string $clip, ?string $audio, string $out, int $w, int $h, float $seconds, ?float $clipSeconds = null,bool $sourceAudio=false): void {
     if(!is_finite($seconds)||$seconds<=0||($clipSeconds!==null&&$seconds>$clipSeconds+.08))throw new InvalidArgumentException('El vídeo es más corto que la duración solicitada. Añade otro plano, no repitas ni inviertas el existente.');
     $v="[0:v]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,fps=30,setsar=1,trim=duration=$seconds,setpts=PTS-STARTPTS,format=yuv420p[v]";
-    if($sourceAudio){
+    if($sourceAudio&&$audio){
+        $filter=$v.";[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=$seconds,volume=0.35[original];[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=$seconds[bed];[original][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]";
+        media_ffmpeg($ffmpeg,['-i',$clip,'-stream_loop','-1','-i',$audio,'-filter_complex_threads','1','-filter_complex',$filter,'-map','[v]','-map','[a]','-t',(string)$seconds,'-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',$out],min(600,(int)ceil(60+$seconds*8)));
+    }elseif($sourceAudio){
         media_ffmpeg($ffmpeg,['-i',$clip,'-filter_complex_threads','1','-filter_complex',$v,'-map','[v]','-map','0:a:0','-t',(string)$seconds,'-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',$out],min(600,(int)ceil(60+$seconds*8)));
     }else production_ffmpeg_av($ffmpeg,['-i',$clip],$v,$audio,$out,$seconds);
 }
@@ -654,7 +673,7 @@ function production_ffmpeg_av(string $ffmpeg, array $inputs, string $videoFilter
         $filter .= ";[1:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=$seconds,afade=t=in:d=0.3,afade=t=out:st=$fadeOut:d=0.6,asetpts=PTS-STARTPTS[a]";
         $map = array_merge($map, ['-map', '[a]', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000']);
     }
-    media_ffmpeg($ffmpeg, array_merge($inputs, ['-filter_complex', $filter], $map, ['-t', (string)$seconds, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', $out]), (int)ceil(60 + $seconds * 8));
+    media_ffmpeg($ffmpeg, array_merge($inputs, ['-filter_complex', $filter], $map, ['-t', (string)$seconds, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-threads', '2', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', $out]), (int)ceil(60 + $seconds * 8));
 }
 
 function production_gd_load(string $path): GdImage {
