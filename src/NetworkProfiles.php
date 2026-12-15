@@ -101,3 +101,9 @@ function studio_network_editorial_caption(string $network,string $text,string $t
  $suffix=$all?"\n\n".implode(' ',$all):'';
  return studio_network_caption_suggestion($network,$text).((mb_strlen($text.$suffix)<=studio_network_caption_limit($network))?$suffix:'');
 }
+
+/** Preview-only matrix, derived from the same publishing preparation rules. */
+function studio_social_preview_profiles():array {
+ $out=[];foreach(['post','carousel','story','reel'] as $kind)foreach(studio_proposal_networks($kind) as $network){$out[$kind][$network]=studio_proposal_presentation($network,$kind);$out[$kind][$network]['name']=studio_network($network)['name'];$out[$kind][$network]['captionLimit']=studio_network_caption_limit($network);}
+ return $out;
+}

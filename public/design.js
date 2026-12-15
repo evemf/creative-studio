@@ -643,7 +643,7 @@ $('gradient').onchange = () => { remember(); P().background2 = $('gradient').che
 $('zoom').oninput = () => { fitPhone(); $('zoom-value').textContent = $('zoom').value + '%'; };
 for (const [id, fn, val] of [['phone-toggle', () => phone = !phone, () => phone], ['safe-toggle', () => safe = !safe, () => safe], ['preview-toggle', () => { preview = !preview; sel = preview ? -1 : sel; }, () => preview]]) on(id, () => { fn(); $(id).setAttribute('aria-pressed', String(val())); fitPhone(); draw(); });
 document.addEventListener('keydown', e => {
-  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (document.querySelector('.ssp-dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && key === 's') { e.preventDefault(); save(); return; }
   if (mod && key === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); return; }
@@ -660,6 +660,12 @@ $('center-layer').onclick=()=>{if(!D.editable||!L()||L().locked)return;remember(
 $('copy-page-style').onclick=()=>{if(!D.editable)return;remember();const {background,background2}=P();for(const p of doc.pages){p.background=background;p.background2=background2;}refresh();};
 document.getElementById('refresh-external-images')?.addEventListener('click',async()=>{try{const r=await fetch(location.pathname+'?id='+D.id+'&library_refresh=1',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();if(!Array.isArray(j.resources))throw Error();D.resources=j.resources;renderMedia();status('Biblioteca actualizada');}catch{status('No se pudo actualizar la biblioteca');}});
 on('quick-add-text',()=>add(textPreset('body')));on('quick-add-image',()=>openPanel('resources'));on('quick-add-shape',()=>openPanel('elements'));
+const socialPreview = window.StudioSocialPreview;
+$('social-preview-open')?.addEventListener('click',()=>{
+ if(!socialPreview)return;
+ const kind=D.publicationFormat==='story'?'story':doc.pages.length>1?'carousel':'post';
+ socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||KIT.name||'Tu marca',caption:D.caption||'',count:doc.pages.length,index:page,renderMedia:(i,host)=>{const out=document.createElement('canvas');render(out,doc.pages[i],false);host.append(out);}});
+});
 if(D.start)openPanel('templates');renderTemplates(); renderMedia(); renderBrand(); refresh();
 fontsReady.then(() => { draw(); renderThumbs(); });
 if (D.start) status('Empieza eligiendo una plantilla o añade un texto');
