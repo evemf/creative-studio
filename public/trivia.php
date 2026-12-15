@@ -41,10 +41,10 @@ try{
  if($root){$p=$db->prepare("SELECT * FROM trivia_items WHERE language=? AND status='pending' ORDER BY id DESC LIMIT 12");$p->execute([$lang]);$pending=array_map('trivia_row',$p->fetchAll());}
 }catch(Throwable $e){error_log('trivia list: '.$e->getMessage());$error=$error?:'El banco de preguntas no está disponible. Comprueba las migraciones.';}
 $count=static fn(string $l,?string $k=null,array $st=['ready','approved'])=>array_sum(array_map(static fn($byStatus)=>array_sum(array_intersect_key($byStatus,array_flip($st))),$k?[$stats[$l][$k]??[]]:($stats[$l]??[])));
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trivial · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=11"><link rel="stylesheet" href="trivia.css?v=2"><script src="studio.js?v=27" defer></script></head>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preguntas y curiosidades · Propuestas</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=11"><link rel="stylesheet" href="trivia.css?v=2"><script src="studio.js?v=20261215nav2" defer></script></head>
 <body><main class="trivia-page">
-<header class="cw-header"><div><h1>Trivial</h1><p>Preguntas nuevas cada día en cada idioma, a partir de fuentes públicas: refranes recogidos en colecciones impresas, citas de autores de dominio público, literatura, arte, historia, geografía, ciencia y descubrimientos. Cada pregunta lleva sus fuentes y no se repite en la misma marca.</p></div></header>
+<header class="cw-header"><div><a href="proposals.php?templates=1&amp;origin=all&amp;brand=<?=$brand?>">← Ideas y plantillas</a><h1>Preguntas y curiosidades</h1><p>Preguntas nuevas cada día en cada idioma, a partir de fuentes públicas: refranes recogidos en colecciones impresas, citas de autores de dominio público, literatura, arte, historia, geografía, ciencia y descubrimientos. Cada pregunta lleva sus fuentes y no se repite en la misma marca.</p></div></header>
 <form method="get" class="trivia-filters" aria-label="Filtros">
  <label>Marca<select name="brand"><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
  <label>Idioma<select name="lang"><?php foreach($langNames as $k=>$n):?><option value="<?=$k?>" <?=$lang===$k?'selected':''?>><?=h($n)?> (<?=$count($k)?>)</option><?php endforeach;?></select></label>
