@@ -97,3 +97,9 @@ foreach([[null,[0,99]],['bytes=0-0',[0,0]],['bytes=90-',[90,99]],['bytes=90-200'
 }
 if(media_byte_range(0,null)!==null)throw new RuntimeException('Empty media accepted');
 echo "Authenticated media byte ranges OK\n";
+
+// Uneven inventories must fill pages rather than leaving twelve holes.
+$uneven=[];foreach(['story'=>2,'reel'=>1,'post'=>37,'carousel'=>1] as $kind=>$n)for($i=0;$i<$n;$i++)$uneven[]=['kind'=>$kind,'id'=>$kind.'-'.$i];
+$seen=[];for($page=1;$page<=assistant_gallery_page_count($uneven,'all');$page++){$chunk=assistant_gallery_page($uneven,'all',$page);if($page<3&&count($chunk)!==16)throw new RuntimeException('Sparse formats waste page capacity');foreach($chunk as $e){if(isset($seen[$e['id']]))throw new RuntimeException('Duplicate paginated entry');$seen[$e['id']]=true;}}
+if(count($seen)!==count($uneven)||assistant_gallery_page_count($uneven,'all')!==3)throw new RuntimeException('Uneven inventory lost entries');
+echo "Complete mixed gallery pagination OK\n";
