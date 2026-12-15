@@ -12,8 +12,8 @@ $brand=(int)($_GET['brand']??$_POST['brand']??($brands[0]['id']??0));if(!in_arra
 $lang=(string)($_GET['lang']??$_POST['lang']??'es');if(!isset(TRIVIA_LANGS[$lang]))$lang='es';
 $kind=(string)($_GET['kind']??'');$kind=in_array($kind,TRIVIA_KINDS,true)?$kind:null;
 $langNames=['ca'=>'Català','es'=>'Castellano','en'=>'English','fr'=>'Français'];
-$kindNames=['proverb'=>'Refranes','quote'=>'Citas','literature'=>'Literatura','discovery'=>'Descubrimientos'];
-$verNames=['contrasted'=>'Contrastada: Wikidata y artículo coinciden','cited'=>'Recogida con referencia impresa','single'=>'Una sola fuente'];
+$kindNames=['proverb'=>'Refranes','quote'=>'Citas','literature'=>'Literatura','discovery'=>'Descubrimientos','geography'=>'Geografía','science'=>'Ciencia','art'=>'Arte','history'=>'Historia'];
+$verNames=['contrasted'=>'Contrastada: Wikidata y el artículo citan el nombre o la fecha completos','independent'=>'Independiente: una fuente ajena a Wikimedia coincide','cited'=>'Recogida con referencia impresa','single'=>'Una sola fuente'];
 $error='';$notice='';
 try{
  if($_SERVER['REQUEST_METHOD']==='POST'){
@@ -44,7 +44,7 @@ $count=static fn(string $l,?string $k=null,array $st=['ready','approved'])=>arra
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trivial · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=11"><link rel="stylesheet" href="trivia.css?v=2"><script src="studio.js?v=27" defer></script></head>
 <body><main class="trivia-page">
-<header class="cw-header"><div><h1>Trivial</h1><p>Preguntas nuevas cada día en cada idioma, a partir de fuentes públicas: refranes recogidos en colecciones impresas, citas de autores de dominio público, obras literarias y descubrimientos. Cada pregunta lleva sus fuentes y no se repite en la misma marca.</p></div></header>
+<header class="cw-header"><div><h1>Trivial</h1><p>Preguntas nuevas cada día en cada idioma, a partir de fuentes públicas: refranes recogidos en colecciones impresas, citas de autores de dominio público, literatura, arte, historia, geografía, ciencia y descubrimientos. Cada pregunta lleva sus fuentes y no se repite en la misma marca.</p></div></header>
 <form method="get" class="trivia-filters" aria-label="Filtros">
  <label>Marca<select name="brand"><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
  <label>Idioma<select name="lang"><?php foreach($langNames as $k=>$n):?><option value="<?=$k?>" <?=$lang===$k?'selected':''?>><?=h($n)?> (<?=$count($k)?>)</option><?php endforeach;?></select></label>
@@ -56,7 +56,7 @@ $count=static fn(string $l,?string $k=null,array $st=['ready','approved'])=>arra
 <?php elseif(!$items&&!$error):?><p class="trivia-empty">No quedan preguntas nuevas de este tipo para esta marca en <?=h($langNames[$lang])?>. El banco se amplía automáticamente cada pocos minutos; vuelve más tarde o elige otro tipo.</p><?php endif;?>
 <section class="trivia-grid" aria-label="Preguntas disponibles"><?php foreach($items as $it):[$head,$quote]=array_pad(explode("\n",$it['question'],2),2,'');?>
 <article class="trivia-card" lang="<?=h($it['language'])?>">
- <p class="trivia-kind"><?=h($kindNames[$it['kind']])?> · <span title="<?=h($verNames[$it['verification']]??'')?>"><?=h(['contrasted'=>'Contrastada','cited'=>'Con referencia','single'=>'Revisada'][$it['verification']]??'')?></span></p>
+ <p class="trivia-kind"><?=h($kindNames[$it['kind']])?> · <span title="<?=h($verNames[$it['verification']]??'')?>"><?=h(['contrasted'=>'Contrastada','independent'=>'Fuente independiente','cited'=>'Con referencia','single'=>'Revisada'][$it['verification']]??'')?></span></p>
  <h2><?=h($head)?></h2><?php if($quote!==''):?><blockquote><?=h($quote)?></blockquote><?php endif;?>
  <ol class="trivia-options" type="A"><?php foreach($it['options'] as $o):?><li<?=$o===$it['answer']?' class="is-answer"':''?>><?=h($o)?><?php if($o===$it['answer']):?> <span class="trivia-badge">Solución</span><?php endif;?></li><?php endforeach;?></ol>
  <details><summary>Explicación y fuentes</summary><p><?=h($it['explanation'])?></p><ul><?php foreach($it['sources'] as $s):?><li><a href="<?=h($s['url'])?>" rel="noopener noreferrer" target="_blank"><?=h($s['name'])?></a> · <?=h($s['license'])?></li><?php endforeach;?></ul></details>
