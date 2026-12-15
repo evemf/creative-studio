@@ -36,6 +36,7 @@ function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $a
  if($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,$used,$strictFresh))return $local;
  // A relevant owned asset is reusable; do not make a campaign require one upload per piece.
  if(!$strictFresh&&$used&&($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,[])))return $local;
+ if($kind==='image'&&!$strictFresh&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece))return $shared;}
  if(!in_array('stock',$sources,true))return null;
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');
