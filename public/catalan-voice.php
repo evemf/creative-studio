@@ -10,6 +10,7 @@ require_once __DIR__.'/../src/PersonalVoice.php';
 require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/Assets.php';
 require_once __DIR__.'/../src/SpeechService.php';
+require_once __DIR__.'/../src/VoicePreview.php';
 session_boot();
 $db = db(); $ctx = auth_context($db);
 if (!$ctx) { header('Location: index.php'); exit; }
@@ -20,6 +21,7 @@ $q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
 $brand = (int)($_POST['brand'] ?? $_GET['brand'] ?? ($brands[0]['id'] ?? 0));
 if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) $brand = 0;
 $flash = ''; $ok = '';
+if(isset($_GET['preview_status'])){header('Content-Type: application/json');header('Cache-Control: no-store');echo json_encode(['requests'=>voice_preview_list($db,$tenant,$brand,$actor)],JSON_THROW_ON_ERROR);exit;}
 $svc = catalan_voice_service(); $configured = $svc !== null;
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 header('Cache-Control: no-store');
@@ -48,33 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $back('Transcripció actualitzada.'); exit;
         }
         if ($action === 'generate') {
-            if (!$configured) throw new InvalidArgumentException('El servei privat ZipVoice-CA no està desplegat: no es genera res (no se substitueix per una altra veu).');
             if (empty($_POST['consent'])) throw new InvalidArgumentException('Cal autoritzar la síntesi.');
-            $text = trim((string)($_POST['text'] ?? ''));
-            if (!preg_match('//u', $text) || mb_strlen($text) < 3 || mb_strlen($text) > 500) throw new InvalidArgumentException('Escriu entre 3 i 500 caràcters.');
-            $s = catalan_sample_get($db, $tenant, $brand, (int)($_POST['sample_id'] ?? 0));
-            if (!preg_match('/^[a-f0-9]{48}$/D', (string)$s['filename']) || !is_file($ref = voice_root().'/'.$s['filename'])) throw new InvalidArgumentException('Mostra no disponible.');
-            if (!$db->query("SELECT GET_LOCK('studio_zipvoice',0)")->fetchColumn()) throw new InvalidArgumentException('Motor ocupat.');
-            $path = null;
-            try {
-                session_write_close();
-                $t0 = hrtime(true);
-                $result = speech_call($svc, '/clone', ['text' => $text, 'prompt_text' => $s['transcript'], 'file' => new CURLFile($ref, 'application/octet-stream', 'reference')], false, 300, null);
-                $wav = base64_decode((string)($result['audio_b64'] ?? ''), true);
-                if (!is_string($wav) || strlen($wav) < 100 || strlen($wav) > 20 * 1024 * 1024 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('Àudio invàlid.');
-                $root = asset_root(); asset_require_space(strlen($wav));
-                if (!is_dir($root) && !mkdir($root, 0700, true)) throw new RuntimeException('Emmagatzematge no disponible.');
-                $name = bin2hex(random_bytes(24)); $path = $root.'/'.$name;
-                if (file_put_contents($path, $wav) !== strlen($wav) || !chmod($path, 0600)) throw new RuntimeException('No s’ha pogut desar.');
-                $prov = ['generated' => true, 'model' => 'ebellob/ZipVoice-CA', 'license' => 'Apache-2.0', 'reference_sample' => (int)$s['id'], 'text' => $text, 'seconds' => round((hrtime(true) - $t0) / 1e9, 1)];
-                $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')
-                    ->execute([$tenant, $brand, $name, 'Locució ca ZipVoice '.gmdate('Y-m-d H-i-s').'.wav', 'audio/wav', strlen($wav), json_encode($prov, JSON_UNESCAPED_UNICODE)]);
-                $id = (int)$db->lastInsertId(); $path = null;
-                header('Location: catalan-voice.php?brand='.$brand.'&resource='.$id); exit;
-            } finally {
-                if ($path && is_file($path)) unlink($path);
-                $db->query("SELECT RELEASE_LOCK('studio_zipvoice')");
-            }
+            $id=voice_preview_enqueue($db,$tenant,$brand,$actor,(string)($_POST['text']??''),(int)($_POST['sample_id']??0),(string)($_POST['reference_register']??''));
+            header('Location: catalan-voice.php?brand='.$brand.'&preview='.$id.'#prova');exit;
         }
         if ($action === 'make_reference') { $id = voice_model_create_reference($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor, (string)($_POST['label'] ?? '')); $back('Versió #'.$id.' creada (referència, sense reentrenament).'); exit; }
         if ($action === 'activate') { voice_model_activate($db, $tenant, $brand, (int)($_POST['id'] ?? 0), $actor); $back('Versió #'.(int)$_POST['id'].' activa per a tota la plataforma.'); exit; }
@@ -109,6 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $samples = $brand ? catalan_samples($db, $tenant, $brand) : [];
 $progress = catalan_corpus_progress($samples);
+$previews=$brand?voice_preview_list($db,$tenant,$brand,$actor):[];
+$latest=$previews[0]??null;$previewBusy=$latest&&in_array($latest['status'],['queued','running'],true);
 $models = $brand ? voice_models_list($db, $tenant, $brand) : [];
 $activeId = (int)voice_owner_get($db, 'active_model', '0');
 $lexicon = $brand ? voice_lexicon_list($db, $tenant, $brand) : [];
@@ -125,7 +105,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=2">
-<script src="studio.js" defer></script><script src="catalan-voice.js?v=2" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
+<script src="studio.js" defer></script><script src="catalan-voice.js?v=3" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
 <body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?><?=platform_navigation($db,'catalan-voice.php')?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, revisió de cada presa, corpus i veu neuronal personal.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
 <form method="get" class="plain-form"><label>Marca pròpia (una sola persona per marca)<select name="brand"><?php foreach ($brands as $b): ?><option value="<?=(int)$b['id']?>" <?=$brand === (int)$b['id'] ? 'selected' : ''?>><?=h($b['name'])?></option><?php endforeach ?></select></label><button>Obre</button></form>
@@ -192,11 +172,17 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <section class="panel" id="prova">
 <h2>3. Prova la meva veu (clonació per referència)</h2>
 <p>ZipVoice-CA · Apache 2.0 · sense reentrenar pesos. <?= $configured ? 'Servei privat configurat.' : 'Servei privat pendent de desplegar: no es generarà cap àudio ni se substituirà per una altra veu.' ?></p>
-<form method="post"><?=$t()?><input type="hidden" name="action" value="generate">
-<label>Presa de referència aprovada<select name="sample_id" required><?php foreach ($samples as $s): ?><option value="<?=(int)$s['id']?>">#<?=(int)$s['id']?> · <?=h(CATALAN_REGISTERS[$s['register']] ?? '')?> · <?=h(mb_strimwidth((string)$s['transcript'], 0, 70, '…'))?></option><?php endforeach ?></select></label>
-<label>Text nou (que no hagis pronunciat)<textarea name="text" maxlength="500" required rows="4" placeholder="Avui us explicaré una història…"></textarea></label>
-<label class="check"><input type="checkbox" name="consent" required> Autoritzo aquesta síntesi amb la presa seleccionada.</label>
-<button <?=$configured && $samples ? '' : 'disabled'?>>Genera i desa a la biblioteca</button></form>
+<?php if(($_POST['action']??'')==='generate'&&$flash):?><p role="alert" class="ca-alert"><?=h($flash)?></p><?php endif;?>
+<form method="post" id="ca-generate"><?=$t()?><input type="hidden" name="action" value="generate">
+<label>Registre de veu<select name="reference_register"><option value="">Automàtic · millor presa de tot el corpus</option><?php foreach(CATALAN_REGISTERS as $k=>$label):?><option value="<?=h($k)?>" <?=$k==='conversa'?'selected':''?>><?=h($label)?> · <?=count(voice_preview_candidates($samples,$k))?> preses compatibles</option><?php endforeach;?></select></label>
+<p class="ca-hint">Es valoren totes les preses del registre i se’n tria una de compatible amb ZipVoice-CA. No cal entrenar ni activar cap versió per provar-la.</p>
+<details><summary>Tria una presa manualment (opcional)</summary><label>Referència<select name="sample_id"><option value="0">Selecció automàtica</option><?php foreach(voice_preview_candidates($samples,'') as $s):?><option value="<?=(int)$s['id']?>">#<?=(int)$s['id']?> · <?=h(CATALAN_REGISTERS[$s['register']]??'')?> · <?=h(mb_strimwidth((string)$s['transcript'],0,70,'…'))?></option><?php endforeach;?></select></label></details>
+<label>Text nou (que no hagis pronunciat)<textarea name="text" maxlength="500" required rows="4" placeholder="Avui us explicaré una història…"><?=h((string)($_POST['text']??$latest['script']??''))?></textarea></label>
+<p class="ca-hint">Per a la primera prova, escriu una frase curta. El motor és privat i funciona amb CPU.</p>
+<label class="check"><input type="checkbox" name="consent" required> Autoritzo aquesta síntesi amb la meva veu.</label>
+<button id="ca-generate-button" <?=$configured&&$samples&&!$previewBusy?'':'disabled'?>>Escolta la meva veu</button></form>
+<p id="ca-preview-status" role="status" data-brand="<?=$brand?>" data-pending="<?=$previewBusy?(int)$latest['id']:0?>"><?php if($previewBusy):?><?=$latest['status']==='running'?'Generant la locució…':'Prova a la cua del motor…'?> Pots continuar gravant.<?php endif;?></p>
+<?php if($previews):?><h3>Últimes proves</h3><?php foreach($previews as $v):?><article class="ca-preview-result"><strong>Prova #<?=(int)$v['id']?> · presa #<?=(int)$v['sample_id']?></strong><p><?=h($v['script'])?></p><?php if($v['status']==='done'&&$v['original_name']):?><p class="ca-ok">Àudio desat a la biblioteca</p><audio controls preload="metadata" src="resources.php?file=<?=(int)$v['resource_id']?>"></audio><a href="resources.php?file=<?=(int)$v['resource_id']?>&amp;download=1">Descarrega WAV</a> · <a href="resources.php?brand=<?=$brand?>#resource-<?=(int)$v['resource_id']?>">Obre a la biblioteca</a><?php elseif($v['status']==='failed'):?><p class="ca-alert" role="alert"><?=h($v['error'])?></p><?php else:?><p><?=$v['status']==='running'?'Generant…':($v['status']==='done'?'L’àudio ja no és a la biblioteca.':'En cua')?></p><?php endif;?></article><?php endforeach;?><?php endif;?>
 <?php if ($resource): ?><audio controls src="resources.php?file=<?=(int)$resource['id']?>"></audio><a href="resources.php?file=<?=(int)$resource['id']?>&amp;download=1">Descarrega WAV</a><?php endif ?>
 </section>
 

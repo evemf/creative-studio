@@ -64,3 +64,28 @@ $('ca-stop').onclick=stop;
 $('ca-record').addEventListener('submit',e=>{if(!$('ca-upload').files.length){e.preventDefault();info('Primer enregistra o importa una presa.');}});
 window.addEventListener('pagehide',()=>{stop();cleanup();if(url)URL.revokeObjectURL(url);ctx?.close();});
 })();
+
+(() => {
+ const status=document.getElementById('ca-preview-status'),form=document.getElementById('ca-generate'),button=document.getElementById('ca-generate-button');
+ if(!status||!form||!button)return;
+ form.addEventListener('submit',()=>{button.disabled=true;status.textContent='Desant la sol·licitud de prova…';});
+ const id=Number(status.dataset.pending);if(!id)return;
+ let active=true;window.addEventListener('pagehide',()=>{active=false;});
+ async function poll(){
+  try{
+   const r=await fetch('catalan-voice.php?brand='+encodeURIComponent(status.dataset.brand)+'&preview_status=1',{cache:'no-store'});
+   if(!r.ok)throw Error();
+   const j=await r.json();const req=j.requests.find(v=>Number(v.id)===id);
+   if(req&&['done','failed'].includes(req.status)){
+    // Never reload over a new take being recorded: give the user a link instead.
+    status.replaceChildren(document.createTextNode(req.status==='done'?'Àudio generat i desat. ':'La prova ha fallat. '));
+    if(req.status==='done'&&req.original_name){const a=document.createElement('audio');a.controls=true;a.src='resources.php?file='+Number(req.resource_id);status.append(a);}
+    if(req.status==='failed')status.append(document.createTextNode(req.error||'Error de síntesi.'));
+    const a=document.createElement('a');a.href='catalan-voice.php?brand='+encodeURIComponent(status.dataset.brand)+'#prova';a.textContent=' Mostra el resultat i torna a provar';status.append(a);return;
+   }
+   status.textContent=req?.status==='running'?'Generant la locució… Pots continuar gravant.':'Prova en cua. El motor la recollirà en el següent cicle.';
+  }catch{status.textContent='No es pot consultar l’estat ara mateix. La petició queda desada.';}
+  if(active)setTimeout(poll,4000);
+ }
+ poll();
+})();
