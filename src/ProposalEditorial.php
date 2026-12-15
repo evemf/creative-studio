@@ -65,7 +65,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
 
 /** Reserve one existing slot for humor without increasing production quotas. */
 function proposal_meme_slot(array $items,int $seed,string $topic,string $mode):?int {
- if($topic==='culture'||$mode!=='auto')return null;
+ if($topic==='culture'||!in_array($mode,['auto','neural'],true))return null;
  $eligible=[];foreach($items as $i=>$item)if(in_array($item['kind']??'',['post','reel_video'],true))$eligible[]=$i;
  return $eligible?$eligible[max(0,$seed)%count($eligible)]:null;
 }
