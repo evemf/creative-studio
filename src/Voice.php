@@ -53,7 +53,7 @@ function voice_profile_revoke(PDO $db, int $tenant, int $id, int $userId): void 
         $s->execute([$id, $tenant]);
         if (!$s->rowCount()) throw new InvalidArgumentException('Perfil no disponible');
         // Pending jobs using this voice are cancelled; finished audio stays (the client may delete it).
-        $db->prepare("UPDATE voice_jobs SET status='cancelled',error='Autorización de voz revocada' WHERE profile_id=? AND tenant_id=? AND status IN ('queued','authorization')")->execute([$id, $tenant]);
+        $db->prepare("UPDATE voice_jobs SET status='cancelled',error='Autorización de voz revocada' WHERE profile_id=? AND tenant_id=? AND status IN ('queued','authorization') AND spend_operation_id IS NULL AND reservation_id IS NULL")->execute([$id, $tenant]);
         $db->commit();
     } catch (Throwable $e) { $db->rollBack(); throw $e; }
     audit($db, $userId, $tenant, 'voice.profile_revoked', 'voice_profile:'.$id);
@@ -99,7 +99,9 @@ function voice_job_cancel(PDO $db, int $tenant, int $id): void {
 }
 
 function voice_job_retry(PDO $db, int $tenant, int $id): void {
-    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5 AND remote_id IS NULL AND spend_operation_id IS NULL AND reservation_id IS NULL");
+    // Only a definitive rejection may be retried. Keep historical ledger rows;
+    // a new attempt gets its own idempotency key and fresh authorization.
+    $s = $db->prepare("UPDATE voice_jobs j LEFT JOIN spend_operations o ON o.id=j.spend_operation_id AND o.tenant_id=j.tenant_id AND o.provider='runpod' LEFT JOIN cost_reservations r ON r.id=j.reservation_id AND r.tenant_id=j.tenant_id SET j.status='queued',j.error=NULL,j.remote_id=NULL,j.reservation_id=NULL,j.spend_operation_id=NULL,j.cost_micros=NULL WHERE j.id=? AND j.tenant_id=? AND j.status='failed' AND j.attempts<5 AND j.remote_id IS NULL AND j.cost_micros IS NULL AND (j.spend_operation_id IS NULL OR (o.status='released' AND o.remote_ref IS NULL)) AND (j.reservation_id IS NULL OR r.status='released')");
     $s->execute([$id, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Encargo no reintentable');
 }
@@ -114,7 +116,7 @@ function voice_work(PDO $db, array $config, ?int $tenant = null, ?callable $http
     if (!$rows) return;
     try { $client = new RunPod(service_key($db, $config, 'runpod'), $http); }
     catch (InvalidArgumentException $e) {
-        foreach ($rows as $j) if ($j['status'] === 'queued') $db->prepare("UPDATE voice_jobs SET status='failed',error=? WHERE id=? AND status='queued'")->execute([mb_substr($e->getMessage(), 0, 300), $j['id']]);
+        foreach ($rows as $j) if ($j['status'] === 'queued') $db->prepare("UPDATE voice_jobs SET status='failed',error=? WHERE id=? AND status='queued' AND spend_operation_id IS NULL AND reservation_id IS NULL")->execute([mb_substr($e->getMessage(), 0, 300), $j['id']]);
         return;
     }
     foreach ($rows as $j) {
@@ -130,7 +132,8 @@ function voice_work(PDO $db, array $config, ?int $tenant = null, ?callable $http
                 if($op&&$op['status']==='submitted'&&preg_match('/^[A-Za-z0-9_-]{6,120}$/D',(string)$op['remote_ref'])){
                     $db->prepare("UPDATE voice_jobs SET status='running',remote_id=?,error=NULL WHERE id=? AND status='queued'")->execute([$op['remote_ref'],$j['id']]);
                 }elseif($op&&$op['status']==='released'){
-                    voice_fail($db,(int)$j['id'],'Solicitud anterior rechazada; revisa antes de reintentar.');
+                    if(!empty($j['reservation_id']))(new CostEngine($db))->release((int)$j['reservation_id']);
+                    voice_fail($db,(int)$j['id'],'Solicitud anterior rechazada; puedes reintentar tras corregir la causa.');
                 }else{
                     $message='Envío anterior interrumpido: concilia el trabajo remoto antes de repetirlo.';
                     if($op)(new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'],$message);
@@ -209,7 +212,9 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
         return;
     }
     // 4. Persist the reservation before a potentially billable request.
-    $db->prepare("UPDATE voice_jobs SET reservation_id=?,spend_operation_id=?,estimated_micros=? WHERE id=? AND status='queued'")->execute([$res['id'],$ticket->id,$estimate,$j['id']]);
+    $mark=$db->prepare("UPDATE voice_jobs j LEFT JOIN voice_profiles p ON p.id=j.profile_id AND p.tenant_id=j.tenant_id AND p.brand_id=j.brand_id SET j.reservation_id=?,j.spend_operation_id=?,j.estimated_micros=? WHERE j.id=? AND j.tenant_id=? AND j.status='queued' AND j.spend_operation_id IS NULL AND (j.profile_id IS NULL OR p.status='active')");
+    $mark->execute([$res['id'],$ticket->id,$estimate,$j['id'],$j['tenant_id']]);
+    if($mark->rowCount()!==1){$guard->markRejected($ticket,'Encargo cancelado o autorización revocada antes de enviar');$cost->release($res['id']);voice_fail($db,(int)$j['id'],'Encargo cancelado o autorización revocada.');return;}
     try {
         $remote = $client->submit((string)$ep['endpoint_ref'], $input, $db, $ticket);
     } catch (RemoteOutcomeUncertain $e) {

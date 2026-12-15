@@ -159,7 +159,8 @@ function production_brand_context(PDO $db, int $tenant, int $brand, string $requ
     // Stale passages remain searchable in the knowledge UI, but cannot substantiate current brand claims.
     $r['hits']=array_values(array_filter($r['hits'],static fn($h)=>empty($h['stale'])));
     require_once __DIR__.'/CreativeMaterialManifest.php';
-    return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[],'editorial_interests'=>$profile['editorial_interests']??[],'editorial_exclusions'=>$profile['editorial_exclusions']??[],'creative_dna'=>$profile['creative_dna']??[]],
+    require_once __DIR__.'/CreativeFeedback.php';
+    return ['creative_feedback'=>learning_feedback_context($db,$tenant,$brand),'brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[],'editorial_interests'=>$profile['editorial_interests']??[],'editorial_exclusions'=>$profile['editorial_exclusions']??[],'creative_dna'=>$profile['creative_dna']??[]],
         'documents'=>knowledge_context($r['hits'],6000),'mode'=>$r['mode'],'citations'=>array_column($r['hits'],'citation'),'media_metadata'=>creative_material_manifest($db,$tenant,$brand,12)];
 }
 /** Quality first: an owned workflow is used only when it is at least as good as the best available external free-quota engine. */

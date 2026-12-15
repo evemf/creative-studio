@@ -1,15 +1,16 @@
-name: Security audit (opt-in)
+name: Security audit
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
   push:
-    branches: [develop]
+    branches: [develop, main, production]
   pull_request:
     branches: [develop]
 permissions:
   contents: read
 jobs:
   security:
-    if: github.event_name == 'workflow_dispatch' || vars.STUDIO_SECURITY_CI_ENABLED == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

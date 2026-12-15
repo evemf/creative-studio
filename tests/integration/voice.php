@@ -158,11 +158,14 @@ voice_work($db, $config, null, $http);
 $row = $db->query("SELECT status,error FROM voice_jobs WHERE id=$j5")->fetch();
 check($row['status'] === 'failed' && str_contains($row['error'], 'rechazada'), 'bad key explained: '.$row['error']);
 check((int)$db->query("SELECT COUNT(*) FROM cost_reservations WHERE status='reserved'")->fetchColumn() === 0, 'no reservation left behind');
+$rejected=$db->query("SELECT spend_operation_id,reservation_id FROM voice_jobs WHERE id=$j5")->fetch();
+check($rejected['spend_operation_id'] && $guard->operation((int)$rejected['spend_operation_id'])['status']==='released','definite rejection preserves audit evidence');
 // A second retry after a failure before submission is not stuck (fresh idempotency key per attempt).
 service_store_key($db, $config, 'runpod', 'rp_secret_key_123', 1);
 voice_job_retry($db, $t1, $j5);
 voice_work($db, $config, null, $http);
 check($db->query("SELECT status FROM voice_jobs WHERE id=$j5")->fetchColumn() === 'running', 'retry after pre-submission failure is sent');
+check((int)$db->query("SELECT spend_operation_id FROM voice_jobs WHERE id=$j5")->fetchColumn()!==(int)$rejected['spend_operation_id'],'retry uses a fresh spend operation');
 
 // A provider-side pool change cannot silently use an old, cheaper price.
 $gpuPools='AMPERE_24,ADA_24,AMPERE_48';

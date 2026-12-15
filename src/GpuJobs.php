@@ -59,7 +59,9 @@ function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, arra
     }
     // Persist the reservation before the first potentially billable network call.
     // After a crash a queued row with this marker must be reconciled, never sent again.
-    $db->prepare("UPDATE $table SET reservation_id=?,spend_operation_id=?,estimated_micros=? WHERE id=? AND status='queued'")->execute([$res['id'],$ticket->id,$estimate,$job['id']]);
+    $mark=$db->prepare("UPDATE $table SET reservation_id=?,spend_operation_id=?,estimated_micros=? WHERE id=? AND tenant_id=? AND status='queued' AND spend_operation_id IS NULL");
+    $mark->execute([$res['id'],$ticket->id,$estimate,$job['id'],$job['tenant_id']]);
+    if($mark->rowCount()!==1){$guard->markRejected($ticket,'Encargo modificado antes de enviar');$cost->release($res['id']);return;}
     try {
         $remote = $client->submit((string)$endpoint['endpoint_ref'], $input, $db, $ticket);
     } catch (RemoteOutcomeUncertain $e) {
@@ -153,6 +155,7 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
                 if($op&&$op['status']==='submitted'&&preg_match('/^[A-Za-z0-9_-]{6,120}$/D',(string)$op['remote_ref'])){
                     $db->prepare("UPDATE $table SET status='running',remote_id=?,error=NULL WHERE id=? AND status='queued'")->execute([$op['remote_ref'],$j['id']]);
                 }elseif($op&&$op['status']==='released'){
+                    if(!empty($j['reservation_id']))(new CostEngine($db))->release((int)$j['reservation_id']);
                     gpu_job_fail($db,$table,(int)$j['id'],'Solicitud anterior rechazada; revisa antes de reintentar.');
                 }else{
                     $message='Envío anterior interrumpido: concilia el trabajo remoto antes de repetirlo.';

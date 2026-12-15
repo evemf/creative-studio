@@ -48,6 +48,11 @@ jobs:
         run: |
           php tests/home_hero_i18n.php
           php tests/proposal_composition.php
+      - name: Brand studio, viral radar and learning contracts
+        run: |
+          php tests/brand_creative.php
+          php tests/viral_radar.php
+          php tests/learning_feedback.php
       - name: Creative brief regression
         run: |
           php tests/creative_brief.php

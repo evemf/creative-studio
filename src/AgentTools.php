@@ -152,8 +152,9 @@ function agent_tool_brand_profile(array $ctx, array $in): array {
     $b = $s->fetch() ?: throw new InvalidArgumentException('Marca no disponible');
     $kit = brand_kit($ctx['db'], $ctx['tenant'], $ctx['brand']);
     $profile = function_exists('brand_profile') ? brand_profile($ctx['db'], $ctx['tenant'], $ctx['brand']) : [];
+    require_once __DIR__.'/CreativeFeedback.php';
     return ['result' => ['name' => $b['name'], 'context' => mb_substr((string)$b['context'], 0, 2000), 'colors' => $kit['colors'], 'heading_font' => $kit['heading_font'], 'body_font' => $kit['body_font'],
-        'handle' => $kit['handle'], 'logo_resource' => $kit['logo'], 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
+        'handle' => $kit['handle'], 'logo_resource' => $kit['logo'], 'creative_feedback'=>learning_feedback_context($ctx['db'],(int)$ctx['tenant'],(int)$ctx['brand']), 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
         'suspicious' => knowledge_is_suspicious((string)$b['context'].' '.json_encode($profile, JSON_UNESCAPED_UNICODE))];
 }
 
