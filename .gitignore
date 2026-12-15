@@ -87,3 +87,6 @@ secrets*.json
 # Reproducible, shared starter preview videos
 /public/starter-media/
 /build-info.json
+
+# Windows metadata
+*:Zone.Identifier
