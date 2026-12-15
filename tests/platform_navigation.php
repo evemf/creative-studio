@@ -15,4 +15,8 @@ nav_assert(!str_contains($menu,'<details open'));
 nav_assert(str_contains($menu,'href="admin.php?tab=gpu"')&&str_contains($menu,'href="spend.php"'));
 nav_assert(!str_contains($menu,'catalan-voice.php')&&str_contains(platform_nav_render($ctx,'catalan-voice.php',true),'href="catalan-voice.php" aria-current="page"'));
 foreach(platform_nav_groups(true) as $links)foreach($links as $url=>$label)nav_assert(is_file(__DIR__.'/../public/'.explode('?',$url)[0]));
+nav_assert(str_contains($menu,'href="resources.php?view=shared"')&&str_contains($menu,'href="shared-library-upload.php"'));
+nav_assert(str_contains(platform_nav_render($ctx,'shared-library-upload.php'),'href="shared-library-upload.php" aria-current="page"'));
+$tools=require __DIR__.'/../src/ToolDirectory.php';foreach($tools as $items)foreach($items as $item)nav_assert(is_file(__DIR__.'/../public/'.explode('?',$item[1])[0]));
+nav_assert(str_contains(file_get_contents(__DIR__.'/../public/resources.php'),'href="shared-library-upload.php"'));
 echo "Platform navigation links, active state and role visibility OK\n";
