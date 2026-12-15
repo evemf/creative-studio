@@ -5,6 +5,7 @@ require_once __DIR__.'/Billing.php';
 require_once __DIR__.'/WorkspaceScope.php';
 require_once __DIR__.'/SeasonalEditorial.php';
 require_once __DIR__.'/BrandEditorialFit.php';
+require_once __DIR__.'/EditorialSaga.php';
 
 function seasonal_templates():array {
  $base=[
@@ -15,6 +16,7 @@ function seasonal_templates():array {
  ];
  foreach($base as $key=>&$t){$t['category']=$key==='black_friday'?'commercial':($key==='halloween'?'culture':'seasonal');$t['objective']=match($key){'black_friday'=>'Decisión informada y conversión','christmas'=>'Vínculos y comunidad','halloween'=>'Humor, cultura y participación',default=>'Inspiración y utilidad'};}unset($t);
  foreach(seasonal_editorial_catalogue() as $key=>$t)$base[$key]=['title'=>$t['title'],'month'=>$t['month'],'description'=>$t['objective'].' · '.count($t['pieces']).' propuestas con texto y dirección visual.','category'=>$t['category'],'objective'=>$t['objective'],'editorial_tags'=>$t['editorial_tags']??[]];
+ $base['january_quiz']=['title'=>'Cultura general diaria · enero','month'=>1,'description'=>'31 preguntas verificadas: pregunta a las 07:00, respuesta a las 22:00 y explicación a las 22:01.','category'=>'education','objective'=>'Aprendizaje y participación'];
  uasort($base,static fn($a,$b)=>$a['month']<=>$b['month']?:strcmp($a['title'],$b['title']));
  return $base;
 }
@@ -26,6 +28,7 @@ function seasonal_local_time(string $raw):DateTimeImmutable {
 /** Dates are local editorial suggestions, not actual delivery orders. */
 function seasonal_slots(string $key,int $year):array {
  if(!isset(seasonal_templates()[$key])||$year<2025||$year>2100)throw new InvalidArgumentException('Campaña o año no válido.');
+ if($key==='january_quiz')return editorial_quiz_slots($year);
  if(isset(seasonal_editorial_catalogue()[$key]))return seasonal_event_slots($key,$year);
  $tz=new DateTimeZone('Europe/Madrid');$make=static fn($md)=>new DateTimeImmutable($year.'-'.$md,$tz);
  $start=$make(match($key){'black_friday'=>'11-01','christmas'=>'12-01','halloween'=>'10-01',default=>'06-01'});
@@ -70,9 +73,10 @@ function seasonal_configure(PDO $db,int $tenant,int $id,array $in):void {
  if($title===''||mb_strlen($title)>150||!in_array($lang,['es','ca','en'],true)||!is_array($net)||!$net||array_filter($net,fn($v)=>!is_string($v)||!in_array($v,['instagram','facebook','tiktok','linkedin'],true)))throw new InvalidArgumentException('Revisa el nombre, idioma y redes.');
  $db->beginTransaction();try{
   $plan=seasonal_plan($db,$tenant,$id,true);
+  if($plan['template_key']==='january_quiz'&&array_diff($net,['instagram','facebook']))throw new InvalidArgumentException('Esta saga utiliza Stories: selecciona Instagram o Facebook.');
   if($brand){$q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? AND '.workspace_public_brand_sql());$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');}
   $q=$db->prepare('SELECT 1 FROM seasonal_campaign_slots WHERE campaign_id=? AND job_id IS NOT NULL LIMIT 1');$q->execute([$id]);
-  if($q->fetchColumn()&&(int)$plan['brand_id']!==$brand)throw new InvalidArgumentException('No puedes cambiar la marca de una campaña que ya tiene encargos.');
+  if($q->fetchColumn()&&((int)$plan['brand_id']!==$brand||($plan['template_key']==='january_quiz'&&$plan['language']!==$lang)))throw new InvalidArgumentException('No puedes cambiar la marca de una campaña que ya tiene encargos.');
   $db->prepare('UPDATE seasonal_campaigns SET title=?,brand_id=?,language=?,platforms=?,active=IF(?=0,0,active) WHERE id=? AND tenant_id=?')->execute([$title,$brand?:null,$lang,json_encode(array_values(array_unique($net)),JSON_THROW_ON_ERROR),$brand,$id,$tenant]);
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -91,8 +95,9 @@ function seasonal_update_slot(PDO $db,int $tenant,int $id,int $slot,array $in):v
  $title=trim((string)($in['title']??''));$brief=trim((string)($in['brief']??''));$format=$in['format']??'';
  if($title===''||mb_strlen($title)>180||$brief===''||strlen($brief)>6000||!in_array($format,['feed','carousel','story','reel'],true))throw new InvalidArgumentException('Revisa el contenido de la pieza.');
  $db->beginTransaction();try{
-  seasonal_plan($db,$tenant,$id,true);
+  $plan=seasonal_plan($db,$tenant,$id,true);
   $q=$db->prepare('SELECT * FROM seasonal_campaign_slots WHERE campaign_id=? AND id=? FOR UPDATE');$q->execute([$id,$slot]);$s=$q->fetch();if(!$s)throw new InvalidArgumentException('Pieza no disponible.');
+  if($plan['template_key']==='january_quiz'&&($format!=='story'||$brief!==$s['brief']))throw new InvalidArgumentException('Las piezas vinculadas conservan su formato y su fuente común; puedes editar la fecha y el título.');
   if($s['job_id']){
    $q=$db->prepare("SELECT 1 FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND p.status NOT IN ('cancelled','purged') LIMIT 1");$q->execute([$tenant,$s['job_id']]);if($q->fetchColumn())throw new InvalidArgumentException('La pieza ya tiene un borrador: cambia su fecha desde el calendario o la publicación.');
    if($title!==$s['title']||$brief!==$s['brief']||$format!==$s['format'])throw new InvalidArgumentException('El encargo ya existe. Edita el contenido desde el encargo.');
@@ -113,6 +118,12 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $format=$slot['format'];
   if($format==='story'&&!in_array('instagram',$platforms,true))$format='feed';
   if($platforms===['tiktok'])$format='reel';
+  if($p['template_key']==='january_quiz'){
+   if(array_diff($platforms,['instagram','facebook']))throw new RuntimeException('Red incompatible con la saga.');
+   $format='story';$phase=editorial_quiz_phase((int)$slot['position']);$snapshot=editorial_quiz_snapshot($db,$p,$phase['day']);
+   $material=editorial_quiz_material($snapshot,$phase['phase']);
+   $slot['brief'].="\nSaga vinculada: día ".$phase['day']."; fase ".$phase['phase'].". Conserva literalmente pregunta y opciones en el mismo orden. No inventes datos ni traduzcas. ".match($phase['phase']){'question'=>'No reveles ni deduzcas la solución.','answer'=>'Marca exclusivamente la respuesta proporcionada.','explanation'=>'Explica con la fuente proporcionada.'}."\nDatos documentales: ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+  }
   $profile=brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']);
   $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context($profile,(int)$slot['position'])."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');

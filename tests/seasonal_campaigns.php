@@ -48,3 +48,7 @@ season_check(editorial_interest_focus(['interests'=>[]],0,2)===[[],[]],'Generic 
 $q=brand_editorial_retrieval_query(['interests'=>array_fill(0,24,str_repeat('à',80)),'description'=>str_repeat('à',5000)],['API'],'web');season_check(mb_strlen($q)<=3900&&str_contains($q,'API'),'Bounded retrieval');
 season_check(brand_editorial_reason(brand_editorial_fit(['interests'=>['blackball']],['title'=>'Cue ball positioning']))==='Relacionado con: blackball','Explain related concept');
 season_check(str_contains(brand_editorial_campaign_context(['interests'=>['web','billar']],2),'"focus":["billar"]'),'Live campaign rotates topic');
+
+$quiz=seasonal_slots('january_quiz',2027);season_check(count($quiz)===93,'Daily quiz saga');season_check($quiz[0]['when']==='2027-01-01T07:00'&&$quiz[92]['when']==='2027-01-31T22:01','Quiz schedule');
+foreach($quiz as $slot){$phase=editorial_quiz_phase($slot['position']);season_check((int)substr($slot['when'],8,2)===$phase['day'],'Linked daily group');}
+$snapshot=['question'=>'Question','options'=>['A','B','C'],'answer'=>'B','explanation'=>'Fact','sources'=>[['name'=>'Source']]];season_check(!isset(editorial_quiz_material($snapshot,'question')['answer']),'No early answer');season_check(editorial_quiz_material($snapshot,'answer')['answer']==='B','Correct answer');season_check(editorial_quiz_material($snapshot,'explanation')['sources']===$snapshot['sources'],'Shared evidence');
