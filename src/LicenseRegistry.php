@@ -5,7 +5,7 @@ function studio_license_state(?string $license):string {
  $s=mb_strtolower(trim((string)$license));
  if($s==='')return 'review';
  if(preg_match('~(?:non[ -]?commercial|no comercial|cc[ -]?by[ -]?nc|creativecommons\.org/licenses/by-nc|research.only|uso exclusivamente personal)~iu',$s))return 'blocked';
- if(preg_match('~(?:apache[ -]?2\.0|bsd[ -]?3[ -]?clause|\bmit\b|\bcc0\b|creativecommons\.org/publicdomain/zero/1\.0|sil ofl)~iu',$s))return 'declared';
+ if(preg_match('~^(?:apache[ -]?2\.0|bsd[ -]?3[ -]?clause|mit|cc0(?:-1\.0)?|https://creativecommons\.org/publicdomain/(?:zero|mark)/1\.0/?|sil ofl(?: 1\.1)?)$~iu',$s))return 'declared';
  return 'review';
 }
 function studio_license_resource(array $r):array {
@@ -18,8 +18,8 @@ function studio_license_resource(array $r):array {
 }
 function studio_license_rows(PDO $db,int $tenant,int $brand=0,int $page=1):array {
  $page=max(1,min(1000,$page));$offset=($page-1)*50;
- $q=$db->prepare('SELECT r.id,r.filename,r.original_name,r.source_provider,r.source_license,r.source_author,r.source_url,r.provenance,b.name brand FROM brand_resources r JOIN brands b ON b.id=r.brand_id AND b.tenant_id=r.tenant_id WHERE r.tenant_id=? AND (?=0 OR r.brand_id=?) ORDER BY r.id DESC LIMIT 51 OFFSET '.$offset);
- $q->execute([$tenant,$brand,$brand]);$rows=$q->fetchAll();$more=count($rows)>50;$rows=array_slice($rows,0,50);
+ $q=$db->prepare('SELECT r.id,r.filename,r.original_name,r.source_provider,r.source_license,r.source_author,r.source_url,r.provenance,b.name brand FROM brand_resources r JOIN brands b ON b.id=r.brand_id AND b.tenant_id=r.tenant_id WHERE r.tenant_id=? AND (?=0 OR r.brand_id=?) ORDER BY r.id DESC LIMIT 51 OFFSET ?');
+ $q->bindValue(1,$tenant,PDO::PARAM_INT);$q->bindValue(2,$brand,PDO::PARAM_INT);$q->bindValue(3,$brand,PDO::PARAM_INT);$q->bindValue(4,$offset,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();$more=count($rows)>50;$rows=array_slice($rows,0,50);
  return ['rows'=>studio_license_reviews_apply($db,$tenant,array_map(fn($r)=>studio_license_resource($r)+['brand'=>$r['brand']],$rows)),'more'=>$more];
 }
 /** Collect direct library matches and current design inputs. This is intentionally a partial provenance report. */
@@ -35,7 +35,7 @@ function studio_publication_sources(PDO $db,int $tenant,int $id):array {
  foreach(($origin['sources']??[]) as $r)if(is_array($r)&&isset($r['id'],$r['name'],$r['license'],$r['state'])){unset($r['fingerprint'],$r['reviewed']);if($r['state']==='reviewed')$r['state']='review';$out[(int)$r['id']]??=$r;}
  // A later restriction on a source must also reach derivative drafts.
  $originIds=array_slice(array_values(array_unique(array_filter(array_map(fn($r)=>(int)($r['id']??0),$origin['sources']??[])))),0,200);
- if($originIds){$q=$db->prepare('SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id IN ('.implode(',',array_fill(0,count($originIds),'?')).')');$q->execute([$tenant,$brand,...$originIds]);foreach($q->fetchAll() as $r){$current=studio_license_resource($r);if(($out[(int)$r['id']]['state']??'review')!=='blocked')$out[(int)$r['id']]=$current;}}
+ if($originIds){$q=$db->prepare('SELECT id,filename,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id IN ('.implode(',',array_fill(0,count($originIds),'?')).')');$q->execute([$tenant,$brand,...$originIds]);foreach($q->fetchAll() as $r){$current=studio_license_resource($r);if(($out[(int)$r['id']]['state']??'review')!=='blocked')$out[(int)$r['id']]=$current;}}
  return studio_license_reviews_apply($db,$tenant,array_values($out));
 }
 function studio_license_assert_sources(array $sources):void {

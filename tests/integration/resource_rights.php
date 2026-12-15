@@ -1,0 +1,24 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/LicenseRegistry.php';
+$db=test_db_fresh();$a=test_tenant($db,'Rights A');$b=test_tenant($db,'Rights B');
+$s=$db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,'Marca','')");$s->execute([$a]);$brand=(int)$db->lastInsertId();
+$file=str_repeat('a',48);$s=$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,source_license) VALUES(?,?,?,'image.png','image/png',100,'')");
+$s->execute([$a,$brand,$file]);$rid=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,'Prueba','instagram','feed','draft')")->execute([$a,$brand]);$pub=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,'image/png',100,1)")->execute([$pub,$a,$file]);
+$sources=fn()=>studio_publication_sources($db,$a,$pub);
+expect(InvalidArgumentException::class,fn()=>studio_license_assert_publication($sources()),'unknown rights block publishing');
+expect(InvalidArgumentException::class,fn()=>studio_license_review_save($db,$b,1,$rid,'approve','Written permission provided'),'other tenant cannot attest');
+studio_license_review_save($db,$a,1,$rid,'approve','Written permission provided by owner');
+check($sources()[0]['state']==='reviewed','review applies to publication');studio_license_assert_publication($sources());
+studio_license_review_save($db,$a,1,$rid,'revoke','');
+expect(InvalidArgumentException::class,fn()=>studio_license_assert_publication($sources()),'revocation blocks publication');
+studio_license_review_save($db,$a,1,$rid,'approve','Written permission provided by owner');
+$db->prepare("UPDATE brand_resources SET source_author='Changed source' WHERE id=?")->execute([$rid]);
+check($sources()[0]['state']==='review','metadata change invalidates review');
+$db->prepare("UPDATE brand_resources SET source_license='CC BY-NC 4.0' WHERE id=?")->execute([$rid]);
+expect(InvalidArgumentException::class,fn()=>studio_license_review_save($db,$a,1,$rid,'approve','Written permission provided by owner'),'explicit restriction cannot be overridden');
+expect(InvalidArgumentException::class,fn()=>studio_license_assert_publication($sources()),'restricted source blocks publication');
+echo "Resource rights integration OK (".test_checks()." checks)\n";

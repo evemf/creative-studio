@@ -18,7 +18,8 @@ COPY gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml g
 ARG BAKE_MODELS=1
 RUN if [ "$BAKE_MODELS" = "1" ]; then bash fetch_models.sh /comfyui/models; fi
 RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio \
-    && mkdir -p /comfyui/input /comfyui/output /comfyui/temp /comfyui/user \
-    && chown -R studio:studio /comfyui/input /comfyui/output /comfyui/temp /comfyui/user /app
+    && mkdir -p /comfyui/input /comfyui/output /comfyui/temp /comfyui/user /comfyui/models \
+    && chown -R studio:studio /comfyui/input /comfyui/output /comfyui/temp /comfyui/user /app \
+    && find /comfyui/models -type d -exec chown studio:studio {} +
 USER 10001:10001
 CMD ["python", "-u", "handler.py"]

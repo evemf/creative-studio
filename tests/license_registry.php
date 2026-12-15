@@ -8,3 +8,5 @@ echo "License classification OK\n";
 try{studio_license_assert_publication([['state'=>'review','name'=>'Unknown']]);throw new LogicException('Unreviewed source accepted');}catch(InvalidArgumentException){}
 studio_license_assert_publication([['state'=>'reviewed'],['state'=>'declared']]);
 try{studio_license_assert_publication([['state'=>'blocked']]);throw new LogicException('Restricted source accepted');}catch(InvalidArgumentException){}
+
+if(studio_license_state('MIT subject to separate commercial terms')!=='review')throw new RuntimeException('Composite license incorrectly accepted');
