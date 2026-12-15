@@ -75,3 +75,49 @@
 .proposal-feed-footer .proposal-generation-actions{justify-content:center;flex-basis:100%}
 .proposal-feed-footer [data-feed-note]{flex-basis:100%;text-align:center}
 @media(max-width:640px){.proposal-global-generate{width:100%}.proposal-global-generate label{flex:1 1 150px}.proposal-global-generate button{flex:1 1 auto}}
+
+/* Catalogue browsing is distinct from generation and administration. Scope to the full page. */
+.creative-workspace.proposals-page .proposals-head{gap:8px 12px;align-items:center;margin-bottom:12px}
+.proposals-page .proposals-extra-tools,.proposals-page .proposals-stock-tools,.proposals-page .proposal-generate-panel{position:relative;min-width:0;margin:0}
+.proposals-page .proposals-extra-tools>summary,.proposals-page .proposals-stock-tools>summary,.proposals-page .proposal-generate-panel>summary{cursor:pointer;list-style:none;padding:8px 11px;border:1px solid var(--cw-line,#ded8cc);border-radius:8px;background:#fff;color:var(--cw-ink,#29251f);font-size:12px;font-weight:650;line-height:1.35}
+.proposals-page .proposal-generate-panel>summary{background:var(--cw-accent,#79571f);color:#fff;border-color:transparent;width:max-content;max-width:100%;box-sizing:border-box}
+.proposals-page summary::-webkit-details-marker{display:none}
+.proposals-page .proposals-extra-panel{position:absolute;right:0;top:calc(100% + 5px);z-index:15;display:grid;gap:6px;min-width:240px;padding:10px;border:1px solid var(--cw-line,#ded8cc);border-radius:9px;background:#fff;box-shadow:0 6px 20px #30241a20}
+.proposals-page .proposals-stock-tools{margin:0 0 8px}
+.proposals-page .proposals-stock-tools>summary{display:inline-block}
+.proposals-page .proposals-batches>summary{font-size:12px;font-weight:650;cursor:pointer;color:var(--cw-muted,#655d52);padding:4px 0}
+.proposals-page .proposals-batches>summary span{margin-left:5px;font-variant-numeric:tabular-nums}
+.proposals-page .proposals-batches[open] ul{margin-top:7px}
+.proposals-page .landing-section-head{display:block;margin:10px 0 12px}
+.proposals-page .landing-section-head>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.proposals-page .landing-section-head h2,.proposals-page .landing-section-head p{grid-column:1}
+.proposals-page .proposal-generate-panel{grid-column:2;grid-row:1/3;justify-self:end}
+.proposals-page .proposal-generate-panel[open]{grid-column:1/-1;grid-row:auto;justify-self:stretch}
+.proposals-page .proposal-generate-panel .proposal-generation-actions{padding:12px;border:1px solid var(--cw-line,#ded8cc);border-radius:9px;background:#fff;align-items:end;gap:10px}
+.proposals-page .proposal-global-generate{padding:0;border:0;box-shadow:none;background:transparent;align-items:end;gap:8px}
+.proposals-page .proposal-global-generate label{display:grid;gap:4px;font-size:11px}
+.proposals-page .proposal-global-generate select,.proposals-page .proposal-global-generate button{min-height:38px;max-width:100%;margin:0}
+.proposals-page .proposal-api-notice{margin:5px 0 10px;padding:0;border:0;background:transparent;font-size:11px;color:var(--cw-muted,#655d52)}
+.proposals-page .proposal-api-notice summary{cursor:pointer;width:fit-content;padding:4px 0;font-weight:500}
+.proposals-page .proposal-api-notice summary:before{content:"▸ ";color:inherit}
+.proposals-page .proposal-api-notice[open] summary:before{content:"▾ "}
+.proposals-page .proposal-api-notice p{margin:4px 0;max-width:90ch}
+.proposals-page .proposal-gallery-tools{margin:0}
+.proposals-page .catalogue-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:stretch;justify-content:stretch;margin:0 0 10px;padding:0 0 10px}
+.proposals-page .catalogue-collection-switch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:none;width:100%;box-sizing:border-box;gap:5px;padding:4px}
+.proposals-page .catalogue-collection-switch a{padding:9px 10px;min-width:0}
+.proposals-page .catalogue-format-tabs{width:100%;justify-content:flex-start;gap:4px;flex-wrap:wrap}
+.proposals-page .catalogue-format-tabs a{padding:7px 12px;min-height:34px}
+.creative-workspace.proposals-page .catalogue-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto;gap:8px;align-items:end;padding:10px;border:1px solid var(--cw-line,#ded8cc);border-radius:9px;background:#fff}
+.creative-workspace.proposals-page .catalogue-filters .filter-search{grid-column:auto}
+.proposals-page .catalogue-filters label{display:grid;gap:4px;font-size:12px;min-width:0;margin:0}
+.proposals-page .catalogue-filters input[type=search],.proposals-page .catalogue-filters select{min-width:0;width:100%;min-height:38px;box-sizing:border-box;margin:0}
+.creative-workspace.proposals-page .catalogue-filters button{grid-column:auto;justify-self:stretch;min-height:38px;margin:0;white-space:nowrap}
+.creative-workspace.proposals-page .catalogue-filters>a{align-self:end;padding:10px 3px;white-space:nowrap}
+.proposals-page .catalogue-filters .filter-more{grid-column:1/-1;margin:0;padding:5px 0 0;border-top:1px solid var(--cw-line,#ded8cc)}
+.proposals-page .catalogue-filters .filter-more>summary{font-size:12px;padding:3px 0}
+.proposals-page .filter-more-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.proposals-page .proposal-results-heading{display:flex;align-items:baseline;gap:10px;margin:0 0 10px;font-size:13px;color:var(--cw-ink,#29251f)}
+.proposals-page .proposal-results-heading small{color:var(--cw-muted,#655d52);font-size:11px}
+@media(max-width:1100px){.proposals-page .catalogue-collection-switch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.proposals-page .proposals-extra-panel{left:0;right:auto;min-width:0;width:min(260px,80vw)}.proposals-page .landing-section-head>div{grid-template-columns:minmax(0,1fr)}.proposals-page .proposal-generate-panel{grid-column:1;grid-row:auto;justify-self:start}.creative-workspace.proposals-page .catalogue-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.creative-workspace.proposals-page .catalogue-filters .filter-search{grid-column:1/-1}.creative-workspace.proposals-page .catalogue-filters>a{grid-column:1/-1;justify-self:start;padding:2px}.proposals-page .catalogue-collection-switch a{padding:7px}.proposals-page .catalogue-format-tabs a{padding:7px 8px}.proposals-page .filter-more-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -23,6 +23,13 @@ const assert=require('node:assert/strict');
    const views=page.locator('.proposals-views a');assert.equal(await views.first().getAttribute('aria-current'),'page');
    assert.ok(await views.count()>=3);const vb=await page.locator('.proposals-views').boundingBox();assert.ok(vb.height<40,`views on one line (${vb.height}px)`);
    const primary=page.locator('header.proposals-head .cw-primary');assert.equal(await primary.isVisible(),tag==='desktop','header create action only on desktop; mobile uses the app bar');
+   assert.equal(await page.locator('.catalogue-toolbar .catalogue-collection-switch').count(),1);
+   const more=page.locator('.catalogue-filters .filter-more');await more.waitFor();
+   assert.equal(await more.evaluate(e=>e.open),false,'default advanced filters collapsed');
+   await more.locator('summary').click();assert.equal(await more.evaluate(e=>e.open),true);
+   assert.ok(await more.locator('select[name=style]').isVisible());
+   await more.locator('summary').click();
+   const generation=page.locator('.proposal-generate-panel');if(await generation.count()){assert.equal(await generation.evaluate(e=>e.open),false);await generation.locator('summary').click();assert.equal(await generation.evaluate(e=>e.open),true);await generation.locator('summary').click();}
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
    assert.ok(overflow<=1,`no horizontal overflow (${overflow}px)`);
    await page.screenshot({path:`${shots}/proposals-${tag}.png`,fullPage:false});
