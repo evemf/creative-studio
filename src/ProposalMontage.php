@@ -41,12 +41,12 @@ function proposal_montage_render(string $ffmpeg,array $shots,?string $audio,stri
    $filter="[$i:v]scale=$bw:$bh:force_original_aspect_ratio=increase:force_divisible_by=2,crop=$bw:$bh,zoompan=z='min(1.08,1+on*$step)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={$w}x{$h}:fps=30,setsar=1,trim=end_frame=$frames,setpts=PTS-STARTPTS,format=yuv420p[v$i]";
   }else throw new InvalidArgumentException('Formato de plano no válido.');
   $filters[]=$filter;$labels[]="[v$i]";
-  if($hasSourceAudio){$gain=$audio?0.35:1.0;if($s['type']==='video'&&!empty($s['has_audio']))$filters[]="[$i:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=$duration,volume={$gain}[sa$i]";else $filters[]="anullsrc=r=48000:cl=stereo,atrim=duration=$duration,asetpts=PTS-STARTPTS[sa$i]";$audioLabels[]="[sa$i]";}
+  if($hasSourceAudio){$gain=$audio?0.9:1.0;if($s['type']==='video'&&!empty($s['has_audio']))$filters[]="[$i:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=$duration,volume={$gain}[sa$i]";else $filters[]="anullsrc=r=48000:cl=stereo,atrim=duration=$duration,asetpts=PTS-STARTPTS[sa$i]";$audioLabels[]="[sa$i]";}
  }
  $filters[]=implode('',$labels).'concat=n='.count($shots).':v=1:a=0[v]';
  $map=['-map','[v]'];
  if($hasSourceAudio)$filters[]=implode('',$audioLabels).'concat=n='.count($shots).':v=0:a=1[source_audio]';
- if($audio){$i=count($shots);$args=array_merge($args,['-stream_loop','-1','-i',$audio]);$fade=max(0,$seconds-.5);$filters[]="[$i:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=$seconds,afade=t=in:d=0.25,afade=t=out:st=$fade:d=0.5,asetpts=PTS-STARTPTS[bed]";if($hasSourceAudio)$filters[]='[source_audio][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]';else $filters[]='[bed]anull[a]';}
+ if($audio){$i=count($shots);$args=array_merge($args,['-stream_loop','-1','-i',$audio]);$fade=max(0,$seconds-.5);$filters[]="[$i:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=$seconds,afade=t=in:d=0.25,afade=t=out:st=$fade:d=0.5,asetpts=PTS-STARTPTS".($hasSourceAudio?',volume=0.18':'').'[bed]';if($hasSourceAudio)$filters[]='[source_audio][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]';else $filters[]='[bed]anull[a]';}
  elseif($hasSourceAudio)$filters[]='[source_audio]anull[a]';
  if($audio||$hasSourceAudio)$map=array_merge($map,['-map','[a]','-c:a','aac','-b:a','192k']);
  media_ffmpeg($ffmpeg,array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters)],$map,['-t',(string)$seconds,'-r','30','-c:v','libx264','-threads','2','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',$output]),min(600,(int)ceil(60+$seconds*8)));

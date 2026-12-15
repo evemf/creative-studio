@@ -22,6 +22,7 @@ try{
  $audible=proposal_montage_plan([['resource'=>4,'path'=>$av,'type'=>'video','duration'=>5,'has_audio'=>true],['resource'=>2,'path'=>$b,'type'=>'image']],8);
  proposal_montage_render('/usr/bin/ffmpeg',$audible,null,$mix,320,568);
  if(!media_streams('/usr/bin/ffprobe',$mix)['audio'])throw new RuntimeException('Original clip audio lost');
+ $bed="$dir/bed.wav";$mixedBed="$dir/bed-mix.mp4";media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=220:sample_rate=48000','-t','2',$bed]);proposal_montage_render('/usr/bin/ffmpeg',$audible,$bed,$mixedBed,320,568);if(!media_streams('/usr/bin/ffprobe',$mixedBed)['audio'])throw new RuntimeException('Audio bed missing');
  proposal_montage_render('/usr/bin/ffmpeg',$audible,null,$mute,320,568,false);
  if(media_streams('/usr/bin/ffprobe',$mute)['audio'])throw new RuntimeException('Explicit mute ignored');
  echo "Mixed video/image proposal montage OK\n";
