@@ -5,6 +5,9 @@ require_once __DIR__.'/LicenseRegistry.php';
 require_once __DIR__.'/Campaigns.php';
 
 /** Only operator-curated, generic images enter the platform-wide collection. */
+function reusable_background_categories():array {
+ return ['ambient'=>'Ambientaciones','banners'=>'Carteles y superficies','no_bg'=>'Elementos transparentes','people'=>'Personas y emociones','romantic'=>'Escenas románticas','seasonal'=>'Estaciones del año','seasonal_campains'=>'Navidad y Reyes','other'=>'Otros fondos'];
+}
 function reusable_background_rows(PDO $db):array {
  $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg') ORDER BY id DESC LIMIT 1000");
  return array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static function(array $r):bool{
@@ -26,18 +29,21 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   $dim=getimagesize($path);if(!$dim||!in_array($dim['mime'],['image/png','image/jpeg'],true)||$dim[0]<512||$dim[1]<512||$dim[0]*$dim[1]>20000000||$dim[0]!==($r['width']??null)||$dim[1]!==($r['height']??null))throw new InvalidArgumentException('Dimensiones no válidas.');
   $title=$r['title']??'';$tags=$r['tags']??[];if(!is_string($title)||trim($title)===''||mb_strlen($title)>160||!is_array($tags)||count($tags)>30)throw new InvalidArgumentException('Metadatos no válidos.');
   foreach($tags as $tag)if(!is_string($tag)||mb_strlen($tag)>60)throw new InvalidArgumentException('Etiqueta no válida.');
-  $validated[]=[$path,$sha,$title,$tags];
+  $category=$r['category']??'other';if(!is_string($category)||!isset(reusable_background_categories()[$category]))throw new InvalidArgumentException('Categoría no válida.');
+  $transparent=$r['transparent']??false;if(!is_bool($transparent)||($transparent&&$dim['mime']!=='image/png'))throw new InvalidArgumentException('Transparencia no válida.');
+  $usage=$transparent?['decoration','reference','overlay']:['background','decoration','reference'];
+  $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage];
  }
  if(!$db->query("SELECT GET_LOCK('studio_reusable_backgrounds',10)")->fetchColumn())throw new RuntimeException('Importación en curso.');
- try{$out=[];foreach($validated as [$path,$sha,$title,$tags]){
+ try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage]){
   $q=$db->prepare('SELECT id,concept,role,status,filename FROM starter_assets WHERE sha256=?');$q->execute([$sha]);$existing=$q->fetch(PDO::FETCH_ASSOC);
   if($existing){if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted'||!is_file(starter_library_path($existing))||!hash_equals($sha,hash_file('sha256',starter_library_path($existing))))throw new RuntimeException('Duplicado fuera de la colección aprobada o archivo ausente.');$out[]=(int)$existing['id'];continue;}
   asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Archivo cambiado.');
-  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['engine'=>'ChatGPT','model'=>'','license'=>'Imagen generada con ChatGPT; uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>'chatgpt-generated','scope'=>'shared-approved','display_title'=>$title,'tags'=>$tags,'usage'=>['background','decoration','reference'],'rights_review_required'=>true]]);
+  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['engine'=>'ChatGPT','model'=>'','license'=>'Imagen generada con ChatGPT; uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>'chatgpt-generated','scope'=>'shared-approved','display_title'=>$title,'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
 function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece):?array {
- $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',$p['tags']??[])];$rows[$id]=$r;}
+ $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(!empty($p['transparent']))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',$p['tags']??[])];$rows[$id]=$r;}
  $id=campaign_resource_match($piece,$pool);if(!$id)return null;
  $resource=starter_library_import($db,$tenant,$brand,$id,$actor);
  return ['resource'=>$resource,'source'=>'library','origin'=>'starter','review_required'=>true,'mime'=>$rows[$id]['mime']];
