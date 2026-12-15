@@ -37,9 +37,11 @@ function voice_finetune_split(array $samples): array {
 }
 
 /** Readiness report shown before anything is requested. */
-function voice_finetune_readiness(PDO $db, int $tenant, int $brand): array {
-    $samples = catalan_samples($db, $tenant, $brand);
+/** Readiness of one voice. Full mode trains on every usable take (dev/test kept for monitoring, no longer held out). */
+function voice_finetune_readiness(PDO $db, int $tenant, int $brand, ?int $identity = null, bool $full = false): array {
+    $samples = catalan_samples($db, $tenant, $brand, $identity);
     $split = voice_finetune_split($samples);
+    if ($full && $split['train']) $split['train'] = array_merge($split['train'], $split['dev'], $split['test']);
     $minutes = fn(array $set) => round(array_sum(array_map(fn($s) => (int)$s['duration_ms'], $set)) / 60000, 1);
     $progress = catalan_corpus_progress($split['train'] ?: $samples);
     $train = $minutes($split['train']);
@@ -48,7 +50,7 @@ function voice_finetune_readiness(PDO $db, int $tenant, int $brand): array {
     if (count($progress['phonetic_missing']) > 6) $blocking[] = 'Cobertura fonètica insuficient: falten '.implode(', ', $progress['phonetic_missing']);
     return ['train_minutes' => $train, 'dev_minutes' => $minutes($split['dev']), 'test_minutes' => $minutes($split['test']), 'train' => count($split['train']), 'dev' => count($split['dev']),
         'test' => count($split['test']), 'excluded' => $split['excluded'], 'phonetic_missing' => $progress['phonetic_missing'], 'ready' => !$blocking, 'blocking' => $blocking,
-        'recommended' => VOICE_FINETUNE_RECOMMENDED_MINUTES, 'split' => $split];
+        'recommended' => VOICE_FINETUNE_RECOMMENDED_MINUTES, 'split' => $split, 'mode' => $full ? 'full' : 'holdout', 'held_out' => !$full];
 }
 
 /**
@@ -93,23 +95,31 @@ function voice_finetune_gpu_seconds(array $params, float $trainMinutes): int {
  * explicit consent to send the corpus to that GPU provider.
  */
 function voice_finetune_request(PDO $db, int $tenant, int $brand, int $actor, array $params = []): array {
-    $r = voice_finetune_readiness($db, $tenant, $brand);
+    $full = ($params['mode'] ?? 'holdout') === 'full';
+    $identity = voice_identity_current($db, $tenant, $brand);
+    $r = voice_finetune_readiness($db, $tenant, $brand, $identity, $full);
     if (!$r['ready']) throw new InvalidArgumentException('Corpus no preparat: '.implode('; ', $r['blocking']));
-    $params = array_intersect_key($params, VOICE_FINETUNE_DEFAULTS) + VOICE_FINETUNE_DEFAULTS;
+    $params = array_intersect_key($params, VOICE_FINETUNE_DEFAULTS) + VOICE_FINETUNE_DEFAULTS + ['corpus_mode' => $full ? 'full' : 'holdout'];
     $ref = $r['split']['dev'][0] ?? throw new InvalidArgumentException('Sense presa de referència');
-    $corpus = ['samples' => array_map(fn($s) => ['id' => (int)$s['id'], 'sha256' => $s['sha256'], 'set' => in_array($s, $r['split']['dev'], true) ? 'dev' : (in_array($s, $r['split']['test'], true) ? 'test' : 'train')],
-        array_merge($r['split']['train'], $r['split']['dev'], $r['split']['test']))];
+    // Each take appears once; in full mode dev/test takes are also trained on (also_train) and evaluation is not held out.
+    $devIds = array_map(fn($s) => (int)$s['id'], $r['split']['dev']); $testIds = array_map(fn($s) => (int)$s['id'], $r['split']['test']); $seen = [];
+    $corpus = ['samples' => []];
+    foreach (array_merge($r['split']['dev'], $r['split']['test'], $r['split']['train']) as $s) {
+        $sid = (int)$s['id']; if (isset($seen[$sid])) continue; $seen[$sid] = true;
+        $set = in_array($sid, $devIds, true) ? 'dev' : (in_array($sid, $testIds, true) ? 'test' : 'train');
+        $corpus['samples'][] = ['id' => $sid, 'sha256' => $s['sha256'], 'set' => $set] + ($full && $set !== 'train' ? ['also_train' => true] : []);
+    }
     $seconds = voice_finetune_gpu_seconds($params, $r['train_minutes']);
     $quote = null;
     try {
         $ep = gpu_endpoints($db, 'voice_finetune')[0] ?? null;
         if ($ep) $quote = (new SpendGuard($db))->quote('runpod', (string)$ep['model'], 'voice_finetune', $seconds);
     } catch (Throwable) { $quote = null; }
-    $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,reference_sample_id,corpus,params,metrics,created_by) VALUES(?,?,'finetune','draft',?,?,?,?,?,?,?)")
-        ->execute([$tenant, $brand, 'Ajust fi '.gmdate('Y-m-d').' · '.$r['train_minutes'].' min', 'ebellob/ZipVoice-CA', (int)$ref['id'], json_encode($corpus),
-            json_encode($params + ['gpu_seconds' => $seconds]), json_encode(['readiness' => array_diff_key($r, ['split' => 1]), 'quote' => $quote], JSON_UNESCAPED_UNICODE), $actor]);
+    $db->prepare("INSERT INTO voice_models(tenant_id,brand_id,kind,status,label,base_model,reference_sample_id,corpus,params,metrics,created_by,identity_id) VALUES(?,?,'finetune','draft',?,?,?,?,?,?,?,?)")
+        ->execute([$tenant, $brand, 'Ajust fi '.gmdate('Y-m-d').' · '.$r['train_minutes'].' min'.($full ? ' · corpus complet' : ''), 'ebellob/ZipVoice-CA', (int)$ref['id'], json_encode($corpus),
+            json_encode($params + ['gpu_seconds' => $seconds]), json_encode(['readiness' => array_diff_key($r, ['split' => 1]), 'quote' => $quote], JSON_UNESCAPED_UNICODE), $actor, $identity]);
     $id = (int)$db->lastInsertId();
-    audit($db, $actor, $tenant, 'voice.finetune_requested', 'voice_model:'.$id, ['train_minutes' => $r['train_minutes'], 'gpu_seconds' => $seconds, 'max_micros' => $quote['max_total'] ?? null]);
+    audit($db, $actor, $tenant, 'voice.finetune_requested', 'voice_model:'.$id, ['mode' => $params['corpus_mode'], 'identity' => $identity, 'train_minutes' => $r['train_minutes'], 'gpu_seconds' => $seconds, 'max_micros' => $quote['max_total'] ?? null]);
     return ['id' => $id, 'gpu_seconds' => $seconds, 'quote' => $quote, 'endpoint' => $quote !== null];
 }
 
@@ -145,9 +155,9 @@ function voice_finetune_launch(PDO $db, array $config, int $tenant, int $brand, 
     if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::443)?(?:/[^?#]*)?$~D',(string)($config['public_url']??'')))throw new InvalidArgumentException('Cal una adreça HTTPS privada i autoritzada per intercanviar el corpus');
     $params = json_decode((string)$m['params'], true);
     $corpus = json_decode((string)$m['corpus'], true)['samples'];
-    $byId = []; foreach (catalan_samples($db, $tenant, $brand) as $s) $byId[(int)$s['id']] = $s;
+    $byId = []; foreach (catalan_samples($db, $tenant, $brand, (int)($m['identity_id'] ?? 0) ?: null) as $s) $byId[(int)$s['id']] = $s;
     $split = ['train' => [], 'dev' => [], 'test' => []];
-    foreach ($corpus as $c) { $s = $byId[$c['id']] ?? throw new InvalidArgumentException('La presa #'.$c['id'].' ja no existeix: crea una sol·licitud nova'); if ($s['sha256'] !== $c['sha256']) throw new InvalidArgumentException('La presa #'.$c['id'].' ha canviat'); $s['filename'] = $db->query('SELECT filename FROM voice_samples WHERE id='.(int)$c['id'])->fetchColumn(); $split[$c['set']][] = $s; }
+    foreach ($corpus as $c) { $s = $byId[$c['id']] ?? throw new InvalidArgumentException('La presa #'.$c['id'].' ja no existeix: crea una sol·licitud nova'); if ($s['sha256'] !== $c['sha256']) throw new InvalidArgumentException('La presa #'.$c['id'].' ha canviat'); $s['filename'] = $db->query('SELECT filename FROM voice_samples WHERE id='.(int)$c['id'])->fetchColumn(); $split[$c['set']][] = $s; if (!empty($c['also_train'])) $split['train'][] = $s; }
     $pkg = voice_finetune_dir()."/v$version.tar.gz";
     $p = voice_finetune_package($split, $pkg, $params);
     $guard = new SpendGuard($db);
