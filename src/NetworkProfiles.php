@@ -50,10 +50,27 @@ function studio_proposal_route(string $network,string $kind):string {
   $network==='facebook'&&$kind==='story'=>'Story · publicación asistida',
   default=>'Revisión y publicación según cuenta, formato y permisos'};
 }
+/** Native destination semantics shared by catalogue and preview. */
+function studio_proposal_presentation(string $network,string $kind,string $original='portrait'):array {
+ studio_proposal_target($kind,$network);
+ $vertical=$kind==='story'||$network==='tiktok'||($kind==='reel'&&in_array($network,['instagram','facebook'],true));
+ $surface=match(true){
+  $kind==='story'=>'story',
+  $network==='tiktok'&&$kind==='reel'=>'short_video',
+  $network==='tiktok'=>'photo_feed',
+  $network==='linkedin'&&$kind==='reel'=>'feed_video',
+  $kind==='reel'=>'reel',
+  $kind==='carousel'&&in_array($network,['facebook','linkedin'],true)=>'multi_image',
+  $kind==='carousel'=>'carousel',
+  default=>'feed'};
+ $label=match($surface){'story'=>'Story','short_video'=>'Vídeo TikTok','photo_feed'=>$kind==='carousel'?'Secuencia de fotos':'Foto TikTok','feed_video'=>'Vídeo en el feed','reel'=>'Reel','multi_image'=>'Publicación multiimagen','carousel'=>'Carrusel',default=>'Post'};
+ $aspect=$vertical?'9:16':($kind==='reel'?'original':($kind==='carousel'?'4:5':(studio_proposal_format($kind,$network,$original)==='square'?'1:1':'4:5')));
+ return ['surface'=>$surface,'label'=>$label,'aspect'=>$aspect,'vertical'=>$vertical,'route'=>studio_proposal_route($network,$kind)];
+}
 function studio_proposal_format(string $kind,string $network,string $original='portrait'):string {
  studio_proposal_target($kind,$network);
  return match($kind){
-  'carousel'=>'carousel',
+  'carousel'=>$network==='tiktok'?'vertical_carousel':'carousel',
   'story'=>'story',
   'post'=>$network==='tiktok'?'story':(in_array($original,['square','portrait'],true)?$original:studio_network($network)['default']),
   default=>throw new InvalidArgumentException('El vídeo se adapta en el editor audiovisual')};
