@@ -4,3 +4,10 @@
 
 /* Limit the whole vertical viewport, not only its media height. */
 .ssp-phone[data-vertical=true]{width:min(330px,100%,calc(58dvh * 9 / 16));border-width:0}.ssp-phone[data-vertical=true] .ssp-media{aspect-ratio:9/16}.ssp-phone[data-vertical=true] .ssp-content{height:100%;min-height:0}.ssp-phone[data-vertical=true] .ssp-content :is(canvas,img,video){width:100%;height:100%;object-fit:contain}.ssp-phone[data-aspect="4:5"] .ssp-content{aspect-ratio:4/5}.ssp-phone[data-aspect="1:1"] .ssp-content{aspect-ratio:1}.ssp-phone:not([data-vertical=true]) .ssp-content :is(canvas,img,video){max-height:65dvh;width:auto;max-width:100%}
+
+/* The artwork viewport follows the destination aspect, not the source bitmap or device chrome. */
+.ssp-phone[data-aspect="9:16"] .ssp-media{aspect-ratio:9/16}
+.ssp-phone[data-aspect="4:5"] .ssp-media{aspect-ratio:4/5}
+.ssp-phone[data-aspect="1:1"] .ssp-media{aspect-ratio:1}
+.ssp-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .ssp-content{position:absolute;inset:0;width:100%;height:100%;min-height:0;aspect-ratio:auto}
+.ssp-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .ssp-content :is(canvas,img,video){display:block;width:100%;height:100%;max-height:none;max-width:none;object-fit:contain}

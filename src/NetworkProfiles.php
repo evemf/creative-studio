@@ -107,3 +107,13 @@ function studio_social_preview_profiles():array {
  $out=[];foreach(['post','carousel','story','reel'] as $kind)foreach(studio_proposal_networks($kind) as $network){$out[$kind][$network]=studio_proposal_presentation($network,$kind);$out[$kind][$network]['name']=studio_network($network)['name'];$out[$kind][$network]['captionLimit']=studio_network_caption_limit($network);}
  return $out;
 }
+
+/** Map the selected presentation to the same editorial formats used for export. */
+function studio_preview_format_for_aspect(string $aspect,bool $carousel=false):?string {
+ return match($aspect){
+  '9:16'=>$carousel?'vertical_carousel':'story',
+  '4:5'=>$carousel?'carousel':'portrait',
+  '1:1'=>$carousel?null:'square',
+  default=>null,
+ };
+}

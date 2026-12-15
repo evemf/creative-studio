@@ -14,12 +14,22 @@ try {
     $doc = json_decode($p['document'], true);
     $page = max(0, (int)($_GET['page'] ?? 0));
     if (!isset($doc['pages'][$page])) throw new InvalidArgumentException('Página inexistente');
+    // Preview the same recomposition as the editable publication draft, without persisting it.
+    $brief = json_decode($p['brief'], true) ?: [];
+    $carousel = in_array($brief['format'] ?? '', ['carousel','vertical_carousel'], true);
+    $aspect = is_string($_GET['aspect'] ?? null) ? $_GET['aspect'] : '';
+    $target = studio_preview_format_for_aspect($aspect, $carousel);
+    $adapt = $target !== null && cd_frame($target)['format'] !== ($doc['format'] ?? '');
     $requested=(int)($_GET['w']??540);
     $w=match($requested){180=>180,360=>360,1080=>1080,default=>540};
     $dir = asset_root().'/previews';
     if (!is_dir($dir)) mkdir($dir, 0700, true);
-    $file = $dir.'/'.hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.$p['document']).'.png';
+    $file = $dir.'/'.hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
     if (!is_file($file)) {
+        if ($adapt) {
+            $doc = design_adapt($db, studio_config(), $tenant, $p, $target);
+            if (!isset($doc['pages'][$page])) throw new InvalidArgumentException('Página inexistente en el formato de destino');
+        }
         $r = new DesignRenderer(design_media_resolver($db, $tenant, (int)$p['brand_id']));
         $im = $r->page($doc, $page, $w, 2);
         $tmp=tempnam($dir,'preview-');if(!$tmp)throw new RuntimeException('Vista previa no disponible');

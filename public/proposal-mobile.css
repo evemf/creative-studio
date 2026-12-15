@@ -85,3 +85,11 @@
 
 /* Target viewport comes from NetworkProfiles; artwork is contained, never silently cropped. */
 .creative-workspace [data-target-aspect='9:16'] .landing-preview{aspect-ratio:9/16}.creative-workspace [data-target-aspect='1:1'] .landing-preview{aspect-ratio:1}.creative-workspace [data-target-aspect='4:5'] .landing-preview{aspect-ratio:4/5}.creative-workspace [data-target-aspect] .landing-preview>img,.creative-workspace [data-target-aspect] .landing-preview>video{object-fit:contain}.pm-phone[data-aspect='4:5'] .pm-media{aspect-ratio:4/5}.pm-phone[data-aspect='1:1'] .pm-media{aspect-ratio:1}.pm-phone[data-aspect='4:5'] .pm-media>img,.pm-phone[data-aspect='1:1'] .pm-media>img{width:100%;height:100%;object-fit:contain}.pm-phone[data-format=photo_feed] .pm-pages{position:absolute;z-index:3;top:44px;right:8px;left:auto;display:flex;align-items:center;gap:6px;color:white;background:#0009;border-radius:20px;padding:3px 6px}.pm-phone[data-format=photo_feed] .pm-pages button{color:white;background:transparent;border:0}.pm-phone[data-format=multi_image] .pm-media{background:#f2f2f2}
+
+/* Keep preview geometry identical for each destination; recomposed artwork fills it at native ratio. */
+.pm-phone[data-aspect="9:16"] .pm-media{aspect-ratio:9/16}
+.pm-phone[data-aspect="4:5"] .pm-media{aspect-ratio:4/5}
+.pm-phone[data-aspect="1:1"] .pm-media{aspect-ratio:1}
+.pm-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .pm-media{position:relative;overflow:hidden;height:auto;max-height:none}
+.pm-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .pm-media>:is(img,video){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+.creative-workspace [data-target-aspect] .landing-preview>:is(img,video){display:block;width:100%;height:100%;max-height:none;object-fit:contain}
