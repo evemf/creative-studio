@@ -307,7 +307,7 @@ for (const [key,label,cols,rows] of [['collage2','Collage dúo',2,1],['collage4'
 // Original, editable editorial layouts; no external stock assets or API calls.
 const GROUPS = {airport_board:'editorial',blank_chalkboard:'editorial',impacto:'commercial',editorial:'editorial',oferta:'commercial',consejos:'editorial',cita:'editorial',evento:'commercial',foto:'photo',novedad:'commercial',pregunta:'social',enlace:'social',portada:'social',antesdespues:'photo',collage2:'photo',collage3:'photo',collage4:'photo'};
 const extraLayouts = [
- ['checklist','Lista práctica','editorial','GUÍA PRÁCTICA','Tu lista de hoy','01 / Define el objetivo\n02 / Prepara los recursos\n03 / Revisa el resultado','Guarda esta guía',0],
+ ['checklist','Lista práctica','editorial','GUÍA PRÁCTICA','Tu lista de hoy','1 / Define el objetivo\n2 / Prepara los recursos\n3 / Revisa el resultado','Guarda esta guía',0],
  ['faq','Preguntas frecuentes','editorial','PREGUNTAS FRECUENTES','¿Por dónde empezar?','Una respuesta clara y útil para tu comunidad.','Más información',1],
  ['tip','Consejo rápido','editorial','EN UN MINUTO','Una pequeña idea','Explica un consejo que se pueda aplicar hoy.','Ponlo en práctica',2],
  ['launch','Lanzamiento','commercial','ESTRENO','Algo nuevo llega','Presenta el producto y su principal beneficio.','Descúbrelo',1],
@@ -337,7 +337,7 @@ function autoDesign(multi){
  if(!multi && raw.length>220)return status('Para textos largos utiliza la opción carrusel');
  if((multi?doc.pages.some(p=>p.layers.length):P().layers.length)&&!confirm('¿Sustituir el diseño? Puedes deshacerlo.'))return;
  const [W,H]=dims(); remember();
- if(multi){doc.pages=[editorialPage(W,H,'',''+words.slice(0,7).join(' '),'Desliza para leer','',0),...chunks.map((v,i)=>editorialPage(W,H,String(i+1).padStart(2,'0'),'',''+v,'',i%3))];page=0;}
+ if(multi){doc.pages=[editorialPage(W,H,'',''+words.slice(0,7).join(' '),'Desliza para leer','',0),...chunks.map((v,i)=>editorialPage(W,H,String(i+1),'',''+v,'',i%3))];page=0;}
  else doc.pages[page]=editorialPage(W,H,'',words.slice(0,7).join(' '),raw,'',0);
  sel=-1;refresh();status('Diseño creado desde el borrador. Revisa los textos antes de exportar.');
 }
