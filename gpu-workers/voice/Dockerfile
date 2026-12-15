@@ -16,4 +16,7 @@ RUN python -c "from kokoro import KPipeline; from chatterbox.mtl_tts import Chat
 COPY gpu-workers/voice/handler.py gpu-workers/voice/warmup.py ./
 # Bake weights into the image to cut cold starts (no download on first request).
 RUN python warmup.py
+RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio \
+    && chown -R studio:studio /models /app
+USER 10001:10001
 CMD ["python", "-u", "handler.py"]

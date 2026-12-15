@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.modules.setdefault("runpod", types.SimpleNamespace(serverless=types.SimpleNamespace(start=lambda *_: None)))
 import handler
 
-state = {"uploads": [], "prompts": []}
+state = {"uploads": [], "prompts": [], "deleted": []}
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 100
 
 class Fake(BaseHTTPRequestHandler):
@@ -21,12 +21,14 @@ class Fake(BaseHTTPRequestHandler):
             return self.reply(200, json.dumps({cls: info}).encode())
         if self.path.startswith("/history/"):
             pid = self.path.rsplit("/", 1)[1]
-            return self.reply(200, json.dumps({pid: {"status": {"completed": True, "status_str": "success"}, "outputs": {"11": {"videos": [{"filename": "wan_00001_.mp4", "subfolder": "studio", "type": "output"}, {"filename": "../x.mp4", "subfolder": "", "type": "output"}]}}}}).encode())
+            sub = state["prompts"][-1]["prompt"]["3"]["inputs"]["filename_prefix"].rsplit("/", 1)[0]
+            return self.reply(200, json.dumps({pid: {"status": {"completed": True, "status_str": "success"}, "outputs": {"11": {"videos": [{"filename": "wan_00001_.mp4", "subfolder": sub, "type": "output"}, {"filename": "../x.mp4", "subfolder": "", "type": "output"}]}}}}).encode())
         if self.path.startswith("/view?"): return self.reply(200, MP4, "video/mp4")
         self.reply(404, b"{}")
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
         if self.path == "/upload/image": state["uploads"].append(len(body)); return self.reply(200, b"{}")
+        if self.path == "/history": state["deleted"].append(json.loads(body)); return self.reply(200, b"{}")
         if self.path == "/prompt": state["prompts"].append(json.loads(body)); return self.reply(200, b'{"prompt_id":"abc123"}')
         self.reply(404, b"{}")
 
@@ -50,6 +52,9 @@ before = len(state["prompts"])
 assert handler.handler({"input": {"workflow": bad}})["error"].startswith("comfyui missing model")
 assert handler.handler({"input": {"workflow": {"1": {"class_type": "ImageScale", "inputs": {}}}}})["error"].startswith("comfyui missing native node")
 assert len(state["prompts"]) == before
+assert state["deleted"] == [{"delete": ["abc123"]}]
+assert handler.handler({"input": {"workflow": wf}})["error"] == "input image not supplied by this job"
+assert state["prompts"][0]["prompt"]["2"]["inputs"]["image"] != wf["2"]["inputs"]["image"]
 handler.MAX_OUTPUT_BYTES = 10
-assert handler.handler({"input": {"workflow": wf}})["error"] == "output too large"
+assert handler.handler({"input": {"workflow": wf, "images": [{"name": "studio-" + "a" * 32 + ".png", "b64": img}]}})["error"] == "output too large"
 print("comfyui worker contract OK")

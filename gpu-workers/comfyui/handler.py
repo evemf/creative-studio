@@ -6,6 +6,10 @@ Models are read from the network volume (/runpod-volume/models) when present, ot
 Every node class must be in ALLOWED_NODES; uploaded image names are fixed-format; outputs are size-capped.
 """
 import base64
+import copy
+import pathlib
+import shutil
+import threading
 import json
 import os
 import re
@@ -32,6 +36,7 @@ ALLOWED_NODES = {
 }
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 _server = None
+_job_lock = threading.Lock()
 
 
 def http(method, path, body=None, timeout=30, raw=False):
@@ -40,7 +45,9 @@ def http(method, path, body=None, timeout=30, raw=False):
     if body is not None and not isinstance(body, bytes):
         req.add_header("Content-Type", "application/json")
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        payload = r.read()
+        payload = r.read(MAX_OUTPUT_BYTES + 1 if raw else 4 * 1024 * 1024 + 1)
+        if len(payload) > (MAX_OUTPUT_BYTES if raw else 4 * 1024 * 1024):
+            raise RuntimeError('output too large' if raw else 'response too large')
     return payload if raw else json.loads(payload or b"{}")
 
 
@@ -77,7 +84,7 @@ def validate(data):
                 raise ValueError("invalid model name")
             if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.match(value)):
                 raise ValueError("invalid input image name")
-            if key == "filename_prefix" and (not isinstance(value, str) or not re.match(r"^[a-z0-9_/-]{1,40}$", value) or ".." in value):
+            if key == "filename_prefix" and (not isinstance(value, str) or not re.fullmatch(r"[a-z0-9_/-]{1,40}", value) or value.startswith("/") or ".." in value):
                 raise ValueError("invalid output prefix")
     images = data.get("images") or []
     if not isinstance(images, list) or len(images) > 2:
@@ -85,7 +92,7 @@ def validate(data):
     decoded = []
     for im in images:
         name = im.get("name") if isinstance(im, dict) else None
-        if not isinstance(name, str) or not IMAGE_NAME.match(name):
+        if not isinstance(name, str) or not IMAGE_NAME.fullmatch(name):
             raise ValueError("invalid image name")
         raw = base64.b64decode(im.get("b64") or "", validate=True)
         if not raw or len(raw) > MAX_IMAGE_BYTES:
@@ -133,7 +140,7 @@ def upload(name, raw):
             raise RuntimeError("upload failed")
 
 
-def collect(history):
+def collect(history, token):
     files, total = [], 0
     for out in (history.get("outputs") or {}).values():
         for key in ("videos", "images", "gifs"):
@@ -142,7 +149,7 @@ def collect(history):
                     continue
                 name, sub = f.get("filename", ""), f.get("subfolder", "")
                 ext = os.path.splitext(name)[1].lower()
-                if ext not in MIME or "/" in name or ".." in sub:
+                if ext not in MIME or "/" in name or "\\" in name or sub != "studio-jobs/" + token:
                     continue
                 q = urllib.parse.urlencode({"filename": name, "subfolder": sub, "type": "output"})
                 raw = http("GET", "/view?" + q, timeout=120, raw=True)
@@ -153,36 +160,112 @@ def collect(history):
     return files
 
 
+def isolate_workflow(wf, images, token):
+    """No LoadImage may access an earlier job's file, even if its name is known."""
+    wf = copy.deepcopy(wf)
+    names = {}
+    isolated = []
+    for name, raw in images:
+        if name in names:
+            raise ValueError("duplicate input image")
+        new = "studio-" + uuid.uuid4().hex + pathlib.Path(name).suffix
+        names[name] = new
+        isolated.append((new, raw))
+    for node in wf.values():
+        inputs = node["inputs"]
+        if node["class_type"] == "LoadImage":
+            name = inputs.get("image")
+            if not isinstance(name, str) or name not in names:
+                raise ValueError("input image not supplied by this job")
+            inputs["image"] = names[name]
+        if node["class_type"] in ("SaveImage", "SaveVideo"):
+            inputs["filename_prefix"] = "studio-jobs/" + token + "/render"
+    return wf, isolated
+
+
+def stop_comfy():
+    global _server
+    if _server is None:
+        return
+    if _server.poll() is None:
+        _server.terminate()
+        try:
+            _server.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            _server.kill()
+            _server.wait(timeout=15)
+    _server = None
+
+
+def cleanup_job(token, images):
+    root = pathlib.Path(COMFY_DIR).resolve()
+    for name, _ in images:
+        if IMAGE_NAME.fullmatch(name):
+            (root / "input" / name).unlink(missing_ok=True)
+    output = root / "output" / "studio-jobs" / token
+    if output.is_symlink():
+        output.unlink()
+    elif output.is_dir():
+        shutil.rmtree(output)
+
+
 def handler(job):
-    started = time.time()
+    # A worker's ComfyUI server is shared across warm jobs, not across simultaneous requests.
+    with _job_lock:
+        return run_job(job)
+
+
+def run_job(job):
+    started = time.monotonic()
+    token = uuid.uuid4().hex
     try:
         wf, images = validate(job.get("input") or {})
+        wf, images = isolate_workflow(wf, images, token)
     except (ValueError, TypeError, base64.binascii.Error) as e:
         return {"error": str(e)[:200]}
+    prompt_id = None
+    terminal = False
     try:
         start_comfy()
         preflight_workflow(wf)
         for name, raw in images:
             upload(name, raw)
         prompt_id = http("POST", "/prompt", {"prompt": wf, "client_id": "studio"})["prompt_id"]
-        while time.time() - started < JOB_TIMEOUT:
+        while time.monotonic() - started < JOB_TIMEOUT:
             hist = http("GET", "/history/" + prompt_id)
             entry = hist.get(prompt_id)
             if entry:
                 status = entry.get("status") or {}
                 if status.get("status_str") == "error":
+                    terminal = True
                     return {"error": "comfyui execution error"}
                 if status.get("completed"):
-                    files = collect(entry)
+                    terminal = True
+                    files = collect(entry, token)
                     if not files:
                         return {"error": "no output files"}
-                    return {"files": files, "prompt_id": prompt_id, "seconds": round(time.time() - started, 1)}
+                    return {"files": files, "prompt_id": prompt_id, "seconds": round(time.monotonic() - started, 1)}
             time.sleep(2)
         return {"error": "timeout"}
     except urllib.error.HTTPError as e:
         return {"error": f"comfyui http {e.code}"}
-    except (RuntimeError, urllib.error.URLError, OSError, KeyError) as e:
+    except (RuntimeError, urllib.error.URLError, OSError, KeyError, ValueError) as e:
         return {"error": str(e)[:200]}
+    finally:
+        # Never leave an unknown running prompt on a warm worker. Stop before deleting inputs.
+        try:
+            if not terminal:
+                if prompt_id is not None:
+                    stop_comfy()
+            elif prompt_id is not None:
+                try:
+                    http("POST", "/history", {"delete": [prompt_id]}, timeout=10)
+                except Exception:
+                    stop_comfy()
+            cleanup_job(token, images)
+        except Exception:
+            stop_comfy()
+            raise RuntimeError("private job cleanup failed")
 
 
 if __name__ == "__main__":
