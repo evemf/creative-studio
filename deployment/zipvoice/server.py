@@ -1,6 +1,7 @@
 """Private CPU ZipVoice-CA inference service; never uses a paid API."""
 import base64, hmac, logging, os, re, pathlib, subprocess, sys, tempfile, threading, wave
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from runtime_limits import memory_snapshot, memory_pressure, run_bounded, MemoryPressure, cpu_threads
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 TOKEN=os.environ.get("ZIPVOICE_TOKEN","")
@@ -9,7 +10,8 @@ ROOT=pathlib.Path("/models")
 PERSONAL=pathlib.Path("/personal")
 CODE=pathlib.Path("/opt/zipvoice")
 LOCK=threading.BoundedSemaphore(1)
-THREADS=max(1,min(4,int(os.environ.get("ZIPVOICE_THREADS","2"))))
+THREADS=cpu_threads(int(os.environ.get("ZIPVOICE_THREADS","2")))
+MAX_BATCH_SECONDS=max(25,min(40,int(os.environ.get("ZIPVOICE_BATCH_SECONDS","25"))))
 STEPS=max(16,min(25,int(os.environ.get("ZIPVOICE_STEPS","25"))))
 
 def authorized(value):
@@ -38,7 +40,7 @@ def ready():
 def health(authorization:str|None=Header(default=None)):
     authorized(authorization)
     if not ready(): raise HTTPException(503,"model files missing")
-    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","threads":THREADS,"steps":STEPS,"inference_verified":False}
+    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","threads":THREADS,"steps":STEPS,"max_batch_seconds":MAX_BATCH_SECONDS,"memory":memory_snapshot(),"inference_verified":False}
 
 @app.post("/clone")
 def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),checkpoint:str|None=Form(default=None),authorization:str|None=Header(default=None)):
@@ -53,6 +55,7 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
     if not ready(): raise HTTPException(503,"model missing")
     if not LOCK.acquire(blocking=False): raise HTTPException(503,"busy")
     try:
+        if memory_pressure(): raise HTTPException(503,"memory_pressure")
         with tempfile.TemporaryDirectory() as d:
             p=pathlib.Path(d); raw=p/"input"; ref=p/"ref.wav"; out=p/"output.wav"
             total=0
@@ -66,11 +69,12 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 with wave.open(str(ref)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
-                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step",str(STEPS),"--num-thread",str(THREADS)]
+                cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step",str(STEPS),"--num-thread",str(THREADS),"--max-duration",str(MAX_BATCH_SECONDS)]
                 diagnostic=p/"inference.stderr"
                 try:
                     with diagnostic.open("wb") as stream:
-                        subprocess.run(cmd,cwd=CODE,check=True,timeout=240,stdout=subprocess.DEVNULL,stderr=stream,env={**os.environ,"OMP_NUM_THREADS":str(THREADS),"MKL_NUM_THREADS":str(THREADS)})
+                        stats=run_bounded(cmd,cwd=CODE,timeout=240,stderr=stream,env={**os.environ,"OMP_NUM_THREADS":str(THREADS),"MKL_NUM_THREADS":str(THREADS),"OPENBLAS_NUM_THREADS":str(THREADS),"NUMEXPR_NUM_THREADS":str(THREADS),"TOKENIZERS_PARALLELISM":"false"})
+                    logging.info("ZipVoice completed: elapsed_seconds=%.2f peak_working_set_bytes=%s",stats["seconds"],stats["peak_bytes"])
                 except subprocess.CalledProcessError as exc:
                     with diagnostic.open("rb") as stream:
                         stream.seek(max(0,diagnostic.stat().st_size-16384))
@@ -81,6 +85,9 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                     duration=w.getnframes()/w.getframerate()
                 if not 0.1<=duration<=300 or out.stat().st_size>20*1024*1024: raise HTTPException(422,"invalid output duration")
                 return {"audio_b64":base64.b64encode(out.read_bytes()).decode(),"duration":duration,"model":"ebellob/ZipVoice-CA","license":"Apache-2.0"}
+            except MemoryPressure:
+                logging.warning('ZipVoice stopped at memory safety threshold')
+                raise HTTPException(503,'memory_pressure')
             except subprocess.TimeoutExpired:
                 logging.warning('ZipVoice inference/audio conversion timed out')
                 raise HTTPException(504,'inference timeout')

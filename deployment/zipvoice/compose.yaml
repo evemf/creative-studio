@@ -9,6 +9,7 @@ services:
       XDG_CACHE_HOME: /tmp/cache
       XDG_CONFIG_HOME: /tmp/config
       ZIPVOICE_THREADS: ${ZIPVOICE_THREADS:-2}
+      ZIPVOICE_BATCH_SECONDS: ${ZIPVOICE_BATCH_SECONDS:-25}
       ZIPVOICE_STEPS: ${ZIPVOICE_STEPS:-25}
     volumes:
       - zipvoice-models:/models:ro
@@ -22,7 +23,7 @@ services:
       - /tmp:size=1024m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    cpus: 2
+    cpus: ${ZIPVOICE_CPUS:-2}
     mem_limit: 5g
   provision:
     profiles: [setup]

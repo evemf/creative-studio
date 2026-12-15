@@ -33,3 +33,6 @@ https://github.com/ErikUPV/ZipVoice-CA (pinned source);
 https://huggingface.co/charactr/vocos-mel-24khz (MIT).
 
 Real acceptance: from the running worker, copy an authorized reference to its private /tmp, then run `python /app/acceptance.py /tmp/reference.wav 'Exact transcription' --output /tmp/acceptance.wav` using `docker compose exec`. Copy the output for listening and delete both private temporary files. This is not a training test.
+
+## CPU resource profile
+The image installs the official pinned k2 CPU wheel for Python 3.11 / torch 2.6.0 and requires real CPU Swoosh activation checks at build time. Do not replace the live image if the build fails. The runtime keeps a single inference slot, bounds threads by the cgroup CPU quota, limits batch duration (25 s by default), keeps 25 sampling steps, and stops inference at 90% of the finite cgroup working-set limit (best effort, not a guarantee against OOM). Docker's 5 GiB hard memory limit remains. CPU quota and threads default to 2; benchmark before raising both. Model weights stay read-only and no personal corpus is modified. Rebuild only the zipvoice service to reuse the existing model volume; do not run the provision profile unless model files are missing. Actual synthesis quality and peak memory must be checked on the authorized host.

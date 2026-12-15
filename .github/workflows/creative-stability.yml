@@ -114,8 +114,11 @@ jobs:
         run: php tests/platform_navigation.php
       - name: Speech benchmark and curation contracts
         run: php tests/speech_curation.php
-      - name: ZipVoice installer syntax
-        run: bash -n deployment/zipvoice/install.sh
+      - name: ZipVoice CPU resource contracts
+        run: |
+          bash -n deployment/zipvoice/install.sh
+          python3 -m py_compile deployment/zipvoice/server.py deployment/zipvoice/runtime_limits.py
+          python3 deployment/zipvoice/test_runtime_limits.py
 
       - name: Install offline rendering dependencies
         run: |
