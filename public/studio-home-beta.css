@@ -1,4 +1,4 @@
-@import url("theme.css?v=2");
+@import url("theme.css?v=3");
 /* EveliaX / beta — home-only art direction. No external fonts or animation packages. */
 body.creative-workspace .customer-home .studio-home-hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,#12171f,#202b37 70%,#181e26);border:1px solid #394553;border-radius:11px;color:#f8fafc;min-height:0}
 .customer-home .studio-rain{--studio-rain-period:88px;position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
