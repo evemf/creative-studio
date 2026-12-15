@@ -62,6 +62,10 @@ return array_replace(require '/app/config.example.php', [
     'password_reset_from'=>(string)getenv('STUDIO_PASSWORD_RESET_FROM'),
     'runpod_api_key'=>(string)getenv('STUDIO_RUNPOD_API_KEY'),
     'voice_finetune_runtime_confirmed'=>getenv('STUDIO_VOICE_FINETUNE_RUNTIME_CONFIRMED')==='1',
+    'avatar_speech_commercial_approved'=>getenv('STUDIO_AVATAR_SPEECH_COMMERCIAL_APPROVED')==='1',
+    'avatar_speech_runtime_confirmed'=>getenv('STUDIO_AVATAR_SPEECH_RUNTIME_CONFIRMED')==='1',
+    'avatar_speech_model'=>getenv('STUDIO_AVATAR_SPEECH_MODEL')?:'echo',
+    'avatar_speech_endpoint'=>(string)getenv('STUDIO_AVATAR_SPEECH_ENDPOINT'),
     // Self-hosted CPU speech service (deployment/speech): Piper voices + Whisper.
     // Knowledge embeddings on the same private Ollama (qwen3-embedding:0.6b or :4b; changing it requires reindexing).
     'embedding_model'=>in_array(getenv('STUDIO_EMBEDDING_MODEL'),['qwen3-embedding:0.6b','qwen3-embedding:4b'],true)?getenv('STUDIO_EMBEDDING_MODEL'):'qwen3-embedding:0.6b',

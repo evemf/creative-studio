@@ -17,3 +17,11 @@ avatar_speech_assert_transport(['audio'=>'small']);
 try{avatar_speech_assert_transport(['audio'=>str_repeat('a',10*1024*1024)]);throw new LogicException('Oversized payload accepted');}catch(InvalidArgumentException){}
 require_once __DIR__.'/../src/ModelOperations.php';
 as_check(model_operations_specs()['speech_video']['units']===AVATAR_SPEECH_TIMEOUT);
+
+// The dedicated avatar endpoint controls must reach both Coolify services (shared environment).
+$compose=file_get_contents(__DIR__.'/../compose.coolify.yml');
+$config=file_get_contents(__DIR__.'/../deployment/runtime/config.coolify.php');
+foreach(['COMMERCIAL_APPROVED','RUNTIME_CONFIRMED','MODEL','ENDPOINT'] as $suffix){
+    $key='STUDIO_AVATAR_SPEECH_'.$suffix;
+    as_check(str_contains($compose,$key.':')&&str_contains($config,"getenv('".$key."')"));
+}

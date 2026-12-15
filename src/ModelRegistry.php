@@ -252,8 +252,17 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $primary=$enabled[0]??null;$profile=null;
         if($primary)try{$profile=$guard->profile('runpod',(string)$primary['model'],$cap)['profile'];}catch(Throwable){}
         $out['runpod:'.$cap]=model_gpu_primary_readiness($rows,$free,$hasKey,$usage,$stopped,$profile);
-        if($cap==='speech_video'&&(empty($config['avatar_speech_commercial_approved'])||empty($config['avatar_speech_runtime_confirmed'])))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Pendiente de revisión comercial y aceptación del worker de actuación'];
-        if($cap==='lip_sync'&&getenv('STUDIO_MUSETALK_COMMERCIAL_APPROVED')!=='1')$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>'Pendiente de revisión comercial y despliegue del worker'];
+        if(in_array($cap,['speech_video','lip_sync'],true)){
+            $missing=[];
+            if(!$rows)$missing[]='Registrar endpoint GPU dedicado';
+            elseif(!$primary)$missing[]='Endpoint deshabilitado';
+            if($cap==='speech_video'){
+                if(empty($config['avatar_speech_commercial_approved']))$missing[]='Revisar derechos comerciales';
+                if(empty($config['avatar_speech_runtime_confirmed']))$missing[]='Validar inferencia del worker de actuación';
+                if($primary&&(empty($config['avatar_speech_endpoint'])||!hash_equals((string)$config['avatar_speech_endpoint'],(string)$primary['endpoint_ref'])))$missing[]='Vincular endpoint de actuación en configuración';
+            }elseif(getenv('STUDIO_MUSETALK_COMMERCIAL_APPROVED')!=='1')$missing[]='Revisar licencia de MuseTalk y pesos auxiliares';
+            if($missing)$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>implode(' · ',$missing).' · '.$out['runpod:'.$cap]['detail']];
+        }
         if($cap==='voice_finetune'&&!empty($rows)&&empty($config['voice_finetune_runtime_confirmed']))$out['runpod:'.$cap]=['ok'=>false,'state'=>'protected','detail'=>$out['runpod:'.$cap]['detail'].' · worker de entrenamiento sin aceptación real'];
         if($cap==='image'&&$out['runpod:'.$cap]['state']==='not_configured')$out['runpod:'.$cap]=['ok'=>false,'state'=>'optional','detail'=>'Ruta adicional no instalada; no bloquea la generación de imágenes mediante FLUX'];
     }
