@@ -48,3 +48,19 @@ function runpod_assert_tariff_covers(array $profile,array $endpoint):void {
     if(($profile['currency']??null)!=='USD'||($profile['unit']??null)!=='second'||($profile['micros_per_munit']??0)<$floor*1000000
         ||($profile['overhead_micros_per_second']??0)<$floor||($profile['idle_seconds']??-1)<($endpoint['idle_timeout']??PHP_INT_MAX))throw new InvalidArgumentException('La tarifa verificada no cubre todas las GPU o la inactividad configuradas (mínimo '.number_format($floor/1000000,6,'.','').' USD/s). Actualiza el perfil de costes.');
 }
+
+
+/** Build a batch using confirmed operator maxima and the actual live pool configuration.
+ * Never fill unknown additional charges with zero, create grants or send jobs. */
+function runpod_confirmed_batch_profile(array $terms,array $endpoint,int $rate,int $units):array {
+    if($rate<1||$rate>1000000||$units<1||$units>3600)throw new InvalidArgumentException('Precio o duración de prueba fuera de límites');
+    foreach(['startup_max_seconds','provider_retries','storage_micros_per_request','transfer_micros_per_request','tax_rate_bp','max_units'] as $k){
+        if(!isset($terms[$k])||!is_int($terms[$k])||$terms[$k]<0)throw new InvalidArgumentException('Confirma el valor de '.$k);
+    }
+    if($terms['startup_max_seconds']>3600||$terms['provider_retries']>5||$terms['max_units']>3600||$terms['max_units']<$units||$terms['tax_rate_bp']>10000||$terms['storage_micros_per_request']>10000000||$terms['transfer_micros_per_request']>10000000)throw new InvalidArgumentException('Los límites confirmados no cubren la prueba o exceden el rango admitido');
+    $idle=$endpoint['idle_timeout']??null;
+    if(!is_int($idle)||$idle<0||$idle>3600)throw new InvalidArgumentException('Inactividad remota no confirmada');
+    $profile=['currency'=>'USD','unit'=>'second','micros_per_munit'=>$rate*1000000,'overhead_micros_per_second'=>$rate,'idle_seconds'=>$idle]+$terms;
+    runpod_assert_tariff_covers($profile,$endpoint);
+    return spend_profile_validate($profile);
+}
