@@ -89,3 +89,15 @@ Revisión visual de los diseños automáticos renderizados (servidor, mismo rend
 - Lista de GPU permitidas en los endpoints RunPod de vídeo y voz (hoy sin capacidad disponible) y nuevo presupuesto de validación.
 - Confirmar en Coolify qué rama sirve studio.eveliax.com. *Medido 14-12 22:40*: `https://studio.eveliax.com` responde con el certificado por defecto de Traefik (autofirmado) y `http://` devuelve **503**: el dominio no está enrutado a ningún contenedor sano en este momento. Tras desplegar, `curl https://studio.eveliax.com/version.php` debe devolver el commit esperado.
 - Promoción de `main` a `production` (165 commits pendientes).
+
+## 6. Avance del 15-12 (tarde)
+
+| Bloque | Cambio | Evidencia |
+|---|---|---|
+| Presupuestos | Presupuestos mensuales en `spend.php`: una aprobación abre cada mes natural una autorización con importe mensual y máximo por generación (vigencia ≤ 12 meses). Pausa/finalización revocan la del mes; subida de tarifa o parada de emergencia impiden la renovación y lo explican. No se ha creado ningún presupuesto ni ampliado ningún límite. | `tests/integration/spend_budgets.php` (34), `tests/http/spend.php` (35) |
+| Integridad | `dc23094` dejó `src/CostEngine.php` sin poder interpretarse (sustitución con `$` en una expresión regular) y había llegado a `main`. Reparado y la alerta de autorización agotada restaurada. | `cost_engine` (34), `spend_guard` (91) |
+| GPU | Transporte `gpu_gateway`: las mismas imágenes de los workers sirven por HTTPS desde Modal, Beam o un servidor GPU propio (`gpu-workers/gateway`), con token, cola acotada y corte duro por tiempo máximo. Comprobaciones de disponibilidad por proveedor. | `gpu-workers/gateway/test_gateway.py` (15), `tests/integration/gpu_gateway.php` (23; handler de CPU, **sin inferencia neuronal**) |
+| Ramas GPU | `gpu-voice/video/music/sfx` no tienen commits propios. Se conservan hasta comprobar que ningún endpoint de RunPod compila desde ellas (lista en `gpu-workers/RELEASES.md`). | `git rev-list` |
+| Despliegue | `php bin/health.php --public=URL --expect=SHA` y `deployment/contabo/diagnose.sh` (solo lectura). Medido: `studio-dev` responde sin `/version.php` (versión anterior al 15-12); `studio.eveliax.com` presenta el certificado por defecto de Traefik y no hay ningún router sano. | `tests/release_health.php` |
+| Trivial | Geografía (Banco Mundial), ciencia (PubChem), arte e historia; «contrastada» exige el nombre completo; deduplicación semántica; rotación a partir de 5 000 preguntas activas por idioma. | `tests/integration/trivia.php` (49); descubrimiento real en ca/es/en/fr revisado |
+| Groq | El acuerdo de servicios (22-06-2026) permite integrar la API en una aplicación propia sin distinción de plan y no usa las entradas para entrenar; el plan gratuito no tiene límite de gasto configurable. Se activará cuando se confirme que la cuenta no tiene método de pago. | console.groq.com/docs/legal/services-agreement |
