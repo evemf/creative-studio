@@ -10,3 +10,9 @@ foreach([['aspect'=>'2:3'],['shots'=>[]],['shots'=>array_fill(0,9,['action'=>'te
 }
 try{director_route([], $d,$d['shots'][0]);throw new LogicException('Missing motor accepted');}catch(RuntimeException){}
 echo "Video director contracts OK\n";
+
+$info=['quality'=>80,'speed'=>60];
+$portrait=['width'=>704,'height'=>1280];$landscape=['width'=>1280,'height'=>704];
+director_check(director_route_score($info,$portrait,'9:16','quality')>director_route_score($info,$landscape,'9:16','quality'));
+director_check(director_route_score($info,$landscape,'16:9','quality')>director_route_score($info,$portrait,'16:9','quality'));
+director_check(str_contains($p,'9:16 delivery'));

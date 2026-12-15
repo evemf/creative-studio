@@ -25,7 +25,17 @@ function director_plan(array $input):array {
  return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'shots'=>$out];
 }
 function director_prompt(array $doc,array $shot):string {
- return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action.';
+ return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
+}
+/** Score actual native geometry before submitting a shot. */
+function director_route_score(array $info,array $route,string $aspect,string $profile):float {
+ [$aw,$ah]=array_map('intval',explode(':',$aspect));
+ $w=(int)($route['width']??0);$h=(int)($route['height']??0);
+ $q=max(0,min(100,(int)($info['quality']??50)));$s=max(0,min(100,(int)($info['speed']??50)));
+ $base=match($profile){'quality'=>3*$q+$s,'economy'=>$q+2*$s,default=>2*$q+$s};
+ $crop=$w>0&&$h>0?abs(log(($w/$h)/($aw/$ah))):0.7;
+ $detail=$w>0&&$h>0?max(0,log(921600/($w*$h))):1.;
+ return $base-240*$crop-($profile==='quality'?35:10)*$detail;
 }
 function director_route(array $cfg,array $doc,array $shot):string {
  $routes=[];
@@ -34,9 +44,10 @@ function director_route(array $cfg,array $doc,array $shot):string {
   $id=substr($key,6);
   try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
   if(!in_array($r['workflow_builder']??'',DIRECTOR_BUILDERS,true))continue;
-  $routes[$key]=$info;
+  $routes[$key]=director_route_score($info,$r,$doc['aspect'],$doc['profile']);
  }
- return substr(creative_route_select($routes,'video',$shot['reference']>0,$doc['profile'],'self_hosted'),6);
+ if(!$routes)throw new RuntimeException('No hay motor neuronal autorizado compatible con este plano.');
+ ksort($routes);arsort($routes,SORT_NUMERIC);return substr((string)array_key_first($routes),6);
 }
 function director_reference(PDO $db,int $tenant,int $brand,int $id):void {
  if(!$id)return;
