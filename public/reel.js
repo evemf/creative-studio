@@ -408,7 +408,7 @@ function renderScenePanel() {
   pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
   pane.append(el('h3',{textContent:'Presentador y capas'}));
   renderOverlays(pane,s);
-  const avatarLink=el('a',{href:'avatar.php',textContent:'Crear un avatar o clip con voz'});pane.append(avatarLink);
+  const avatarLink=el('a',{href:'avatar.php?brand='+encodeURIComponent(D.brand),textContent:'Crear un avatar o clip con voz',target:'_blank',rel:'noopener'});const audioLink=el('button',{type:'button',className:'secondary',textContent:'Añadir voz en off o música'});audioLink.onclick=()=>document.querySelector('[data-tab=audio]').click();pane.append(avatarLink,audioLink);
   pane.append(el('h3', { textContent: 'Imagen o vídeo' }));
   if(D.canEdit){
    const links=el('div',{className:'reel-asset-filters'});

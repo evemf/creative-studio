@@ -31,3 +31,8 @@ echo "OK teaching long Catalan text and delivery caption\n";
 
 foreach(teaching_sound_catalog() as $key=>$s){$wav=teaching_sound_wav($key);if(substr($wav,0,4)!=='RIFF'||substr($wav,8,4)!=='WAVE'||strlen($wav)!==44+2*(int)round(22050*$s['seconds']))throw new RuntimeException('Sonido inválido');}
 echo "OK original procedural sound pack\n";
+
+require_once __DIR__.'/../src/PresenterLesson.php';
+foreach(presenter_lesson_styles() as $style=>$label)foreach(['es','ca','en','fr'] as $lang){$p=presenter_lesson_document('9:16',$lang,$style,$style==='photo_chalk'?42:0);if(count($p['scenes'])!==5||$p['narration']!==null||$p['music']!==null||!$p['script'])throw new RuntimeException('Invalid optional presenter lesson');if($style==='photo_chalk'&&array_column($p['scenes'],'asset')!==[42,42,42,42,42])throw new RuntimeException('Photo not reused');}
+try{presenter_lesson_document('1:1','ca','photo_chalk',42);throw new LogicException('Photo aspect accepted');}catch(InvalidArgumentException){}
+echo "OK micro-lesson styles and optional audio/presenter\\n";

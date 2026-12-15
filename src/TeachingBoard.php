@@ -103,5 +103,5 @@ function teaching_reel_document(array $input,string $platform):array {
  foreach($input['steps'] as $i=>$step)$scenes[]=array_replace($base,['text'=>sprintf('%d',$i+1)."\n".trim($step),'font'=>$font,'textSize'=>(int)max(24,min(100,(is_numeric($d['body_size']??null)?(float)$d['body_size']:54)*2/3))]);
  if(is_string($d['footer']??null)&&trim($d['footer'])!=='')$scenes[]=array_replace($base,['text'=>studio_text_prefix(trim($d['footer']),80),'font'=>$font,'textSize'=>42,'duration'=>3]);
  $aspect=match($input['format']??'story'){'wide'=>'16:9','portrait'=>'4:5','square'=>'1:1',default=>'9:16'};
- return creative_project(['aspect'=>$aspect,'platform'=>$platform,'caption'=>$input['title']."\n\n".implode("\n",$input['steps']),'scenes'=>$scenes],$background?[$background]:[]);
+ return creative_project(['aspect'=>$aspect,'platform'=>$platform,'caption'=>$input['title']."\n\n".implode("\n",$input['steps']),'script'=>$input['title']."\n".implode("\n",$input['steps']),'scenes'=>$scenes],$background?[$background]:[]);
 }
