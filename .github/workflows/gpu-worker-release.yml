@@ -1,0 +1,57 @@
+name: Publish GPU worker image
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: Worker to build
+        required: true
+        type: choice
+        options:
+          - voice
+          - video
+          - music
+          - sfx
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve build target
+        id: target
+        env:
+          WORKER: ${{ inputs.worker }}
+        run: |
+          case "$WORKER" in
+            voice) file=gpu-workers/voice/Dockerfile ;;
+            video) file=gpu-workers/comfyui/Dockerfile ;;
+            music) file=gpu-workers/audio/Dockerfile.music ;;
+            sfx) file=gpu-workers/audio/Dockerfile.sfx ;;
+            *) exit 1 ;;
+          esac
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/gpu-$WORKER" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ steps.target.outputs.file }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.target.outputs.image }}:sha-${{ github.sha }}
+      - name: Record immutable deployment reference
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "`$IMAGE@$DIGEST`" >> "$GITHUB_STEP_SUMMARY"

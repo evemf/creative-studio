@@ -1,4 +1,11 @@
-# GPU worker releases (RunPod)
+# GPU worker releases
+
+Preferred migration path: manually dispatch **Publish GPU worker image** on develop or main, select the worker, and use the resulting GHCR image digest in the provider's container configuration. The build does not start inference or provision a GPU. Registry storage and CI usage may incur charges; dispatch only with approved capacity. Private packages require provider-side registry credentials. Video still requires its documented model volume; the image alone is not proof of readiness.
+
+Keep the existing endpoints and release branches until all four replacement images have passed real inference and no deployment refers to a release branch. Use the same digest for rollback or a compatible alternative host. A portable image is not a provider API adapter.
+
+## Existing branch-based deployments (migration period)
+
 The application stays on develop / main / production. Never point a RunPod endpoint at any of those branches.
 Each worker has its own deliberately released branch:
 
