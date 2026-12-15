@@ -5,7 +5,11 @@
   --studio-accent-text: #34332e;
   --studio-accent-soft: #fff3cc;
   --studio-accent-border: #e8ba59;
-  --studio-accent-focus: #846000;
+  --studio-accent-focus: #34332e;
+  --studio-accent-control: #ad8500;
+  --studio-scroll-thumb: var(--studio-accent-control);
+  --studio-scroll-track: #f5f3ee;
+  --studio-text-muted: #67645d;
   --studio-accent-on-dark: #f5cb5b;
   --studio-on-accent: #211a0d;
   --studio-nav-text: #34332e;
@@ -16,4 +20,12 @@
   --accent: var(--studio-accent);
   --gold: var(--studio-accent-border);
   --soft-gold: var(--studio-accent-soft);
+  scrollbar-color: var(--studio-scroll-thumb) var(--studio-scroll-track);
+}
+
+/* Native controls remain usable with user-selected high contrast colors. */
+:where(input, progress, meter) { accent-color: var(--studio-accent-control); }
+@media (forced-colors: active) {
+  :root { scrollbar-color: auto; }
+  :where(input, progress, meter) { accent-color: auto; }
 }
