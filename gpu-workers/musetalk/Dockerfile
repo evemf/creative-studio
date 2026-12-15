@@ -15,6 +15,8 @@ COPY --from=musetalk_weights . /opt/MuseTalk/models/
 # The external manifest must cover every required weight and config; fail if it does not.
 RUN cd models && sha256sum --strict -c SHA256SUMS && for f in musetalkV15/musetalk.json musetalkV15/unet.pth sd-vae/config.json sd-vae/diffusion_pytorch_model.bin whisper/config.json whisper/pytorch_model.bin whisper/preprocessor_config.json dwpose/dw-ll_ucoco_384.pth face-parse-bisent/79999_iter.pth face-parse-bisent/resnet18-5c106cde.pth; do test -s "$f" && grep -F "  $f" SHA256SUMS >/dev/null || exit 1; done
 COPY gpu-workers/musetalk/handler.py /app/handler.py
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
 RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio && git config --system --add safe.directory /opt/MuseTalk
+WORKDIR /app
 USER 10001:10001
 CMD ["python","-u","/app/handler.py"]

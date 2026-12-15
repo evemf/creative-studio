@@ -6,5 +6,6 @@ RUN test -x /opt/avatar-model/.venv/bin/python && /opt/avatar-model/.venv/bin/py
 ENV STUDIO_AVATAR_REPO=/opt/avatar-model STUDIO_AVATAR_WEIGHTS=/models/avatar HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 # Same image outside RunPod: python -u /opt/eveliax/gateway.py (see gpu-workers/gateway/README.md)
 COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
+WORKDIR /app
 USER 10001:10001
 CMD ["/opt/avatar-model/.venv/bin/python","-u","/app/handler.py"]

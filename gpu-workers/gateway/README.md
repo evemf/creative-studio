@@ -30,7 +30,7 @@ docker run -d --gpus all --restart unless-stopped -p 127.0.0.1:8000:8000 \
 Put it behind HTTPS (Caddy/Traefik) and register `https://<host>` in
 Superadministración → Modelos → GPU bajo demanda with provider "Pasarela propia".
 Store the same token as the `gpu_gateway` service (or `STUDIO_GPU_GATEWAY_TOKEN`).
-For avatar-speech use `/opt/avatar-model/.venv/bin/python` as the entrypoint.
+For avatar-speech use `/opt/avatar-model/.venv/bin/python` as the entrypoint; for MuseTalk use `/opt/MuseTalk/.venv/bin/python`. Both images use /app as their working directory.
 
 ## Run on Modal or Beam
 

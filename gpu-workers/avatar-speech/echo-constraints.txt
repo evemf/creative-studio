@@ -1,0 +1,10 @@
+# Candidate lock for the pinned upstream runtime. Build smoke test is mandatory.
+torch==2.6.0
+torchvision==0.21.0
+torchaudio==2.6.0
+numpy==1.26.4
+tensorflow==2.15.0
+transformers==4.51.3
+diffusers==0.33.1
+opencv-python==4.11.0.86
+opencv-python-headless==4.11.0.86

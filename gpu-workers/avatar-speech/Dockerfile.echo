@@ -1,0 +1,23 @@
+# Standalone Flash runtime. Weights are a named build context, not fetched at request time.
+FROM nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv python3-dev git ffmpeg ca-certificates build-essential libgl1 libglib2.0-0 libsndfile1 && rm -rf /var/lib/apt/lists/*
+RUN git clone https://github.com/antgroup/echomimic_v3.git /opt/avatar-model && git -C /opt/avatar-model checkout 7e89489ca51c0d008fc1963ec6c03fc5bd0b9397
+WORKDIR /opt/avatar-model
+RUN python3 -m venv .venv
+ENV PATH=/opt/avatar-model/.venv/bin:$PATH
+# TensorFlow 2.15 (retina-face) requires NumPy 1.x. Prevent ABI drift of torch.
+COPY gpu-workers/avatar-speech/echo-constraints.txt /tmp/echo-constraints.txt
+RUN pip install --no-cache-dir torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+RUN pip install --no-cache-dir -c /tmp/echo-constraints.txt -r requirements.txt runpod==1.7.13 && pip check
+RUN python -c "import torch, torchvision, torchaudio, PIL, diffusers, transformers, mmgp, runpod; assert torch.__version__.startswith('2.6.0')" && python infer_flash.py --help >/dev/null
+COPY --from=avatar_weights . /models/avatar/
+RUN cd /models/avatar && sha256sum --strict -c SHA256SUMS && for f in transformer/diffusion_pytorch_model.safetensors Wan2.1-Fun-V1.1-1.3B-InP/config.json Wan2.1-Fun-V1.1-1.3B-InP/diffusion_pytorch_model.safetensors Wan2.1-Fun-V1.1-1.3B-InP/Wan2.1_VAE.pth Wan2.1-Fun-V1.1-1.3B-InP/models_clip_open-clip-xlm-roberta-large-vit-huge-14.pth Wan2.1-Fun-V1.1-1.3B-InP/models_t5_umt5-xxl-enc-bf16.pth chinese-wav2vec2-base/config.json chinese-wav2vec2-base/preprocessor_config.json; do test -s "$f" && grep -F "  $f" SHA256SUMS >/dev/null || exit 1; done
+COPY gpu-workers/avatar-speech/handler.py gpu-workers/avatar-speech/test_local.py /app/
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
+RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio && git config --system --add safe.directory /opt/avatar-model
+ENV STUDIO_AVATAR_ENGINE=echo STUDIO_AVATAR_REPO=/opt/avatar-model STUDIO_AVATAR_WEIGHTS=/models/avatar
+WORKDIR /app
+USER 10001:10001
+RUN python test_local.py
+CMD ["python","-u","/app/handler.py"]

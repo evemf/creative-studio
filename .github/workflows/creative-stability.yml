@@ -50,6 +50,7 @@ jobs:
           php tests/actor_captions.php
           php tests/speech_service.php
           python3 gpu-workers/avatar-speech/test_local.py
+          bash -n bin/avatar-worker-release.sh
           python3 -m py_compile gpu-workers/avatar-speech/handler.py
           python3 gpu-workers/gateway/test_gateway.py
           php tests/starter_art_direction.php
