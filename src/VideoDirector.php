@@ -1,0 +1,110 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/MediaGeneration.php';
+require_once __DIR__.'/CinematicDirection.php';
+require_once __DIR__.'/CreativeProject.php';
+require_once __DIR__.'/LicenseRegistry.php';
+const DIRECTOR_BUILDERS=['wan_t2v','wan_i2v','wan22_t2v','wan22_i2v','wan22_a14b_t2v','wan22_a14b_i2v'];
+function director_text(mixed $v,int $min,int $max):string {
+ if(!is_string($v)||!preg_match('//u',$v)||mb_strlen(trim($v))<$min||mb_strlen(trim($v))>$max)throw new InvalidArgumentException('Revisa la longitud del texto.');
+ return trim($v);
+}
+function director_plan(array $input):array {
+ $aspect=$input['aspect']??'9:16';$profile=$input['profile']??'quality';
+ if(!in_array($aspect,REEL_ASPECTS,true)||!in_array($profile,['economy','balanced','quality'],true))throw new InvalidArgumentException('Formato o calidad inválidos.');
+ $shots=$input['shots']??null;if(!is_array($shots)||count($shots)<1||count($shots)>8)throw new InvalidArgumentException('Añade entre 1 y 8 planos.');
+ $out=[];
+ foreach($shots as $s){
+  if(!is_array($s))throw new InvalidArgumentException('Plano no válido.');
+  $camera=$s['camera']??'locked';$framing=$s['framing']??'auto';
+  if(!is_string($camera)||!is_string($framing)||!isset(cinematic_camera_options()[$camera],cinematic_framing_options()[$framing]))throw new InvalidArgumentException('Dirección de cámara inválida.');
+  $ref=filter_var($s['reference']??0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+  if($ref===false)throw new InvalidArgumentException('Referencia inválida.');
+  $out[]=['action'=>director_text($s['action']??null,3,650),'camera'=>$camera,'framing'=>$framing,'reference'=>$ref,'job'=>0];
+ }
+ return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'shots'=>$out];
+}
+function director_prompt(array $doc,array $shot):string {
+ return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action.';
+}
+function director_route(array $cfg,array $doc,array $shot):string {
+ $routes=[];
+ foreach(media_generation_routes($cfg) as $key=>$info){
+  if($info['kind']!=='video'||$info['reference']!==($shot['reference']>0))continue;
+  $id=substr($key,6);
+  try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
+  if(!in_array($r['workflow_builder']??'',DIRECTOR_BUILDERS,true))continue;
+  $routes[$key]=$info;
+ }
+ return substr(creative_route_select($routes,'video',$shot['reference']>0,$doc['profile'],'self_hosted'),6);
+}
+function director_reference(PDO $db,int $tenant,int $brand,int $id):void {
+ if(!$id)return;
+ $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");
+ $q->execute([$id,$tenant,$brand]);$r=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$r)throw new InvalidArgumentException('Imagen de referencia no disponible para esta marca.');
+ studio_license_assert_sources([studio_license_resource($r)]);
+ reference_media_path($db,$tenant,$brand,$id);
+}
+function director_create(PDO $db,int $tenant,int $brand,int $actor,string $nonce,array $input,bool $consent):int {
+ if(!$consent||!preg_match('/^[a-f0-9]{32}$/D',$nonce))throw new InvalidArgumentException('Confirma los derechos sobre las referencias.');
+ $doc=director_plan($input);
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+  $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+  $q=$db->prepare('SELECT id FROM video_director_projects WHERE tenant_id=? AND user_id=? AND nonce=?');$q->execute([$tenant,$actor,$nonce]);if($id=$q->fetchColumn()){$db->commit();return (int)$id;}
+  foreach($doc['shots'] as $s)director_reference($db,$tenant,$brand,$s['reference']);
+  $db->prepare('INSERT INTO video_director_projects(tenant_id,brand_id,user_id,nonce,document) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,$nonce,json_encode($doc,JSON_THROW_ON_ERROR)]);
+  $id=(int)$db->lastInsertId();audit($db,$actor,$tenant,'video_director.create','director:'.$id);$db->commit();return $id;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function director_get(PDO $db,int $tenant,int $actor,int $id,bool $lock=false):array {
+ $q=$db->prepare('SELECT p.* FROM video_director_projects p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.user_id=?'.($lock?' FOR UPDATE':''));
+ $q->execute([$id,$tenant,$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new InvalidArgumentException('Proyecto no disponible.');
+ $r['doc']=json_decode($r['document'],true,32,JSON_THROW_ON_ERROR);return $r;
+}
+function director_status(PDO $db,int $tenant,int $brand,array $shot):?array {
+ return $shot['job']?media_owned_job($db,$tenant,$brand,$shot['job'],'video'):null;
+}
+function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,int $expected,array $input,bool $consent):void {
+ if(!$consent)throw new InvalidArgumentException('Confirma los derechos y el envío al motor propio.');
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+  $p=director_get($db,$tenant,$actor,$id,true);$doc=$p['doc'];$brand=(int)$p['brand_id'];
+  if(!isset($doc['shots'][$index])||$doc['shots'][$index]['job']!==$expected)throw new InvalidArgumentException('El plano ha cambiado. Recarga la página.');
+  if($p['editor_job_id'])throw new InvalidArgumentException('El montaje ya está creado; edita el vídeo en el editor.');
+  $old=director_status($db,$tenant,$brand,$doc['shots'][$index]);
+  if($expected&&(!$old||!in_array($old['status'],['completed','failed'],true)))throw new InvalidArgumentException('El encargo sigue activo o necesita revisión; no se duplicará.');
+  $candidate=director_plan(['title'=>$doc['title'],'brief'=>$doc['brief'],'aspect'=>$doc['aspect'],'profile'=>$doc['profile'],'shots'=>[$input]])['shots'][0];
+  director_reference($db,$tenant,$brand,$candidate['reference']);
+  $route=director_route($cfg,$doc,$candidate);
+  $candidate['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$candidate),$cfg,$route,$candidate['reference']?:null,true);
+  $doc['shots'][$index]=$candidate;
+  $db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.generate','director:'.$id,['shot'=>$index+1,'job'=>$candidate['job'],'route'=>$route]);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int {
+ $db->beginTransaction();try{
+  $p=director_get($db,$tenant,$actor,$id,true);$doc=$p['doc'];$brand=(int)$p['brand_id'];
+  if($p['editor_job_id']){$db->commit();return (int)$p['editor_job_id'];}
+  $scenes=[];$allowed=[];
+  $q=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");
+  foreach($doc['shots'] as $shot){
+   $r=director_status($db,$tenant,$brand,$shot);
+   if(!$r||$r['status']!=='completed'||!$r['resource'])throw new InvalidArgumentException('Genera y revisa todos los planos antes de montar.');
+   $resource=$r['resource'];$q->execute([$resource,$tenant,$brand]);$file=$q->fetchColumn();
+   if(!is_string($file)||!preg_match('/^[a-f0-9]{48}$/D',$file))throw new InvalidArgumentException('Vídeo no disponible.');
+   $info=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',asset_root().'/'.$file);
+   if(!$info['video']||!is_finite($info['duration'])||$info['duration']<0.5)throw new InvalidArgumentException('Vídeo no válido.');
+   $duration=min(30,floor($info['duration']*2)/2);
+   $allowed[]=$resource;$scenes[]=['asset'=>$resource,'duration'=>$duration,'motion'=>'none','transition'=>'cut','text'=>'','textStyle'=>'none','visual'=>$shot['action'],'fit'=>'contain'];
+  }
+  $edit=creative_project(['aspect'=>$doc['aspect'],'scenes'=>$scenes],$allowed);
+  $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant,$brand,$doc['title']]);
+  $new=(int)$db->lastInsertId();
+  $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new,$tenant,json_encode($edit,JSON_THROW_ON_ERROR)]);
+  $db->prepare('UPDATE video_director_projects SET editor_job_id=? WHERE id=? AND tenant_id=?')->execute([$new,$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.editor','director:'.$id,['job'=>$new]);$db->commit();return $new;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
