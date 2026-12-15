@@ -22,6 +22,7 @@ import soundfile as sf
 
 MAX_CHARS = 5000
 MAX_REF_BYTES = 10 * 1024 * 1024
+EXPRESSIONS = {'natural': (0.5, 0.5), 'calm': (0.3, 0.65), 'warm': (0.55, 0.5), 'energetic': (0.75, 0.4), 'dramatic': (0.85, 0.35)}
 KOKORO_LANG = {"es": "e", "en": "a", "fr": "f", "it": "i", "pt": "p"}
 CHATTERBOX_LANGS = {"es","en","fr","it","pt","de","ar","da","el","fi","he","hi","ja","ko","ms","nl","no","pl","ru","sv","sw","tr","zh"}
 VOICE_RE = re.compile(r"^[a-z]{2}_[a-z]{2,20}$")
@@ -77,7 +78,7 @@ def synth_kokoro(text, lang, voice, speed):
     return np.concatenate(audio), 24000
 
 
-def synth_chatterbox(text, lang, ref_b64, speed, tmp):
+def synth_chatterbox(text, lang, ref_b64, speed, tmp, expression='natural'):
     if lang not in CHATTERBOX_LANGS:
         raise ValueError("language not supported by chatterbox")
     ref = base64.b64decode(ref_b64 or "", validate=True)
@@ -90,10 +91,13 @@ def synth_chatterbox(text, lang, ref_b64, speed, tmp):
     # Normalise any browser format (webm/m4a/ogg) to mono 24 kHz WAV, max 30 s.
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", raw, "-t", "30", "-ac", "1", "-ar", "24000", wav], check=True, timeout=60)
     model = chatterbox_model()
+    if expression not in EXPRESSIONS:
+        raise ValueError('invalid expression')
+    exaggeration, cfg_weight = EXPRESSIONS[expression]
     silence = np.zeros(int(model.sr * 0.25), dtype=np.float32)
     out = []
     for part in chunks(text):
-        w = model.generate(part, language_id=lang, audio_prompt_path=wav)
+        w = model.generate(part, language_id=lang, audio_prompt_path=wav, exaggeration=exaggeration, cfg_weight=cfg_weight)
         out.append(w.squeeze().detach().cpu().numpy().astype(np.float32))
         out.append(silence)
     audio = np.concatenate(out)
@@ -127,13 +131,16 @@ def handler(job):
         return {"error": "text length out of range"}
     if not 0.7 <= speed <= 1.3:
         return {"error": "speed out of range"}
+    expression = data.get('expression', 'natural')
+    if not isinstance(expression, str) or expression not in EXPRESSIONS or (engine != 'chatterbox' and expression != 'natural'):
+        return {'error': 'invalid expression for engine'}
     with tempfile.TemporaryDirectory() as tmp:
         try:
             if engine == "kokoro":
                 audio, sr = synth_kokoro(text, lang, data.get("voice"), speed)
                 speed_filter = None  # applied natively
             elif engine == "chatterbox":
-                audio, sr = synth_chatterbox(text, lang, data.get("reference_audio_b64"), speed, tmp)
+                audio, sr = synth_chatterbox(text, lang, data.get("reference_audio_b64"), speed, tmp, expression)
                 speed_filter = None if abs(speed - 1.0) < 0.01 else f"atempo={speed:.2f}"
             else:
                 return {"error": "unknown engine"}

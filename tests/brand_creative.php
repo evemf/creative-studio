@@ -8,3 +8,8 @@ $r=brand_photoshoot_request(12,'studio','portrait','Natural light',['colors'=>['
 $i=array_fill_keys(['title','angle','caption','visual','video','cta'],'Idea');$j=$i;$j['title']='Second';$k=$i;$k['title']='Third';bc_check(count(brand_campaign_ideas_validate(['ideas'=>[$i,$j,$k]]))===3);
 try{brand_campaign_ideas_validate(['ideas'=>[$i,$i,$i]]);throw new LogicException('Expected validation');}catch(InvalidArgumentException){}
 echo "Brand creative contracts OK\n";
+
+require_once __DIR__.'/../src/Voice.php';
+bc_check(voice_expression_validate('warm','chatterbox')==='warm');
+try{voice_expression_validate('dramatic','kokoro');throw new LogicException('Expected validation');}catch(InvalidArgumentException){}
+echo "Voice expression contracts OK\n";
