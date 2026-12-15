@@ -104,6 +104,11 @@ function seasonal_update_slot(PDO $db,int $tenant,int $id,int $slot,array $in):v
    $q=$db->prepare("SELECT 1 FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND p.status NOT IN ('cancelled','purged') LIMIT 1");$q->execute([$tenant,$s['job_id']]);if($q->fetchColumn())throw new InvalidArgumentException('La pieza ya tiene un borrador: cambia su fecha desde el calendario o la publicación.');
    if($title!==$s['title']||$brief!==$s['brief']||$format!==$s['format'])throw new InvalidArgumentException('El encargo ya existe. Edita el contenido desde el encargo.');
   }
+  if($phase=editorial_saga_phase($db,$plan,(int)$s['position'])){
+   $related=$db->prepare("SELECT position,planned_at FROM seasonal_campaign_slots WHERE campaign_id=? AND position BETWEEN ? AND ? AND id<>?");
+   $related->execute([$id,max(1,(int)$s['position']-2),(int)$s['position']+2,$slot]);
+   foreach($related as $other){$peer=editorial_saga_phase($db,$plan,(int)$other['position']);if(!$peer||$peer['day']!=$phase['day'])continue;if(((int)$other['position']<(int)$s['position']&&$other['planned_at']>=$date)||((int)$other['position']>(int)$s['position']&&$other['planned_at']<=$date))throw new InvalidArgumentException('Mantén la pregunta antes de la solución y la explicación.');}
+  }
   $db->prepare('UPDATE seasonal_campaign_slots SET planned_at=?,title=?,brief=?,format=?,last_error=NULL,retry_after=NULL WHERE campaign_id=? AND id=?')->execute([$date,$title,$brief,$format,$id,$slot]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
@@ -123,12 +128,12 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   if($p['template_key']==='custom_saga'||$p['template_key']==='january_quiz'){
    $format=$slot['format'];if(array_diff($platforms,editorial_saga_networks($format)))throw new RuntimeException('Red incompatible con la saga.');
   }
-  if($phase=editorial_saga_phase($db,$p,(int)$slot['position'])){$snapshot=editorial_quiz_snapshot($db,$p,$phase['day']);
+  $saga=$p['template_key']==='custom_saga'?editorial_saga_load($db,(int)$p['id']):null;
+  if($phase=editorial_saga_phase($db,$p,(int)$slot['position'])){$snapshot=editorial_quiz_snapshot($db,$p,(int)$phase['day'],(string)($saga['topic']??''));
    $material=editorial_quiz_material($snapshot,$phase['phase']);
    $slot['brief'].="\nSaga vinculada: día ".$phase['day']."; fase ".$phase['phase'].". Conserva literalmente pregunta y opciones en el mismo orden. No inventes datos ni traduzcas. ".match($phase['phase']){'question'=>'No reveles ni deduzcas la solución.','answer'=>'Marca exclusivamente la respuesta proporcionada.','explanation'=>'Explica con la fuente proporcionada.'}."\nDatos documentales: ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
   }
   if($p['template_key']==='custom_saga'){
-   $saga=editorial_saga_load($db,(int)$p['id']);
    if(in_array($saga['source']??'',['education','curiosity','carousel','intensive'],true)){
     $q=$db->prepare('SELECT group_number FROM editorial_saga_slots WHERE campaign_id=? AND position=?');$q->execute([$p['id'],$slot['position']]);$episode=(int)$q->fetchColumn();if(!$episode)throw new RuntimeException('Falta el episodio editorial.');
     $snapshot=editorial_learning_snapshot($db,$p,$episode,$saga['topic']);
@@ -136,6 +141,7 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
     $slot['brief'].="\nEvidencia reservada para este episodio (no repetir ni sustituir por datos inventados): ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n".($saga['source']==='curiosity'?'Presenta el hecho sorprendente y explica por qué, con su fuente.':'Explica un único concepto, incluye un ejemplo ilustrativo claramente identificado y una conclusión práctica. No inventes pasos técnicos ni afirmaciones fuera de la evidencia.');
    }
   }
+  if($saga||$p['template_key']==='january_quiz')$slot['brief'].="\nIdentidad editorial estructurada: ".json_encode(editorial_saga_direction($p,$slot,$saga,$phase?:null),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
   $profile=brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']);
   $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context($profile,(int)$slot['position'])."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');

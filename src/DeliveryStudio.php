@@ -18,6 +18,7 @@ function delivery_frame(string $network,string $kind,int $width,int $height):?ar
  if($width<1||$height<1)throw new InvalidArgumentException('Dimensiones inválidas');
  $ratio=$width/$height;
  if($kind==='story'||$network==='tiktok'||($kind==='reel'&&in_array($network,['instagram','facebook'],true)))return abs($ratio-9/16)<.005?null:[1080,1920];
+ if($network==='instagram'&&$kind==='carousel'&&abs($ratio-.8)>.005)return [1080,1350];
  if($network==='instagram'&&($ratio<.8-.005||$ratio>1.91+.005))return [1080,1350];
  return null;
 }
@@ -26,11 +27,11 @@ function delivery_copy_asset(string $from,string $to,string $mime,string $networ
   $cfg=function_exists('studio_config')?studio_config():[];$probe=$cfg['ffprobe_binary']??'/usr/bin/ffprobe';$ffmpeg=$cfg['ffmpeg_binary']??'/usr/bin/ffmpeg';
   $info=media_streams($probe,$from);$v=$info['video'];if(!$v||$info['duration']<=0||$info['duration']>180)throw new InvalidArgumentException('Vídeo no compatible con la adaptación automática.');
   $frame=delivery_frame($network,$kind,$v['width'],$v['height']);
-  if(!$frame&&$v['codec']==='h264'){if(!copy($from,$to))throw new RuntimeException('No se pudo copiar el vídeo');return false;}
-  [$w,$h]=$frame??[$v['width'],$v['height']];
+  if(!$frame&&$v['codec']==='h264'&&(!$info['audio']||$info['audio']['codec']==='aac')&&$v['width']%2===0&&$v['height']%2===0){if(!copy($from,$to))throw new RuntimeException('No se pudo copiar el vídeo');return false;}
+  [$w,$h]=$frame??[max(2,$v['width']-($v['width']%2)),max(2,$v['height']-($v['height']%2))];
   $filter="scale={$w}:{$h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={$w}:{$h}:(ow-iw)/2:(oh-ih)/2:color=0xf5f3ef,setsar=1";
   media_ffmpeg($ffmpeg,['-i',$from,'-map','0:v:0','-map','0:a:0?','-vf',$filter,'-c:v','libx264','-preset','veryfast','-crf','21','-threads','2','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart','-f','mp4',$to],180);
-  $out=media_streams($probe,$to);if($out['video']['width']!==$w||$out['video']['height']!==$h||abs($out['duration']-$info['duration'])>.5)throw new RuntimeException('La adaptación no superó el control de formato.');return true;
+  $out=media_streams($probe,$to);if($out['video']['width']!==$w||$out['video']['height']!==$h||abs($out['duration']-$info['duration'])>.5||($info['audio']&&!$out['audio']))throw new RuntimeException('La adaptación no superó el control de formato.');return true;
  }
  if(!in_array($mime,['image/png','image/jpeg'],true))throw new InvalidArgumentException('Archivo no compatible.');
  $d=getimagesize($from);$frame=delivery_frame($network,$kind,$d[0],$d[1]);

@@ -60,3 +60,6 @@ season_check(editorial_saga_networks('story')===['instagram','facebook'],'Compat
 $learning=['question'=>'¿Qué?','answer'=>'Respuesta','explanation'=>'Hecho documentado','sources'=>[['name'=>'Fuente','url'=>'https://example.org']],'verification'=>'independent'];
 $material=editorial_learning_material($learning,'education',2);season_check($material['episode']===2&&$material['sources']===$learning['sources'],'Learning evidence preserved');
 $c=editorial_saga_config(['source'=>'curiosity','start'=>'2027-01-01','end'=>'2027-01-03','format'=>'story']);$pieces=editorial_saga_slots($c);season_check(count($pieces)===3&&str_contains($pieces[1]['brief'],'Episodio número 2'),'Curiosity progression');
+
+$direction=editorial_saga_direction(['id'=>7,'template_key'=>'custom_saga','language'=>'ca'],['position'=>2,'format'=>'story'],['source'=>'quiz'],['day'=>1,'phase'=>'answer']);season_check($direction['visual_system']['key']==='saga:7'&&$direction['phase']==='answer'&&$direction['group']===1,'Linked visual direction');
+try{editorial_saga_config(['source'=>'quiz','start'=>'2027-01-01','end'=>'2027-01-02','days_submitted'=>1]);throw new LogicException('Empty weekdays accepted');}catch(InvalidArgumentException){}

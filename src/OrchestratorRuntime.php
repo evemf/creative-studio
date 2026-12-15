@@ -123,7 +123,8 @@ function orch_executors(PDO $db, array $config): array {
             $plan['language']=$settings['language']??'';
             // Explicit educational briefs can use the existing CPU renderer outside content series.
             if ($plan['production_style'] === '') {
-                $brief = (string)($ctx['brief'] ?? '');
+                require_once __DIR__.'/Campaigns.php';
+                $brief = campaign_human_brief((string)($ctx['brief'] ?? ''));
                 if (preg_match('/\b(?:pizarra|pissarra|whiteboard)\b/iu', $brief)) {
                     $plan['production_style'] = 'motion';
                 }
@@ -244,11 +245,11 @@ function orch_status_label(string $s): string {
 function orch_agent_stage(PDO $db, array $config, string $stage, array $agent, array $task, array $ctx, ?callable $stageCheck): array {
     $tenant = (int)$task['tenant_id'];
     $previous = $ctx['previous'];
-    $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 3500);
+    $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 18000);
     if ($stage !== 'review' && function_exists('stage_prompt')) $text .= "\n\nFormato requerido por la etapa: ".stage_prompt($stage);
     if ($ctx['feedback'] !== '') $text .= "\n\nCorrección solicitada por la persona o el revisor: ".mb_substr($ctx['feedback'], 0, 1000);
     $input = ['previous_stages' => json_decode(mb_substr(json_encode($previous, JSON_UNESCAPED_UNICODE), 0, 20000), true) ?? [], 'brand_context' => $ctx['context'], 'previous_version' => $ctx['previous_output'] ?? null];
-    $run = agent_run_create($db, $tenant, (int)$agent['id'], 0, mb_substr($text, 0, 6000), (int)$ctx['brand_id'], $input, mb_substr('orch:'.$ctx['task_ref'].':a'.(int)$task['attempts'], 0, 120));
+    $run = agent_run_create($db, $tenant, (int)$agent['id'], 0, mb_substr($text, 0, 22000), (int)$ctx['brand_id'], $input, mb_substr('orch:'.$ctx['task_ref'].':a'.(int)$task['attempts'], 0, 120));
     $row = agent_run_row($db, $run);
     if ($row['status'] === 'queued') {
         $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$run]);

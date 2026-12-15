@@ -17,6 +17,7 @@ function editorial_quiz_slots(int $year):array {
 /** Called inside the existing campaign transaction. One immutable question per group. */
 function editorial_quiz_snapshot(PDO $db,array $plan,int $day,string $topic=''):array {
  $tenant=(int)$plan['tenant_id'];$brand=(int)$plan['brand_id'];$campaign=(int)$plan['id'];$lang=$plan['language'];
+ if($day<1||$day>366||!$tenant||!$brand||!$campaign)throw new InvalidArgumentException('Grupo editorial no válido.');
  $q=$db->prepare('SELECT snapshot FROM editorial_quiz_days WHERE campaign_id=? AND day_number=? AND tenant_id=? AND brand_id=?');$q->execute([$campaign,$day,$tenant,$brand]);
  if($raw=$q->fetchColumn())return json_decode($raw,true,32,JSON_THROW_ON_ERROR);
  // Lock the brand to serialize reservations across campaigns.
@@ -26,7 +27,7 @@ function editorial_quiz_snapshot(PDO $db,array $plan,int $day,string $topic=''):
  if(trim($topic)!==''&&!$terms)throw new InvalidArgumentException('Indica un tema más específico para buscar evidencia.');
  $q=$db->prepare("SELECT t.* FROM trivia_items t WHERE t.language=? AND t.status IN ('ready','approved') AND t.verification IN ('cited','independent','contrasted') AND NOT EXISTS(SELECT 1 FROM trivia_uses u WHERE u.item_id=t.id AND u.tenant_id=? AND u.brand_id=?)".$filter." ORDER BY t.id LIMIT 40");$q->execute(array_merge([$lang,$tenant,$brand],$terms));
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
- $r=trivia_row($row);if(count($r['options'])!==3||!in_array($r['answer'],$r['options'],true)||!$r['sources']||!trim($r['explanation']))continue;
+ $r=trivia_row($row);if(count(array_unique($r['options']))!==3||count($r['options'])!==3||!in_array($r['answer'],$r['options'],true)||!$r['sources']||!trim($r['explanation']))continue;
  $reserve=$db->prepare('INSERT IGNORE INTO trivia_uses(tenant_id,item_id,brand_id,brief_id,user_id) VALUES(?,?,?,NULL,0)');$reserve->execute([$tenant,$r['id'],$brand]);if(!$reserve->rowCount())continue;
  $snapshot=array_intersect_key($r,array_flip(['id','language','kind','question','options','answer','explanation','sources','verification']));
  $db->prepare('INSERT INTO editorial_quiz_days(campaign_id,day_number,tenant_id,brand_id,item_id,snapshot) VALUES(?,?,?,?,?,?)')->execute([$campaign,$day,$tenant,$brand,$r['id'],json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
@@ -49,7 +50,7 @@ function editorial_saga_config(array $in):array {
  if(!is_string($start)||!is_string($end)||!is_string($format)||!in_array($format,['feed','carousel','story','reel'],true))throw new InvalidArgumentException('Revisa fechas y formato.');
  $tz=new DateTimeZone('Europe/Madrid');$first=DateTimeImmutable::createFromFormat('!Y-m-d',$start,$tz);$last=DateTimeImmutable::createFromFormat('!Y-m-d',$end,$tz);
  if(!$first||!$last||$first->format('Y-m-d')!==$start||$last->format('Y-m-d')!==$end||$last<$first||$first->diff($last)->days>365||(int)$first->format('Y')<2025||(int)$last->format('Y')>2100)throw new InvalidArgumentException('Elige un periodo de hasta 366 días.');
- $days=$in['days']??range(1,7);if(!is_array($days)||!$days)throw new InvalidArgumentException('Selecciona días de la semana.');
+ $days=$in['days']??(isset($in['days_submitted'])?[]:range(1,7));if(!is_array($days)||!$days)throw new InvalidArgumentException('Selecciona días de la semana.');
  foreach($days as $d)if(!in_array((string)$d,['1','2','3','4','5','6','7'],true))throw new InvalidArgumentException('Día no válido.');
  $days=array_values(array_unique(array_map('intval',$days)));sort($days);
  $times=[$in['time']??'07:00'];$phases=['piece'];
@@ -104,4 +105,12 @@ function editorial_learning_material(array $snapshot,string $source,int $episode
 }
 function editorial_learning_snapshot(PDO $db,array $plan,int $episode,string $topic):array {
  return editorial_quiz_snapshot($db,$plan,$episode,$topic);
+}
+
+/** Stable editorial identity travels with the production request, not the model's memory. */
+function editorial_saga_direction(array $plan,array $slot,?array $config,?array $phase):array {
+ $source=$config['source']??($plan['template_key']==='january_quiz'?'quiz':'seasonal');
+ $language=$plan['language'];$format=$slot['format'];
+ return ['campaign'=>(int)$plan['id'],'group'=>(int)($phase['day']??$slot['position']),'phase'=>$phase['phase']??'piece','source'=>$source,'language'=>$language,'format'=>$format,
+ 'visual_system'=>['key'=>'saga:'.(int)$plan['id'],'concept'=>$source==='quiz'?'statement_card':($source==='education'?'editorial_series':'brand_editorial'),'rules'=>'Use the same brand typography, palette, margins, grid, headline anchor and signature in every linked piece. Keep the question and all options in fixed positions; reveal only by highlighting the correct option. Never generate letters inside photographs.']];
 }
