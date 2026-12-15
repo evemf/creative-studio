@@ -40,7 +40,7 @@ function media_neural_preflight(array $config,string $kind,string $route,?callab
   if(is_array($info)&&isset($info[$class]))$catalog[$class]=$info[$class];
  }
  $check=media_neural_catalog_check($graph,$catalog);
- return ['ready_for_test'=>!$check['missing_nodes']&&!$check['missing_models']&&!$check['unverified_model_inputs'],'route'=>$route,'kind'=>$kind,'generation_verified'=>false]+$check;
+ return ['ready_for_test'=>!$check['missing_nodes']&&!$check['missing_models']&&!$check['unverified_model_inputs'],'route'=>$route,'kind'=>$kind,'generation_verified'=>false,'output'=>['width'=>$r['width']??null,'height'=>$r['height']??null,'frames'=>$r['frames']??null,'fps'=>$r['fps']??null],'reference_supported'=>!empty($r['reference_image'])]+$check;
 }
 
 function media_generation_config(array $c,string $kind,string $route="legacy"):array {
@@ -119,8 +119,9 @@ function media_owned_image_route(array $config,int $width,int $height,string $pr
   try{$r=media_generation_config($config,'image',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
   $w=(int)($r['width']??0);$h=(int)($r['height']??0);
   $crop=$w>0&&$h>0?abs(log(($w/$h)/($width/$height))):0.7;
+  $detail=$w>0&&$h>0?max(0,log(max(1,($width*$height)/($w*$h)))):0.7;
   $q=max(0,min(100,(int)($info['quality']??50)));$s=max(0,min(100,(int)($info['speed']??50)));
-  $scores[$id]=match($profile){'quality'=>3*$q+$s,'economy'=>$q+2*$s,default=>2*$q+$s}-100*$crop;
+  $scores[$id]=match($profile){'quality'=>3*$q+$s,'economy'=>$q+2*$s,default=>2*$q+$s}-100*$crop-($profile==='quality'?35:15)*$detail;
  }
  if(!$scores)return null;ksort($scores);arsort($scores,SORT_NUMERIC);return (string)array_key_first($scores);
 }
@@ -130,6 +131,7 @@ function media_owned_job(PDO $db,int $tenant,int $brand,int $id,string $kind):?a
  return $r?['id'=>(int)$r['id'],'status'=>$r['status'],'resource'=>$r['resource_id']?(int)$r['resource_id']:null,'engine'=>$r['engine_route'],'model'=>$r['engine_route'],'error'=>in_array($r['status'],['failed','uncertain'],true)?'El motor propio no completó la generación':null]:null;
 }
 function media_generation_graph(array $graph,string $prompt,int $seed):array {
+ if($seed<0||$seed>2147483647)throw new InvalidArgumentException('Semilla neuronal no válida');
  if(!preg_match('//u',$prompt)||strlen(trim($prompt))<3||strlen($prompt)>4000)throw new InvalidArgumentException('Describe el contenido (3–4000 bytes)');
  $count=0;foreach($graph as &$node){if(!is_array($node)||!is_array($node['inputs']??null))throw new InvalidArgumentException('Workflow API inválido');foreach($node['inputs'] as &$v){if($v==='__PROMPT__'){$v=$prompt;$count++;}elseif($v==='__SEED__')$v=$seed;}unset($v);}unset($node);
  if(!$count)throw new InvalidArgumentException('Workflow sin entrada __PROMPT__');return $graph;
