@@ -1,0 +1,10 @@
+/* Single source of truth for Studio's interface, not client artwork. */
+:root {
+  --studio-accent: #dd9c0e;
+  --studio-accent-hover: #c58a09;
+  --studio-accent-text: #805500;
+  --studio-accent-soft: #fff3d4;
+  --studio-accent-border: #e8ba59;
+  --studio-on-accent: #211a0d;
+  --accent: var(--studio-accent);
+}

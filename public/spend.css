@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 /* Autorizaciones de gasto: compacto en escritorio, una columna en móvil. */
 .spend .card { margin-block: 1rem; }
 .spend .notice.error { border-color: #b3261e; color: #b3261e; }
@@ -12,7 +13,7 @@
 .spend-grant.status-revoked, .spend-grant.status-expired { opacity: .65; }
 .spend .pill { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
 .spend .pill.ok { color: #2e7d32; }
-.spend .pill.warn { color: #b26a00; }
+.spend .pill.warn { color: var(--studio-accent-text); }
 .spend-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin: 0; }
 .spend-figures dt { font-size: .75rem; opacity: .75; }
 .spend-figures dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -35,17 +36,17 @@
 .spend .card { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .spend .table-scroll { max-width: 100%; }
 .spend .table-scroll table { min-width: 32rem; }
-.spend-overview .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin:.5rem 0 1rem}.spend-overview .ov-kpis article{border:1px solid var(--line,#ddd);border-radius:8px;padding:.6rem .7rem;display:grid;gap:.15rem}.spend-overview .ov-kpis small{opacity:.75}.spend-overview .ov-kpis strong{font-size:1.25rem}.spend-overview .ov-kpis span{font-size:.78rem;opacity:.75}.ov-diff,.ov-note,.spend-pre{font-size:.88rem}.ov-warn td{color:#8a4b00;font-size:.85rem}.spend-overview table{width:100%;overflow-x:auto;display:block}
+.spend-overview .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin:.5rem 0 1rem}.spend-overview .ov-kpis article{border:1px solid var(--line,#ddd);border-radius:8px;padding:.6rem .7rem;display:grid;gap:.15rem}.spend-overview .ov-kpis small{opacity:.75}.spend-overview .ov-kpis strong{font-size:1.25rem}.spend-overview .ov-kpis span{font-size:.78rem;opacity:.75}.ov-diff,.ov-note,.spend-pre{font-size:.88rem}.ov-warn td{color:var(--studio-accent-text);font-size:.85rem}.spend-overview table{width:100%;overflow-x:auto;display:block}
 
 /* Finance workspace: compact neutral surfaces, accessible controls and genuine tables. */
-.spend{--sp-border:var(--line,#cfc8ba);--sp-accent:#88632c;--sp-surface:var(--panel,transparent);font-variant-numeric:tabular-nums}
+.spend{--sp-border:var(--line,#cfc8ba);--sp-accent:var(--studio-accent);--sp-surface:var(--panel,transparent);font-variant-numeric:tabular-nums}
 .spend .card{border:1px solid var(--sp-border);border-radius:8px;padding:clamp(12px,1.6vw,22px);background:var(--sp-surface);margin:14px 0}
 .spend h2{font-size:1.15rem;line-height:1.3;margin:0 0 12px}.spend h3{font-size:1rem;margin:20px 0 9px}
 .spend-nav,.spend-actions,.ov-heading{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
 .spend-nav{border-bottom:1px solid var(--sp-border);padding:4px 0 12px}
 .spend-nav a,.spend-link{display:inline-flex;align-items:center;min-height:36px;padding:4px 10px;border:1px solid var(--sp-border);border-radius:5px;text-decoration:none;color:inherit;font-weight:600;font-size:.85rem}
 .spend-nav a:hover,.spend-link:hover{border-color:var(--sp-accent);text-decoration:underline}
-.spend :is(a,button,input,select,textarea):focus-visible{outline:2px solid #a87b38;outline-offset:3px}
+.spend :is(a,button,input,select,textarea):focus-visible{outline:2px solid var(--studio-accent);outline-offset:3px}
 .ov-heading{justify-content:space-between}.spend-eyebrow{font-size:.68rem;letter-spacing:.08em;font-weight:700}
 .spend-overview .ov-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .spend-overview .ov-kpis article{min-width:0;border-radius:6px;padding:12px;border-top:2px solid var(--sp-accent)}

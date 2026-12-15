@@ -114,6 +114,8 @@ jobs:
         run: php tests/release_health.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
+      - name: Central UI accent and contrast
+        run: php tests/ui_theme.php
       - name: Speech benchmark and curation contracts
         run: php tests/speech_curation.php
       - name: ZipVoice CPU resource contracts

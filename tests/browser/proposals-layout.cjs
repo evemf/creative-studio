@@ -16,6 +16,7 @@ const assert=require('node:assert/strict');
    await Promise.all([page.waitForURL(u=>!u.pathname.endsWith('/index.php')),page.press('input[name=password]','Enter')]);
    const res=await page.goto(base+'/proposals.php');assert.equal(res.status(),200);
    const head=page.locator('header.proposals-head');await head.waitFor();
+   await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--studio-accent').trim()==='#dd9c0e');
    const hb=await head.boundingBox();
    assert.ok(hb.height<=(tag==='mobile'?108:100),`compact header (${hb.height}px)`);
    assert.equal(await page.locator('#catalogue-production').count(),0,'no catalogue administration');
@@ -23,6 +24,7 @@ const assert=require('node:assert/strict');
    const views=page.locator('.proposals-views a');assert.equal(await views.first().getAttribute('aria-current'),'page');
    assert.ok(await views.count()>=3);const vb=await page.locator('.proposals-views').boundingBox();assert.ok(vb.height<40,`views on one line (${vb.height}px)`);
    const primary=page.locator('header.proposals-head .cw-primary');assert.equal(await primary.isVisible(),tag==='desktop','header create action only on desktop; mobile uses the app bar');
+   if(await primary.isVisible()){const color=await primary.evaluate(e=>getComputedStyle(e).backgroundColor);assert.equal(color,'rgb(221, 156, 14)','primary action uses the global gold');}
    assert.equal(await page.locator('.catalogue-toolbar .catalogue-collection-switch').count(),1);
    const more=page.locator('.catalogue-filters .filter-more');await more.waitFor();
    assert.equal(await more.evaluate(e=>e.open),false,'default advanced filters collapsed');

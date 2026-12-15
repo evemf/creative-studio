@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 .admin-acting{background:#2f2a24;color:#fff;padding:10px 14px;border-radius:10px;margin-bottom:14px}.admin-acting a{color:#ffd9a0}
 .admin-table-wrap{overflow-x:auto}.admin-table{width:100%;border-collapse:collapse;font-size:.92rem}.admin-table th,.admin-table td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #ddd6c9}
 .admin-row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.admin-row label{flex:1 1 160px}
@@ -14,7 +15,7 @@
 .cred-verdict{margin:0 0 10px;font-size:15px}
 .cred-env{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0 0 10px;font-size:13px}.cred-env dt{color:#6b6357}.cred-env dd{margin:0;overflow-wrap:anywhere}
 .cred-note{margin:6px 0;padding:8px 10px;border-radius:6px;background:#fff5e6;font-size:13px}
-.cred-source{margin:10px 0;padding:10px 12px;border:1px solid #ece7dd;border-radius:8px}.cred-source.is-effective{border-color:#c9a86a}
-.cred-source h3{margin:0 0 4px;font-size:14px}.cred-source h3 span{font-size:11px;padding:2px 6px;border-radius:4px;background:#f1e6cf;margin-left:6px}
+.cred-source{margin:10px 0;padding:10px 12px;border:1px solid #ece7dd;border-radius:8px}.cred-source.is-effective{border-color:var(--studio-accent)}
+.cred-source h3{margin:0 0 4px;font-size:14px}.cred-source h3 span{font-size:11px;padding:2px 6px;border-radius:4px;background:var(--studio-accent-soft);margin-left:6px}
 .cred-source ul{margin:6px 0;padding-left:18px;font-size:13px}.cred-source li[data-state=ok]::marker{color:#2f7d4a}.cred-source li:not([data-state=ok])::marker{color:#b8541c}
 .cred-source p{margin:4px 0;font-size:13px}.cred-bad{color:#8a3b12}.cred-help{font-size:12px;color:#6b6357;margin:10px 0 0}

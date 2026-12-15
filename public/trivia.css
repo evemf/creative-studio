@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 .trivia-page{max-width:1180px;margin:0 auto;padding:24px clamp(16px,3vw,32px) 64px}
 .trivia-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:8px 0 20px}
 .trivia-filters label{display:grid;gap:4px;font-size:.86rem;font-weight:600}
@@ -5,8 +6,8 @@
 .trivia-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
 .trivia-card{display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid #e4dccd;border-radius:14px;background:#fffdf8}
 .trivia-card h2{font-size:1.12rem;line-height:1.3;margin:0}
-.trivia-card blockquote{margin:0;padding:8px 12px;border-left:3px solid #8a5a1f;font-style:italic;line-height:1.45}
-.trivia-kind{margin:0;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:#6c5a43}
+.trivia-card blockquote{margin:0;padding:8px 12px;border-left:3px solid var(--studio-accent);font-style:italic;line-height:1.45}
+.trivia-kind{margin:0;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--studio-accent-text)}
 .trivia-options{margin:0;padding-left:1.6em;display:grid;gap:6px}
 .trivia-options li{line-height:1.35}
 .trivia-options li.is-answer{font-weight:600}

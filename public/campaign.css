@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 .campaign-room .next-step{background:#fff8e6;border:1px solid #e5cf96;border-radius:8px;padding:8px 12px;margin:8px 0}
 .campaign-room .workspace-links.compact{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin:8px 0 12px}
 .campaign-room .workspace-links.compact a{padding:8px 10px;font-size:13px}
@@ -15,8 +16,8 @@
 .task-card button{width:auto}
 .task-card .check{display:flex;gap:6px;align-items:center;font-size:12px}
 .task-card details summary{cursor:pointer;font-size:13px;margin:4px 0}
-.task-card.status-running{border-left-color:#c79a3b;box-shadow:0 0 0 2px #f2e2b8 inset}
-.task-card.status-waiting_approval{border-left-color:#b8862b;background:#fffaf0}
+.task-card.status-running{border-left-color:var(--studio-accent);box-shadow:0 0 0 2px #f2e2b8 inset}
+.task-card.status-waiting_approval{border-left-color:var(--studio-accent);background:#fffaf0}
 .task-card.status-done{border-left-color:#7aa56b}
 .task-card.status-failed,.task-card.status-blocked{border-left-color:#c0614f}
 .task-card.status-cancelled{opacity:.65}

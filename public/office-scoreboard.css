@@ -1,10 +1,11 @@
+@import url("theme.css?v=1");
 /* Activity and team overview: keep actionable records ahead of the roster. */
-.office .office-feed.compact-feed{gap:10px;padding:12px;border:1px solid #ded5c4;border-radius:10px;background:#fffdf9;box-shadow:0 2px 8px #493b2110}
+.office .office-feed.compact-feed{gap:10px;padding:12px;border:1px solid #ded5c4;border-radius:10px;background:#fffdf9;box-shadow:0 2px 8px color-mix(in srgb,var(--studio-accent) 6.3%,transparent)}
 .office .compact-feed .feed-head h2{font-size:14px;line-height:1.35;color:#302a22}
-.office .compact-feed .feed-head a{font-size:11px;color:#79571f}
+.office .compact-feed .feed-head a{font-size:11px;color:var(--studio-accent-text)}
 .office .compact-feed #office-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:0;flex:none}
 .office .compact-feed .feed-metric{display:flex;flex-direction:column;gap:3px;align-items:center;text-align:center;padding:9px 2px;background:#f3f0e9;border:1px solid #e6dfd0;border-radius:7px;min-width:0}
-.office .compact-feed .feed-metric strong{font-size:21px;line-height:1.1;font-variant-numeric:tabular-nums;color:#4b4030}
+.office .compact-feed .feed-metric strong{font-size:21px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--studio-accent-text)}
 .office .compact-feed .feed-metric span{font-size:10px;line-height:1.2;color:#655c4f}
 .office .compact-feed .feed-metric[data-state=running]{background:#edf4ec;border-color:#dbe8d9}
 .office .compact-feed .feed-metric[data-state=running] strong{color:#326441}

@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 
 /* Architectural dollhouse view: real cast artwork on a continuous furnished floor.
    The room geometry is separate from sprites and never changes their proportions. */
@@ -24,7 +25,7 @@
 .office #team-floor:not(.arranging) .room-other .room-seats{grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
 .office #team-floor:not(.arranging) .room-seats[data-seats="1"]{grid-template-columns:minmax(0,1fr)}
 .office #team-floor:not(.arranging) .team-desk.occupied{position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;min-height:0;min-width:0;width:100%;padding:2px!important;gap:1px;background:transparent;border:1px solid transparent;border-radius:5px;box-shadow:none;white-space:normal}
-.office #team-floor:not(.arranging) .team-desk.occupied:hover,.office #team-floor:not(.arranging) .team-desk.occupied:focus-visible{background:#ffffff55;border-color:#967950;box-shadow:0 0 0 2px #c5a46f66}
+.office #team-floor:not(.arranging) .team-desk.occupied:hover,.office #team-floor:not(.arranging) .team-desk.occupied:focus-visible{background:#ffffff55;border-color:var(--studio-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--studio-accent) 40%,transparent)}
 .office #team-floor:not(.arranging) .team-desk.working{background:#e2f0d95c}
 .office #team-floor:not(.arranging) .cast-station{width:100%;height:auto;max-width:155px;aspect-ratio:1.2;min-height:0;overflow:visible;margin:0 auto 1px}
 .office #team-floor:not(.arranging) .cast-station .station-person{inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(2px 3px 1px #5a483324)}

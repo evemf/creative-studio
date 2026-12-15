@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 /* Proposals page: compact header, view switch and status strip. The previews stay the main content. */
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .creative-workspace .proposals-head{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:4px 0 10px;margin-bottom:10px;border-bottom:1px solid var(--cw-line)}
@@ -61,7 +62,7 @@
 .proposal-bulkbar button{min-height:40px;padding:6px 14px;border-radius:8px;font-weight:650;font-size:14px;cursor:pointer;box-shadow:none}
 .proposal-bulkbar button.cw-secondary{background:#fff;color:var(--cw-ink,#29251f);border:1px solid var(--cw-line,#d8d1c4)}
 .proposal-bulkbar button.cw-secondary:hover{background:#f6f2ea}
-.proposal-bulkbar button.cw-primary{background:var(--cw-accent,#7a5522);color:#fff;border:1px solid transparent}
+.proposal-bulkbar button.cw-primary{background:var(--cw-accent,var(--studio-accent));color:var(--studio-on-accent);border:1px solid transparent}
 .proposal-bulkbar button[data-bulk=discard]{color:#9b2c1c;border-color:#e3b7ae}
 .proposal-bulkbar button.proposal-bulk-clear{min-height:40px;background:none!important;border:0!important;color:var(--cw-muted,#6b6357)!important;text-decoration:underline;font-weight:500;padding:4px 6px}
 .creative-workspace.app-layout .proposal-bulkbar button.cw-secondary{background:#fff;color:var(--cw-ink,#29251f);border:1px solid var(--cw-line,#d8d1c4)}
@@ -80,7 +81,7 @@
 .creative-workspace.proposals-page .proposals-head{gap:8px 12px;align-items:center;margin-bottom:12px}
 .proposals-page .proposals-extra-tools,.proposals-page .proposals-stock-tools,.proposals-page .proposal-generate-panel{position:relative;min-width:0;margin:0}
 .proposals-page .proposals-extra-tools>summary,.proposals-page .proposals-stock-tools>summary,.proposals-page .proposal-generate-panel>summary{cursor:pointer;list-style:none;padding:8px 11px;border:1px solid var(--cw-line,#ded8cc);border-radius:8px;background:#fff;color:var(--cw-ink,#29251f);font-size:12px;font-weight:650;line-height:1.35}
-.proposals-page .proposal-generate-panel>summary{background:var(--cw-accent,#79571f);color:#fff;border-color:transparent;width:max-content;max-width:100%;box-sizing:border-box}
+.proposals-page .proposal-generate-panel>summary{background:var(--cw-accent,var(--studio-accent));color:var(--studio-on-accent);border-color:transparent;width:max-content;max-width:100%;box-sizing:border-box}
 .proposals-page summary::-webkit-details-marker{display:none}
 .proposals-page .proposals-extra-panel{position:absolute;right:0;top:calc(100% + 5px);z-index:15;display:grid;gap:6px;min-width:240px;padding:10px;border:1px solid var(--cw-line,#ded8cc);border-radius:9px;background:#fff;box-shadow:0 6px 20px #30241a20}
 .proposals-page .proposals-stock-tools{margin:0 0 8px}

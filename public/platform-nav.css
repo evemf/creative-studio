@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 /* Native disclosure navigation: scoped resets for legacy global nav/details rules. */
 main nav.platform-nav{display:block;position:relative;max-width:100%;margin:12px 0 18px;padding:0;border:0;background:transparent;font:14px/1.35 system-ui,sans-serif;overflow:visible}
 main .platform-nav-bar{display:flex;align-items:stretch;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line,#d5cfc4);border-radius:7px;background:var(--panel,transparent);overflow:visible}
@@ -5,15 +6,15 @@ main .platform-nav details.platform-nav-group{display:block;position:relative;fl
 main .platform-nav summary.platform-nav-title{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;box-sizing:border-box;padding:8px 13px;margin:0;border:0;border-radius:4px;background:transparent;color:inherit;font:600 13px/1.25 system-ui,sans-serif;list-style:none;cursor:pointer;white-space:normal}
 main .platform-nav summary::-webkit-details-marker{display:none}
 main .platform-nav summary::marker{content:""}
-main .platform-nav .is-current>summary,main .platform-nav details[open]>summary{background:#e8dfcb;color:#493716}
+main .platform-nav .is-current>summary,main .platform-nav details[open]>summary{background:var(--studio-accent-soft);color:var(--studio-accent-text)}
 main .platform-nav-chevron{width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 2px 3px;flex:none}
 main .platform-nav details[open] .platform-nav-chevron{transform:rotate(225deg);margin-top:5px}
 main .platform-nav .platform-nav-links{display:none;position:absolute;top:calc(100% + 5px);left:0;z-index:90;min-width:225px;width:max-content;max-width:min(310px,85vw);padding:5px;border:1px solid var(--line,#d5cfc4);border-radius:6px;background:#fffdf9;color:#302b24;box-shadow:0 6px 20px #0002}
 main .platform-nav details[open]>.platform-nav-links{display:grid;gap:2px}
 main .platform-nav .platform-nav-links a{display:block;box-sizing:border-box;min-height:36px;padding:8px 10px;margin:0;border:0;border-radius:4px;background:transparent;color:inherit;text-decoration:none;font:500 13px/1.4 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere}
-main .platform-nav .platform-nav-links a[aria-current=page]{background:#e8dfcb;color:#493716;font-weight:700}
-main .platform-nav .platform-nav-links a:hover,main .platform-nav summary:hover{background:#e8dfcb;color:#493716}
-main .platform-nav :is(a,summary):focus-visible{outline:2px solid #a87b38;outline-offset:2px}
+main .platform-nav .platform-nav-links a[aria-current=page]{background:var(--studio-accent-soft);color:var(--studio-accent-text);font-weight:700}
+main .platform-nav .platform-nav-links a:hover,main .platform-nav summary:hover{background:var(--studio-accent-soft);color:var(--studio-accent-text)}
+main .platform-nav :is(a,summary):focus-visible{outline:2px solid var(--studio-accent);outline-offset:2px}
 main .platform-nav-location{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:7px 4px 0;font-size:12px;color:inherit}
 main .platform-nav-location>span{opacity:.75}
 main .platform-nav-group:last-child .platform-nav-links{left:auto;right:0}

@@ -1,3 +1,4 @@
+@import url("theme.css?v=1");
 /* Scoped consumption dashboard; aligned with Eveliax identity tokens. */
 body main.cost-page{box-sizing:border-box;width:100%;max-width:1450px;min-width:0;color:var(--ink,#302d29);padding:24px clamp(14px,2.4vw,36px);font-size:14px;line-height:1.5}
 .cost-page .cost-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px}
@@ -6,12 +7,12 @@ body main.cost-page{box-sizing:border-box;width:100%;max-width:1450px;min-width:
 .cost-page .cost-heading p,.cost-page .cost-panel-head p{margin:4px 0 0;color:var(--muted);font-size:13px}
 .cost-page .cost-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:0}
 .cost-page .cost-button{display:inline-flex;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-weight:600;font-size:12px;text-decoration:none}
-.cost-page .cost-button:hover{border-color:var(--accent);color:var(--accent)}
-.cost-page .cost-primary{background:var(--accent);border-color:var(--accent);color:#fff}.cost-page .cost-primary:hover{color:#fff;filter:brightness(.92)}
-.cost-page .cost-panel{margin:0 0 14px;padding:18px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);min-width:0;box-shadow:0 3px 12px #53401905}
+.cost-page .cost-button:hover{border-color:var(--accent);color:var(--studio-accent-text)}
+.cost-page .cost-primary{background:var(--accent);border-color:var(--accent);color:var(--studio-on-accent)}.cost-page .cost-primary:hover{color:#fff;filter:brightness(.92)}
+.cost-page .cost-panel{margin:0 0 14px;padding:18px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);min-width:0;box-shadow:0 3px 12px color-mix(in srgb,var(--studio-accent) 2%,transparent)}
 .cost-page h2{font-size:17px;font-weight:650;margin:0 0 12px;line-height:1.4}
-.cost-page .cost-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:14px}.cost-page .cost-panel-head h2{margin:0}.cost-page .cost-panel-head>a{font-size:12px;font-weight:600;color:var(--accent)}
-.cost-page .cost-pill{border-radius:6px;padding:5px 9px;background:#f5f0e5;color:#675126;font-size:12px}
+.cost-page .cost-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:14px}.cost-page .cost-panel-head h2{margin:0}.cost-page .cost-panel-head>a{font-size:12px;font-weight:600;color:var(--studio-accent-text)}
+.cost-page .cost-pill{border-radius:6px;padding:5px 9px;background:#f5f0e5;color:var(--studio-accent-text);font-size:12px}
 .cost-page .cost-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .cost-page .cost-metrics>div{background:#faf8f4;border:1px solid var(--line);padding:14px;border-radius:10px;min-width:0}
 .cost-page .cost-metrics>div:last-child{background:#eef5ee;border-color:#dbe8db}
