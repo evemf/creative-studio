@@ -39,3 +39,5 @@ echo "OK micro-lesson styles and optional audio/presenter\\n";
 
 foreach(['editorial'=>'lesson_editorial','culture'=>'lesson_culture'] as $style=>$board){foreach(['9:16','4:5','1:1','16:9'] as $aspect){$p=presenter_lesson_document($aspect,'ca',$style);$s=$p['scenes'][1];if($s['boardStyle']!==$board||$s['lessonNumber']!=='1'||!$s['lessonTitle']||!$s['lessonLabel']||$s['overlays']!==[])throw new RuntimeException('Invalid editorial lesson');if(creative_project($p,[])!==$p)throw new RuntimeException('Lesson metadata round trip');}}
 echo "OK editorial presenter compositions\n";
+
+foreach(teaching_presenter_examples() as $p){$v=teaching_reel_document(['title'=>$p['title'],'steps'=>$p['steps'],'format'=>'story','style'=>$p['style'],'design'=>$p],'instagram');if($v['scenes'][1]['boardStyle']!==$p['presenter_layout']||$v['scenes'][1]['lessonNumber']!=='1'||$v['scenes'][1]['text']!==$p['steps'][0]||$v['narration']!==null)throw new RuntimeException('Presenter preset must remain editable and optional');}

@@ -102,6 +102,11 @@ function teaching_reel_document(array $input,string $platform):array {
  $scenes=[];$scenes[]=array_replace($base,['text'=>$input['title'],'font'=>$titleFont,'textSize'=>(int)max(24,min(100,(is_numeric($d['title_size']??null)?(float)$d['title_size']:90)*2/3)),'transition'=>'cut','duration'=>3]);
  foreach($input['steps'] as $i=>$step)$scenes[]=array_replace($base,['text'=>sprintf('%d',$i+1)."\n".trim($step),'font'=>$font,'textSize'=>(int)max(24,min(100,(is_numeric($d['body_size']??null)?(float)$d['body_size']:54)*2/3))]);
  if(is_string($d['footer']??null)&&trim($d['footer'])!=='')$scenes[]=array_replace($base,['text'=>studio_text_prefix(trim($d['footer']),80),'font'=>$font,'textSize'=>42,'duration'=>3]);
+ $layout=$d['presenter_layout']??'';if(in_array($layout,['lesson_editorial','lesson_culture'],true)){
+  $dark=$layout==='lesson_culture';$bg=$dark?'#273a33':'#f3eddf';$fg=$dark?'#f3e8cd':'#252525';$accent=$dark?'#c5a363':'#aa8b50';$panel=$dark?'#f3e8cd':'#ded8c9';
+  if(!empty($d['custom']))foreach(['bg','fg','accent'] as $key)if(is_string($d[$key]??null)&&preg_match('/^#[a-f0-9]{6}$/iD',$d[$key]))$key=$d[$key];
+  foreach($scenes as $i=>&$s){$isStep=$i>0&&$i<=count($input['steps']);$s=array_replace($s,['color'=>$bg,'textColor'=>$fg,'textBg'=>$panel,'boardAccent'=>$accent,'boardStyle'=>$layout,'textPos'=>'top','lessonLabel'=>($dark?'CULTURA GENERAL':'MICROFORMACIÓN'),'lessonTitle'=>$input['title'],'lessonFooter'=>trim((string)($d['footer']??'')),'lessonNumber'=>$isStep?(string)$i:'','text'=>$isStep?trim($input['steps'][$i-1]):$s['text'],'transition'=>'cut','textAnimation'=>'fade']);}unset($s);
+ }
  $aspect=match($input['format']??'story'){'wide'=>'16:9','portrait'=>'4:5','square'=>'1:1',default=>'9:16'};
  return creative_project(['aspect'=>$aspect,'platform'=>$platform,'caption'=>$input['title']."\n\n".implode("\n",$input['steps']),'script'=>$input['title']."\n".implode("\n",$input['steps']),'scenes'=>$scenes],$background?[$background]:[]);
 }

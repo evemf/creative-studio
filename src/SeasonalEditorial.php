@@ -144,6 +144,30 @@ function seasonal_editorial_catalogue():array {
  [-5,'carousel','Lo que merece quedarse','Tres preguntas para cerrar el año: qué aprendiste, qué compartiste y qué quieres llevar contigo.','Retrospectiva en tres tarjetas; si se adapta a marca, usar hitos reales.','Guarda estas preguntas.'],
  [-2,'reel','Doce meses en pequeños momentos','No hace falta que cada mes haya sido extraordinario para recordar algo valioso.','Montaje con recursos reales autorizados o escenas genéricas, no logros ficticios.','¿Qué momento conservarías?'],
  [0,'feed','Gracias por lo compartido','Cerramos un capítulo con ganas de seguir aprendiendo. Gracias a quienes han formado parte del camino.','Luz nocturna, titular editable y espacio para marca.','Comparte un recuerdo del año.']]],
+ ]+evergreen_education_campaigns();
+}
+function evergreen_education_campaigns():array {
+ return [
+ 'microlearning'=>['title'=>'Microaprendizaje · una idea cada semana','month'=>1,'date'=>'01-11','category'=>'education','objective'=>'Autoridad útil y aprendizaje continuo','editorial_tags'=>['educación','formación','aprendizaje','tecnología','education','training','learning'],'pieces'=>[
+ [0,'reel','Aprende algo nuevo hoy','Elige una pregunta concreta y resuélvela en tres pasos. Empieza por algo que puedas aplicar.','Editorial arena, titular, tarjeta numerada, espacio para avatar opcional; voz en off o música.','Guarda la idea.'],
+ [7,'carousel','Un ejemplo vale más que una definición','Compara una explicación abstracta con una situación cotidiana y explica qué cambia.','Portada, ejemplo, explicación y aplicación; ilustraciones editables.','¿Dónde lo aplicarías?'],
+ [14,'reel','El error que conviene detectar','Antes de repetir una solución, comprueba si responde al problema real.','Estudio verde, contraste entre dos opciones y explicación; presentador opcional.','Comparte una duda real.'],
+ [21,'story','Comprueba qué has aprendido','Formula una pregunta, deja tiempo para responder y revela la explicación revisada.','Dos pantallas, pregunta y respuesta; sin inventar resultados.','Responde antes de ver la solución.']]],
+ 'curiosity_series'=>['title'=>'Curiosidades que merecen explicación','month'=>2,'date'=>'02-08','category'=>'education','objective'=>'Descubrimiento cultural y conversación fundamentada','editorial_tags'=>['ciencia','historia','cultura','astronomía','naturaleza','research','science','history','culture'],'pieces'=>[
+ [0,'reel','¿De dónde viene esta idea?','Investiga el origen de un concepto relacionado con tu ámbito y sitúalo en su contexto.','Estudio verde con ilustración y titular; narración y fuente visible.','¿Conocías su origen?'],
+ [7,'carousel','Mito, evidencia y matices','Distingue una creencia extendida de lo que puede sostener una fuente fiable. Si falta evidencia, déjalo como pregunta.','Tres tarjetas: pregunta, evidencia, matiz; citas editables.','Guárdalo para contrastarlo.'],
+ [14,'reel','Una comparación que aclara','Elige dos conceptos cercanos y muestra con un ejemplo en qué se diferencian.','Dos planos relacionados, tarjeta de explicación y avatar opcional.','¿Cuál te sorprende más?'],
+ [21,'story','El reto de la semana','Plantea una pregunta cuya respuesta esté documentada y revela la solución después.','Pregunta vertical, pausa, respuesta y fuente.','Intenta responder.']]],
+ 'behind_the_craft'=>['title'=>'Del oficio al resultado','month'=>3,'date'=>'03-08','category'=>'education','objective'=>'Mostrar conocimiento práctico y trabajo real','editorial_tags'=>['artesanía','cocina','cuina','gastronomía','diseño','craft','restaurant','food','materiales','taller','software'],'pieces'=>[
+ [0,'reel','El detalle que lo cambia todo','Explica una decisión concreta de un proceso que conozcas y por qué importa.','Planos detalle de manos y materiales autorizados; presentador opcional.','¿Te habías fijado en ese detalle?'],
+ [7,'carousel','De la primera idea al resultado','Describe las fases reales de un proceso y qué se comprueba en cada una.','Cuaderno editorial, fotografías reales o ilustraciones marcadas como tales.','Guarda el proceso.'],
+ [14,'reel','Una técnica para probar','Elige una práctica sencilla del oficio que el público pueda comprender o aplicar.','Pizarra fotográfica o editorial arena; demostración, explicación y cierre.','¿Qué técnica quieres ver después?'],
+ [21,'feed','Lo que aprendimos al revisar','Comparte una observación confirmada sobre el proceso, o formula una pregunta abierta si aún no hay datos.','Fotografía autorizada del trabajo o composición tipográfica original.','Comparte tu experiencia.']]],
+ 'practice_challenge'=>['title'=>'Cuatro semanas de práctica','month'=>4,'date'=>'04-05','category'=>'education','objective'=>'Participación y mejora progresiva','editorial_tags'=>['deporte','esport','billar','blackball','training','sport','educación','hábitos','practice'],'pieces'=>[
+ [0,'reel','El punto de partida','Define una habilidad concreta y una práctica pequeña que puedas repetir.','Editorial arena; demostración autorizada y zona para locutor.','Elige tu objetivo.'],
+ [7,'story','La primera prueba','Observa cómo ejecutas el ejercicio y anota una dificultad concreta.','Tarjeta vertical con una pregunta, no una valoración automática.','¿Qué te cuesta más?'],
+ [14,'carousel','Cambia una sola cosa','Prueba un ajuste a la vez y observa si te ayuda a ejecutar mejor la tarea.','Antes y después ilustrativo, sin inventar mejoras cuantitativas.','Guarda tu observación.'],
+ [21,'reel','Revisa lo aprendido','Compara tu práctica actual con tu punto de partida y decide el siguiente paso.','Estudio verde, dos escenas de práctica y cierre narrado opcional.','¿Qué quieres practicar ahora?']]]
  ];
 }
 

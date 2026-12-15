@@ -32,3 +32,5 @@ foreach(range(2025,2100) as $year)foreach(['black_friday','christmas','halloween
  season_check(count($slots)===count(array_unique(array_column($slots,'brief'))),'Repeated editorial copy '.$key.' '.$year);
 }
 echo "Long campaign editorial variety through 2100 OK\n";
+
+$rank=brand_editorial_rank(['culture'=>['title'=>'Cultura general','editorial_tags'=>['astronomía']],'sport'=>['title'=>'Práctica','editorial_tags'=>['blackball','billar']]],['description'=>'','interests'=>['Blackball']]);season_check(array_key_first($rank)==='sport','Keyword relevance');season_check(array_keys(brand_editorial_rank($rank,[]))===array_keys($rank),'Generic unchanged');season_check(str_contains(brand_editorial_campaign_context(['interests'=>['billar']]),'billar'),'Live brand context');foreach(evergreen_education_campaigns() as $key=>$c)season_check(count(seasonal_slots($key,2027))===4,'Four-week educational campaign');

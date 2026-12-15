@@ -80,7 +80,7 @@ $concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teac
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
 $gallery=$galleryTemplates?$concepts:$actual;
 if(!$galleryTemplates)usort($gallery,static fn($a,$b)=>((int)($b['brand_id']>0)<=>(int)($a['brand_id']>0))?:strcmp((string)($b['idea_updated']??$b['updated']??''),(string)($a['idea_updated']??$a['updated']??'')));
-if($galleryBrand)$gallery=array_values(array_filter($gallery,static fn($e)=>$e['brand_id']===0||$e['brand_id']===$galleryBrand));
+if($galleryBrand){$gallery=array_values(array_filter($gallery,static fn($e)=>$e['brand_id']===0||$e['brand_id']===$galleryBrand));require_once __DIR__.'/../../src/BrandEditorialFit.php';try{$gallery=array_values(brand_editorial_rank($gallery,brand_editorial_profile($db,$tenant,$galleryBrand)));}catch(Throwable $e){error_log('Editorial ranking: '.get_class($e));}}
 foreach($gallery as &$entry){$entry['kind']=studio_proposal_kind($entry['kind'],(string)($entry['platform']??''),(string)($entry['mime']??''));$entry['networks']=studio_proposal_networks($entry['kind']);}unset($entry);
 if($galleryPlatform!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>in_array($galleryPlatform,$e['networks'],true)));
 foreach($gallery as &$entry){$entry['style']=$entry['kind']==='reel'?'video':($entry['style']??'other');$entry['goal']=$entry['goal']??'other';}unset($entry);

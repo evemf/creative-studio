@@ -9,7 +9,7 @@ function teaching_presets():array {
  'process-map'=>['name'=>'Mapa visual · paso a paso','title'=>'Del problema a la solución','steps'=>['Identifica el problema concreto.','Prueba una solución pequeña.','Mide el resultado y ajusta.'],'style'=>'white','format'=>'portrait','kind'=>'carousel','font'=>'modern','layout'=>'cards','align'=>'left','seconds'=>4,'title_size'=>82,'body_size'=>48,'footer'=>'Método en tres pasos','tag'=>'GUÍA VISUAL / 1'],
  'field-notes'=>['name'=>'Cuaderno de práctica','title'=>'Aprende a formular mejores preguntas','steps'=>['Define qué quieres saber.','Añade el contexto necesario.','Comprueba si la respuesta resuelve el objetivo.'],'style'=>'paper','format'=>'portrait','kind'=>'carousel','font'=>'classic','layout'=>'list','align'=>'left','seconds'=>5,'title_size'=>90,'body_size'=>54,'footer'=>'Ponlo en práctica','tag'=>'CUADERNO / 1'],
  'challenge'=>['name'=>'Reto interactivo · descubre la respuesta','title'=>'¿Qué automatizarías primero?','steps'=>['Piensa en una tarea frecuente y repetitiva.','Comprueba si tiene reglas claras.','Si puedes medir el resultado, ya tienes una candidata.'],'style'=>'digital','format'=>'story','kind'=>'story','font'=>'rounded','layout'=>'cards','align'=>'left','seconds'=>5,'title_size'=>88,'body_size'=>50,'footer'=>'Responde antes de continuar','tag'=>'RETO / 1'],
- ]+teaching_video_presets();
+ ]+teaching_video_presets()+teaching_presenter_examples();
 }
 function teaching_video_presets():array {
  $rows=[
@@ -22,15 +22,30 @@ function teaching_video_presets():array {
  ];
  $out=[];foreach($rows as [$id,$name,$title,$steps,$style,$font,$layout,$align,$tag,$seconds])$out[$id]=['name'=>$name,'title'=>$title,'steps'=>$steps,'style'=>$style,'format'=>'story','kind'=>'reel','font'=>$font,'layout'=>$layout,'align'=>$align,'seconds'=>$seconds,'title_size'=>86,'body_size'=>54,'footer'=>'Personaliza el contenido para tu marca','tag'=>$tag];return $out;
 }
+function teaching_presenter_examples():array {
+ $rows=[
+ ['presenter-questions','Editorial arena · aprende a preguntar','Cómo formular una buena pregunta',['Define qué quieres saber.','Añade el contexto necesario.','Comprueba si la respuesta resuelve tu duda.'],'paper','lesson_editorial','MICROFORMACIÓN',['educación','aprendizaje','comunicación','preguntas','education','learning']],
+ ['presenter-seasons','Estudio verde · ciencia y curiosidades','¿Por qué hay estaciones?',['La Tierra tiene el eje inclinado.','Al orbitar el Sol, cambia la iluminación de cada hemisferio.','Con luz solar más directa y días más largos llega el verano.'],'digital','lesson_culture','CULTURA GENERAL',['astronomía','ciencia','naturaleza','science','space']],
+ ['presenter-web','Editorial arena · tecnología cotidiana','¿Qué es una API?',['Una aplicación solicita información o una acción.','La interfaz define cómo se comunican los programas.','El servicio devuelve una respuesta según esas reglas.'],'paper','lesson_editorial','TECNOLOGÍA',['software','web','programación','programacio','API','tecnología','technology']],
+ ['presenter-kitchen','Editorial arena · cocina y aprovechamiento','Cocina con lo que ya tienes',['Revisa los ingredientes que conviene utilizar primero.','Agrupa los que pueden formar un plato.','Planifica cómo guardarás las sobras de forma segura.'],'paper','lesson_editorial','COCINA',['cocina','cuina','gastronomía','restaurant','alimentación','food','vegan','fruta','verdura']],
+ ['presenter-blackball','Editorial arena · deporte y técnica','Prepara cada tiro con intención',['Observa la posición de las bolas y el objetivo del tiro.','Decide la trayectoria de la blanca antes de colocarte.','Repite una rutina cómoda y revisa el resultado.'],'paper','lesson_editorial','TÉCNICA',['blackball','billar','billiards','esport','deporte','sport']],
+ ['presenter-source','Estudio verde · pensamiento crítico','¿Cómo comprobar una curiosidad?',['Busca el origen de la afirmación.','Comprueba su fecha y contexto en una fuente fiable.','Distingue lo que sabes de lo que todavía debes verificar.'],'digital','lesson_culture','PIENSA Y COMPARA',['historia','cultura','ciencia','investigación','educación','history','culture','research']],
+ ['presenter-design','Editorial arena · diseño accesible','Un texto que se pueda leer',['Escoge una jerarquía clara entre título y explicación.','Comprueba el contraste sobre el fondo.','Revisa la pieza en una pantalla pequeña.'],'paper','lesson_editorial','DISEÑO',['diseño','disseny','accesibilidad','accessibilitat','web','design','accessibility']],
+ ['presenter-craft','Editorial arena · oficio y proceso','El valor de una pieza hecha a mano',['Identifica el material y sus posibilidades.','Muestra una fase concreta del proceso.','Explica qué detalle cambia el resultado.'],'paper','lesson_editorial','OFICIO',['artesanía','artesania','cerámica','craft','handmade','taller','materiales']]
+ ];$out=[];
+ foreach($rows as [$id,$name,$title,$steps,$style,$layout,$tag,$tags])$out[$id]=['name'=>$name,'title'=>$title,'steps'=>$steps,'style'=>$style,'format'=>'story','kind'=>'reel','font'=>'modern','layout'=>'single','align'=>'left','seconds'=>6,'title_size'=>86,'body_size'=>64,'footer'=>'Una idea en cada microclase','tag'=>$tag,'presenter_layout'=>$layout,'editorial_tags'=>$tags];
+ return $out;
+}
 function teaching_photo_path():string {return dirname(__DIR__).'/public/visual/teaching-chalkboard.jpg';}
 function teaching_template_entries():array {
  $out=[];foreach(teaching_presets() as $id=>$p){
-  $out[]=['source'=>'teaching','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id,'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo'];
+  $out[]=['source'=>'teaching','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id,'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id,'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo','editorial_tags'=>$p['editorial_tags']??[]];
  }return $out;
 }
 function teaching_preset_svg(string $id):string {
  $p=teaching_presets()[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  [$bg,$ink,$accent]=match($p['style']){'photo_chalk'=>['#184934','#f9f4e3','#e6ce84'],'paper'=>['#f5eddb','#392f26','#ad552f'],'digital'=>['#10263d','#f7f6f1','#76e4d4'],default=>['#eef2ee','#253d45','#267b73']};
+ if(($p['presenter_layout']??'')==='lesson_editorial')[$bg,$ink,$accent]=['#f3eddf','#252525','#aa8b50'];elseif(($p['presenter_layout']??'')==='lesson_culture')[$bg,$ink,$accent]=['#273a33','#f3e8cd','#c5a363'];
  $h=$p['format']==='story'?1920:1350;$w=1080;
  $esc=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_XML1,'UTF-8');
  $wrap=static function(string $value,int $max):array{$lines=[];$line='';foreach(explode(' ',$value) as $word){if($line!==''&&mb_strlen($line.' '.$word)>$max){$lines[]=$line;$line='';}$line.=($line===''?'':' ').$word;}if($line!=='')$lines[]=$line;return $lines;};

@@ -155,7 +155,7 @@ function production_brand_context(PDO $db, int $tenant, int $brand, string $requ
     $social=array_values(array_filter($profile['accounts']??[],fn($a)=>in_array($a['platform']??'', ['instagram','facebook','tiktok','linkedin'],true)));
     $r=knowledge_search($db,$tenant,$request,['brand'=>$brand,'limit'=>6,'exclude_suspicious'=>true],$embedder);
     require_once __DIR__.'/CreativeMaterialManifest.php';
-    return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[]],
+    return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[],'editorial_interests'=>$profile['editorial_interests']??[]],
         'documents'=>knowledge_context($r['hits'],6000),'mode'=>$r['mode'],'citations'=>array_column($r['hits'],'citation'),'media_metadata'=>creative_material_manifest($db,$tenant,$brand,12)];
 }
 /** Quality first: an owned workflow is used only when it is at least as good as the best available external free-quota engine. */
