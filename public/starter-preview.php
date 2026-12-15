@@ -6,5 +6,5 @@ catch(InvalidArgumentException $e){http_response_code(404);exit;}
 header('Content-Type: image/svg+xml; charset=utf-8');
 header("Content-Security-Policy: default-src 'none'; sandbox");
 header('X-Content-Type-Options: nosniff');
-header('Cache-Control: public, max-age=3600');
+header('Cache-Control: no-cache');
 echo $svg;
