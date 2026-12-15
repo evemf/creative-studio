@@ -115,8 +115,6 @@ jobs:
         run: php tests/release_health.php
       - name: Platform navigation contracts
         run: php tests/platform_navigation.php
-      - name: Central UI accent and contrast
-        run: php tests/ui_theme.php
       - name: Speech benchmark and curation contracts
         run: php tests/speech_curation.php
       - name: ZipVoice CPU resource contracts
@@ -167,6 +165,10 @@ jobs:
           php tests/seasonal_campaigns.php
           php tests/voice_preview.php
           php tests/production_activity.php
+      # Last on purpose: a contrast regression stays red without hiding the render checks above.
+      - name: Central UI accent and contrast
+        if: always()
+        run: php tests/ui_theme.php
 
   agent-integration:
     runs-on: ubuntu-24.04
