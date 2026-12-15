@@ -57,14 +57,18 @@ try {
             echo 'Presupuesto mensual: '.($u['cap'] === null ? 'NO CONFIGURADO' : money((int)$u['cap'], 'USD'))."\n";
             echo 'Comprometido este mes: '.money((int)$u['committed'], 'USD')."\n";
             echo 'Verificación de saldo vigente: '.($u['verified'] ? 'sí' : 'NO')."\n";
-            $key=service_key($db,$config,'runpod');
+            try { $key=service_key($db,$config,'runpod'); } catch (Throwable $e) { $key=''; echo 'Credencial RunPod: NO SE PUEDE DESCIFRAR en esta instancia ('.$e->getMessage().'). Detalle: php bin/credential-diagnose.php'."\n"; }
             echo 'Credencial RunPod: '.($key !== '' ? 'configurada' : 'NO CONFIGURADA')."\n";
             if($key !== '') {
                 try {
                     $snap=(new RunPod($key))->accountSnapshot();
                     echo 'Saldo real: '.money($snap['balance_micros'],'USD')."\n";
                     echo 'Gasto activo informado: '.money($snap['spend_per_hour_micros'],'USD')."/h\n";
-                } catch(Throwable $e) { echo "Saldo real no disponible: consulta el panel RunPod.\n"; }
+                } catch(Throwable $e) {
+                    require_once __DIR__.'/../src/CredentialDiagnostics.php';
+                    $d=credential_runpod_diagnose($db,$config);
+                    echo 'Saldo real no disponible · '.$d['verdict'].': '.$d['verdict_text']." Detalle: php bin/credential-diagnose.php\n";
+                }
             }
             require_once __DIR__.'/../src/SpendOverview.php';
             $live=[];

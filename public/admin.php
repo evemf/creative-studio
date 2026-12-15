@@ -19,7 +19,7 @@ $gpuFeedback = null;
 $gpuFeedbackId = 0;
 $gpuFeedbackOk = false;
 $adminTabs = ['overview'=>'Resumen','services'=>'Servicios','integrations'=>'Integraciones','gpu'=>'GPU','clients'=>'Clientes','users'=>'Usuarios','models'=>'Modelos','budget'=>'Presupuesto','activity'=>'Actividad'];
-$actionTabs = ['service_key'=>'services','social_probe'=>'integrations','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','client_reinvite'=>'users','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
+$actionTabs = ['service_key'=>'services','credential_diagnose'=>'services','social_probe'=>'integrations','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','client_reinvite'=>'users','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
 $tab = is_string($_GET['tab']??null)&&isset($adminTabs[$_GET['tab']])?$_GET['tab']:'overview';
 
 if (isset($_GET['leave'])) { auth_switch_tenant($db, 0); header('Location: admin.php'); exit; }
@@ -152,6 +152,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try{$a=tt_open($row['credential'],$sc);$verified=social_verify_saved($network,$a,$sc);}catch(Throwable){$verified=['state'=>'invalid','detail'=>'No se pudo descifrar la autorización. Reconecta la cuenta.'];}
                 $flash=$row['name'].' · '.social_provider_catalog($sc)[$network]['name'].': '.$verified['detail'];
                 break;
+            case 'credential_diagnose':
+                require_once __DIR__.'/../src/CredentialDiagnostics.php';
+                $last=(int)($_SESSION['credential_diagnosis_at']??0);
+                if($last>time()-20)throw new InvalidArgumentException('Espera unos segundos antes de repetir el diagnóstico.');
+                $_SESSION['credential_diagnosis_at']=time();
+                $diag=credential_runpod_diagnose($db,studio_config());
+                $_SESSION['credential_diagnosis']=$diag;
+                audit($db,$uid,null,'credential.diagnose','runpod',['verdict'=>$diag['verdict'],'effective'=>$diag['effective'],'sources'=>array_map(fn($x)=>['source'=>$x['source'],'verdict'=>$x['verdict'],'fingerprint'=>$x['fingerprint']],$diag['sources'])]);
+                header('Location: admin.php?tab=services#credential-diagnosis');exit;
             case 'service_key':
                 $svc = (string)$_POST['service'];
                 if (($_POST['op'] ?? '') === 'delete') service_delete_key($db, $svc, $uid);
@@ -253,7 +262,20 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 </div></section><section class="panel"><h2>Colas de trabajo</h2><div class="ac-queue"><?php foreach($tasks as $t):?><span><?=h($t['status'])?> <strong><?=(int)$t['n']?></strong></span><?php endforeach;?><?php if(!$tasks):?><p>Sin tareas registradas.</p><?php endif;?></div></section>
 <?php endif;?>
 <?php if($tab==='integrations'): $sc=studio_config(); require __DIR__.'/partials/social-admin.php'; endif;?>
-<?php if($tab==='services'):?>
+<?php if($tab==='services'):require_once __DIR__.'/../src/CredentialDiagnostics.php';$diag=$_SESSION['credential_diagnosis']??null;$inventory=credential_panel_inventory($db,studio_config());
+$stateLabel=['ok'=>'Funciona','invalid_key'=>'Clave no reconocida','insufficient_permissions'=>'Sin permisos suficientes','restricted_scope'=>'Permisos restringidos','endpoint_mismatch'=>'Endpoint de otra cuenta','decrypt_error'=>'No se puede descifrar','network'=>'Sin conexión','missing'=>'Sin clave','partial'=>'Parcial','invalid'=>'No reconocida','forbidden'=>'Sin permiso','not_found'=>'No existe','rate_limited'=>'Límite temporal','provider_error'=>'Error del proveedor'];?>
+<section class="panel cred-diag" id="credential-diagnosis"><div class="ac-section-head"><div><h2>Diagnóstico de credenciales</h2><p>Qué entorno, base de datos y clave usa esta instancia, y por qué falla. Solo consultas gratuitas de lectura: no envía trabajos, no muestra claves y no cambia autorizaciones de gasto.</p></div>
+<form method="post"><?=$token?><input type="hidden" name="action" value="credential_diagnose"><button>Diagnosticar RunPod</button></form></div>
+<?php if($inventory):?><table class="cred-table"><caption>Credenciales guardadas</caption><thead><tr><th scope="col">Servicio</th><th scope="col">Se usa</th><th scope="col">Panel</th><th scope="col">Configuración</th></tr></thead><tbody><?php foreach($inventory as $iv):?><tr><th scope="row"><?=h($iv['name'])?></th><td><?=$iv['effective']==='panel'?'Panel':'Configuración'?></td><td><?=$iv['panel']?h(($iv['decrypt']==='ok'?'Descifra':'NO descifra').' · '.$iv['hint'].' · '.$iv['updated_at']):'—'?></td><td><?=$iv['config']?($iv['panel']?'Presente (anulada por el panel)':'Presente'):'—'?></td></tr><?php endforeach;?></tbody></table><?php endif;?>
+<?php if($diag):?><div class="cred-result" data-verdict="<?=h($diag['verdict'])?>"><p class="cred-verdict"><strong><?=h($stateLabel[$diag['verdict']]??$diag['verdict'])?></strong> · <?=h($diag['verdict_text'])?></p>
+<dl class="cred-env"><?php foreach(['deployment'=>'Instancia','config'=>'Configuración','database'=>'Base de datos','public_host'=>'Dominio','build'=>'Versión'] as $k=>$label):?><dt><?=h($label)?></dt><dd><?=h((string)($diag['environment'][$k]??''))?></dd><?php endforeach;?><dt>Comprobado</dt><dd><?=h(gmdate('d/m/Y H:i',strtotime($diag['checked_at'])))?> UTC</dd></dl>
+<?php foreach($diag['notes'] as $note):?><p class="cred-note"><?=h($note)?></p><?php endforeach;?>
+<?php foreach($diag['sources'] as $src):?><article class="cred-source<?=$diag['effective']===$src['source']?' is-effective':''?>"><h3><?=h($src['label'])?><?=$diag['effective']===$src['source']?' <span>en uso</span>':''?></h3>
+<?php if(!$src['present']):?><p>Sin credencial.</p><?php else:?><p><?=$src['hint']!==''?'Termina en <code>'.h($src['hint']).'</code> · huella <code>'.h($src['fingerprint']).'</code>':''?><?=$src['updated_at']!==''?' · guardada el '.h($src['updated_at']):''?></p>
+<?php if($src['decrypt']==='error'):?><p class="cred-bad"><?=h($src['decrypt_detail'])?></p><?php endif;?>
+<?php if($src['account']):?><ul><li data-state="<?=h($src['account']['state'])?>">Cuenta y saldo (lectura): <?=h($stateLabel[$src['account']['state']]??$src['account']['state'])?> · <?=h($src['account']['text'])?></li><?php foreach($src['endpoints'] as $e):?><li data-state="<?=h($e['state'])?>">Endpoint <?=h($e['capability'])?> <code><?=h($e['endpoint'])?></code><?=$e['enabled']?'':' (desactivado)'?>: <?=h($e['text'])?></li><?php endforeach;?></ul><?php endif;?>
+<p class="cred-source-verdict"><strong><?=h($stateLabel[$src['verdict']]??$src['verdict'])?></strong> · <?=h($src['verdict_text'])?></p><?php endif;?></article><?php endforeach;?>
+<p class="cred-help">Para comparar con otra instancia (p. ej. Contabo), ejecuta allí <code>php bin/credential-diagnose.php</code> o este mismo diagnóstico: si la huella coincide, es la misma clave.</p></div><?php endif;?></section>
 <section class="panel" id="service_key"><div class="ac-section-head"><div><h2>Servicios y credenciales</h2><p>Configura solo los proveedores que utilices.</p></div><a href="models.php">Centro de modelos →</a></div>
 <div class="ac-services"><?php foreach($services as $sv): if(!$sv['editable'])continue;?>
 <details class="ac-service"><summary><div><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small></div><span class="ac-state <?=$sv['configured']?'is-on':''?>"><?=h($sv['configured']?'Configurado':'Sin configurar')?></span></summary>

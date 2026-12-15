@@ -5,3 +5,16 @@
 .check{display:flex;gap:6px;align-items:center}.inline{display:flex;gap:6px;flex-wrap:wrap}
 .model-card{border:1px solid #ddd6c9;border-radius:10px;padding:8px 12px;margin:8px 0}.model-card.disabled{opacity:.75}
 .note-warning{border-left:4px solid #c98a1b;padding-left:8px}.note-error{border-left:4px solid #b23b2e;padding-left:8px}.note-info{border-left:4px solid #6b7f99;padding-left:8px}.read{opacity:.6}
+/* Credential diagnosis */
+.cred-diag .ac-section-head form{margin:0}
+.cred-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:13px}.cred-table caption{text-align:left;font-weight:700;padding:4px 0}
+.cred-table th,.cred-table td{padding:6px 8px;border-bottom:1px solid #e6e1d7;text-align:left;vertical-align:top}
+.cred-result{border:1px solid #e6e1d7;border-radius:10px;padding:12px 14px;background:#fff}
+.cred-result[data-verdict=ok]{border-color:#b9d8c1}.cred-result:not([data-verdict=ok]) .cred-verdict{color:#8a3b12}
+.cred-verdict{margin:0 0 10px;font-size:15px}
+.cred-env{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0 0 10px;font-size:13px}.cred-env dt{color:#6b6357}.cred-env dd{margin:0;overflow-wrap:anywhere}
+.cred-note{margin:6px 0;padding:8px 10px;border-radius:6px;background:#fff5e6;font-size:13px}
+.cred-source{margin:10px 0;padding:10px 12px;border:1px solid #ece7dd;border-radius:8px}.cred-source.is-effective{border-color:#c9a86a}
+.cred-source h3{margin:0 0 4px;font-size:14px}.cred-source h3 span{font-size:11px;padding:2px 6px;border-radius:4px;background:#f1e6cf;margin-left:6px}
+.cred-source ul{margin:6px 0;padding-left:18px;font-size:13px}.cred-source li[data-state=ok]::marker{color:#2f7d4a}.cred-source li:not([data-state=ok])::marker{color:#b8541c}
+.cred-source p{margin:4px 0;font-size:13px}.cred-bad{color:#8a3b12}.cred-help{font-size:12px;color:#6b6357;margin:10px 0 0}
