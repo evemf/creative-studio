@@ -119,7 +119,11 @@ function avatar_speech_document(int $resource,float $duration,array $segments,st
 function avatar_speech_editor(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $id,string $platform,bool $transcribe,string $format='reel'):int {
  if(!in_array($format,['reel','story'],true)||($format==='story'&&!in_array($platform,['instagram','facebook'],true)))throw new InvalidArgumentException('Formato no compatible con esta red.');
  $s=$db->prepare("SELECT * FROM neural_jobs WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND workflow=? AND status='done'");$s->execute([$id,$tenant,$brand,$actor,AVATAR_SPEECH_ENGINE]);$j=$s->fetch(PDO::FETCH_ASSOC);if(!$j)throw new InvalidArgumentException('Actuación no disponible.');
- $a=avatar_speech_job_assets($db,$cfg,$j);$rid=(int)$j['result_resource_id'];$s=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");$s->execute([$rid,$tenant,$brand]);$name=$s->fetchColumn();if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file($path=asset_root().'/'.$name))throw new InvalidArgumentException('Vídeo no disponible.');
+ $a=avatar_speech_job_assets($db,$cfg,$j);
+ // An existing editor is authoritative; opening it again never retranscribes or overwrites edits.
+ $existing=$db->prepare('SELECT e.job_id FROM avatar_speech_editors e JOIN jobs j ON j.id=e.job_id AND j.tenant_id=e.tenant_id WHERE e.neural_job_id=? AND e.tenant_id=? AND e.platform=? AND e.format=? AND j.brand_id=?');
+ $existing->execute([$id,$tenant,$platform,$format,$brand]);if($job=(int)$existing->fetchColumn())return $job;
+ $rid=(int)$j['result_resource_id'];$s=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");$s->execute([$rid,$tenant,$brand]);$name=$s->fetchColumn();if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file($path=asset_root().'/'.$name))throw new InvalidArgumentException('Vídeo no disponible.');
  $p=media_streams((string)($cfg['ffprobe_binary']??'/usr/bin/ffprobe'),$path);$segments=is_array($a['audio']['segments'])?$a['audio']['segments']:[];
  require_once __DIR__.'/ActorCaptions.php';
  if($transcribe)$segments=actor_caption_prepare($db,$cfg,$tenant,$brand,$actor,$id);

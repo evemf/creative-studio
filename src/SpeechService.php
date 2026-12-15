@@ -77,7 +77,7 @@ function speech_transcribe(array $svc, string $path, ?string $language = null, ?
     $d = speech_call($svc, '/transcribe', $body, false, 600, $http);
     $out = [];
     foreach ((array)($d['segments'] ?? []) as $s) {
-        if (!is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null)) continue;
+        if (!is_array($s)||!is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null)) continue;
         $start=(float)$s['start'];$end=(float)$s['end'];
         if(!is_finite($start)||!is_finite($end)||$start<0||$end<=$start||!is_string($s['text']??null))continue;
         $segment=['start'=>$start,'end'=>$end,'text'=>trim($s['text'])];
