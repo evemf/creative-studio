@@ -1,4 +1,4 @@
-@import url("theme.css?v=4");
+@import url("theme.css?v=5");
 /* A logo is the entire visible control. Override the app's generic accent buttons
    (including their :not() selectors), not the network artwork itself. */
 .creative-workspace .landing-card .proposal-compatible{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;line-height:1}
