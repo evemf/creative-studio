@@ -28,9 +28,9 @@ require_once __DIR__.'/../src/VoicePreview.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 require_once __DIR__.'/../src/ViralProjects.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'viral', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
-if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['identity']) && !isset($opt['allow-local-worker'])) {
+if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['identity']) && !isset($opt['viral']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
     exit(2);
 }
@@ -43,6 +43,7 @@ if (function_exists('pcntl_async_signals')) {
 }
 $db = db();
 $config = studio_config();
+if(isset($opt['viral'])){echo 'Radar viral: '.viral_tick($db,$config)." etapa procesada\n";exit(0);}
 // Explicit bounded development pass, no publishing, billing or paid GPU queues.
 if(isset($opt['campaign-media'])){
     require_once __DIR__.'/../src/RuntimeHealth.php';

@@ -33,19 +33,23 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   }elseif($action==='select'){
    $url=viral_watch_url(viral_text($_POST['url']??null,1000))??throw new InvalidArgumentException('Enlace no válido.');
   }elseif($action==='analyze'){
-   $id=viral_project_enqueue($db,$tenant,(int)($_POST['brand']??0),(int)$ctx['user']['id'],$_POST);
+   $brand=(int)($_POST['brand']??0);$resource=(int)($_POST['resource']??0);$url=is_string($_POST['url']??null)?mb_substr($_POST['url'],0,1000):'';$topic=is_string($_POST['topic']??null)?mb_substr($_POST['topic'],0,300):'';$notes=is_string($_POST['notes']??null)?mb_substr($_POST['notes'],0,1800):'';$language=is_string($_POST['language']??null)?$_POST['language']:'es';$duration=(int)($_POST['duration']??15);
+   $id=viral_project_enqueue($db,$tenant,$brand,(int)$ctx['user']['id'],$_POST);
    header('Location: trends.php?project='.$id.'#analysis');exit;
   }elseif($action==='delete'){
    $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
    $s=$db->prepare("DELETE FROM viral_projects WHERE id=? AND tenant_id=? AND status IN ('ready','failed','queued') AND lease_token IS NULL");$s->execute([$id,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('El análisis está ejecutándose.');
    header('Location: trends.php');exit;
-  }elseif($action==='prepare'){
+  }elseif(in_array($action,['prepare','save'],true)){
    $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||$r['status']!=='ready'||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
    $in=json_decode($r['input'],true,32,JSON_THROW_ON_ERROR);$p=json_decode($r['plan'],true,32,JSON_THROW_ON_ERROR);
    $p['concept']=viral_text($_POST['concept']??null,500);$p['caption']=viral_text($_POST['caption']??null,500);$p['direction']=viral_text($_POST['direction']??null,500);
    $p['image_prompt']=viral_text($_POST['image_prompt']??null,900);$p['video_prompt']=viral_text($_POST['video_prompt']??null,700);
    $submitted=$_POST['scenes']??[];if(!is_array($submitted)||count($submitted)!==count($p['scenes']))throw new InvalidArgumentException('Escenas no válidas.');
    foreach($p['scenes'] as $i=>&$scene){$e=$submitted[$i]??[];foreach(['visual'=>300,'motion'=>200,'overlay'=>100,'narration'=>250] as $k=>$max)$scene[$k]=viral_text($e[$k]??null,$max,in_array($k,['visual','motion'],true));}unset($scene);
+   $p['storyboard']=mb_substr(implode("\n",array_map(static fn($scene)=>$scene['start'].'–'.($scene['start']+$scene['seconds']).' s: '.$scene['visual'].' · '.$scene['motion'],$p['scenes'])),0,1400);
+   $s=$db->prepare("UPDATE viral_projects SET plan=? WHERE id=? AND tenant_id=? AND status='ready'");$s->execute([json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant]);
+   if($action==='save'){header('Location: trends.php?project='.$id.'#analysis');exit;}
    $brand=(int)$r['brand_id'];$cfg=$c;$cfg['_user']=(int)$ctx['user']['id'];$cfg['generation_free_only']=true;
    $request='Crea un reel de '.$in['duration'].' segundos en '.['ca'=>'catalán','es'=>'castellano','en'=>'inglés','fr'=>'francés'][$in['language']].'.';
    $plan=production_plan($db,$cfg,$tenant,$brand,$request,static fn($unused)=>['items'=>[['image_prompt'=>$p['image_prompt'],'video_prompt'=>$p['video_prompt'],'social_caption'=>$p['caption']]]]);
@@ -81,7 +85,7 @@ $s=$db->prepare('SELECT id,brand_id,stage,status,created_at,input FROM viral_pro
 <h3>Storyboard editable</h3><?php foreach($p['scenes'] as $i=>$scene):?><fieldset><legend>Escena <?=$i+1?> · <?=$scene['start']?>–<?=$scene['start']+$scene['seconds']?> s</legend><?php foreach(['visual'=>'Imagen y acción','motion'=>'Movimiento y cámara','overlay'=>'Texto en pantalla','narration'=>'Locución'] as $k=>$v):?><label><?=h($v)?><textarea name="scenes[<?=$i?>][<?=$k?>]" maxlength="<?=['visual'=>300,'motion'=>200,'overlay'=>100,'narration'=>250][$k]?>"><?=h($scene[$k])?></textarea></label><?php endforeach;?></fieldset><?php endforeach;?>
 <label>Dirección artística<textarea name="direction" maxlength="500" required><?=h($p['direction'])?></textarea></label><label>Texto de publicación y hashtags<textarea name="caption" maxlength="500" required><?=h($p['caption'])?></textarea></label>
 <details><summary>Prompts para los motores neuronales</summary><label>Imagen inicial<textarea name="image_prompt" maxlength="900" required><?=h($p['image_prompt'])?></textarea></label><label>Movimiento de la toma principal<textarea name="video_prompt" maxlength="700" required><?=h($p['video_prompt'])?></textarea></label></details>
-<p>La producción directa utiliza la toma principal. El storyboard completo queda como guion editable; aún no se convierte automáticamente en un montaje de varias tomas.</p><button name="action" value="prepare">Preparar producción neuronal</button></form><?php endif;?>
+<p>La producción directa utiliza la toma principal. El storyboard completo queda como guion editable; aún no se convierte automáticamente en un montaje de varias tomas.</p><button name="action" value="save" class="secondary">Guardar cambios</button> <button name="action" value="prepare">Preparar producción neuronal</button></form><?php endif;?>
 <?php if($project['status']!=='running'):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="project" value="<?=(int)$project['id']?>"><button name="action" value="delete" class="secondary">Eliminar análisis</button></form><?php endif;?></article><?php endif;?>
 <?php foreach($history as $r):if(!isset($names[$r['brand_id']]))continue;$i=json_decode($r['input'],true)?:[];?><p><a href="trends.php?project=<?=(int)$r['id']?>#analysis">#<?=(int)$r['id']?> · <?=h($i['topic']?:'Referencia audiovisual')?> · <?=h($names[$r['brand_id']])?></a> · <?=h(['queued'=>'En cola','running'=>'En proceso','ready'=>'Listo','failed'=>'Error'][$r['status']]??$r['status'])?></p><?php endforeach;?>
 </section></main></body></html>
