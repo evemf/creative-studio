@@ -15,10 +15,10 @@ $g->setProfile('runpod', 'gpu:vid123', 'video', ['currency' => 'USD', 'unit' => 
 $db->exec("INSERT INTO ai_models(provider,kind,capability,model,endpoint_ref,enabled,priority) VALUES('runpod','gpu','video','gpu:vid123','vid123',1,1)");
 $r = new HttpClient($env); $r->login('root@example.test', $pwR);
 $page = $r->get('spend.php');
-check($page['status'] === 200 && str_contains($page['body'], 'RunPod · dinero real'), 'operator sees the money overview');
+check($page['status'] === 200 && str_contains($page['body'], 'Saldo y actividad de RunPod'), 'operator sees the money overview');
 check(str_contains($page['body'], 'Siguientes generaciones pendientes') && str_contains($page['body'], 'Clip de vídeo Wan 2.2'), 'next job maximum listed');
 check(str_contains($page['body'], 'Ninguna autorización aprobada'), 'no grant means nothing billable');
-check(str_contains($page['body'],'Endpoints registrados')&&str_contains($page['body'],'runpod-refresh')&&str_contains($page['body'],'Tarifa pendiente'),'registered GPU and refresh controls visible without provider data');
+check(str_contains($page['body'],'Conexiones GPU registradas')&&str_contains($page['body'],'runpod-refresh')&&str_contains($page['body'],'Tarifa pendiente'),'registered GPU and refresh controls visible without provider data');
 $pre = $r->get('spend.php?pre=video');
 check(str_contains($pre['body'], 'value="gpu:vid123"') && str_contains($pre['body'], 'Formulario preparado'), 'request form pre-filled for video');
 $shared=$r->get('spend.php?runpod_budget=1');
@@ -26,7 +26,7 @@ check($shared['status']===200&&str_contains($shared['body'],'Presupuesto mensual
 check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn() === 0, 'viewing the form creates no grant');
 $o = new HttpClient($env); $o->login('owner@example.test', $pwO);
 $c = $o->get('spend.php');
-check(!str_contains($c['body'], 'RunPod · dinero real'), 'clients do not see the platform account');
+check(!str_contains($c['body'], 'Saldo y actividad de RunPod'), 'clients do not see the platform account');
 $live=$r->get('spend.php?live=runpod');$j=json_decode($live['body'],true);
 check($live['status']===200&&is_array($j)&&$j['provider_available']===false&&$j['balance']==='—'&&$j['rate']==='—','live snapshot keeps unavailable amounts unknown');
 check($o->get('spend.php?live=runpod')['status']===403,'client cannot read live provider balance');
