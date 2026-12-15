@@ -175,6 +175,8 @@ jobs:
           php tests/integration/spend_guard.php
           php tests/integration/publication_reuse.php
           php tests/integration/knowledge_security.php
+      - name: Creative feedback persistence and tenant isolation
+        run: php tests/integration/creative_feedback.php
       - name: Production remote retry safety
         run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation
