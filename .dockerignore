@@ -23,6 +23,8 @@ config.php.backup*
 
 # Additional sensitive material and local artifacts
 *.sql
+# The tracked application schema is required; all other SQL dumps stay excluded.
+!/schema.sql
 *.sql.gz
 *.dump
 *.bak

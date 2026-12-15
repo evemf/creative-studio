@@ -4,6 +4,8 @@ COPY deployment/runtime/studio.conf /etc/apache2/sites-available/000-default.con
 COPY deployment/runtime/php.ini /usr/local/etc/php/conf.d/zz-studio.ini
 WORKDIR /app
 COPY . /app
+# Fail the image build instead of starting with an incomplete database schema.
+RUN test -s /app/schema.sql
 # Deployed build identity for /version.php (Coolify supplies these build arguments).
 ARG SOURCE_COMMIT=""
 ARG COOLIFY_BRANCH=""

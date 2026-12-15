@@ -57,6 +57,9 @@ function migrations_run(PDO $db, ?string $dir = null): array {
 }
 
 function schema_apply_base(PDO $db, string $schemaFile): void {
-    foreach (explode(';', (string)file_get_contents($schemaFile)) as $sql) if (trim($sql) !== '') $db->exec($sql);
+    if (!is_file($schemaFile) || !is_readable($schemaFile)) throw new RuntimeException('Base schema missing or unreadable');
+    $schema = file_get_contents($schemaFile);
+    if ($schema === false || trim($schema) === '') throw new RuntimeException('Base schema empty or unreadable');
+    foreach (explode(';', $schema) as $sql) if (trim($sql) !== '') $db->exec($sql);
     if (!db_column_exists($db, 'publications', 'format')) $db->exec("ALTER TABLE publications ADD COLUMN format VARCHAR(20) NOT NULL DEFAULT 'feed'");
 }

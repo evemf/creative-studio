@@ -19,4 +19,14 @@ for($i=1;$i<=6;$i++)$styles[]=auto_proposal_art_direction($i,'post');
 studio_hardening_assert(count(array_unique($styles))===6,'six distinct art directions');
 studio_hardening_assert(auto_proposal_art_direction(13,'post')===auto_proposal_art_direction(13,'post'),'same batch stable on retries');
 studio_hardening_assert(auto_proposal_art_direction(13,'post')!==auto_proposal_art_direction(13,'story_image'),'different art direction by format');
+require_once __DIR__.'/../src/Migrations.php';
+$schemaRoot=dirname(__DIR__);
+studio_hardening_assert(is_file($schemaRoot.'/schema.sql')&&filesize($schemaRoot.'/schema.sql')>0,'tracked base schema exists');
+$ignore=file_get_contents($schemaRoot.'/.dockerignore');
+studio_hardening_assert(str_contains($ignore,"*.sql\n")&&str_contains($ignore,"!/schema.sql\n")&&strpos($ignore,"!/schema.sql\n")>strpos($ignore,"*.sql\n"),'only tracked schema exempt from SQL dump exclusion');
+$dbWithoutConnection=new class extends PDO {public function __construct() {}};
+$missing=false;
+try {schema_apply_base($dbWithoutConnection,$schemaRoot.'/schema-does-not-exist.sql');}
+catch(RuntimeException $e){$missing=$e->getMessage()==='Base schema missing or unreadable';}
+studio_hardening_assert($missing,'missing base schema fails before database writes');
 echo "Security and proposal regression tests completed.".PHP_EOL;
