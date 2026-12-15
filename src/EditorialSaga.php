@@ -114,3 +114,29 @@ function editorial_saga_direction(array $plan,array $slot,?array $config,?array 
  return ['campaign'=>(int)$plan['id'],'group'=>(int)($phase['day']??$slot['position']),'phase'=>$phase['phase']??'piece','source'=>$source,'language'=>$language,'format'=>$format,
  'visual_system'=>['key'=>'saga:'.(int)$plan['id'],'concept'=>$source==='quiz'?'statement_card':($source==='education'?'editorial_series':'brand_editorial'),'rules'=>'Use the same brand typography, palette, margins, grid, headline anchor and signature in every linked piece. Keep the question and all options in fixed positions; reveal only by highlighting the correct option. Never generate letters inside photographs.']];
 }
+
+/** Deterministic editable quiz artwork: question and answer use exactly the same geometry. */
+function editorial_quiz_document(array $snapshot,string $phase,array $kit,string $format='story'):array {
+ require_once __DIR__.'/CreativeDirector.php';
+ if(!in_array($phase,['question','answer','explanation'],true)||count($snapshot['options']??[])!==3||!in_array($snapshot['answer']??null,$snapshot['options'],true))throw new InvalidArgumentException('Datos de pregunta no válidos.');
+ $f=cd_frame($format);$pal=cd_palette(cd_brand_roles($kit),'paper');$fonts=cd_fonts($kit,'statement_card','clean');
+ $m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$h=$f['bottom']-$top;
+ $labels=match($snapshot['language']??'es'){'ca'=>['CULTURA GENERAL','EXPLICACIÓ'],'en'=>['GENERAL KNOWLEDGE','EXPLANATION'],default=>['CULTURA GENERAL','EXPLICACIÓN']};
+ $layers=[cd_text('series-label',$labels[0],$m,$top,$w,48,$fonts['accent'],600,$pal['ink'],['size'=>30]),cd_rect('series-rule',$m,$top+58,$w,4,$pal['accent'])];
+ $layers[]=cd_fit(cd_text('question',$snapshot['question'],$m,$top+$h*.10,$w,$h*.27,$fonts['head'],800,$pal['ink']),32,82);
+ if($phase==='explanation'){
+  $layers[]=cd_fit(cd_text('explanation-label',$labels[1],$m,$top+$h*.40,$w,40,$fonts['accent'],600,$pal['ink']),24,30);
+  $layers[]=cd_fit(cd_text('explanation',$snapshot['explanation'],$m,$top+$h*.46,$w,$h*.38,$fonts['body'],400,$pal['ink']),24,42);
+ }else{
+  foreach(array_values($snapshot['options']) as $i=>$option){
+   $y=$top+$h*.42+$i*$h*.16;$rh=$h*.135;
+   $correct=$phase==='answer'&&$option===$snapshot['answer'];
+   $bg=$correct?$pal['accent']:$pal['soft'];$ink=cd_ensure_contrast(cd_best_ink($bg),$bg,4.5);
+   $layers[]=cd_rect('option-bg-'.$i,$m,$y,$w,$rh,$bg,['radius'=>18]);
+   $layers[]=cd_fit(cd_text('option-'.$i,chr(65+$i).' · '.$option,$m+24,$y+12,$w-90,$rh-24,$fonts['body'],600,$ink),24,44);
+   if($correct)$layers[]=cd_text('solution-mark','✓',$m+$w-54,$y+12,44,$rh-24,$fonts['body'],800,$ink,['size'=>32]);
+  }
+ }
+ if(!empty($kit['handle']))$layers[]=cd_fit(cd_text('signature',$kit['handle'],$m,$f['bottom']-42,$w,40,$fonts['body'],600,$pal['ink'],['align'=>'center']),20,28);
+ return studio_document(['format'=>$f['format'],'pages'=>[['background'=>$pal['bg'],'layers'=>$layers]]]);
+}

@@ -83,3 +83,11 @@ body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:#40372
 /* UI navigation must not inherit generic white-on-button hover rules. */
 body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:#302a24!important;background:#fff3cc!important}
 body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){color:#fff!important;background:#29241e!important}
+
+/* Final navigation contract: explicitly separate ordinary links from primary actions. */
+body.app-layout #studio-navigation.studio-nav>a:not(.nav-create){color:#302a24!important}
+body.app-layout #studio-navigation.studio-nav>a:not(.nav-create):hover{background:#f1ede4!important;color:#302a24!important}
+body.app-layout #studio-navigation.studio-nav>a:not(.nav-create)[aria-current=page]{background:#fff3cc!important;color:#302a24!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create{background:#29241e!important;color:#fff!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:hover{background:#40372b!important;color:#fff!important}
+body.app-layout #studio-navigation.studio-nav>a svg,body.app-layout #studio-navigation.studio-nav>a svg path{stroke:currentColor!important;fill:none!important}

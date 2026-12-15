@@ -63,3 +63,7 @@ $c=editorial_saga_config(['source'=>'curiosity','start'=>'2027-01-01','end'=>'20
 
 $direction=editorial_saga_direction(['id'=>7,'template_key'=>'custom_saga','language'=>'ca'],['position'=>2,'format'=>'story'],['source'=>'quiz'],['day'=>1,'phase'=>'answer']);season_check($direction['visual_system']['key']==='saga:7'&&$direction['phase']==='answer'&&$direction['group']===1,'Linked visual direction');
 try{editorial_saga_config(['source'=>'quiz','start'=>'2027-01-01','end'=>'2027-01-02','days_submitted'=>1]);throw new LogicException('Empty weekdays accepted');}catch(InvalidArgumentException){}
+
+$quizKit=['colors'=>['#ffffff','#dd9c0e','#29241e'],'configured'=>false,'handle'=>'@marca'];
+$sample=['language'=>'ca','question'=>'Quin planeta és vermell?','options'=>['Venus','Mart','Júpiter'],'answer'=>'Mart','explanation'=>'Òxids de ferro a la superfície.'];
+if(extension_loaded('gd')){ $question=editorial_quiz_document($sample,'question',$quizKit);$answer=editorial_quiz_document($sample,'answer',$quizKit);$ql=array_column($question['pages'][0]['layers'],null,'name');$al=array_column($answer['pages'][0]['layers'],null,'name');foreach(['question','option-0','option-1','option-2'] as $name)season_check($ql[$name]===$al[$name]||array_intersect_key($ql[$name],array_flip(['x','y','w','h','text','size']))===array_intersect_key($al[$name],array_flip(['x','y','w','h','text','size'])),'Stable quiz geometry');season_check(!isset($ql['solution-mark'])&&isset($al['solution-mark']),'Answer revealed only in answer phase');}
