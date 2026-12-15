@@ -170,7 +170,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
 function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,array $memory,?callable $editor=null):array {
  $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];
  $contextual=empty($row['shared'])&&(int)($row['sequence']??0)>0;
- $plan['language']=$memory['language'];
+ $plan['language']=$memory['language'];$memory['platform']=$row['platform'];
  $plan['request']=$contextual?'Propuestas editoriales originales para '.$memory['name']:$plan['request'];
  $plan['subject']=$contextual?$memory['name']:$plan['subject'];
  $strategy=editorial_interest_brief($memory,$id,count($plan['items']),!empty($row['shared']));
@@ -235,7 +235,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $plan['editorial_diagnostics']=$resolved['diagnostics'];$plan['editorial_unfilled']=$resolved['unfilled'];
  if(!$plan['items']){
   $reasons=array_unique(array_merge(...array_values($resolved['diagnostics']?:[[]])));
-  $labels=['text_engine_unavailable'=>'motor de texto no disponible','missing_candidate'=>'respuesta incompleta','content_language'=>'idioma incorrecto','copy_missing_generic_or_repeated'=>'texto genérico, incompleto o repetido','near_duplicate'=>'idea repetida','near_duplicate_visual'=>'concepto visual repetido','missing_angle'=>'falta enfoque','missing_cta'=>'falta llamada a la acción','weak_visual_direction'=>'dirección visual insuficiente','missing_layout'=>'composición no definida','weak_motion_direction'=>'movimiento sin definir','missing_meme_punchline'=>'falta planteamiento o remate del meme'];
+  $labels=['text_engine_unavailable'=>'motor de texto no disponible','missing_candidate'=>'respuesta incompleta','content_language'=>'idioma incorrecto','copy_missing_generic_or_repeated'=>'texto genérico, incompleto o repetido','near_duplicate'=>'idea repetida','near_duplicate_visual'=>'concepto visual repetido','missing_angle'=>'falta enfoque','missing_cta'=>'falta llamada a la acción','weak_visual_direction'=>'dirección visual insuficiente','brand_topic_excluded'=>'tema excluido por la marca','missing_layout'=>'composición no definida','weak_motion_direction'=>'movimiento sin definir','missing_meme_punchline'=>'falta planteamiento o remate del meme'];
   throw new RuntimeException('Plan editorial no admitido: '.implode(', ',array_map(static fn($r)=>$labels[$r]??'calidad insuficiente',$reasons)).'. Revisa el contexto o el motor y reintenta.');
  }
  if($resolved['unfilled'])$plan['notes'][]='Se conservan las piezas válidas; formatos pendientes: '.implode(', ',$resolved['unfilled']).'.';

@@ -113,7 +113,8 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $format=$slot['format'];
   if($format==='story'&&!in_array('instagram',$platforms,true))$format='feed';
   if($platforms===['tiktok'])$format='reel';
-  $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context(brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']))."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
+  $profile=brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']);
+  $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context($profile)."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) VALUES(?,?,?,'{}')")->execute([$p['tenant_id'],$p['brand_id'],$brief]);$job=(int)$db->lastInsertId();
   $db->prepare('UPDATE seasonal_campaign_slots SET job_id=?,last_error=NULL,retry_after=NULL WHERE id=? AND job_id IS NULL')->execute([$job,$slot['id']]);$db->commit();return $job;

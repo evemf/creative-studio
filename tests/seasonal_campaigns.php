@@ -34,3 +34,11 @@ foreach(range(2025,2100) as $year)foreach(['black_friday','christmas','halloween
 echo "Long campaign editorial variety through 2100 OK\n";
 
 $rank=brand_editorial_rank(['culture'=>['title'=>'Cultura general','editorial_tags'=>['astronomía']],'sport'=>['title'=>'Práctica','editorial_tags'=>['blackball','billar']]],['description'=>'','interests'=>['Blackball']]);season_check(array_key_first($rank)==='sport','Keyword relevance');season_check(array_keys(brand_editorial_rank($rank,[]))===array_keys($rank),'Generic unchanged');season_check(str_contains(brand_editorial_campaign_context(['interests'=>['billar']]),'billar'),'Live brand context');foreach(evergreen_education_campaigns() as $key=>$c)season_check(count(seasonal_slots($key,2027))===4,'Four-week educational campaign');
+
+$fit=brand_editorial_fit(['interests'=>['desenvolupament web']],['title'=>'What is an API?']);season_check($fit['score']>=6&&$fit['related']===['desenvolupament web'],'Cross language concept');
+season_check(brand_editorial_score(['interests'=>['blackball']],['title'=>'Cue ball positioning'])>brand_editorial_score(['interests'=>['blackball']],['title'=>'Summer flowers']),'Niche concept over unrelated theme');
+season_check(brand_editorial_exclusions(['exclusions'=>['apuestas']],['caption'=>'Evita apuestas online'])===['apuestas'],'Explicit exclusion');
+season_check(!brand_editorial_exclusions(['exclusions'=>['API']],['title'=>'Capital de Francia']),'No substring false positive');
+$rank=brand_editorial_rank(['a'=>['title'=>'Apuestas','brand_id'=>2],'b'=>['title'=>'Apuestas'],'c'=>['title'=>'Billas y deporte']],['exclusions'=>['apuestas']]);season_check(array_keys($rank)===['a','c','b'],'Existing work retained and excluded generic downranked');
+$signals=['interests'=>['billar'],'favorites'=>[['title'=>'Summer flowers']],'performance_evidence'=>[['sample'=>2,'day'=>7,'platform'=>'instagram','format'=>'reel','caption'=>'Summer flowers']]];season_check(brand_editorial_score($signals,['title'=>'Blackball','kind'=>'reel','platform'=>'instagram'])>brand_editorial_score($signals,['title'=>'Summer flowers','kind'=>'reel','platform'=>'instagram']),'Explicit niche above weak signal');
+echo "Brand relevance: multilingual concepts, explicit exclusions, bounded feedback and stable ordering OK\n";

@@ -19,6 +19,7 @@ function proposal_editorial_similarity(string $a,string $b):float {
  return count(array_intersect($aa,$bb))/max(1,count(array_unique(array_merge($aa,$bb))));
 }
 function proposal_editorial_quality(array $candidate,array $memory,array $seen,string $kind):array {
+ require_once __DIR__.'/BrandEditorialFit.php';
  $title=proposal_editorial_text($candidate['title']??null,60);
  $caption=proposal_editorial_text($candidate['social_caption']??null,2200);
  $image=proposal_editorial_text($candidate['image_prompt']??null,1300);
@@ -60,7 +61,8 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
- return ['passed'=>!$fail,'score'=>array_sum($points),'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
+ $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption,'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if($fit['excluded'])$fail[]='brand_topic_excluded';
+ return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
 
 /** Reserve one existing slot for humor without increasing production quotas. */
@@ -204,7 +206,7 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
    if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null)){$reasons[]='missing_meme_punchline';continue;}
    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
-   if($bestReport===null||$report['score']>$bestReport['score']){$best=$candidate;$bestReport=$report;}
+   if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0)))>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0)))){$best=$candidate;$bestReport=$report;}
   }
   if($best!==null){
    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];

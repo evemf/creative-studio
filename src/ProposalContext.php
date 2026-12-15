@@ -27,7 +27,7 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  // Brand preference is durable; one translated post does not change it.
  $profile=brand_profile($db,$tenant,$brand);$language=content_language_resolve($profile);
  $interests=editorial_interests_normalize($profile['editorial_interests']??[]);
- return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
+ return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'exclusions'=>editorial_interests_normalize($profile['editorial_exclusions']??[]),'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */
