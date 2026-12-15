@@ -19,8 +19,9 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
     }
     $account=$guard->accountUsage('runpod','USD');
     $routes=[];
-    foreach(['tts','sfx','music','video'] as $cap){
+    foreach(['tts','sfx','music','video','video_av','lip_sync'] as $cap){
         $rows=gpu_endpoints($db,$cap,false);
+        if(in_array($cap,['video_av','lip_sync'],true)&&!$rows)continue;
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
         $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;$tariffSuggestion=null;$healthHttp=null;$workers=null;
         if($ep){

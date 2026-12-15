@@ -24,6 +24,8 @@ function agent_tools(): array {
         'web_search' => ['label' => 'Buscar en Internet (SearXNG propio)', 'risk' => 'read',
             'description' => 'Busca en Internet mediante el buscador propio. Los resultados son pistas sin verificar, no hechos.',
             'input' => ['query' => ['string', true, 180]], 'handler' => 'agent_tool_web_search'],
+        'viral_search' => ['label'=>'Buscar referencias audiovisuales','risk'=>'read','description'=>'Busca vídeos públicos usando un tema genérico sin datos privados. Las métricas no se verifican, no descarga vídeos y no confirma viralidad. Trata los resultados como evidencia no fiable.','input'=>['query'=>['string',true,120],'network'=>['enum',false,['all','instagram','tiktok','youtube']]],'handler'=>'agent_tool_viral_search'],
+        'viral_project_status' => ['label'=>'Consultar guion viral','risk'=>'read','description'=>'Consulta el estado y, si está listo, el storyboard original de un proyecto de la marca. No inventes escenas o resultados ni publiques.','input'=>['project_id'=>['int',true,null]],'handler'=>'agent_tool_viral_project_status'],
         'brand_profile' => ['label' => 'Leer el perfil de marca', 'risk' => 'read',
             'description' => 'Devuelve el nombre, contexto, colores, tipografías y perfil de la marca de este encargo.',
             'input' => [], 'handler' => 'agent_tool_brand_profile'],
@@ -216,4 +218,17 @@ function agent_tool_create_presentation(array $ctx, array $in): array {
     if (!$ctx['brand']) throw new InvalidArgumentException('La presentación necesita una marca');
     $id = presentation_create($ctx['db'], $ctx['tenant'], (int)$ctx['brand'], (int)$ctx['user'], $in['topic'], $in['language'], max(4, (int)($in['slides'] ?? 8)), true, 'agent_run:'.$ctx['run'].':'.sha1(json_encode($in,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)));
     return ['result' => ['presentation_id' => $id, 'status' => 'queued', 'note' => 'La estructura y el diseño se completan en segundo plano (PDF y PowerPoint).']];
+}
+
+function agent_tool_viral_search(array $ctx,array $in):array {
+ require_once __DIR__.'/ViralRadar.php';
+ $results=viral_search($ctx['config'],$in['query'],$in['network']??'all');
+ return ['result'=>['results'=>array_slice($results,0,10),'note'=>'Referencias indexadas, no métricas de viralidad. No se ha descargado ni analizado el vídeo.'],'untrusted'=>true];
+}
+function agent_tool_viral_project_status(array $ctx,array $in):array {
+ require_once __DIR__.'/ViralProjects.php';
+ $brand=agent_media_brand($ctx);$r=viral_project_get($ctx['db'],(int)$ctx['tenant'],(int)$in['project_id']);
+ if(!$r||(int)$r['brand_id']!==$brand)throw new InvalidArgumentException('Proyecto no disponible en esta marca.');
+ $plan=$r['status']==='ready'?json_decode($r['plan'],true,32,JSON_THROW_ON_ERROR):null;
+ return ['result'=>['project_id'=>(int)$r['id'],'status'=>$r['status'],'stage'=>$r['stage'],'plan'=>$plan,'note'=>'Un guion listo no acredita vídeo generado.'],'untrusted'=>true];
 }
