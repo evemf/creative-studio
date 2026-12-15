@@ -9,10 +9,10 @@ function reusable_background_categories():array {
  return ['ambient'=>'Ambientaciones','banners'=>'Carteles y superficies','no_bg'=>'Elementos transparentes','people'=>'Personas y emociones','romantic'=>'Escenas románticas','seasonal'=>'Estaciones del año','seasonal_campains'=>'Navidad y Reyes','other'=>'Otros fondos'];
 }
 function reusable_background_rows(PDO $db):array {
- $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg') ORDER BY id DESC LIMIT 1000");
+ $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg') ORDER BY id DESC");
  return array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static function(array $r):bool{
   $p=json_decode((string)$r['provenance'],true)?:[];
-  return ($p['origin']??'')==='chatgpt-generated'&&($p['scope']??'')==='shared-approved'&&studio_license_state($r['license'])!=='blocked'&&is_file(starter_library_path($r));
+  return in_array($p['origin']??'',['chatgpt-generated','operator-upload'],true)&&($p['scope']??'')==='shared-approved'&&studio_license_state($r['license'])!=='blocked'&&is_file(starter_library_path($r));
  }));
 }
 function reusable_background_import_pack(PDO $db,string $directory):array {
@@ -22,7 +22,7 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  if(!is_array($rows)||!array_is_list($rows)||!$rows||count($rows)>200)throw new InvalidArgumentException('Paquete no válido.');
  $validated=[];
  foreach($rows as $r){
-  if(!is_array($r)||($r['origin']??'')!=='chatgpt-generated'||($r['scope']??'')!=='shared-candidate'||($r['role']??'')!=='background')throw new InvalidArgumentException('Solo fondos genéricos originales.');
+  if(!is_array($r)||!in_array($r['origin']??'',['chatgpt-generated','operator-upload'],true)||($r['scope']??'')!=='shared-candidate'||($r['role']??'')!=='background')throw new InvalidArgumentException('Solo fondos genéricos originales.');
   $rel=$r['path']??'';if(!is_string($rel)||!preg_match('~^backgrounds/[a-z0-9/_-]+\.(png|jpg|jpeg)$~D',$rel)||str_contains($rel,'..'))throw new InvalidArgumentException('Ruta no válida.');
   $path=realpath($root.'/'.$rel);if(!$path||!str_starts_with($path,$root.DIRECTORY_SEPARATOR)||!is_file($path)||filesize($path)>15000000)throw new InvalidArgumentException('Archivo no válido.');
   $sha=hash_file('sha256',$path);if(!is_string($r['sha256']??null)||!hash_equals($r['sha256'],$sha))throw new InvalidArgumentException('Huella incorrecta.');
@@ -32,14 +32,14 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   $category=$r['category']??'other';if(!is_string($category)||!isset(reusable_background_categories()[$category]))throw new InvalidArgumentException('Categoría no válida.');
   $transparent=$r['transparent']??false;if(!is_bool($transparent)||($transparent&&$dim['mime']!=='image/png'))throw new InvalidArgumentException('Transparencia no válida.');
   $usage=$transparent?['decoration','reference','overlay']:['background','decoration','reference'];
-  $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage];
+  $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage,$r['origin']];
  }
  if(!$db->query("SELECT GET_LOCK('studio_reusable_backgrounds',10)")->fetchColumn())throw new RuntimeException('Importación en curso.');
- try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage]){
+ try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage,$origin]){
   $q=$db->prepare('SELECT id,concept,role,status,filename FROM starter_assets WHERE sha256=?');$q->execute([$sha]);$existing=$q->fetch(PDO::FETCH_ASSOC);
   if($existing){if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted'||!is_file(starter_library_path($existing))||!hash_equals($sha,hash_file('sha256',starter_library_path($existing))))throw new RuntimeException('Duplicado fuera de la colección aprobada o archivo ausente.');$out[]=(int)$existing['id'];continue;}
   asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Archivo cambiado.');
-  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['engine'=>'ChatGPT','model'=>'','license'=>'Imagen generada con ChatGPT; uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>'chatgpt-generated','scope'=>'shared-approved','display_title'=>$title,'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
+  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
 function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece):?array {
