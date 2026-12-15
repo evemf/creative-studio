@@ -29,3 +29,21 @@
 .office .office-scoreboard tbody th{font-weight:550}
 .office .office-scoreboard small{display:block;font-size:10px;line-height:1.4;margin-top:8px;color:#6b6254}
 .office .compact-feed #office-costs{font-size:10px;line-height:1.45;padding-top:8px}
+
+/* Full-body artwork can be inspected without navigating into individual profiles. */
+.office #avatar-gallery{width:min(920px,calc(100vw - 28px));max-width:none;max-height:90dvh;padding:18px;border:1px solid #ded5c4;border-radius:14px;background:#fffdf9;color:#302a22;overflow:auto;box-shadow:0 20px 70px #31261740;box-sizing:border-box}
+.office #avatar-gallery::backdrop{background:#30271b80}
+.office .avatar-gallery-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px}
+.office .avatar-gallery-head h2{margin:0 0 4px;font-size:19px}
+.office .avatar-gallery-head p{margin:0;font-size:12px;color:#62594a}
+.office .avatar-gallery-head button{margin:0;white-space:nowrap;flex:none}
+.office #avatar-gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px}
+.office #avatar-gallery-grid figure{margin:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:7px;min-width:0;padding:9px;border:1px solid #e6dfd3;border-radius:9px;background:#f6f2ea}
+.office #avatar-gallery-grid img{display:block;width:100%;height:clamp(145px,24vw,220px);object-fit:contain;object-position:center bottom}
+.office #avatar-gallery-grid img[hidden]{display:none}
+.office #avatar-gallery-grid figcaption{text-align:center;font-size:12px}
+.office #avatar-gallery-grid figcaption small{display:block;color:#716554;font-size:10px}
+.office #avatar-gallery-grid figcaption small:empty{display:none}
+.office .avatar-body-preview{margin:0;padding:10px;border:1px solid #e6dfd3;border-radius:9px;background:#f6f2ea;text-align:center}
+.office #team-detail .avatar-body-preview .worker-full-body{height:clamp(200px,38dvh,350px);margin:0;background:transparent;object-fit:contain}
+.office .avatar-body-preview figcaption{font-size:11px;color:#655c4f;margin-top:8px}
