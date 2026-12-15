@@ -36,3 +36,6 @@ require_once __DIR__.'/../src/PresenterLesson.php';
 foreach(presenter_lesson_styles() as $style=>$label)foreach(['es','ca','en','fr'] as $lang){$p=presenter_lesson_document('9:16',$lang,$style,$style==='photo_chalk'?42:0);if(count($p['scenes'])!==5||$p['narration']!==null||$p['music']!==null||!$p['script'])throw new RuntimeException('Invalid optional presenter lesson');if($style==='photo_chalk'&&array_column($p['scenes'],'asset')!==[42,42,42,42,42])throw new RuntimeException('Photo not reused');}
 try{presenter_lesson_document('1:1','ca','photo_chalk',42);throw new LogicException('Photo aspect accepted');}catch(InvalidArgumentException){}
 echo "OK micro-lesson styles and optional audio/presenter\\n";
+
+foreach(['editorial'=>'lesson_editorial','culture'=>'lesson_culture'] as $style=>$board){foreach(['9:16','4:5','1:1','16:9'] as $aspect){$p=presenter_lesson_document($aspect,'ca',$style);$s=$p['scenes'][1];if($s['boardStyle']!==$board||$s['lessonNumber']!=='1'||!$s['lessonTitle']||!$s['lessonLabel']||$s['overlays']!==[])throw new RuntimeException('Invalid editorial lesson');if(creative_project($p,[])!==$p)throw new RuntimeException('Lesson metadata round trip');}}
+echo "OK editorial presenter compositions\n";

@@ -123,7 +123,8 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.drawImage(m, (W - mw * sc) / 2 + ox, (H - mh * sc) / 2, mw * sc, mh * sc);
     c.filter = "none";
   }
-  if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset)drawBoardDecor(c,W,H,s);
+  const lesson=['lesson_editorial','lesson_culture'].includes(s.boardStyle);
+  if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset&&!lesson)drawBoardDecor(c,W,H,s);
   for(const layer of s.overlays||[]){
     const image=mediaFor(layer.asset);if(!ready(image))continue;
     if(image.tagName==='VIDEO'&&(!Number.isFinite(image.duration)||(layer.sourceStart||0)+lt>=image.duration))continue;
@@ -137,7 +138,7 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     const appear=active&&mode==='fade'?Math.min(1,lt/.3):1;
     c.save();
     if(mode==='pop'&&active){const scale=.94+.06*Math.min(1,lt/.35);c.translate(W/2,H/2);c.scale(scale,scale);c.translate(-W/2,-H/2);}
-    drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
+    if(lesson)drawLessonText(c,W,H,s,appear);else drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
   }
   if (doc.logo && (s.logoResource||KIT.logo) && s.logoPlacement!=='hidden') { const lg = mediaFor(s.logoResource||KIT.logo); if (ready(lg)) {
     const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
@@ -178,6 +179,30 @@ function drawBoardDecor(c,W,H,s){
   c.fillRect(W*.1,H*.27,W*.8,H*.006);
   c.globalAlpha*=.16;c.beginPath();c.arc(W*.84,H*.84,W*.22,0,Math.PI*2);c.fill();
  }c.restore();
+}
+// Editorial lesson layout uses the same canvas for editing, preview and export.
+// The bottom/right remains available to a real presenter; no placeholder actor is exported.
+function drawLessonText(c,W,H,s,appear){
+ const dark=s.boardStyle==='lesson_culture',wide=W>H*1.15,u=Math.min(W,H)/720,x=W*.08,area=wide?W*.53:W*.84;
+ const accent=s.boardAccent||'#aa8b50',ink=s.textColor||'#252525',panel=s.textBg||'#ded8c9',bodyInk=dark?'#273a33':ink;
+ c.save();c.globalAlpha*=appear;c.textAlign='left';c.textBaseline='top';
+ function fitted(value,xx,yy,ww,hh,size,color,weight=700){
+  if(!value)return 0;let lines,lh;const min=12*u;
+  do{c.font=weight+' '+size+'px '+fontStack(s.font);lines=wrap(c,value,ww);lh=size*1.22;if(lines.length*lh<=hh&&lines.every(l=>c.measureText(l).width<=ww))break;size-=2*u;}while(size>min);
+  c.save();c.beginPath();c.rect(xx,yy,ww,hh);c.clip();c.fillStyle=color;for(const [i,l] of lines.entries())c.fillText(l,xx,yy+i*lh);c.restore();return Math.min(hh,lines.length*lh);
+ }
+ fitted(s.lessonLabel,x,H*.075,area,H*.06,24*u,accent,800);
+ const titleH=H*.21;fitted(s.lessonTitle,x,H*.14,area,titleH,64*u,ink,800);
+ const py=s.textPos==='bottom'?H*.64:s.textPos==='middle'?H*.45:H*.38,ph=wide?H*.29:H*.23;
+ c.fillStyle=panel;roundRect(c,x,py,area,ph,12*u);c.fill();
+ let tx=x+24*u,tw=area-48*u;
+ if(s.lessonNumber){const r=22*u,cy=py+ph/2;c.fillStyle=accent;c.beginPath();c.arc(tx+r,cy,r,0,Math.PI*2);c.fill();c.fillStyle=dark?'#273a33':'#fff';c.font='800 '+25*u+'px '+fontStack(s.font);c.textAlign='center';c.textBaseline='middle';c.fillText(s.lessonNumber,tx+r,cy);c.textAlign='left';c.textBaseline='top';tx+=2*r+16*u;tw-=2*r+16*u;}
+ else if(dark&&tw>160*u){
+  const r=Math.min(48*u,ph*.32),cx=tx+r,cy=py+ph/2;c.strokeStyle=accent;c.lineWidth=2*u;c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);c.stroke();c.beginPath();c.ellipse(cx,cy,r*.42,r,0,0,Math.PI*2);c.stroke();for(const d of [-.42,0,.42]){const dy=d*r,dx=Math.sqrt(r*r-dy*dy);c.beginPath();c.moveTo(cx-dx,cy+dy);c.lineTo(cx+dx,cy+dy);c.stroke();}tx+=2*r+16*u;tw-=2*r+16*u;
+ }
+ fitted(s.text,tx,py+18*u,Math.max(20*u,tw),ph-36*u,(s.textSize||48)*u,bodyInk,700);
+ if(s.lessonFooter){const fy=H*.865,fw=wide?area:W*.38;c.fillStyle=dark?'#354b40':'#fff';roundRect(c,x,fy,fw,H*.07,7*u);c.fill();fitted(s.lessonFooter,x+10*u,fy+8*u,fw-20*u,H*.07-16*u,22*u,ink,600);}
+ c.restore();
 }
 function drawText(c, W, H, s, k, appear, reveal=1) {
   const base = { subtitle: 40, title: 76, caption: 30 }[s.textStyle] || 40;
@@ -394,8 +419,14 @@ function renderScenePanel() {
   pane.append(field('Texto en pantalla', text, 'wide'));
   pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
   pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
-  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
+  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde'],['lesson_editorial','Microformación · editorial arena'],['lesson_culture','Curiosidades · estudio verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
   if(s.boardStyle&&s.boardStyle!=='none')pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
+  if(['lesson_editorial','lesson_culture'].includes(s.boardStyle)){
+   for(const [key,label,max] of [['lessonLabel','Etiqueta superior',60],['lessonTitle','Titular',120],['lessonNumber','Número o símbolo',12],['lessonFooter','Firma inferior',100]]){
+    const input=el('input',{type:'text',maxLength:max,value:s[key]||''});let before=null;input.onfocus=()=>{before=JSON.stringify(doc);};input.oninput=()=>{if(!D.canEdit||exporting)return;s[key]=input.value;draw();};input.onchange=()=>{if(before&&before!==JSON.stringify(doc))commit('',before);before=null;renderTimeline();};pane.append(field(label,input,'wide'));
+   }
+   const all=el('button',{type:'button',className:'secondary',textContent:'Aplicar diseño a todas las escenas'});all.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();for(const scene of doc.scenes)for(const key of ['boardStyle','boardAccent','color','textColor','textBg','font','textSize','textStyle','textPos','lessonLabel','lessonTitle','lessonFooter'])scene[key]=s[key];refresh();};pane.append(all);
+  }
   pane.append(field('Posición', select([['top', 'Arriba'], ['middle', 'Centro'], ['bottom', 'Abajo']], s.textPos, v => update('textPos', v))));
   pane.append(field('Tipografía', select(Object.entries(FONTS).map(([k, f]) => [k, f.label]), s.font, v => update('font', v))));
   const size = el('input', { type: 'range', min: 0, max: 140, step: 2, value: s.textSize });
