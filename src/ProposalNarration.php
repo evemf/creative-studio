@@ -65,8 +65,8 @@ function proposal_narration_mix(string $ffmpeg,string $ffprobe,string $video,str
     if(!$v['video']||!$a['audio']||$a['video']||!is_finite($duration)||!is_finite($spoken)||$duration<=0||$spoken<=0||$spoken>$duration+.03)throw new RuntimeException('La locución no cabe completa en el vídeo; ajusta el montaje o el guion.');
     $d=number_format($duration,3,'.','');$tmp=$video.'.narrated.mp4';
     try{
-        $filter="[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=$d[voice]";
-        if($v['audio'])$filter.=";[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume=0.15,apad,atrim=duration=$d[bed];[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]";
+        $filter="[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration={$d}[voice]";
+        if($v['audio'])$filter.=";[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,volume=0.15,apad,atrim=duration={$d}[bed];[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]";
         else $filter.=';[voice]alimiter=limit=0.95[a]';
         media_ffmpeg($ffmpeg,['-i',$video,'-i',$voice,'-filter_complex_threads','1','-filter_complex',$filter,'-map','0:v:0','-map','[a]','-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart',$tmp],120);
         $p=media_streams($ffprobe,$tmp);
