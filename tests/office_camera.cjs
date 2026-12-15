@@ -10,9 +10,9 @@ assert.equal(camera.focusZoom(600,300),1.8);
 assert(camera.focusZoom(100,500)>2);
 console.log('Office camera cover and agent focus geometry OK');
 
-assert.deepEqual(camera.spritePlan(6,null,true),{folder:'sprites',key:'6',frames:[1,2,3,4]});
-assert.deepEqual(camera.spritePlan(12,'blue',true),{folder:'office-cast',key:'11-blue',frames:[1]});
+assert.deepEqual(camera.spritePlan(6,null,true),{folder:'avatars/6',key:'seat',frames:[1,2,3,4]});
+assert.deepEqual(camera.spritePlan(12,'blue',true),{folder:'avatars/11/wardrobe/blue',key:'seat',frames:[1]});
 
-assert.deepEqual(camera.spritePlan(12,null,true),{folder:'office-cast',key:'11-blue',frames:[1]});
+assert.deepEqual(camera.spritePlan(12,null,true),{folder:'avatars/12',key:'seat',frames:[1]});
 
 assert.equal(camera.sceneSeats.length,12);assert.equal(new Set(camera.sceneSeats.map(p=>p.join(','))).size,12);assert(camera.sceneSeats.slice(0,4).every(p=>p[0]<25));assert(camera.sceneSeats.slice(4).every(p=>p[0]>75));

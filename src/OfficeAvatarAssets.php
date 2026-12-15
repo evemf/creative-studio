@@ -40,9 +40,9 @@ function office_avatar_release(PDO $db):void{
 function office_avatar_inventory(?string $root=null):array {
  $root=$root??dirname(__DIR__).'/public/visual';$out=[];
  foreach(office_avatar_names() as $id=>$name){
-  $paths=[];foreach(["avatar-$id.*","person-$id.*","office-$id-*","work-$id.*","pose-$id-*","office-cast/$id-*","sprites/$id-*"] as $pattern)foreach(glob($root.'/'.$pattern)?:[] as $path){
+  $paths=[];foreach(["avatars/$id/*.webp","avatars/$id/wardrobe/*/*.webp"] as $pattern)foreach(glob($root.'/'.$pattern)?:[] as $path){
    $relative=substr($path,strlen($root)+1);
-   if(!is_file($path)||!preg_match('~^(?:[a-z0-9-]+/)?[a-z0-9-]+\.(?:png|webp|gif|jpe?g|svg)$~D',$relative))continue;
+   if(!is_file($path)||!preg_match('~^(?:[a-z0-9-]+/)*[a-z0-9-]+\.(?:png|webp|gif|jpe?g|svg)$~D',$relative))continue;
    $ext=strtolower(pathinfo($path,PATHINFO_EXTENSION));$dim=@getimagesize($path);$animated=$ext==='gif';
    if($ext==='webp'){$head=@file_get_contents($path,false,null,0,21);$animated=is_string($head)&&strlen($head)===21&&substr($head,12,4)==='VP8X'&&(ord($head[20])&2)!==0;}
    $paths[$relative]=['url'=>'visual/'.$relative.'?v='.(int)filemtime($path),'file'=>$relative,'format'=>strtoupper($ext),'animated'=>$animated,'width'=>$dim?(int)$dim[0]:null,'height'=>$dim?(int)$dim[1]:null];
