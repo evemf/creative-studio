@@ -143,6 +143,13 @@ check((int)$b['reserved_micros'] === 40_000, 'reserved total matches budget');
 $db->exec("UPDATE cost_reservations SET created_at = UTC_TIMESTAMP() - INTERVAL 2 HOUR WHERE tenant_id=$t3");
 check($cost->releaseStale(30) === 5 && (int)$cost->budget($t3)['reserved_micros'] === 0, 'stale reservations released');
 
+// --- Unapproved GPU requests expire without releasing or creating spend.
+$auth = $db->prepare("INSERT INTO cost_authorizations(tenant_id,task_ref,model_id,estimated_micros,status,created_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP()-INTERVAL 2 DAY)");
+foreach (['pending','approved'] as $state) $auth->execute([$t1,'audio:999',$paid['id'],8000,$state]);
+check($cost->expirePendingGpuAuthorizations()===1,'old pending GPU approval expired');
+check($cost->expirePendingGpuAuthorizations()===0,'expiry idempotent');
+check((int)$db->query("SELECT COUNT(*) FROM cost_authorizations WHERE task_ref='audio:999' AND status='approved'")->fetchColumn()===1,'approved authorization preserved');
+
 // --- threshold notification
 check((int)$db->query("SELECT COUNT(*) FROM notifications WHERE kind='budget_threshold'")->fetchColumn() >= 1, 'threshold alert raised');
 
