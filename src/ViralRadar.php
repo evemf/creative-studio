@@ -36,7 +36,7 @@ function viral_search(array $config,string $query,string $network):array {
 }
 /** Estimate editing rhythm from 2 fps grayscale samples. A visual change is not necessarily a cut. */
 function viral_frame_changes(string $raw,int $pixels=576):array {
- if($pixels<1||strlen($raw)%$pixels!==0||strlen($raw)>$pixels*122)throw new InvalidArgumentException('Muestras inválidas');
+ if($pixels<1||$raw===''||strlen($raw)%$pixels!==0||strlen($raw)>$pixels*122)throw new InvalidArgumentException('Muestras inválidas');
  $n=intdiv(strlen($raw),$pixels);$changes=[];
  for($i=1;$i<$n;$i++){
   $sum=0;for($j=0;$j<$pixels;$j++)$sum+=abs(ord($raw[$i*$pixels+$j])-ord($raw[($i-1)*$pixels+$j]));
@@ -65,6 +65,34 @@ function viral_validate_plan(array $v):array {
 }
 function viral_production_brief(array $plan,string $language,int $duration):string {
  if(!in_array($language,['ca','es','en','fr'],true)||!in_array($duration,[10,15,20,30],true))throw new InvalidArgumentException('Idioma o duración no válidos');
- $p=viral_validate_plan($plan);
+ $p=viral_validate_plan($plan);foreach($p as $k=>&$value)$value=mb_strcut($value,0,$k==='storyboard'?1400:500);unset($value);
  return 'Crea un reel original de '.$duration.' segundos en '.['ca'=>'catalán','es'=>'castellano','en'=>'inglés','fr'=>'francés'][$language].'. Vídeo vertical 9:16. No reutilices el vídeo, audio, personajes, guion ni fotogramas de terceros. Respeta los recursos e identidad de la marca. Concepto: '.$p['concept']."\nGancho: ".$p['hook']."\nStoryboard: ".$p['storyboard']."\nDirección visual y ritmo: ".$p['direction']."\nTexto de publicación: ".$p['caption'];
+}
+
+/** Optional official read-only YouTube provider; no paid API or automatic quota extension. */
+function viral_youtube_http(string $path,array $params,string $key):array {
+ if(!in_array($path,['search','videos'],true))throw new InvalidArgumentException('Ruta inválida');
+ $raw='';$ch=curl_init('https://youtube.googleapis.com/youtube/v3/'.$path.'?'.http_build_query($params+['key'=>$key]));
+ curl_setopt_array($ch,[CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>12,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_WRITEFUNCTION=>static function($ch,$chunk)use(&$raw){if(strlen($raw)+strlen($chunk)>2000000)return 0;$raw.=$chunk;return strlen($chunk);}]);
+ try{$ok=curl_exec($ch);$status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);}finally{curl_close($ch);}
+ if(!$ok||$status!==200)throw new RuntimeException('YouTube no disponible o cuota agotada');
+ $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);return is_array($data)?$data:[];
+}
+function viral_youtube_results(array $data,int $now):array {
+ $out=[];foreach(array_slice(is_array($data['items']??null)?$data['items']:[],0,25) as $item){
+  $id=$item['id']??null;$date=$item['snippet']['publishedAt']??null;$count=$item['statistics']['viewCount']??null;
+  if(!is_string($id)||!preg_match('/^[A-Za-z0-9_-]{11}$/D',$id)||!is_string($date)||!($time=strtotime($date))||$time>$now||!is_string($count)||!preg_match('/^[0-9]{1,15}$/D',$count))continue;
+  $views=(int)$count;$days=max(1,($now-$time)/86400);
+  $out[]=['url'=>'https://www.youtube.com/watch?v='.$id,'title'=>mb_substr(strip_tags((string)($item['snippet']['title']??'')),0,240),'note'=>'','metrics_verified'=>true,'views'=>$views,'published'=>gmdate('Y-m-d',$time),'views_per_day'=>(int)round($views/$days),'observed_at'=>gmdate('c',$now)];
+ }
+ usort($out,static fn($a,$b)=>$b['views_per_day']<=>$a['views_per_day']);return $out;
+}
+function viral_youtube_search(array $config,string $query):array {
+ $key=$config['viral_youtube_api_key']??'';
+ if(($config['viral_youtube_quota_only']??false)!==true||!is_string($key)||!preg_match('/^[A-Za-z0-9_-]{20,128}$/D',$key))throw new RuntimeException('Proveedor YouTube no autorizado');
+ $query=viral_text($query,120);$now=time();
+ $data=viral_youtube_http('search',['part'=>'snippet','type'=>'video','q'=>$query,'order'=>'viewCount','videoDuration'=>'short','publishedAfter'=>gmdate('Y-m-d\TH:i:s\Z',$now-30*86400),'maxResults'=>20],$key);
+ $ids=[];foreach($data['items']??[] as $item){$id=$item['id']['videoId']??null;if(is_string($id)&&preg_match('/^[A-Za-z0-9_-]{11}$/D',$id))$ids[$id]=$id;}
+ if(!$ids)return [];
+ return viral_youtube_results(viral_youtube_http('videos',['part'=>'snippet,statistics','id'=>implode(',',array_slice($ids,0,20))],$key),$now);
 }
