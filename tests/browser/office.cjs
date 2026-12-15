@@ -9,14 +9,17 @@ const assert=require('node:assert/strict');
  if(await scene.count()){
   const bounds=()=>page.evaluate(()=>{const v=document.querySelector('.office-viewport'),m=document.querySelector('#team-floor');return {vw:v.clientWidth,vh:v.clientHeight,w:m.offsetWidth,h:m.offsetHeight};});
   const covers=async()=>{const b=await bounds();assert(b.w>=b.vw-1&&b.h>=b.vh-1,JSON.stringify(b));};
-  await page.click('#zoom-reset');await covers();assert(await page.locator('#zoom-out').isDisabled());assert.equal(await page.locator('.office-viewport').evaluate(e=>e.scrollTop),0,'Reset must show the top of the office');
+  const contained=async()=>{const b=await bounds();assert(b.w<=b.vw+1&&b.h<=b.vh+1,JSON.stringify(b));};
+  await contained();
+  await page.click('#zoom-reset');await contained();assert(await page.locator('#zoom-out').isDisabled());assert.equal(await page.locator('.office-viewport').evaluate(e=>e.scrollTop),0,'Reset must show the top of the office');
   await page.click('#zoom-overview');await page.waitForFunction(()=>{const v=document.querySelector('.office-viewport'),m=document.querySelector('#team-floor');return Math.abs(m.offsetHeight-v.clientHeight)<=2&&Math.abs(m.offsetWidth-v.clientWidth)<=2;});await page.click('#zoom-fit');
   assert.equal(await page.locator('.scene-standing').count(),0,'Available workers should start seated');
   await page.click('#zoom-in');assert(!(await page.locator('#zoom-out').isDisabled()));
   const first=page.locator('.scene-person').first();const id=await first.getAttribute('data-worker');
   await page.selectOption('#scene-locate',id);await covers();assert(await first.evaluate(e=>document.activeElement===e));
   await first.click();await page.waitForSelector('#team-detail[open]');await page.click('#focus-worker');assert(!(await page.locator('#team-detail').evaluate(e=>e.open)));
-  await page.click('#zoom-fit');await covers();assert(await page.locator('#zoom-out').isDisabled());
+  await page.click('#zoom-fit');await contained();assert(await page.locator('#zoom-out').isDisabled());
+  await page.click('[data-feed=team]');assert(await page.locator('#office-scoreboard table').isVisible());await page.click('[data-feed=active]');assert(await page.locator('#office-activity').isVisible());assert(!(await page.locator('#office-scoreboard').isVisible()));
  }else{await page.locator('.team-desk.occupied').first().click();await page.waitForSelector('#team-detail[open]');await page.click('#close-team');}
- await page.click('#arrange');await page.waitForSelector('.room-arrange');await page.click('#arrange');await page.setViewportSize({width:390,height:844});await page.screenshot({path:process.env.STUDIO_SCREENSHOT||'/tmp/studio-office-mobile.png'});assert.deepEqual(errors,[]);console.log('Office browser OK');
+ await page.click('#arrange');await page.waitForSelector('.room-arrange');await page.click('#arrange');await page.setViewportSize({width:390,height:844});if(await scene.count()){await page.click('#zoom-reset');await page.waitForFunction(()=>{const v=document.querySelector('.office-viewport'),m=document.querySelector('#team-floor');return m.offsetWidth<=v.clientWidth+1&&m.offsetHeight<=v.clientHeight+1;});}await page.screenshot({path:process.env.STUDIO_SCREENSHOT||'/tmp/studio-office-mobile.png'});assert.deepEqual(errors,[]);console.log('Office browser OK');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

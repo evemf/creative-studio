@@ -3,6 +3,7 @@ const camera=require('../public/office-camera.js');
 for(const [w,h] of [[800,380],[400,600],[1440,320],[320,450],[1,1]]){
  const width=camera.coverWidth(w,h);
  assert(width>=w);assert(width*3/4>=h);
+ const fit=camera.containWidth(w,h);assert(fit<=w);assert(fit*3/4<=h);assert(Math.min(w,h*4/3)-fit<1);
 }
 assert.equal(camera.focusZoom(10,600),4);
 assert.equal(camera.focusZoom(600,300),1.8);
