@@ -80,3 +80,8 @@ function http_user(PDO $db, int $tenant, string $email, string $role = 'owner', 
     $db->prepare('INSERT INTO users(tenant_id,email,password,role,platform_admin) VALUES(?,?,?,?,?)')->execute([$tenant, $email, password_hash($pw, PASSWORD_DEFAULT), $role, $admin ? 1 : 0]);
     return $pw;
 }
+
+/** Text a person can read on the page: drops script, style and template elements (data islands are not on screen). */
+function visible_text(string $html): string {
+    return html_entity_decode(strip_tags(preg_replace('#<(script|style|template)\b[^>]*>.*?</\1>#is', ' ', $html) ?? $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
