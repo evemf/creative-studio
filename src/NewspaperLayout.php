@@ -33,7 +33,7 @@ function cd_newspaper_page(array $c,int $i,int $n):array {
  if($mast===''){$mast=$section!==''?$section:'STUDIO';$section='';}
  $label=studio_text_prefix($mast,48);
  $layers[]=cd_fit(cd_text('Cabecera',$label,$m,$top,$w-155,49,'classic',600,$ink,['lineHeight'=>1.05]),24,43);
- if($n>1)$layers[]=cd_text('Número de página',sprintf('%02d / %02d',$i+1,$n),$m+$w-140,$top+9,140,34,'modern',600,$accent,['size'=>26,'align'=>'right']);
+ if($n>1)$layers[]=cd_text('Número de página',sprintf('%d / %d',$i+1,$n),$m+$w-140,$top+9,140,34,'modern',600,$accent,['size'=>26,'align'=>'right']);
  $layers[]=cd_rect('Filete de cabecera',$m,$top+57,$w,4,$ink);
  $layers[]=cd_rect('Filete fino',$m,$top+65,$w,2,$ink);
  $y=$top+83;

@@ -240,7 +240,7 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
     if ($n < 2) return [];
     $f = $c['frame'];
     $y = $f['format'] === 'story' ? 222 : 42; // above the content, inside the safe zone
-    return [cd_text('page', sprintf('%02d / %02d', $i + 1, $n), $f['W'] - $f['m'] - 200, $y, 200, 34, $c['fonts']['accent'], 600, $ink, ['size' => 24, 'align' => 'right', 'letterSpacing' => 2]),
+    return [cd_text('page', sprintf('%d / %d', $i + 1, $n), $f['W'] - $f['m'] - 200, $y, 200, 34, $c['fonts']['accent'], 600, $ink, ['size' => 24, 'align' => 'right', 'letterSpacing' => 2]),
         cd_rect('progress', $f['m'], $y + 14, ($f['W'] - 2 * $f['m'] - 240) * ($i + 1) / $n, 4, $ink, ['opacity' => 0.5])];
 }
 
@@ -414,7 +414,7 @@ function cd_pages_copy(array $brief): array {
     foreach ($points as $i => $p) {
         $stat = $brief['stats'][$i] ?? null;
         [$point,$detail]=array_pad(explode(' — ',cd_point_text($p),2),2,'');
-        $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%02d', $i + 1), 'headline' => $stat ? $stat['value'] : $point, 'body' => $stat ? $stat['label'] : $detail, 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
+        $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%d', $i + 1), 'headline' => $stat ? $stat['value'] : $point, 'body' => $stat ? $stat['label'] : $detail, 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
     }
     $pages[] = ['role' => 'close', 'kicker' => '', 'headline' => $brief['cta'] !== '' ? $brief['cta'] : 'Guárdalo para tenerlo a mano', 'body' => $brief['cta'] !== '' ? '' : 'Y compártelo con quien lo necesite.', 'cta' => '', 'offer' => ''];
     return array_slice($pages, 0, 10);
@@ -438,7 +438,7 @@ function cd_chalkboard(array $c, int $i, int $n): array {
     $f=$c['frame'];$copy=$c['copy'];$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];$height=$bottom-$top;
     $bg='#18352f';$ink='#f6f2e7';$accent=cd_ensure_contrast($c['pal']['accent_raw']??'#e4cb87',$bg,4.5);
     $layers=[cd_rect('board-frame-top',24,24,$f['W']-48,10,'#b99364'),cd_rect('board-frame-bottom',24,$f['H']-34,$f['W']-48,10,'#b99364'),cd_rect('board-frame-left',24,24,10,$f['H']-48,'#b99364'),cd_rect('board-frame-right',$f['W']-34,24,10,$f['H']-48,'#b99364')];
-    $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):'');
+    $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%d / %d',$i+1,$n):'');
     if($label!=='')$layers[]=cd_fit(cd_text('lesson-label',$label,$m,$top+35,$w,54,'modern',600,$accent,['lineHeight'=>1.05]),24,36);
     $layers[]=cd_rect('chalk-underline',$m,$top+104,min(180,$w),5,$accent);
     $hy=$top+135;$hh=$height*(in_array($copy['role'],['single','cover'],true)&&!empty($c['points'])?0.24:($copy['body']!==''?0.34:0.66));
@@ -475,7 +475,7 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
    $layers[]=cd_rect('edge-accent',0,$H*.45,22,$H*.35,$accent);
    $layers[]=cd_rect('top-rule',$m,$top+72,$w,8,$marker);
  }
- $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):'');
+ $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%d / %d',$i+1,$n):'');
  if($label!=='')$layers[]=cd_fit(cd_text('pack-label',$label,$m,$top,$w,60,$bodyFont,700,$marker,['lineHeight'=>1.05]),24,36);
  $hy=$top+110;$remaining=$bottom-$hy;
  $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
@@ -512,7 +512,7 @@ function cd_airport_board(array $c,int $i,int $n):array {
         cd_rect('Borrador · fieltro',108,$H-103,132,27,'#343c39',['radius'=>5]),
         cd_rect('Tiza blanca',$W-230,$H-76,105,19,$ink,['radius'=>5])
     ];
-    $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):($c['handle']?:''));
+    $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%d / %d',$i+1,$n):($c['handle']?:''));
     $header=$avail*.075;
     if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w,$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
     $layers[]=cd_rect('Separador superior',$m,$top+$header,$w,4,$accent);
@@ -545,7 +545,7 @@ function cd_airport_board(array $c,int $i,int $n):array {
         foreach($rows as $j=>$row){
             $rowH=$heights[$j];if($j)$ry+=$heights[$j-1]+$gap;
             $layers[]=cd_rect('Fila '.($j+1),$m,$ry,$w,max(10,$rowH-5),$soft,['radius'=>5]);
-            $idx=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+14,$ry+10,66,max(24,$rowH-20),'modern',700,$accent),22,40);
+            $idx=cd_fit(cd_text('Índice '.($j+1),sprintf('%d',$j+1),$m+14,$ry+10,66,max(24,$rowH-20),'modern',700,$accent),22,40);
             $txt=cd_fit(cd_text('Contenido '.($j+1),$row,$m+108,$ry+10,$w-124,max(25,$rowH-20),'modern',600,$ink,['lineHeight'=>1.12]),22,50);
             // Vertically centre index and copy inside the row.
             foreach([&$idx,&$txt] as &$t){$t['y']=$ry+max(0,($rowH-5-DesignRenderer::textBlock($t)['height'])/2);$t['h']=$rowH-5-($t['y']-$ry);}unset($t);
@@ -580,7 +580,7 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
         $layers[] = cd_text('index-title', 'En este carrusel', $m + 40, $iy + 34, $inner - 80, 40, $c['fonts']['accent'], 600, $p['muted'], ['size' => 26, 'uppercase' => true, 'letterSpacing' => 3]);
         $rows = array_slice($c['points'], 0, 4); $rh = ($f['bottom'] - $iy - 200) / max(1, count($rows));
         foreach ($rows as $k => $pt) {
-            $layers[] = cd_text('index-n:'.$k, sprintf('%02d', $k + 1), $m + 40, $iy + 100 + $k * $rh, 70, 44, $c['fonts']['accent'], 800, $p['accent'], ['size' => 30]);
+            $layers[] = cd_text('index-n:'.$k, sprintf('%d', $k + 1), $m + 40, $iy + 100 + $k * $rh, 70, 44, $c['fonts']['accent'], 800, $p['accent'], ['size' => 30]);
             $layers[] = cd_fit(cd_text('index:'.$k, preg_replace('/\s*\|\s*/u', ' — ', $pt), $m + 120, $iy + 100 + $k * $rh, $inner - 170, max(44, $rh - 16), $c['fonts']['body'], 600, $p['ink'], ['lineHeight' => 1.2]), 24, 32);
         }
         $layers[] = cd_text('swipe', 'DESLIZA  ›', $m, $f['bottom'] - 40, $inner, 44, $c['fonts']['accent'], 600, $p['ink'], ['size' => 28, 'align' => 'right']);
@@ -782,7 +782,7 @@ function cd_slide(string $concept, array $c, int $i, int $n): array {
     $f=$c['frame'];$p=$c['pal'];$m=$f['m'];$W=$f['W'];$inner=$W-2*$m;$copy=$c['copy'];
     $top=$f['top']+30;$bottom=$f['bottom']-110;$height=$bottom-$top;$head=$c['fonts']['head'];$accentFont=$c['fonts']['accent'];
     $family=cd_concepts()[$concept]['family']??'typography';
-    $close=$copy['role']==='close';$number=sprintf('%02d',(int)($copy['n']??$i));$hasHero=isset($c['images']['hero']);
+    $close=$copy['role']==='close';$number=sprintf('%d',(int)($copy['n']??$i));$hasHero=isset($c['images']['hero']);
     $dark=cd_mix($p['ink'],'#000000',.18);if(cd_lum($dark)>.35)$dark=cd_mix($p['bg'],'#000000',.72);
     $mode=$close?'closing':(!empty($copy['stat'])?'data':($family==='photo'||$family==='illustration'||$family==='product'?($hasHero&&$i%2===1?'photo':'block'):($family==='data'?'index':($i%2===1?'block':'type'))));
     $bg=match($mode){'closing'=>$p['accent_raw'],'photo'=>$p['bg'],'block'=>$dark,'data'=>$p['bg'],'index'=>$p['soft'],default=>$p['bg']};
@@ -941,7 +941,7 @@ function cd_editorial_series_page(array $c,int $i,int $n):array {
  $copy=$c['copy'];$close=$copy['role']==='close';$cover=in_array($copy['role'],['cover','single'],true);
  $bg=$close?$p['accent_raw']:($i%2?$p['ink']:$p['bg']);$ink=cd_ensure_contrast(cd_best_ink($bg),$bg,7);$accent=cd_ensure_contrast($p['accent_raw'],$bg,4.5);
  $layers=[cd_rect('editorial-rule',$m,$top,$w,6,$ink)];
- $label=$copy['kicker']?:sprintf('%02d / %02d',$i+1,$n);
+ $label=$copy['kicker']?:sprintf('%d / %d',$i+1,$n);
  $layers[]=cd_fit(cd_text('editorial-label',$label,$m,$top+28,$w,52,'modern',700,$accent),24,32);
  $y=$top+110;$usable=$bottom-$y;
  if($cover&&isset($c['images']['hero'])){
