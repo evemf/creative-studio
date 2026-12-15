@@ -37,7 +37,7 @@ function starter_entries(?PDO $db=null,int $tenant=0):array {
 }
 /** Independent concepts remain available even after real catalogue media has been built. */
 function starter_template_entries():array {
- $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id,'mime'=>$video?'video/mp4':'image/svg+xml','pages'=>starter_page_count($p),'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'),'has_media'=>$video,'style'=>$p['kind']==='reel'?'video':match($p['theme']){'steps'=>'data','choice'=>'typography',default=>'illustration'},'goal'=>match($p['theme']){'steps'=>'educativo','choice'=>'entretenimiento',default=>'branding'}];}
+ $out=[];foreach(starter_proposals() as $id=>$p){$video=$p['kind']==='reel'&&is_file(dirname(__DIR__).'/public/starter-media/'.$id.'.mp4');$out[]=['source'=>'starter','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>$p['platform'],'title'=>$p['title'],'caption'=>$p['caption'],'brand'=>'Inspiración general','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>$video?'starter-media/'.$id.'.mp4':'starter-preview.php?id='.$id.'&v=5','mime'=>$video?'video/mp4':'image/svg+xml','pages'=>starter_page_count($p),'pending'=>0,'publication'=>0,'edit'=>'starter.php?id='.$id,'status'=>$video?'Vídeo de ejemplo':($p['kind']==='reel'?'Storyboard inicial':'Concepto inicial'),'has_media'=>$video,'style'=>$p['kind']==='reel'?'video':match($p['theme']){'steps'=>'data','choice'=>'typography',default=>'illustration'},'goal'=>match($p['theme']){'steps'=>'educativo','choice'=>'entretenimiento',default=>'branding'}];}
  return $out;
 }
 /** A carousel has a cover and an individual slide for each point. */
@@ -125,4 +125,10 @@ function starter_svg_from_proposal(array $p,int $scene=0):string {
  default=>'<g transform="translate(100 '.$y.')"><rect width="880" height="480" rx="36" fill="'.$accent.'" opacity=".22"/><circle cx="440" cy="240" r="160" fill="'.$accent.'"/><path d="M405 155L535 240 405 325Z" fill="'.$ink.'"/><path d="M65 440H815" stroke="'.$ink.'" stroke-width="8" opacity=".6"/><circle cx="290" cy="440" r="13" fill="'.$ink.'"/></g>'
  };
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'"><rect width="100%" height="100%" fill="'.$bg.'"/><g fill="'.$ink.'" font-family="Arial, sans-serif"><text x="85" y="103" font-size="28" font-weight="700" letter-spacing="4">'.$esc($p['tag']).'</text><path d="M85 130H995" stroke="'.$ink.'" stroke-width="2" opacity=".4"/>'.$lines.$art.'<text x="85" y="'.($h-52).'" font-size="24" letter-spacing="3">IDEA EDITORIAL / '.$esc(strtoupper($p['platform'])).'</text></g></svg>';
+}
+
+/** Only use an existing campaign piece with the same format and destination. */
+function starter_campaign_compatible(array $item,string $kind,string $network):bool {
+ $type=match($item['type']??''){ 'feed','post'=>'post','carousel'=>'carousel','story'=>'story',default=>'' };
+ return $type!==''&&$type===$kind&&is_array($item['platforms']??null)&&in_array($network,$item['platforms'],true);
 }

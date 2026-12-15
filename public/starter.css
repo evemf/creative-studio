@@ -8,3 +8,6 @@
 
 /* Keep the page counter on a single line and the arrows compact. */
 .starter-viewer-controls button{flex:0 0 48px;width:48px;min-width:40px;padding:4px 8px}.starter-viewer-controls [data-position]{white-space:nowrap;flex:0 0 auto;min-width:4ch;text-align:center;font-variant-numeric:tabular-nums}.starter-edit-fields{min-width:0;display:grid;gap:8px;margin:0;padding:12px;border:1px solid #e6dfd3;border-radius:8px}.starter-edit-fields legend{font-weight:650;font-size:14px;padding:0 4px}.starter-edit-fields label{display:grid;gap:5px;font-size:13px}.starter-edit-fields textarea,.starter-edit-fields input,.starter-edit-fields select{box-sizing:border-box;width:100%;min-width:0}.starter-edit-error{color:#a12626}.starter-info [data-starter-feedback]{font-size:13px;margin:0}
+
+.starter-edit-fields[hidden]{display:none}.starter-info [data-starter-use]{width:100%;margin:0}.starter-info [data-starter-campaign]{max-width:100%}.starter-info .starter-edit-fields>a{overflow-wrap:anywhere}.starter-info .starter-edit-fields p{margin:0}
+@media(min-width:821px){.starter-detail>[data-starter-media]{position:sticky;top:16px;align-self:start}}
