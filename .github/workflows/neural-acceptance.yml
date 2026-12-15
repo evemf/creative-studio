@@ -1,0 +1,106 @@
+name: Neural acceptance (real voice generation)
+# Builds the self-hosted CPU voice services exactly as deployed on Contabo and generates real
+# Catalan audio through the platform's own evaluators. Free GitHub-hosted runners only: no paid
+# inference, no GPU provider, no customer recordings (the cloning reference is synthetic Piper).
+on:
+  push:
+    branches: [develop, main, production, 'feature/**']
+    paths:
+      - 'deployment/speech/**'
+      - 'deployment/zipvoice/**'
+      - 'gpu-workers/zipvoice-finetune/**'
+      - 'src/SpeechService.php'
+      - 'src/ModelRegistry.php'
+      - 'src/Podcast.php'
+      - 'src/CatalanVoiceAccess.php'
+      - 'tests/integration/speech_real.php'
+      - 'tests/integration/voice_engines_real.php'
+      - '.github/workflows/neural-acceptance.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: neural-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      STUDIO_TEST_DSN: "mysql:host=127.0.0.1;port=3307;dbname=studio_test;charset=utf8mb4"
+      STUDIO_TEST_USER: studio
+      STUDIO_TEST_PASS: studio_pw
+      STUDIO_TEST_SPEECH_URL: http://127.0.0.1:8765
+      STUDIO_ZIPVOICE_URL: http://eveliax-zipvoice:8000
+      STUDIO_TEST_AUDIO_DIR: ${{ github.workspace }}/voice-audio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, curl, sodium, gd, zip, fileinfo
+          coverage: none
+      - name: Media tools and secrets for this run only
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq && sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg >/dev/null
+          sudo ln -sf "$(command -v ffprobe)" /usr/bin/ffprobe 2>/dev/null || true
+          echo "127.0.0.1 eveliax-zipvoice" | sudo tee -a /etc/hosts
+          for v in STUDIO_TEST_SPEECH_TOKEN STUDIO_ZIPVOICE_TOKEN; do t=$(openssl rand -hex 32); echo "::add-mask::$t"; echo "$v=$t" >> "$GITHUB_ENV"; done
+          mkdir -p "$STUDIO_TEST_AUDIO_DIR"
+      - name: Start disposable database
+        run: docker compose -p creative-studio-ci -f docker-compose.test.yml up -d --wait --wait-timeout 180
+      - name: Build speech service (Piper + faster-whisper)
+        run: docker build -t studio-speech:ci deployment/speech
+      - name: Build ZipVoice-CA CPU service
+        run: docker build -t studio-zipvoice:ci deployment/zipvoice
+      - name: Fetch pinned models (checksums verified)
+        run: |
+          docker volume create speech-models
+          docker volume create zipvoice-models
+          docker run --rm -u 0 -v speech-models:/models --entrypoint sh studio-speech:ci -ec "python -c \"import models; [models.fetch_voice(v) for v in models.VOICES]; models.fetch_whisper('small')\" && chown -R 10010 /models"
+          docker run --rm -u 0 -e HF_HUB_OFFLINE=0 -e HF_HOME=/tmp/hf -v zipvoice-models:/models --entrypoint sh studio-zipvoice:ci -ec "python /app/fetch_models.py && chown -R 10011:10011 /models"
+      - name: Start both services with the production hardening
+        run: |
+          docker run -d --name eveliax-speech -p 127.0.0.1:8765:8000 -e SPEECH_TOKEN="$STUDIO_TEST_SPEECH_TOKEN" -e WHISPER_MODEL=small -e WHISPER_THREADS=4 \
+            -v speech-models:/models:ro --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 3g studio-speech:ci
+          docker run -d --name eveliax-zipvoice -p 127.0.0.1:8000:8000 -e ZIPVOICE_TOKEN="$STUDIO_ZIPVOICE_TOKEN" -e HOME=/tmp -e HF_HOME=/tmp/hf -e XDG_CACHE_HOME=/tmp/cache \
+            -v zipvoice-models:/models:ro -v "$PWD/deployment/zipvoice/personal-empty:/personal:ro" --read-only --tmpfs /tmp:size=1024m --cap-drop ALL \
+            --security-opt no-new-privileges:true --cpus 2 --memory 5g studio-zipvoice:ci
+          for i in $(seq 1 60); do
+            s=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/health || true)
+            z=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $STUDIO_ZIPVOICE_TOKEN" http://eveliax-zipvoice:8000/health || true)
+            [ "$s" = 200 ] && [ "$z" = 200 ] && exit 0; sleep 3
+          done
+          docker logs --tail 80 eveliax-speech; docker logs --tail 80 eveliax-zipvoice; exit 1
+      - name: Service contract (Piper ca/es/en, Whisper)
+        run: docker exec -e SPEECH_TOKEN="$STUDIO_TEST_SPEECH_TOKEN" eveliax-speech python test_contract.py
+      - name: Ona, Pau and ZipVoice through the platform evaluators
+        run: php tests/integration/voice_engines_real.php
+      - name: Narration, whiteboard video and two-host podcasts (ca/es/en)
+        run: php tests/integration/speech_real.php
+      - name: Service logs
+        if: always()
+        run: |
+          docker logs --tail 60 eveliax-speech 2>&1 || true
+          docker logs --tail 60 eveliax-zipvoice 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-audio
+          path: voice-audio
+          retention-days: 14
+
+  zipvoice-finetune-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free runner disk for the CUDA base image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Build fine-tuning worker (dependency, k2 ABI and recipe checks; no training)
+        run: docker build -t zipvoice-finetune:ci gpu-workers/zipvoice-finetune
+      - name: Training entry point accepts the handler's arguments
+        run: |
+          docker run --rm --entrypoint sh zipvoice-finetune:ci -ec 'cd /opt/zipvoice && python -m zipvoice.bin.train_zipvoice --help > /tmp/h && for a in --model-config --checkpoint --finetune --num-iters --save-every-n --max-len --token-file --train-manifest --dev-manifest --exp-dir; do grep -q -- "$a" /tmp/h || { echo "missing $a"; exit 1; }; done; python -m zipvoice.bin.generate_averaged_model --help >/dev/null; echo recipe arguments OK'

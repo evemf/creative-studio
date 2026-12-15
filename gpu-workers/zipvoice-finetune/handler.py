@@ -64,7 +64,7 @@ def handler(job):
         model_json = hf_hub_download("k2-fsa/ZipVoice", "zipvoice/model.json", revision="c2bef530e0708c19833c94b239d935e341c85ece", local_dir=models)
         exp = work / "exp"
         out = run(["python3", "-m", TRAIN, "--world-size", "1", "--use-fp16", "1", "--finetune", "1", "--base-lr", str(params["base_lr"]), "--num-iters", str(params["num_iters"]),
-                   "--save-every-n", str(params["save_every_n"]), "--max-duration", str(params["max_duration"]), "--max-len", "25", "--checkpoint", ckpt, "--tokenizer", "espeak", "--lang", "ca",
+                   "--save-every-n", str(params["save_every_n"]), "--max-duration", str(params["max_duration"]), "--max-len", "25", "--model-config", model_json, "--checkpoint", ckpt, "--tokenizer", "espeak", "--lang", "ca",
                    "--token-file", tokens, "--dataset", "custom", "--train-manifest", str(fb / "custom-finetune_cuts_train.jsonl.gz"), "--dev-manifest", str(fb / "custom-finetune_cuts_dev.jsonl.gz"), "--exp-dir", str(exp)], log)
         losses = [l for l in out.splitlines() if "loss" in l.lower()][-5:]
         run(["python3", "-m", "zipvoice.bin.generate_averaged_model", "--iter", str(params["num_iters"]), "--avg", str(params["avg"]), "--model-name", "zipvoice", "--exp-dir", str(exp)], log)
