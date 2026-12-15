@@ -127,6 +127,15 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
    $material=editorial_quiz_material($snapshot,$phase['phase']);
    $slot['brief'].="\nSaga vinculada: día ".$phase['day']."; fase ".$phase['phase'].". Conserva literalmente pregunta y opciones en el mismo orden. No inventes datos ni traduzcas. ".match($phase['phase']){'question'=>'No reveles ni deduzcas la solución.','answer'=>'Marca exclusivamente la respuesta proporcionada.','explanation'=>'Explica con la fuente proporcionada.'}."\nDatos documentales: ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
   }
+  if($p['template_key']==='custom_saga'){
+   $saga=editorial_saga_load($db,(int)$p['id']);
+   if(in_array($saga['source']??'',['education','curiosity','carousel','intensive'],true)){
+    $q=$db->prepare('SELECT group_number FROM editorial_saga_slots WHERE campaign_id=? AND position=?');$q->execute([$p['id'],$slot['position']]);$episode=(int)$q->fetchColumn();if(!$episode)throw new RuntimeException('Falta el episodio editorial.');
+    $snapshot=editorial_learning_snapshot($db,$p,$episode,$saga['topic']);
+    $material=editorial_learning_material($snapshot,$saga['source'],$episode);
+    $slot['brief'].="\nEvidencia reservada para este episodio (no repetir ni sustituir por datos inventados): ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n".($saga['source']==='curiosity'?'Presenta el hecho sorprendente y explica por qué, con su fuente.':'Explica un único concepto, incluye un ejemplo ilustrativo claramente identificado y una conclusión práctica. No inventes pasos técnicos ni afirmaciones fuera de la evidencia.');
+   }
+  }
   $profile=brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']);
   $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context($profile,(int)$slot['position'])."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');

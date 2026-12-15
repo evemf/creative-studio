@@ -56,3 +56,7 @@ $snapshot=['question'=>'Question','options'=>['A','B','C'],'answer'=>'B','explan
 $c=editorial_saga_config(['source'=>'quiz','start'=>'2027-02-01','end'=>'2027-02-28','format'=>'story','days'=>[1,3,5],'time'=>'08:00','answer_time'=>'21:00']);$v=editorial_saga_slots($c);season_check(count($v)===24&&$v[0]['group']===$v[1]['group']&&$v[1]['phase']==='answer','Configurable quiz without explanation');
 $c=editorial_saga_config(['source'=>'education','start'=>'2027-01-01','end'=>'2027-01-03','format'=>'reel','time'=>'08:00']);season_check(count(editorial_saga_slots($c))===3,'Independent educational episodes');
 season_check(editorial_saga_networks('story')===['instagram','facebook'],'Compatible destinations');
+
+$learning=['question'=>'¿Qué?','answer'=>'Respuesta','explanation'=>'Hecho documentado','sources'=>[['name'=>'Fuente','url'=>'https://example.org']],'verification'=>'independent'];
+$material=editorial_learning_material($learning,'education',2);season_check($material['episode']===2&&$material['sources']===$learning['sources'],'Learning evidence preserved');
+$c=editorial_saga_config(['source'=>'curiosity','start'=>'2027-01-01','end'=>'2027-01-03','format'=>'story']);$pieces=editorial_saga_slots($c);season_check(count($pieces)===3&&str_contains($pieces[1]['brief'],'Episodio número 2'),'Curiosity progression');

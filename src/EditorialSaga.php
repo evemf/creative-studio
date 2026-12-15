@@ -15,13 +15,16 @@ function editorial_quiz_slots(int $year):array {
  }return $out;
 }
 /** Called inside the existing campaign transaction. One immutable question per group. */
-function editorial_quiz_snapshot(PDO $db,array $plan,int $day):array {
+function editorial_quiz_snapshot(PDO $db,array $plan,int $day,string $topic=''):array {
  $tenant=(int)$plan['tenant_id'];$brand=(int)$plan['brand_id'];$campaign=(int)$plan['id'];$lang=$plan['language'];
  $q=$db->prepare('SELECT snapshot FROM editorial_quiz_days WHERE campaign_id=? AND day_number=? AND tenant_id=? AND brand_id=?');$q->execute([$campaign,$day,$tenant,$brand]);
  if($raw=$q->fetchColumn())return json_decode($raw,true,32,JSON_THROW_ON_ERROR);
  // Lock the brand to serialize reservations across campaigns.
  $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new RuntimeException('Marca no disponible.');
- $q=$db->prepare("SELECT t.* FROM trivia_items t WHERE t.language=? AND t.status IN ('ready','approved') AND t.verification IN ('cited','independent','contrasted') AND NOT EXISTS(SELECT 1 FROM trivia_uses u WHERE u.item_id=t.id AND u.tenant_id=? AND u.brand_id=?) ORDER BY t.id LIMIT 40");$q->execute([$lang,$tenant,$brand]);
+ $terms=[];foreach(preg_split('/[^\\p{L}\\p{N}]+/u',mb_strtolower($topic))?:[] as $word)if(mb_strlen($word)>=4)$terms[$word]=true;$terms=array_slice(array_keys($terms),0,8);
+ $filter=$terms?' AND ('.implode(' OR ',array_fill(0,count($terms),'LOCATE(?,LOWER(CONCAT(t.question,\' \',t.answer,\' \',t.explanation)))>0')).')':'';
+ if(trim($topic)!==''&&!$terms)throw new InvalidArgumentException('Indica un tema más específico para buscar evidencia.');
+ $q=$db->prepare("SELECT t.* FROM trivia_items t WHERE t.language=? AND t.status IN ('ready','approved') AND t.verification IN ('cited','independent','contrasted') AND NOT EXISTS(SELECT 1 FROM trivia_uses u WHERE u.item_id=t.id AND u.tenant_id=? AND u.brand_id=?)".$filter." ORDER BY t.id LIMIT 40");$q->execute(array_merge([$lang,$tenant,$brand],$terms));
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
  $r=trivia_row($row);if(count($r['options'])!==3||!in_array($r['answer'],$r['options'],true)||!$r['sources']||!trim($r['explanation']))continue;
  $reserve=$db->prepare('INSERT IGNORE INTO trivia_uses(tenant_id,item_id,brand_id,brief_id,user_id) VALUES(?,?,?,NULL,0)');$reserve->execute([$tenant,$r['id'],$brand]);if(!$reserve->rowCount())continue;
@@ -62,8 +65,9 @@ function editorial_saga_slots(array $c):array {
  if(!in_array((int)$d->format('N'),$c['days'],true))continue;$group++;
  foreach($c['phases'] as $i=>$phase){
  $when=$d->format('Y-m-d').'T'.$c['times'][$i];$check=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$when,$tz);if(!$check||$check->format('Y-m-d\TH:i')!==$when)throw new InvalidArgumentException('Una hora seleccionada no existe por el cambio horario.');
- $label=match($phase){'question'=>'Pregunta','answer'=>'Respuesta','explanation'=>'Explicación',default=>$recipe['title']};
+ $label=match($phase){'question'=>'Pregunta','answer'=>'Respuesta','explanation'=>'Explicación',default=>in_array($c['source'],['education','curiosity','carousel','intensive'],true)?$recipe['title'].' · '.$group:$recipe['title']};
  $brief=seasonal_editorial_brief($recipe['title'],'Contenido de valor',$recipe['brief'].($c['topic']!==''?"\nTema editorial: ".$c['topic']:''),'Identidad visual común, recursos de marca autorizados y composición nativa del formato.','Invita a participar o aprender.',$c['format'],$label);
+ if(in_array($c['source'],['education','curiosity','carousel','intensive'],true))$brief.="\nEpisodio número $group. Un concepto distinto por episodio; conserva la continuidad editorial.";
  $out[]=['position'=>count($out)+1,'when'=>$when,'title'=>$label.' · '.$d->format('d/m/Y'),'format'=>$c['format'],'brief'=>$brief,'group'=>$group,'phase'=>$phase];
  }}
  if(!$out||count($out)>1100)throw new InvalidArgumentException('El plan no contiene fechas válidas o es demasiado grande.');
@@ -90,4 +94,14 @@ function editorial_saga_phase(PDO $db,array $plan,int $position):?array {
  $c=editorial_saga_load($db,(int)$plan['id']);if(!$c)throw new RuntimeException('Falta configuración de saga.');
  if($c['source']!=='quiz')return null;
  $q=$db->prepare('SELECT group_number AS day,phase FROM editorial_saga_slots WHERE campaign_id=? AND position=?');$q->execute([$plan['id'],$position]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new RuntimeException('Falta vínculo editorial.');return $r;
+}
+
+/** Documented educational material, selected once per occurrence from the existing verified bank.
+ * A topic supplied by the editor is never silently replaced with unrelated evidence. */
+function editorial_learning_material(array $snapshot,string $source,int $episode):array {
+ if(!in_array($source,['education','curiosity','carousel','intensive'],true)||$episode<1||empty($snapshot['sources'])||!is_string($snapshot['explanation']??null)||trim($snapshot['explanation'])==='')throw new InvalidArgumentException('Evidencia editorial incompleta.');
+ return ['episode'=>$episode,'source_type'=>$source,'question'=>$snapshot['question'],'verified_answer'=>$snapshot['answer'],'fact'=>$snapshot['explanation'],'sources'=>$snapshot['sources'],'verification'=>$snapshot['verification']??''];
+}
+function editorial_learning_snapshot(PDO $db,array $plan,int $episode,string $topic):array {
+ return editorial_quiz_snapshot($db,$plan,$episode,$topic);
 }

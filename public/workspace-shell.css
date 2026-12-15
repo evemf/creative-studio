@@ -1,4 +1,4 @@
-@import url("theme.css?v=1");
+@import url("theme.css?v=5");
 /* Shared shell only: keep artwork, timeline, canvas and specialized editor controls intact. */
 body.app-layout{--sidebar-width:208px;--studio-nav-ink:#302a24;--studio-nav-muted:#6c6257;--studio-nav-accent:var(--studio-accent)}
 body.app-layout .studio-sidebar{background:#fcfbf8;border-right:1px solid #e6dfd3;color:var(--studio-nav-ink);scrollbar-width:thin}
@@ -7,7 +7,7 @@ body.app-layout .studio-sidebar .studio-brand img{height:44px}
 body.app-layout .studio-sidebar .studio-nav{gap:2px}
 body.app-layout .studio-sidebar .studio-nav a{min-height:34px;padding:7px 9px;gap:8px;font-size:12.5px;line-height:1.3;border-radius:7px;color:var(--studio-nav-ink);font-weight:500;box-sizing:border-box}
 body.app-layout .studio-sidebar .studio-nav a svg{width:17px;height:17px}
-body.app-layout .studio-sidebar .studio-nav a:hover{background:#f3eee4}
+body.app-layout .studio-sidebar .studio-nav a:hover{background:#f3eee4;color:var(--studio-nav-ink)}
 body.app-layout .studio-sidebar .studio-nav a[aria-current=page]{background:var(--studio-accent-soft);color:var(--studio-accent-text);box-shadow:inset 3px 0 var(--studio-accent);font-weight:650}
 body.app-layout .studio-sidebar .studio-nav a.nav-create{background:var(--studio-accent);color:var(--studio-on-accent);min-height:39px;margin:3px 0 4px;box-shadow:none}
 body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:var(--studio-accent-hover)}
@@ -74,3 +74,8 @@ body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-thumb:hover {
 body.app-layout .studio-workspace-context{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding:7px 12px;margin:0 0 10px;background:#f2ecdf;color:var(--studio-accent-text);border:1px solid #e3d7be;border-radius:6px;font-size:12px;line-height:1.45}
 body.app-layout .studio-workspace-context a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 body.app-layout .studio-workspace-context[data-workspace-mode="delegated"]{background:#292520;color:#fff4db;border-color:#292520}
+
+/* Keep foreground and background paired in every navigation state. */
+body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:var(--studio-nav-ink);background:var(--studio-accent-soft)}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:#29241e;color:#fff}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:#40372b}
