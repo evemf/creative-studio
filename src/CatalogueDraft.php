@@ -51,16 +51,17 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
  throw new InvalidArgumentException('Origen no válido.');
 }
 /** Create an independent draft, never queue or publish. All files remain private to the selected brand. */
-function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network):int {
+function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network,?string $captionOverride=null):int {
  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
  if($source==='saved'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_draft_source($db,$tenant,(int)$id,$brand);}elseif($source==='item'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_source($db,$tenant,$brand,$source,$id);}else{$p=catalogue_draft_source($db,$tenant,$source,$id);}studio_proposal_target($p['kind'],$network);
  $files=array_values($p['files']);foreach($files as $i=>&$file){$file['page']??=$i;}unset($file);$p['files']=catalogue_complete_pages($files,$p['kind']);
- $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash')],JSON_THROW_ON_ERROR));$written=[];
+ if($captionOverride!==null&&(!preg_match('//u',$captionOverride)||mb_strlen($captionOverride)>studio_network_caption_limit($network)))throw new InvalidArgumentException('Revisa la longitud del texto de publicación.');
+ $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
  $db->beginTransaction();
  try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
   $q=$db->prepare("SELECT p.id FROM audit_log a JOIN publications p ON a.target=CONCAT('publication:',p.id) AND p.tenant_id=a.tenant_id WHERE a.tenant_id=? AND p.brand_id=? AND p.platform=? AND p.status='draft' AND a.action='catalogue.prepare' AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.key'))=? ORDER BY p.id DESC LIMIT 1");$q->execute([$tenant,$brand,$network,$key]);if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
-  $caption=studio_network_caption_suggestion($network,(string)$p['caption']);
+  $caption=$captionOverride??studio_network_editorial_caption($network,(string)$p['caption']);
   $originalSources=[];
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant,$brand,$caption,$network,$p['kind']==='story'?'story':'feed']);$pub=(int)$db->lastInsertId();
   foreach($p['files'] as $i=>$f){

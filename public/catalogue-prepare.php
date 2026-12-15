@@ -8,7 +8,7 @@ try{
  foreach(['source','id','network','op'] as $k)if(!is_string($_POST[$k]??null))throw new InvalidArgumentException('Datos no válidos.');
  $op=$_POST['op'];if(!in_array($op,['publish','schedule','distribute','edit'],true))throw new InvalidArgumentException('Acción no válida.');
  $brand=filter_var($_POST['brand']??null,FILTER_VALIDATE_INT);if(!$brand)throw new InvalidArgumentException('Selecciona una marca.');
- $pub=catalogue_prepare_draft($db,(int)$ctx['tenant'],$brand,(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network']);
+ $pub=catalogue_prepare_draft($db,(int)$ctx['tenant'],$brand,(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network'],is_string($_POST['caption_override']??null)?$_POST['caption_override']:null);
  if($op==='edit'){require_once __DIR__.'/../src/PublicationVideo.php';header('Location: '.publication_direct_editor($db,(int)$ctx['tenant'],$pub));exit;}
  header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
 }catch(Throwable $e){error_log('Catalogue preparation: '.get_class($e));$message=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar la publicación. Comprueba los recursos y vuelve a intentarlo.';http_response_code(422);}

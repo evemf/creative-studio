@@ -35,7 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     require_once __DIR__.'/../src/CatalogueDraft.php';
     $pub=0;
     if(!empty($it['publication_id'])){$q=$db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND brand_id=? AND platform=? AND status='draft'");$q->execute([$it['publication_id'],$tenant,$it['brand_id'],$network]);$pub=(int)$q->fetchColumn();}
-    if(!$pub)$pub=catalogue_prepare_draft($db,$tenant,(int)$it['brand_id'],$uid,'item',(string)$id,$network);
+    if(!$pub||is_string($_POST['caption_override']??null))$pub=catalogue_prepare_draft($db,$tenant,(int)$it['brand_id'],$uid,'item',(string)$id,$network,is_string($_POST['caption_override']??null)?$_POST['caption_override']:null);
     if($op==='edit'){require_once __DIR__.'/../src/PublicationVideo.php';header('Location: '.publication_direct_editor($db,$tenant,$pub));exit;}
    }else throw new InvalidArgumentException('Origen no válido');
    header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
