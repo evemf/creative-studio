@@ -47,8 +47,9 @@
  function requestedContentLanguage(){const v=gallery?.querySelector('[name=language]')?.value;return ['es','ca','en','fr'].includes(v)?v:'';}
  let autoRunning=false,autoBatch=0,autoIndex=0,autoTimer=null,autoBrand='';
  const autoBrands=gallery?.dataset.autoBrand&&gallery.dataset.autoBrand!=='0'?[gallery.dataset.autoBrand]:Object.keys(brands);
- async function mergeNewProposals(){
-  const res=await fetch(location.href,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar las nuevas propuestas.');
+ async function mergeNewProposals(unseenOnly=false){
+  const u=new URL(location.href);if(unseenOnly){u.searchParams.set('page','1');u.searchParams.set('exclude',Array.from(gallery.querySelectorAll('[data-proposal-card]'),key).join(','));}
+  const res=await fetch(u,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar las nuevas propuestas.');
   const doc=new DOMParser().parseFromString(await res.text(),'text/html');const next=doc.querySelector('[data-proposal-grid]');if(!next)return 0;
   let grid=gallery.querySelector('[data-proposal-grid]');if(!grid){const empty=gallery.querySelector('.landing-empty');if(!empty)return 0;grid=document.createElement('div');grid.className='landing-grid';grid.dataset.proposalGrid='';empty.replaceWith(grid);}
   const before=grid.children.length;const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
@@ -79,6 +80,7 @@
  async function maybeDemand(){
   if(!demandScope||demandRunning||demandRequested||loading||document.hidden||!nearFeedEnd()||feedFooter.querySelector('[data-load-more]'))return;
   demandRequested=true;demandRunning=true;
+  const initialCount=gallery.querySelectorAll('[data-proposal-card]').length;
   const format=gallery.querySelector('[name=format]')?.value||'all';
   const language=requestedContentLanguage();
   try{
@@ -98,8 +100,8 @@
    const poll=async()=>{
     if(document.hidden){setTimeout(poll,15000);return;}
     try{
-     attempts++;const added=await mergeNewProposals();
-     if(added>0){demandRunning=false;demandCanRearm=true;if(!nearFeedEnd()){demandRequested=false;demandCanRearm=false;}demandStatus('Nuevas propuestas disponibles.');return;}
+     attempts++;const added=await mergeNewProposals(true);
+     if(added>0||gallery.querySelectorAll('[data-proposal-card]').length>initialCount){demandRunning=false;demandCanRearm=true;if(!nearFeedEnd()){demandRequested=false;demandCanRearm=false;}demandStatus('Nuevas propuestas disponibles.');return;}
      if(attempts<12){setTimeout(poll,15000);return;}
      demandStatus('Las propuestas siguen en preparación. Puedes volver a consultar el catálogo o solicitar más desde las opciones de generación.');
     }catch(err){demandStatus(err.message);}
