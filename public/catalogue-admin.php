@@ -11,17 +11,22 @@ session_boot();$db=db();$ctx=auth_require_platform_admin($db);$uid=(int)$ctx['us
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
-$notice='';
+$notice='';$action='';
 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf']))throw new InvalidArgumentException('Sesión no válida');
   $action=(string)($_POST['action']??'');
   if($action==='catalogue'){auto_catalogue_bootstrap($db,$uid);$_SESSION['catalogue_notice']='Colección inicial solicitada.';}
   elseif($action==='refresh_catalogue'){$r=auto_catalogue_refresh($db,$uid);$_SESSION['catalogue_notice']=$r['created']?'Nueva colección solicitada.':'La colección adicional de hoy ya está solicitada.';}
+  elseif($action==='generate_format'){$r=auto_catalogue_generate($db,$uid,(string)($_POST['kind']??''));$_SESSION['catalogue_notice']=$r['message'];}
   elseif($action==='retry_catalogue_validation'){$_SESSION['catalogue_notice']=auto_catalogue_retry_admission($db,$uid,(int)($_POST['item']??0))?'Se revisará de nuevo en el próximo ciclo.':'La muestra ya no necesita revisión.';}
   else throw new InvalidArgumentException('Acción no válida');
  }catch(InvalidArgumentException $e){$_SESSION['catalogue_notice']=$e->getMessage();}
  catch(Throwable $e){error_log('catalogue-admin: '.$e->getMessage());$_SESSION['catalogue_notice']='No se pudo completar la acción.';}
+ if($action==='generate_format'&&($_POST['return']??'')==='proposals'){
+  $_SESSION['proposal_gallery_notice']=$_SESSION['catalogue_notice'];unset($_SESSION['catalogue_notice']);
+  header('Location: proposals.php?origin=shared&language=all#gallery-title');exit;
+ }
  header('Location: catalogue-admin.php');exit;
 }
 if(isset($_SESSION['catalogue_notice'])){$notice=(string)$_SESSION['catalogue_notice'];unset($_SESSION['catalogue_notice']);}
@@ -38,6 +43,7 @@ foreach($rows as $r){
 <body class="creative-workspace"><main><?=auth_banner($db)?><?=platform_navigation($db,'catalogue-admin.php')?>
 <header class="cw-header catalogue-admin-head"><div><h1>Producción creativa</h1><p class="landing-subtitle">Catálogo global de Studio · Los recursos validados aparecen automáticamente en la biblioteca compartida. Las propuestas incorporan además el texto editorial.</p><a href="resources.php?view=shared">Ver biblioteca compartida</a></div>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button class="cw-primary" name="action" value="<?=$rows?'refresh_catalogue':'catalogue'?>"><?=$rows?'Nueva colección':'Generar colección inicial'?></button></form></header>
+<form method="post" class="proposal-generation-actions"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="generate_format"><label>Ampliar catálogo<select name="kind"><option value="post">Imágenes y posts</option><option value="story">Historias de imagen</option><option value="reel">Vídeos neuronales</option></select></label><button class="cw-primary">Generar hasta 4 propuestas</button></form>
 <?php if($notice!==''):?><p role="status" class="catalogue-notice"><?=h($notice)?></p><?php endif;?>
 <nav class="catalogue-admin-counts" aria-label="Estado"><a href="#ready"><strong><?=count($ready)?></strong> disponibles</a><a href="#pending"><strong><?=count($pending)?></strong> en preparación</a><a href="#attention"><strong><?=count($attention)?></strong> para mejorar</a></nav>
 <section id="ready" aria-labelledby="ready-title"><h2 id="ready-title">Disponibles en la biblioteca compartida</h2>

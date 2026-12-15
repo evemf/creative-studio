@@ -175,6 +175,8 @@ jobs:
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
       - name: Saved proposal lifecycle and exploration queue HTTP
         run: php tests/http/saved_proposals.php
+      - name: Brandless global catalogue generation and format queues
+        run: php tests/http/catalogue_generation.php
       - name: Automatic editable design slots and retry integrity
         run: php tests/integration/auto_design_slots.php
       - name: Neural proposal quality and atomic job attachment

@@ -45,8 +45,8 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
   $q=$db->prepare('SELECT r.* FROM production_items i JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.id=? AND r.filename=?');$q->execute([(int)$id,$r['filename']]);$resource=$q->fetch();
   if(!$resource)throw new InvalidArgumentException('Recurso compartido no disponible.');
   $rights=studio_license_resource($resource);studio_license_assert_sources([$rights]);$spec=json_decode($r['spec'],true)?:[];
-  $kind=$r['mime']==='video/mp4'?'reel':($r['kind']==='story_image'?'story':'post');
-  return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>(string)($spec['subject']??'Propuesta del estudio'),'caption'=>(string)($spec['social_caption']??$spec['subject']??''),'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
+  $copy=shared_proposal_copy($spec,(string)$r['topic']);$kind=in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post');
+  return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>$copy['title'],'caption'=>$copy['caption'],'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
  }
  throw new InvalidArgumentException('Origen no válido.');
 }
