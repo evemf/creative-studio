@@ -5,6 +5,8 @@
   coverWidth(width,height){return Math.ceil(Math.max(1,width,height*4/3));},
   containWidth(width,height){return Math.max(1,Math.floor(Math.min(width,height*4/3)));},
   focusZoom(avatarHeight,viewportHeight){return clamp(viewportHeight*.58/Math.max(1,avatarHeight),1.8,4);},
+  // Anchors measured against the actual 4:3 office scene: desktop contact point, not label.
+  sceneSeats:[[16.4,19.5],[21.5,19.5],[16.4,30.4],[21.5,30.4],[78.7,19.5],[83.8,19.5],[79.2,30.4],[84.3,30.4],[81.1,54.2],[87,54.2],[81.5,67.6],[87.5,67.6]],
   spritePlan(id,preset,inScene){const selected=preset||(id===12?'blue':null);const key=id>10&&selected?'11-'+selected:String(id);return inScene&&id<=10?{folder:'sprites',key,frames:[1,2,3,4]}:{folder:'office-cast',key,frames:inScene?[1]:[1,2,3,4]};}
  };
  if(typeof module==='object'&&module.exports)module.exports=api;

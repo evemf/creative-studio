@@ -24,3 +24,5 @@ body.app-layout .studio-sidebar .studio-nav a:hover{color:var(--studio-nav-text)
 body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:var(--studio-accent-hover);color:var(--studio-on-accent)}
 
 @media (forced-colors: active){body.app-layout .studio-sidebar{scrollbar-color:auto}body.app-layout .studio-sidebar .studio-nav a[aria-current=page]{outline:2px solid Highlight;outline-offset:-2px}}
+
+body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:var(--studio-nav-text)!important;background:var(--studio-nav-active)!important}

@@ -79,3 +79,7 @@ body.app-layout .studio-workspace-context[data-workspace-mode="delegated"]{backg
 body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:var(--studio-nav-ink);background:var(--studio-accent-soft)}
 body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:#29241e;color:#fff}
 body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:#40372b}
+
+/* UI navigation must not inherit generic white-on-button hover rules. */
+body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:#302a24!important;background:#fff3cc!important}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){color:#fff!important;background:#29241e!important}
