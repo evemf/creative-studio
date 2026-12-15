@@ -42,3 +42,9 @@ season_check(!brand_editorial_exclusions(['exclusions'=>['API']],['title'=>'Capi
 $rank=brand_editorial_rank(['a'=>['title'=>'Apuestas','brand_id'=>2],'b'=>['title'=>'Apuestas'],'c'=>['title'=>'Billas y deporte']],['exclusions'=>['apuestas']]);season_check(array_keys($rank)===['a','c','b'],'Existing work retained and excluded generic downranked');
 $signals=['interests'=>['billar'],'favorites'=>[['title'=>'Summer flowers']],'performance_evidence'=>[['sample'=>2,'day'=>7,'platform'=>'instagram','format'=>'reel','caption'=>'Summer flowers']]];season_check(brand_editorial_score($signals,['title'=>'Blackball','kind'=>'reel','platform'=>'instagram'])>brand_editorial_score($signals,['title'=>'Summer flowers','kind'=>'reel','platform'=>'instagram']),'Explicit niche above weak signal');
 echo "Brand relevance: multilingual concepts, explicit exclusions, bounded feedback and stable ordering OK\n";
+
+$focus=editorial_interest_focus(['interests'=>['web','billar','cocina'],'exclusions'=>['cocina']],0,3);season_check($focus===[['web'],['billar'],['web']],'Topic rotation and exclusion');
+season_check(editorial_interest_focus(['interests'=>[]],0,2)===[[],[]],'Generic focus safe');
+$q=brand_editorial_retrieval_query(['interests'=>array_fill(0,24,str_repeat('à',80)),'description'=>str_repeat('à',5000)],['API'],'web');season_check(mb_strlen($q)<=3900&&str_contains($q,'API'),'Bounded retrieval');
+season_check(brand_editorial_reason(brand_editorial_fit(['interests'=>['blackball']],['title'=>'Cue ball positioning']))==='Relacionado con: blackball','Explain related concept');
+season_check(str_contains(brand_editorial_campaign_context(['interests'=>['web','billar']],2),'"focus":["billar"]'),'Live campaign rotates topic');

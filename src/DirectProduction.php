@@ -153,7 +153,9 @@ function production_brand_context(PDO $db, int $tenant, int $brand, string $requ
     $kit=brand_kit($db,$tenant,$brand);
     $profile=brand_profile($db,$tenant,$brand);
     $social=array_values(array_filter($profile['accounts']??[],fn($a)=>in_array($a['platform']??'', ['instagram','facebook','tiktok','linkedin'],true)));
-    $r=knowledge_search($db,$tenant,$request,['brand'=>$brand,'limit'=>6,'exclude_suspicious'=>true],$embedder);
+    $r=knowledge_search($db,$tenant,mb_substr($request,0,3900),['brand'=>$brand,'limit'=>6,'exclude_suspicious'=>true],$embedder);
+    // Stale passages remain searchable in the knowledge UI, but cannot substantiate current brand claims.
+    $r['hits']=array_values(array_filter($r['hits'],static fn($h)=>empty($h['stale'])));
     require_once __DIR__.'/CreativeMaterialManifest.php';
     return ['brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[],'editorial_interests'=>$profile['editorial_interests']??[],'editorial_exclusions'=>$profile['editorial_exclusions']??[]],
         'documents'=>knowledge_context($r['hits'],6000),'mode'=>$r['mode'],'citations'=>array_column($r['hits'],'citation'),'media_metadata'=>creative_material_manifest($db,$tenant,$brand,12)];
