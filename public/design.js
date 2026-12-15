@@ -289,7 +289,7 @@ function sticker(kind) { const [W, H] = dims(); const tall = ['question', 'poll'
 const C = i => KIT.colors[i % KIT.colors.length] || ['#233c35', '#c69b61', '#f4efe5', '#111111'][i % 4];
 const TEMPLATES = {
   airport_board: ['Terminal · Pizarra verde', (W,H) => {
-    const bg='#123d30', ink='#f8f6e8', accent='#f4d45a', safe=H/W>1.5?.14:.08, bottom=H/W>1.5?.80:.90, span=bottom-safe;
+    const bg='#123d30', ink='#f8f6e8', accent='#f4d45a', safe=H/W>1.5 ? 0.14:.08, bottom=H/W>1.5 ? 0.80:.90, span=bottom-safe;
     const rect=(name,x,y,w,hh,color,extra={})=>make('rect',{name,x:W*x,y:H*y,w:W*w,h:H*hh,color,...extra});
     const t=(name,text,x,y,w,hh,size,extra={})=>make('text',{name,text,x:W*x,y:H*y,w:W*w,h:H*hh,size:W*size,color:ink,font:'modern',weight:700,...extra});
     const layers=[rect('Marco metálico',.018,.012,.964,.976,'#a8b3b0',{radius:12}),rect('Superficie verde',.033,.025,.934,.95,bg),rect('Bandeja',.06,.96,.88,.009,'#b8c2bd'),rect('Borrador',.10,.939,.15,.022,'#343c39'),rect('Tiza',.76,.947,.11,.009,ink),

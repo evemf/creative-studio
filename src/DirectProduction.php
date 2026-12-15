@@ -15,6 +15,7 @@ require_once __DIR__.'/NeuralJobs.php';
 require_once __DIR__.'/ProposalComposition.php';
 require_once __DIR__.'/ProposalMontage.php';
 require_once __DIR__.'/ProposalMotion.php';
+require_once __DIR__.'/ProposalNarration.php';
 
 /**
  * Direct production: a request typed in the assistant becomes finished files.
@@ -495,7 +496,24 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($nv['status'] !== 'done' || !$nv['resource']) return production_touch($db, $id);
         $clip = (int)$nv['resource'];
     }
-    return production_compose($db, $config, $row, $spec, $image, $audio, $clip);
+    $voiceResource=null;
+    if($clip&&in_array($kind,PRODUCTION_VIDEO,true)&&empty($spec['audio_declined'])&&is_array($spec['proposal_narration']??null)){
+        require_once __DIR__.'/Voice.php';require_once __DIR__.'/CreativeSources.php';
+        $n=$spec['proposal_narration'];
+        if(!empty($n['job_id'])){
+            $job=proposal_narration_job($db,$row,$n);
+            if(!$job)return production_item_block($db,$id,'Locución vinculada no disponible. Revisa la pieza.');
+            if($job['status']==='authorization')return production_item_block($db,$id,'Locución pendiente de autorización en el estudio de voz.','authorization');
+            if(in_array($job['status'],['failed','cancelled','uncertain'],true))return production_item_block($db,$id,'Locución no completada: '.($job['error']??$job['status']).'. Revisa el encargo de voz o elige producir sin audio.');
+            if($job['status']!=='done')return production_touch($db,$id);
+            $voiceResource=voice_job_to_library($db,$tenant,$brand,(int)$job['id'],$user);
+        }elseif(proposal_narration_enabled($spec,brand_profile($db,$tenant,$brand),creative_sources($db,$tenant,$brand))){
+            [$clipPath]=production_resource_file($db,$tenant,$brand,$clip,['video/mp4']);$actual=media_streams(production_ffprobe($config),$clipPath);
+            $plan=proposal_narration_plan($n['script']??null,(string)($n['language']??''),min((float)($spec['seconds']??0),(float)$actual['duration']));
+            if($plan&&$actual['video']&&($spec['content_language']??null)===$plan['language']){proposal_narration_attach($db,$row,$plan);return true;}
+        }
+    }
+    return production_compose($db, $config, $row, $spec, $image, $audio, $clip,$voiceResource);
 }
 
 function production_resource_file(PDO $db, int $tenant, int $brand, int $id, array $mimes): array {
@@ -531,7 +549,7 @@ function production_proposal_montage(PDO $db,array $cfg,array $row,array $spec,?
  return proposal_montage_plan($shots,(float)$spec['seconds']);
 }
 
-function production_compose(PDO $db, array $config, array $row, array $spec, ?int $image, ?int $audio, ?int $clip): bool {
+function production_compose(PDO $db, array $config, array $row, array $spec, ?int $image, ?int $audio, ?int $clip,?int $voiceResource=null): bool {
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $id = (int)$row['id']; $kind = (string)$row['kind'];
     if (in_array($kind, PRODUCTION_AUDIO, true)) {
         [$path] = production_resource_file($db, $tenant, $brand, (int)$audio, ['audio/mpeg', 'audio/wav', 'audio/x-wav']);
@@ -584,12 +602,13 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 if(!empty($spec['auto_proposal'])||!empty($spec['require_neural_video'])||!empty($spec['shared_editorial']))throw new RuntimeException('No hay un clip válido para esta propuesta de vídeo. Una foto con zoom no es un reel.');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
+            if($voiceResource){[$voicePath]=production_resource_file($db,$tenant,$brand,$voiceResource,['audio/mpeg','audio/wav','audio/x-wav']);proposal_narration_mix(production_ffmpeg($config),production_ffprobe($config),$out,$voicePath);}
             if(!empty($spec['engagement_meme'])&&isset($spec['meme_caption'])){
                 $split=$seconds*.45;production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['top'],[],$seconds,'upper',0,$split);
                 production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['bottom'],[],$seconds,'lower',$split,$seconds);
             }elseif(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
             if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),true,$seconds);
-            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
+            $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($voiceResource!==null||$audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
         } else {
@@ -616,6 +635,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             }else $qa['notes'][]='Revisión estética automatizada no disponible; requiere valoración humana.';
         }
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
+        if($voiceResource){$prov['narration_resource']=$voiceResource;$prov['narration_engine']='runpod:kokoro';$qa['notes'][]='Locución neuronal completa; sonido original atenuado.';}
         if(!empty($spec['material'])){$prov['material_mode']=$spec['material']['mode'];if(!empty($row['source_resource_id'])){$prov['source_resource']=(int)$row['source_resource_id'];$prov['rights_review_required']=true;}}
         if(!empty($spec['scene_logo_resource'])){$prov['scene_logo_reference']=(int)$spec['scene_logo_resource'];$prov['logo_integration_review_required']=true;$qa['notes'][]='Logotipo integrado mediante referencia neuronal; verifica forma, letras, colores y continuidad. No se garantiza fidelidad exacta.';}
         if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
@@ -847,6 +867,14 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
         $check->execute([$row[$field],$tenant,$row['brand_id']]);$state=$check->fetchColumn();
         if($state==='uncertain')throw new InvalidArgumentException('Confirma primero el estado del encargo remoto antes de repetirlo; puede haber sido facturado.');
         if(in_array($state,['running','submitted','processing'],true)&&(!empty($change['camera'])||!empty($change['without_audio'])))throw new InvalidArgumentException('El encargo remoto sigue en ejecución. Espera su resolución antes de cambiar la composición.');
+    }
+    if(!empty($spec['proposal_narration']['job_id'])){
+        require_once __DIR__.'/Voice.php';$job=proposal_narration_job($db,$row,$spec['proposal_narration']);
+        if(!$job||$job['status']==='uncertain')throw new InvalidArgumentException('Concilia primero la locución remota.');
+        if(!empty($change['without_audio'])){
+            if($job['status']==='running')throw new InvalidArgumentException('La locución sigue en ejecución. Espera su resolución.');
+            if(in_array($job['status'],['queued','authorization'],true))voice_job_cancel($db,$tenant,(int)$job['id']);
+        }
     }
     if(!empty($spec['require_neural_video'])&&!empty($change['camera']))throw new InvalidArgumentException('Esta pieza requiere vídeo neuronal; no se sustituye por movimiento de una foto.');
     $resetAudio = false; $resetVideo = false;

@@ -25,5 +25,19 @@ try{
  $bed="$dir/bed.wav";$mixedBed="$dir/bed-mix.mp4";media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=220:sample_rate=48000','-t','2',$bed]);proposal_montage_render('/usr/bin/ffmpeg',$audible,$bed,$mixedBed,320,568);if(!media_streams('/usr/bin/ffprobe',$mixedBed)['audio'])throw new RuntimeException('Audio bed missing');
  proposal_montage_render('/usr/bin/ffmpeg',$audible,null,$mute,320,568,false);
  if(media_streams('/usr/bin/ffprobe',$mute)['audio'])throw new RuntimeException('Explicit mute ignored');
+ require_once __DIR__.'/../src/ProposalNarration.php';
+ $narration="$dir/narration.wav";$long="$dir/long.wav";
+ media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=880:sample_rate=48000','-t','2',$narration]);
+ media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','sine=frequency=880:sample_rate=48000','-t','10',$long]);
+ foreach([$out,$mix] as $video){
+  $duration=media_streams('/usr/bin/ffprobe',$video)['duration'];
+  proposal_narration_mix('/usr/bin/ffmpeg','/usr/bin/ffprobe',$video,$narration);
+  $p=media_streams('/usr/bin/ffprobe',$video);
+  if(!$p['audio']||!$p['video']||abs($p['duration']-$duration)>.12)throw new RuntimeException('Narration mix failed');
+  $hash=hash_file('sha256',$video);
+  try{proposal_narration_mix('/usr/bin/ffmpeg','/usr/bin/ffprobe',$video,$long);throw new LogicException('Truncated speech accepted');}catch(RuntimeException){}
+  if(hash_file('sha256',$video)!==$hash)throw new RuntimeException('Original damaged by rejected narration');
+ }
+ echo "Complete narration mixing with and without original audio OK\n";
  echo "Mixed video/image proposal montage OK\n";
 }finally{foreach(glob("$dir/*") as $p)unlink($p);rmdir($dir);}

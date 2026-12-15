@@ -68,3 +68,18 @@ echo "Automatic meme slots and editorial admission OK\n";
 
 $offline=proposal_editorial_resolve($slot,$memory,[],static function(){throw new RuntimeException('Offline');},$local);
 editorial_assert(isset($offline['accepted']['m'])&&empty($offline['accepted']['m']['candidate']['meme_caption']),'Missing joke preserves normal editorial fallback');
+
+require_once __DIR__.'/../src/ProposalNarration.php';
+$spoken=proposal_narration_plan('The light changes as the camera moves.','en',8);
+editorial_assert($spoken!==null&&$spoken['voice']==='af_heart','Kokoro script rejected');
+editorial_assert(proposal_narration_plan('Aquest és el nostre projecte en català.','ca',8)===null,'Unsupported Catalan Kokoro route');
+editorial_assert(proposal_narration_plan('The light changes as the camera moves.','es',8)===null,'Wrong spoken language accepted');
+editorial_assert(proposal_narration_plan('The light changes as the camera moves. #viral','en',8)===null,'Hashtags spoken');
+editorial_assert(proposal_narration_plan('The light changes as the camera moves.','en',3)===null,'Script too long for clip');
+$voiceSpec=['auto_proposal'=>true,'proposal_narration'=>$spoken];
+editorial_assert(!proposal_narration_enabled($voiceSpec,[],['ai']),'Paid narration enabled by default');
+editorial_assert(proposal_narration_enabled($voiceSpec,['proposal_narration'=>true],['ai']),'Opt-in ignored');
+editorial_assert(!proposal_narration_enabled($voiceSpec+['shared_editorial'=>true],['proposal_narration'=>true],['ai']),'Shared catalogue could spend on voice');
+editorial_assert(!proposal_narration_enabled($voiceSpec,['proposal_narration'=>true],['brand']),'AI source preference bypassed');
+editorial_assert(!proposal_narration_enabled($voiceSpec+['audio_declined'=>true],['proposal_narration'=>true],['ai']),'Audio refusal ignored');
+echo "Proposal narration and spending opt-in contracts OK\n";

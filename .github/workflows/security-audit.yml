@@ -42,6 +42,9 @@ jobs:
           else:
               d = json.load(open(p))
               print('Findings:', len(d.get('results', [])), 'Scanner errors:', len(d.get('errors', [])))
+              for e in d.get('errors', []):
+                  # Only metadata: avoid printing code or credentials in scanner errors.
+                  print('Scanner error:', e.get('type'), e.get('code'), e.get('path'), e.get('level'))
               for x in d.get('results', []):
                   print(x.get('path'), x.get('start', {}).get('line'), x.get('extra', {}).get('severity'), x.get('check_id'))
           PY

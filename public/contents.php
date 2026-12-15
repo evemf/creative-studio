@@ -36,8 +36,10 @@ $unavailable=false;$rows=[];$total=0;
 try {
  $s=$db->prepare('SELECT COUNT(*)'.$sql);$s->execute($params);$total=(int)$s->fetchColumn();
  $page=min($page,max(1,(int)ceil($total/$size)));$offset=($page-1)*$size;
- $s=$db->prepare('SELECT c.*'.$sql.' ORDER BY c.updated_at DESC,c.origin,c.item_id DESC LIMIT '.$size.' OFFSET '.$offset);
- $s->execute($params);$rows=$s->fetchAll();
+ $s=$db->prepare('SELECT c.*'.$sql.' ORDER BY c.updated_at DESC,c.origin,c.item_id DESC LIMIT ? OFFSET ?');
+ foreach($params as $i=>$value)$s->bindValue($i+1,$value,is_int($value)?PDO::PARAM_INT:PDO::PARAM_STR);
+ $s->bindValue(count($params)+1,$size,PDO::PARAM_INT);$s->bindValue(count($params)+2,$offset,PDO::PARAM_INT);
+ $s->execute();$rows=$s->fetchAll();
 }catch(PDOException $e){error_log('Content gallery query unavailable');$unavailable=true;}
 $statuses=['pending'=>'En cola','waiting'=>'Generando','blocked'=>'Bloqueado','authorization'=>'Requiere autorización','failed'=>'Sin completar','review'=>'Para revisar','approved'=>'Aprobado','published'=>'Publicado','draft'=>'Borrador','scheduled'=>'Programado','cancelled'=>'Cancelado','uncertain'=>'Por confirmar','error'=>'Error','publishing'=>'Publicando'];
 $formats=['feed'=>'Post','carousel'=>'Carrusel','story'=>'Story','reel'=>'Reel','story_video'=>'Story en vídeo','story_image'=>'Story','reel_video'=>'Reel','meme'=>'Meme','image'=>'Imagen','video'=>'Vídeo','audio'=>'Audio'];

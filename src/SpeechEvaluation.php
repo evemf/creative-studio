@@ -5,10 +5,19 @@ declare(strict_types=1);
 function speech_eval_words(string $s):array {
     return preg_split('/[^\p{L}\p{M}\p{N}]+/u',mb_strtolower($s),-1,PREG_SPLIT_NO_EMPTY)?:[];
 }
-function speech_eval_distance(string $reference,string $heard):array {
+/** Treat a numeral and its spoken Catalan equivalent as the same token.
+ * Preserve distinctions between different spoken words, accents and omissions.
+ * Without a language the original strict orthographic metric is preserved. */
+function speech_eval_equivalent(string $a,string $b,string $language=''):bool {
+    if($a===$b)return true;
+    if($language!=='ca')return false;
+    static $digits=['0'=>['zero'],'2'=>['dos','dues'],'3'=>['tres'],'4'=>['quatre'],'5'=>['cinc'],'6'=>['sis'],'7'=>['set'],'8'=>['vuit'],'9'=>['nou'],'10'=>['deu']];
+    return in_array($b,$digits[$a]??[],true)||in_array($a,$digits[$b]??[],true);
+}
+function speech_eval_distance(string $reference,string $heard,string $language=''):array {
     $a=speech_eval_words($reference);$b=speech_eval_words($heard);
     $prev=range(0,count($b));
-    foreach($a as $i=>$w){$cur=[$i+1];foreach($b as $j=>$v)$cur[]=min($prev[$j+1]+1,$cur[$j]+1,$prev[$j]+($w===$v?0:1));$prev=$cur;}
+    foreach($a as $i=>$w){$cur=[$i+1];foreach($b as $j=>$v)$cur[]=min($prev[$j+1]+1,$cur[$j]+1,$prev[$j]+(speech_eval_equivalent($w,$v,$language)?0:1));$prev=$cur;}
     return ['words'=>count($a),'edits'=>$prev[count($b)]];
 }
 function speech_eval_corpus():array {

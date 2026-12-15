@@ -117,7 +117,7 @@ function model_speech_voice_evidence(array $evaluations,string $voice):array {
     $lang=SPEECH_VOICES[$voice][0]??null;
     if($lang===null)return [];
     return array_values(array_filter($evaluations['piper']??[],static function($e)use($voice,$lang){
-        if(($e['metric']??'')!=='roundtrip_wer_v3')return false;
+        if(($e['metric']??'')!=='roundtrip_wer_v4')return false;
         if(($e['task']??'')==='voice:'.$lang.':'.$voice)return true;
         if(($e['task']??'')!=='voice:'.$lang)return false;
         $detail=json_decode((string)($e['detail']??''),true);
@@ -128,7 +128,7 @@ function model_speech_voice_evidence(array $evaluations,string $voice):array {
 function model_speech_summary(array $evaluations):array {
     $keys=[];$per=[];
     foreach(SPEECH_VOICES as $id=>$v){$keys[$id]=$v[1].' ('.$v[0].')';$per[$id]=model_speech_voice_evidence($evaluations,$id);}
-    return model_evidence_summary($keys,$per,'roundtrip_wer_v3');
+    return model_evidence_summary($keys,$per,'roundtrip_wer_v4');
 }
 
 /** Configuration and billing are independent from a successful inference. Use
@@ -180,9 +180,9 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (Piper + Whisper, por voz)';
     }
     if(!empty($out['zipvoice']['ok'])){
-        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v1');
+        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v2');
         $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · inteligibilidad con referencia sintética; no verifica parecido';
-        $latest=array_values(array_filter($evaluations['zipvoice-ca']??[],static fn($e)=>$e['metric']==='synthetic_reference_wer_v1'));
+        $latest=array_values(array_filter($evaluations['zipvoice-ca']??[],static fn($e)=>$e['metric']==='synthetic_reference_wer_v2'));
         usort($latest,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
         $last=json_decode((string)($latest[0]['detail']??''),true);
         if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(preg_match('/^(HTTP [0-9]{1,3}|error de inferencia o audio)$/D',$reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}
@@ -293,20 +293,20 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
     $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
     $report=[];
     foreach($refs as $lang=>$texts){
-        $samples=[];$words=0;$edits=0;$duration=0.0;$synth=0.0;
+        $samples=[];$words=0;$edits=0;$rawEdits=0;$duration=0.0;$synth=0.0;
         foreach($texts as $text){
             $t0=hrtime(true);$r=speech_tts($svc,$text,$lang,1.0,$http,$voice);$elapsed=(hrtime(true)-$t0)/1e9;
             $tmp=tempnam(sys_get_temp_dir(),'eval-');if($tmp===false)throw new RuntimeException('No se pudo crear audio temporal');
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
-            $heard=implode(' ',array_column($tr['segments'],'text'));$d=speech_eval_distance($text,$heard);
+            $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];
             $words+=$d['words'];$edits+=$d['edits'];$duration+=$r['duration'];$synth+=$elapsed;
-            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice']]+$d;
+            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'raw_edits'=>$raw['edits']]+$d;
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
-        $detail=json_encode(['protocol'=>'roundtrip-v3','samples'=>$samples,'words'=>$words,'edits'=>$edits,'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_wer'=>$rawEdits/max(1,$words),'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $task='voice:'.$lang.($voice!==null?':'.$voice:'');
         $db->beginTransaction();try{
-            foreach(['piper','faster-whisper'] as $model)$ins->execute([$model,$task,'roundtrip_wer_v3',round($wer,3),'ratio',$wer<=0.05?1:0,$detail,$actor]);
+            foreach(['piper','faster-whisper'] as $model)$ins->execute([$model,$task,'roundtrip_wer_v4',round($wer,3),'ratio',$wer<=0.05?1:0,$detail,$actor]);
             if($rtf!==null)$ins->execute(['piper',$task,'synthesis_real_time_factor',round($rtf,3),'x',$rtf<1.5?1:0,$detail,$actor]);
             $db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -349,21 +349,21 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         $duration=$streams['duration'];
         if(!$streams['audio']||$streams['video']||$duration<0.5||$duration>120)throw new RuntimeException('Duración o formato incorrectos');
         $stage='transcription';$tr=speech_transcribe($svc,$out,'ca',$http);$heard=implode(' ',array_column($tr['segments'],'text'));
-        $distance=speech_eval_distance($text,$heard);$wer=$distance['edits']/max(1,$distance['words']);
-        $detail=['protocol'=>'synthetic-reference-v1','reference_voice'=>'ca-ona (sintética)','samples'=>[['reference'=>$text,'heard'=>$heard]+$distance],'duration'=>$duration,'similarity_tested'=>false];
+        $raw=speech_eval_distance($text,$heard);$distance=speech_eval_distance($text,$heard,'ca');$wer=$distance['edits']/max(1,$distance['words']);
+        $detail=['protocol'=>'synthetic-reference-v2','reference_voice'=>'ca-ona (sintética)','samples'=>[['reference'=>$text,'heard'=>$heard,'raw_edits'=>$raw['edits']]+$distance],'raw_wer'=>$raw['edits']/max(1,$raw['words']),'duration'=>$duration,'similarity_tested'=>false];
         $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
         $json=json_encode($detail,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $db->beginTransaction();try{
             $ins->execute(['zipvoice-ca','voice:ca','technical_inference_v1',1,'ratio',1,$json,$actor]);
-            $ins->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v1',round($wer,3),'ratio',$wer<=0.05?1:0,$json,$actor]);
+            $ins->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v2',round($wer,3),'ratio',$wer<=0.05?1:0,$json,$actor]);
             $ins->execute(['zipvoice-ca','voice:ca','synthesis_real_time_factor',round($elapsed/$duration,3),'x',$elapsed/$duration<=1.5?1:0,$json,$actor]);
             $db->commit();
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
         return ['wer'=>$wer,'rtf'=>$elapsed/$duration,'duration'=>$duration,'heard'=>$heard,'passed'=>$wer<=0.05,'similarity_tested'=>false];
     }catch(Throwable $e){
         $reason=$e instanceof RuntimeException&&preg_match('/HTTP (\d{1,3})/',$e->getMessage(),$m)?'HTTP '.$m[1]:'error de inferencia o audio';
-        $detail=json_encode(['protocol'=>'synthetic-reference-v1','stage'=>$stage,'reason'=>$reason,'similarity_tested'=>false],JSON_THROW_ON_ERROR);
-        if(!$db->inTransaction())try{$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v1',1,'ratio',0,$detail,$actor]);}catch(Throwable){}
+        $detail=json_encode(['protocol'=>'synthetic-reference-v2','stage'=>$stage,'reason'=>$reason,'similarity_tested'=>false],JSON_THROW_ON_ERROR);
+        if(!$db->inTransaction())try{$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v2',1,'ratio',0,$detail,$actor]);}catch(Throwable){}
         throw new RuntimeException('ZipVoice-CA: '.$stage.' · '.$reason,0,$e);
     }finally{foreach([$ref,$out] as $path)if(is_string($path)&&is_file($path))@unlink($path);}
 }
