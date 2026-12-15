@@ -317,7 +317,7 @@ function production_step(PDO $db, array $config, array $row): bool {
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $user = (int)$row['user_id']; $id = (int)$row['id'];
     $kind = (string)$row['kind'];
     $editorial=!empty($spec['auto_proposal'])&&($config['campaign_reel_editorial_fallback']??true)===true&&empty($spec['require_neural_video'])&&empty($spec['require_motion_clips'])&&is_executable(production_ffmpeg($config))&&is_executable(production_ffprobe($config));
-    $material=$spec['material']??['mode'=>'auto'];$materialMode=$material['mode']??'auto';$transform=in_array($materialMode,['edit','reference'],true);
+    $material=$spec['material']??['mode'=>'auto'];$materialMode=$material['mode']??'auto';$transform=in_array($materialMode,['edit','reference','brand_scene'],true);
     if ($row['status'] === 'pending') {
         $set = [];
         require_once __DIR__.'/CreativeSources.php';
@@ -327,14 +327,29 @@ function production_step(PDO $db, array $config, array $row): bool {
         if(!empty($spec['neural_only'])||!empty($spec['shared_editorial']))$sources=array_values(array_intersect($sources,['ai']));
         elseif($privateEditorial)$sources=array_values(array_intersect($sources,['brand','library','ai'])); // Only allowlisted public topics can reach stock services.
         elseif(!empty($spec['auto_proposal'])&&empty($spec['stock_topic']))$sources=array_values(array_intersect($sources,['ai']));
+        require_once __DIR__.'/ProductionMaterial.php';
+        // Opt-in from the brand profile; only relevant, private auto proposals and existing generation allowance.
+        if($materialMode==='auto'&&$privateEditorial&&!empty($spec['auto_proposal'])&&empty($spec['shared_editorial'])&&empty($row['source_resource_id'])&&empty($row['image_job_id'])&&empty($row['owned_image_job_id'])&&in_array('ai',$sources,true)&&!empty(brand_profile($db,$tenant,$brand)['brand_scene_logo'])){
+            $surface=production_brand_scene_surface((string)($spec['image_prompt']??''));
+            if($surface&&(int)(brand_kit($db,$tenant,$brand)['logo']??0)>0&&$kind!=='meme'){
+                $material=['mode'=>'brand_scene','consent'=>true,'instruction'=>mb_substr((string)($spec['image_prompt']??''),0,1000),'automatic'=>true,'surface'=>$surface];$materialMode='brand_scene';$transform=true;$spec['material']=$material;
+                $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
+            }
+        }
         if($materialMode!=='auto'&&in_array($kind,PRODUCTION_VISUAL,true)){
-            if(in_array($materialMode,['original','edit','reference'],true)&&!in_array('ai',$sources,true))return production_item_block($db,$id,'Generación o edición IA no autorizada para esta marca.');
+            if(in_array($materialMode,['original','edit','reference','brand_scene'],true)&&!in_array('ai',$sources,true))return production_item_block($db,$id,'Generación o edición IA no autorizada para esta marca.');
             if($transform){
                 require_once __DIR__.'/ProductionMaterial.php';
-                $source=(int)$row['source_resource_id'];if(!$source)return production_item_block($db,$id,'Falta la imagen de referencia.');
-                $q=$db->prepare('SELECT original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$source]);$r=$q->fetch();
-                if(!$r||studio_license_resource($r)['state']==='blocked')return production_item_block($db,$id,'No se permite transformar este recurso. Revisa sus derechos.');
-                if(!$row['image_job_id']){[$w,$h]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];try{$set['image_job_id']=image_job_enqueue($db,$config,$tenant,$brand,$user,production_material_image_request($material,$source,$w,$h,'production-material:'.$id.':'.(int)$row['attempts']));}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;return production_item_block($db,$id,'Transformación de imagen: '.$e->getMessage());}}
+                $source=(int)$row['source_resource_id'];if(!$source&&$materialMode!=='brand_scene')return production_item_block($db,$id,'Falta la imagen de referencia.');
+                if($source){$q=$db->prepare('SELECT original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$source]);$r=$q->fetch();if(!$r||studio_license_resource($r)['state']==='blocked')return production_item_block($db,$id,'No se permite transformar este recurso. Revisa sus derechos.');}
+                $logo=0;if($materialMode==='brand_scene'){
+                    if(!empty($material['automatic'])&&empty(brand_profile($db,$tenant,$brand)['brand_scene_logo'])&&!$row['image_job_id'])return production_item_block($db,$id,'Integración de marca desactivada.');
+                    $logo=(int)($spec['scene_logo_resource']??brand_kit($db,$tenant,$brand)['logo']??0);if(!$logo)return production_item_block($db,$id,'Sube primero el logotipo original de la marca.');
+                    production_resource_file($db,$tenant,$brand,$logo,['image/png','image/jpeg']);$spec['scene_logo_resource']=$logo;$spec['selected_source']=$spec['selected_source']??['source'=>'brand_scene','review_required'=>true];$spec['selected_source']['review_required']=true;
+                    if(in_array($kind,PRODUCTION_VIDEO,true))$spec['video_prompt']=mb_substr((string)($spec['video_prompt']??$spec['image_prompt']).' Preserve the existing printed brand mark on the object, including its proportions, position and surface attachment throughout the shot.',0,1800);
+                    $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
+                }
+                if(!$row['image_job_id']){[$w,$h]=production_generation_size($kind);if((int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];try{$set['image_job_id']=image_job_enqueue($db,$config,$tenant,$brand,$user,($materialMode==='brand_scene'?production_brand_scene_request($material,$logo,$source,$w,$h,'production-material:'.$id.':'.(int)$row['attempts']):production_material_image_request($material,$source,$w,$h,'production-material:'.$id.':'.(int)$row['attempts'])));}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;return production_item_block($db,$id,'Transformación de imagen: '.$e->getMessage());}}
             }
         }
         if($materialMode==='auto'&&in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
@@ -379,7 +394,7 @@ function production_step(PDO $db, array $config, array $row): bool {
             }
             $db->prepare('UPDATE production_items SET spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
         }
-        if (in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
+        if (!$transform && in_array($kind, PRODUCTION_VISUAL, true) && !$row['source_resource_id'] && !$row['image_job_id'] && empty($row['owned_image_job_id'])) {
             [$w, $h] = production_generation_size($kind);
             if(!empty($spec['auto_proposal'])&&(int)$spec['height']>(int)$spec['width']*1.5)[$w,$h]=[768,1360];
             try {
@@ -527,7 +542,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         $audioPath = $audio ? production_resource_file($db, $tenant, $brand, $audio, ['audio/mpeg', 'audio/wav', 'audio/x-wav'])[0] : null;
         $w = (int)$spec['width']; $h = (int)$spec['height'];
         $logoId=0;$logoPath=null;
-        if(!empty($spec['private_editorial'])&&empty($spec['shared_editorial'])){
+        if(!empty($spec['private_editorial'])&&empty($spec['shared_editorial'])&&empty($spec['scene_logo_resource'])){
             $logoId=(int)(brand_kit($db,$tenant,$brand)['logo']??0);
             if($logoId)[$logoPath]=production_resource_file($db,$tenant,$brand,$logoId,['image/png','image/jpeg']);
         }
@@ -600,6 +615,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         }
         $prov = ['origin' => 'production_item:'.$id, 'image_resource' => $image, 'audio_resource' => $audio, 'video_resource' => $clip, 'motion' => $clip ? ($spec['motion'] ?? 'neural') : (in_array($kind, PRODUCTION_VIDEO, true) ? 'camera' : null), 'composed_with' => 'ffmpeg/gd', 'generated' => (!empty($row['image_job_id'])||!empty($row['owned_image_job_id']))||($clip!==null&&($spec['motion']??'')!=='library_clip')||!empty($row['audio_job_id'])];
         if(!empty($spec['material'])){$prov['material_mode']=$spec['material']['mode'];if(!empty($row['source_resource_id'])){$prov['source_resource']=(int)$row['source_resource_id'];$prov['rights_review_required']=true;}}
+        if(!empty($spec['scene_logo_resource'])){$prov['scene_logo_reference']=(int)$spec['scene_logo_resource'];$prov['logo_integration_review_required']=true;$qa['notes'][]='Logotipo integrado mediante referencia neuronal; verifica forma, letras, colores y continuidad. No se garantiza fidelidad exacta.';}
         if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
         if(!empty($spec['fact_reference']))$prov['fact_reference']=$spec['fact_reference'];
         if($kind==='meme'||!empty($spec['engagement_meme'])){$prov['editorial_family']='humor';$prov['meme_caption']=$spec['meme_caption']??$spec['caption']??[];}
