@@ -71,7 +71,8 @@ function catalan_money_words(string $amount): string {
 }
 
 /** Pure: paragraphs → sentences → chunks of ≤ PERSONAL_VOICE_CHUNK characters, each with the pause that follows it. */
-function personal_voice_chunks(string $text): array {
+function personal_voice_chunks(string $text,int $limit=PERSONAL_VOICE_CHUNK): array {
+    if($limit<80||$limit>PERSONAL_VOICE_CHUNK)throw new InvalidArgumentException('Mida de fragment no vàlida');
     $out = [];
     $paragraphs = array_values(array_filter(array_map('trim', preg_split('/\n\s*\n/u', trim($text)) ?: []), fn($p) => $p !== ''));
     foreach ($paragraphs as $pi => $p) {
@@ -80,15 +81,15 @@ function personal_voice_chunks(string $text): array {
         $cur = '';
         $flush = function () use (&$cur, &$out) { if (trim($cur) !== '') $out[] = ['text' => trim($cur), 'pause' => PERSONAL_VOICE_PAUSE]; $cur = ''; };
         foreach ($sentences as $s) {
-            while (mb_strlen($s) > PERSONAL_VOICE_CHUNK) {          // very long sentence: cut at a comma, else a space
-                $head = mb_substr($s, 0, PERSONAL_VOICE_CHUNK);
+            while (mb_strlen($s) > $limit) {          // very long sentence: cut at a comma, else a space
+                $head = mb_substr($s, 0, $limit);
                 $cut = max((int)mb_strrpos($head, ','), (int)mb_strrpos($head, ';'));
                 if ($cut < 80) $cut = (int)mb_strrpos($head, ' ');
-                if ($cut < 40) $cut = PERSONAL_VOICE_CHUNK;
+                if ($cut < 40) $cut = $limit-1;
                 $flush(); $out[] = ['text' => trim(mb_substr($s, 0, $cut + 1)), 'pause' => 0.18];
                 $s = trim(mb_substr($s, $cut + 1));
             }
-            if ($cur !== '' && mb_strlen($cur.' '.$s) > PERSONAL_VOICE_CHUNK) $flush();
+            if ($cur !== '' && mb_strlen($cur.' '.$s) > $limit) $flush();
             $cur = trim($cur.' '.$s);
         }
         $flush();
@@ -148,7 +149,7 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
     if (!$clone && !$svc) throw new RuntimeException('Servei privat ZipVoice-CA no disponible: no es genera cap locució');
     $clone ??= static fn(string $chunk, array $m): string => personal_voice_service_clone($svc, $chunk, $m);
     $lexicon = personal_voice_lexicon($db, (int)$model['tenant_id'], (int)$model['brand_id']) + (array)($opt['lexicon'] ?? []);
-    $chunks = personal_voice_chunks($text);
+    $chunks = personal_voice_chunks($text,(int)($opt['chunk_chars']??PERSONAL_VOICE_CHUNK));
     if (count($chunks) > 120) throw new InvalidArgumentException('Text massa llarg per a una sola locució');
     $ffmpeg = '/usr/bin/ffmpeg'; $ffprobe = '/usr/bin/ffprobe';
     $dir = sys_get_temp_dir().'/studio-pv-'.bin2hex(random_bytes(8));
@@ -160,9 +161,11 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
         foreach ($chunks as $i => $c) {
             $current = $resolve();   // revocation or version change stops the job
             if (!$current || (int)$current['id'] !== (int)$model['id']) throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
-            $wav = $clone(catalan_text_for_speech($c['text'], $lexicon), $model);
-            if (strlen($wav) < 100 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('Àudio neuronal invàlid');
-            file_put_contents("$dir/c$i.wav", $wav);
+            $spoken=catalan_text_for_speech($c['text'], $lexicon);
+            if(mb_strlen($spoken)>500)throw new InvalidArgumentException('Fragment massa llarg després de normalitzar la pronunciació');
+            $wav = $clone($spoken, $model);
+            if (strlen($wav) < 100 || strlen($wav)>20*1024*1024 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('Àudio neuronal invàlid');
+            if(file_put_contents("$dir/c$i.wav", $wav)!==strlen($wav))throw new RuntimeException('Àudio temporal incomplet');
             $d = (float)media_streams($ffprobe, "$dir/c$i.wav")['duration'];
             $segments[] = ['start' => round($t / $speed, 3), 'end' => round(($t + $d) / $speed, 3), 'text' => $c['text']];
             $t += $d + $c['pause'];
