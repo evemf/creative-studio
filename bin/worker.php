@@ -26,6 +26,7 @@ require_once __DIR__.'/../src/VoiceFinetune.php';
 require_once __DIR__.'/../src/ReelVoice.php';
 require_once __DIR__.'/../src/VoicePreview.php';
 require_once __DIR__.'/../src/AutoProposals.php';
+require_once __DIR__.'/../src/ViralProjects.php';
 
 $opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'allow-local-worker']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
@@ -100,7 +101,7 @@ catch (Throwable $e) { error_log('RunPod balance refresh unavailable'); }
 try { (new CostEngine($db))->releaseStale(30); (new SpendGuard($db))->expireGrants(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
 // Replenish and advance proposal orders before unrelated queues can delay them.
-foreach ([fn() => voice_preview_tick($db), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => auto_catalogue_admission_tick($db,$config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config)] as $step) {
+foreach ([fn() => voice_preview_tick($db), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => auto_catalogue_admission_tick($db,$config), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config), fn() => viral_tick($db,$config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;

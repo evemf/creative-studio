@@ -51,7 +51,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $brand=(int)$saved['brand'];
     $qBrand=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? AND '.workspace_public_brand_sql());$qBrand->execute([$brand,$tenant]);if(!$qBrand->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
     $over=[];foreach($saved['plan']['items'] as $i=>$it){$o=[];
-    if(in_array($it['kind'],PRODUCTION_VISUAL,true)){
+    if(in_array($it['kind'],PRODUCTION_VISUAL,true)&&!isset($it['viral_project_id'])){
       $source=filter_var($_POST['source_resource'][$i]??0,FILTER_VALIDATE_INT);
       $upload=$_FILES['reference']??[];
       $code=$upload['error'][$i]??UPLOAD_ERR_NO_FILE;
@@ -68,7 +68,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
       $o['material_mode']=(string)($_POST['material_mode'][$i]??'auto');$o['material_instruction']=(string)($_POST['material_instruction'][$i]??'');$o['material_consent']=($_POST['material_consent'][$i]??'')==='1';
       if($source){production_resource_file($db,$tenant,$brand,(int)$source,in_array($it['kind'],['story_video','reel_video'],true)?['image/jpeg','image/png','video/mp4']:['image/jpeg','image/png']);$o['source_resource_id']=(int)$source;}
     }
-    if($it['kind']==='meme')$o['caption']=['top'=>(string)($_POST['caption_top'][$i]??''),'bottom'=>(string)($_POST['caption_bottom'][$i]??'')];if($it['kind']==='whiteboard_video'){$o['title']=(string)($_POST['wb_title'][$i]??'');$o['steps']=[];foreach(preg_split('/\R/u',(string)($_POST['wb_steps'][$i]??''))?:[] as $line){if(trim($line)==='')continue;$parts=explode('|',$line,2);$o['steps'][]=['text'=>trim($parts[0]),'narration'=>trim($parts[1]??$parts[0])];}if(!empty($_POST['no_illustration'][$i]))$o['no_illustration']=true;}if(!empty($_POST['without_audio'][$i]))$o['without_audio']=true;if(!empty($_POST['camera'][$i]))$o['motion']='camera';$over[$i]=$o;}
+    if($it['kind']==='meme')$o['caption']=['top'=>(string)($_POST['caption_top'][$i]??''),'bottom'=>(string)($_POST['caption_bottom'][$i]??'')];if($it['kind']==='whiteboard_video'){$o['title']=(string)($_POST['wb_title'][$i]??'');$o['steps']=[];foreach(preg_split('/\R/u',(string)($_POST['wb_steps'][$i]??''))?:[] as $line){if(trim($line)==='')continue;$parts=explode('|',$line,2);$o['steps'][]=['text'=>trim($parts[0]),'narration'=>trim($parts[1]??$parts[0])];}if(!empty($_POST['no_illustration'][$i]))$o['no_illustration']=true;}if(!empty($_POST['without_audio'][$i]))$o['without_audio']=true;if(!empty($_POST['camera'][$i])&&!isset($it['viral_project_id']))$o['motion']='camera';$over[$i]=$o;}
     $order=production_create($db,$tenant,(int)$saved['brand'],(int)$ctx['user']['id'],$saved['plan'],$over);unset($_SESSION[$planKey]);
     header('Location: assistant.php?order='.$order.'#order');exit;
    }
