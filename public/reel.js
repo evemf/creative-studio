@@ -86,7 +86,7 @@ function mediaFor(id) {
   const a = D.assets.find(x => +x.id === +id) || (KIT.logo === +id ? { id, mime: 'image/png' } : null);
   if (!a) return null;
   let m;
-  if (a.mime.startsWith('video/')) { m = el('video', { muted: true, playsInline: true, loop: true, preload: 'auto', crossOrigin: 'use-credentials' }); m.addEventListener('loadeddata', () => draw()); }
+  if (a.mime.startsWith('video/')) { m = el('video', { muted: true, playsInline: true, loop: true, preload: 'auto', crossOrigin: 'use-credentials' }); m.addEventListener('loadeddata', () => {if(!playing&&!exporting)syncVideos(t,false);draw();});m.addEventListener('seeked',()=>{if(!playing&&!exporting)draw();}); }
   else { m = new Image(); m.onload = () => { draw(); renderTimeline(); }; }
   m.onerror = () => status('No se pudo cargar un recurso de la marca');
   m.src = 'resources.php?file=' + encodeURIComponent(id);
@@ -317,7 +317,7 @@ function swatches(value, onpick) {
   const custom = el('input', { type: 'color', value }); custom.onchange = () => onpick(custom.value); wrap.append(custom);
   return wrap;
 }
-function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; commit(); s[key] = value; refresh(rerenderPanel); }
+function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; if(key==='asset'&&D.assets.some(a=>+a.id===+value&&a.mime==='video/mp4')&&(s.overlays||[]).some(l=>+l.asset===+value))return status('Este vídeo ya es una capa de la escena.'); commit(); s[key] = value; refresh(rerenderPanel); }
 let layerSelection=0,editEnd=false,layerDrag=null;
 function renderOverlays(pane,s){
  const layers=s.overlays||[],images=D.assets.filter(a=>['image/png','image/jpeg','video/mp4'].includes(a.mime));
@@ -334,6 +334,7 @@ function renderOverlays(pane,s){
  const start=el('input',{type:'number',min:0,max:3600,step:.1,value:layer.sourceStart||0});start.onchange=()=>set('sourceStart',Math.max(0,Math.min(3600,+start.value||0)));pane.append(field('Inicio del locutor (s)',start));
  const volume=el('input',{type:'range',min:0,max:1,step:.05,value:layer.volume??0});volume.onchange=()=>set('volume',+volume.value);pane.append(field('Voz del locutor',volume));
  for(const [label,x,y] of [['Abajo izquierda',24,72],['Abajo derecha',76,72],['Centro',50,50]]){const b=el('button',{type:'button',className:'secondary',textContent:label});b.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();layer.x=x;layer.y=y;refresh();};pane.append(b);}
+ const apply=el('button',{type:'button',className:'secondary',textContent:'Continuar este locutor en las escenas siguientes'});apply.disabled=!D.canEdit||sel===doc.scenes.length-1;apply.onclick=()=>{if(!D.canEdit||exporting)return;const m=mediaFor(layer.asset);if(!Number.isFinite(m?.duration))return status('Espera a que se cargue el vídeo.');let offset=(layer.sourceStart||0)+s.duration,targets=[];for(const scene of doc.scenes.slice(sel+1)){if(offset>=m.duration)break;if(+scene.asset===+layer.asset||(scene.overlays||[]).some(l=>+l.asset===+layer.asset)||(scene.overlays||[]).length>=5)return status('Revisa las capas existentes antes de continuar el locutor.');targets.push([scene,offset]);offset+=scene.duration;}if(!targets.length)return status('No queda vídeo suficiente para otra escena.');pause();commit();for(const [scene,start] of targets){(scene.overlays??=[]).push({...clone(layer),sourceStart:start,end:null});scene.transition='cut';}refresh();status('Locutor continuado en '+targets.length+' escenas, sin repetir la locución.');};pane.append(apply);
  pane.append(el('small',{className:'hint wide',textContent:'El vídeo se reproduce una vez, sin repetir labios. Si no tiene audio, añade su locución sincronizada. El croma requiere un fondo verde real.'}));}
  const animate=el('button',{type:'button',className:'secondary',textContent:layer.end?'Quitar animación':'Añadir fotograma final'});
  animate.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();layer.end=layer.end?null:{x:layer.x,y:layer.y,scale:layer.scale,opacity:layer.opacity,rotation:layer.rotation};editEnd=!!layer.end;refresh();};pane.append(animate);
@@ -614,7 +615,7 @@ async function exportVideo(download=true) {
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000) });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     let recorderError=null;const done = new Promise(ok => {rec.onstop=ok;rec.onerror=e=>{recorderError=e.error||new Error('Error del grabador');exporting=false;ok();};});
-    syncVideos(0,false);renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
+    syncVideos(0,false);await Promise.all([...media.values()].filter(m=>m.tagName==='VIDEO'&&m.seeking).map(m=>new Promise((resolve,reject)=>{let timer;const done=()=>{clearTimeout(timer);resolve();};m.addEventListener('seeked',done,{once:true});timer=setTimeout(()=>{m.removeEventListener('seeked',done);reject(new Error('No se pudo preparar el inicio de los clips.'));},5000);})));if(!exporting)throw new Error('Exportación cancelada');renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
     const start = performance.now(), len = total();
     while (exporting) {
       const time = (performance.now() - start) / 1000;

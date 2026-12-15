@@ -117,6 +117,9 @@ jobs:
       - name: Neural output admission and temporal sampling
         run: |
           php tests/neural_quality.php
+          php tests/reel_layers.php
+          php tests/fictional_avatar.php
+          php tests/office_avatar_assets.php
           php tests/advanced_neural_workflows.php
           php tests/catalogue_admission.php
       - name: Multi-shot campaign reel render
