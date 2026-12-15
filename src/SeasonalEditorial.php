@@ -119,6 +119,27 @@ function seasonal_editorial_catalogue():array {
  'human_rights'=>['title'=>'Día de los Derechos Humanos','month'=>12,'date'=>'12-10','category'=>'awareness','objective'=>'Dignidad y convivencia','pieces'=>[
  [-4,'carousel','La dignidad en lo cotidiano','Respetar la privacidad, escuchar y tratar a las personas con igualdad son decisiones que tomamos cada día.','Tres escenas ilustradas sin iconografía partidista.','Guarda una acción para practicar.'],
  [0,'feed','Una dignidad compartida','Reconocer los derechos de cada persona empieza también en la forma de relacionarnos en los espacios que compartimos.','Composición tipográfica sobria, diversidad de figuras.','Comparte una acción de respeto.']]],
+
+ 'summer_discovery'=>['title'=>'Agosto: descubre lo que tienes cerca','month'=>8,'date'=>'08-15','category'=>'seasonal','objective'=>'Descubrimiento, descanso y comunidad','pieces'=>[
+ [-10,'carousel','Un pequeño mapa de descubrimientos','Elige un lugar conocido, un detalle que nunca has fotografiado y una historia que te gustaría conocer. No hace falta viajar lejos para explorar.','Mapa abstracto con tres tarjetas ilustradas, sin destinos ficticios.','Guarda este pequeño reto.'],
+ [-5,'reel','El verano a cámara lenta','El sonido de las hojas, una sombra que cambia y una conversación sin reloj. ¿Qué momento de agosto guardarías?','Tres clips reales o autorizados con sonido ambiente y montaje pausado.','Comparte tu pequeño momento.'],
+ [0,'feed','Un día sin lista de pendientes','Deja un hueco para hacer algo simplemente porque te apetece. No todo necesita convertirse en una tarea.','Sombra de árbol y cuaderno cerrado, composición limpia.','¿Qué harías con una hora libre?'],
+ [5,'story','Descubre algo nuevo en tu barrio','Una fachada, una palabra, un árbol o una historia. Hoy el reto es observar algo que siempre pasa desapercibido.','Tarjeta vertical con marco fotográfico y pregunta.','Comparte tu descubrimiento.']]],
+ 'education_day'=>['title'=>'Día Internacional de la Educación','month'=>1,'date'=>'01-24','category'=>'awareness','objective'=>'Aprendizaje y acceso al conocimiento','pieces'=>[
+ [-5,'carousel','Aprender no es solo memorizar','Prueba a explicar una idea con tus propias palabras, buscar un ejemplo y formular una pregunta nueva.','Tres tarjetas con ejemplos de aprendizaje cotidiano.','Guárdalo para tu próxima sesión.'],
+ [0,'feed','El conocimiento se comparte','Una pregunta bien planteada puede abrir una conversación que nos enseñe algo a todos.','Libreta abierta, bocadillos de diálogo y tipografía legible.','¿Qué te gustaría aprender este año?']]],
+ 'innovation'=>['title'=>'Creatividad e innovación','month'=>4,'date'=>'04-21','category'=>'awareness','objective'=>'Ideas y resolución de problemas','pieces'=>[
+ [-4,'carousel','Tres formas de desbloquear una idea','Cambia de punto de vista, combina dos cosas distintas y prueba una versión pequeña antes de complicarla.','Tres composiciones geométricas y ejemplo visual por página.','Guarda el ejercicio.'],
+ [0,'reel','El prototipo imperfecto','La primera versión no tiene que impresionar: tiene que ayudarte a descubrir qué mejorar.','Boceto, prueba y revisión en tres planos; no atribuir resultados a una marca ficticia.','¿Qué idea probarías hoy?']]],
+ 'small_business'=>['title'=>'Día de las microempresas y pymes','month'=>6,'date'=>'06-27','category'=>'commercial','objective'=>'Visibilidad y confianza','pieces'=>[
+ [-5,'carousel','Lo que sostiene un pequeño negocio','Preparar, escuchar, resolver imprevistos y revisar los detalles son partes del trabajo que no siempre llegan al escaparate.','Cuatro escenas de oficios genéricos, sustituibles por recursos reales de marca.','Reconoce un negocio de tu entorno.'],
+ [0,'feed','Detrás de cada proyecto hay decisiones','Apoyar a un pequeño negocio también puede ser recomendarlo, dar una opinión útil o respetar su trabajo.','Ilustración editorial de comercios y talleres sin logotipos ficticios.','Comparte un proyecto que merece conocerse.']]],
+ 'food_day'=>['title'=>'Día Mundial de la Alimentación','month'=>10,'date'=>'10-16','category'=>'awareness','objective'=>'Alimentación y aprovechamiento responsable','pieces'=>[
+ [-5,'carousel','Antes de que algo termine en la basura','Revisa qué tienes, piensa qué puedes aprovechar y planifica una comida con lo que ya está disponible.','Tres tarjetas con ingredientes neutros y almacenamiento, sin consejos médicos.','Guarda la lista.'],
+ [0,'reel','Una nueva idea con lo que ya tienes','Abrir la nevera también puede ser un ejercicio de creatividad. Empieza por los ingredientes que necesitan utilizarse primero.','Planos de ingredientes, preparación y resultado; respetar seguridad alimentaria.','Comparte una idea de aprovechamiento.']]],
+ 'language_day'=>['title'=>'Día Internacional de la Lengua Materna','month'=>2,'date'=>'02-21','category'=>'culture','objective'=>'Lenguas y diversidad cultural','pieces'=>[
+ [-4,'carousel','Palabras que no queremos perder','Cada lengua ofrece maneras de contar lo cotidiano. Pregunta por una expresión familiar y por el contexto en que se utiliza.','Tarjetas tipográficas con ejemplos aportados por hablantes y revisados.','Comparte una expresión de tu lengua.'],
+ [0,'feed','Hay muchas maneras de decir lo mismo','Escuchar otras lenguas permite descubrir matices, historias y formas distintas de expresar una misma emoción.','Composición con bocadillos de conversación sin traducciones inventadas.','¿Qué palabra te gusta especialmente?']]],
  'year_review'=>['title'=>'Balance del año y agradecimiento','month'=>12,'date'=>'12-31','category'=>'seasonal','objective'=>'Comunidad y fidelización','pieces'=>[
  [-5,'carousel','Lo que merece quedarse','Tres preguntas para cerrar el año: qué aprendiste, qué compartiste y qué quieres llevar contigo.','Retrospectiva en tres tarjetas; si se adapta a marca, usar hitos reales.','Guarda estas preguntas.'],
  [-2,'reel','Doce meses en pequeños momentos','No hace falta que cada mes haya sido extraordinario para recordar algo valioso.','Montaje con recursos reales autorizados o escenas genéricas, no logros ficticios.','¿Qué momento conservarías?'],
@@ -157,40 +178,129 @@ function seasonal_event_slots(string $key,int $year):array {
  }
  return $out;
 }
-/** Long campaigns: use specific topic instructions plus a complementary editorial treatment,
- * not a single generic prompt with a changing date. */
-function seasonal_long_brief(string $key,string $title,int $i,int $count,string $format,?string $event):string {
- $themes=[
- 'black_friday'=>['Black Friday','Decisión informada y conversión','Una buena elección no empieza con un descuento, sino con entender qué necesitas.','Composición de producto o servicio abstracto, fondo contrastado y espacio para información verificada.'],
- 'christmas'=>['Navidad y fin de año','Vínculos, utilidad y comunidad','Estas fechas también son una oportunidad para compartir tiempo, recordar pequeños gestos y hacer espacio para lo importante.','Luz cálida, papel, detalles de invierno y escenas cotidianas sin productos ficticios.'],
- 'halloween'=>['Halloween y Castañada','Cultura, humor y participación','El otoño tiene muchas maneras de contar historias: tradiciones, sorpresas y situaciones que nos hacen sonreír.','Texturas de otoño, castañas, sombras suaves y composiciones humorísticas originales.'],
- 'summer'=>['Verano','Inspiración, utilidad y participación','Cambiar de ritmo invita a mirar lo cotidiano de otra manera y disfrutar de aquello que tenemos cerca.','Luz natural mediterránea, planos detalle y colores frescos; recursos reales o generados sin marcas ficticias.'],
- ];
- [$campaign,$objective,$opening,$visual]=$themes[$key];
- $treatments=[
- ['Guía práctica','Propón tres acciones concretas que cualquiera pueda probar.','Tres tarjetas con objetos o pictogramas sencillos.','Guarda esta idea para cuando la necesites.'],
- ['Contraste visual','Contrasta dos situaciones sin ridiculizar personas ni inventar resultados.','Pantalla partida o dos encuadres contrastados.','¿Con cuál te identificas?'],
- ['Historia breve','Cuenta un momento cotidiano con inicio, cambio y cierre.','Secuencia de tres momentos unidos por el mismo objeto o ambiente.','Cuéntanos una experiencia parecida.'],
- ['Humor original','Plantea una expectativa cotidiana y un remate inesperado y amable.','Meme de dos paneles o reacción en vídeo, textos separados del fondo.','Comparte con quien lo entendería.'],
- ['Pregunta abierta','Formula una pregunta concreta y ofrece un ejemplo de respuesta sin darlo por universal.','Composición tipográfica con espacio para interacción.','Deja tu respuesta.'],
- ['Descubrimiento','Explica un detalle interesante; si es factual, exige una fuente antes de publicarlo.','Macro o ilustración explicativa, fuente en el copy cuando proceda.','¿Lo conocías?'],
- ['Consejo aplicable','Ofrece una decisión sencilla con un ejemplo práctico.','Checklist breve, fotografía real o iconografía.','Guarda este consejo.'],
- ['Perspectiva sensorial','Invita a observar un sonido, una textura o un pequeño cambio.','Planos detalle, luz y sonido ambiente.','¿Qué detalle añadirías?'],
- ['Comunidad','Invita a compartir una experiencia o una recomendación propia.','Escena abierta con elementos cotidianos y pregunta editable.','Comparte tu versión.'],
- ['Resumen útil','Recoge lo esencial de la temática sin afirmar resultados ni promociones.','Retícula de tres conceptos con cierre visual.','Envíalo a quien le pueda servir.'],
- ];
- [$angle,$action,$shot,$cta]=$treatments[$i%count($treatments)];
- $phase=$event?'Fecha clave':($i<max(1,(int)($count*.25))?'Anticipación':($i>=(int)($count*.8)?'Cierre':'Desarrollo'));
- $copy=$event?"Hoy ponemos el foco en $title. $opening":match($angle){
- 'Guía práctica'=>"Antes de seguir, piensa en qué necesitas y en qué pequeño paso puedes dar hoy. $title.",
- 'Contraste visual'=>"No siempre coinciden lo que imaginamos y lo que ocurre. $title: mira las dos perspectivas.",
- 'Historia breve'=>"A veces una escena cotidiana cuenta más de lo que parece. Hoy nos fijamos en $title.",
- 'Humor original'=>"Cuando todo parece sencillo hasta que aparece ese pequeño detalle… $title.",
- 'Pregunta abierta'=>"$title: si solo pudieras elegir una opción, ¿cuál sería y por qué?",
- 'Descubrimiento'=>"Hay detalles que pasan desapercibidos hasta que alguien nos invita a mirarlos. Hoy: $title.",
- 'Consejo aplicable'=>"Una idea para poner en práctica sin grandes complicaciones: $title.",
- 'Perspectiva sensorial'=>"Fíjate en lo que cambia cuando prestamos atención a los pequeños detalles. $title.",
- 'Comunidad'=>"$title. Nos interesa conocer otras formas de vivirlo, no solo una respuesta.",
- default=>"Quédate con una idea que puedas aplicar de verdad. Hoy cerramos el foco en $title."};
- return seasonal_editorial_brief($campaign,$objective,$copy,$visual.' '.$shot,$cta,$format,$phase)."\nEnfoque específico: $title. $action";
+/** Specific, usable editorial copy and format for every regular long-campaign slot.
+ * The selected calendar date is independent from the creative sequence. */
+function seasonal_long_pieces(string $key):array {
+ return match($key){
+ 'black_friday'=>[
+ ['Antes de llenar el carrito','Haz una lista de lo que realmente necesitas. Si una oferta no encaja en ella, también puedes dejarla pasar.','carousel','Lista escrita a mano, tres tarjetas de prioridades.'],
+ ['Tres preguntas para decidir','¿Lo usarás? ¿Encaja en tu presupuesto? ¿Has revisado las condiciones? Tres preguntas antes de comprar.','carousel','Tres tarjetas con casillas y producto abstracto.'],
+ ['El precio no lo cuenta todo','Compara duración, utilidad y condiciones. Una decisión informada va más allá de un número grande en pantalla.','feed','Detalle de materiales y balanza visual sin cifras.'],
+ ['Yo entrando a mirar una cosa','La intención era mirar. El carrito tenía otros planes. Una pausa antes de confirmar puede venir bien.','reel','Meme original: entrada tranquila, carrito creciente, mirada de sorpresa.'],
+ ['Elige según tu necesidad','Empieza por el problema que quieres resolver y compara solo alternativas que cumplan esa función.','carousel','Diagrama de decisión con tres ramas.'],
+ ['¿Qué compra volverías a hacer?','Piensa en algo que sigues utilizando con gusto. ¿Qué hizo que aquella decisión mereciera la pena?','story','Pregunta vertical con espacio para respuesta.'],
+ ['Comprar menos, elegir mejor','No necesitas comparar todo el catálogo. Dos opciones bien entendidas pueden ser más útiles que veinte pestañas abiertas.','feed','Dos objetos y espacio negativo.'],
+ ['Mira de cerca','Un acabado, una unión o una instrucción clara pueden ayudarte a valorar un producto. Comprueba lo que importa en tu caso.','reel','Macro, plano general y detalle funcional.'],
+ ['La lista de última hora','Antes de confirmar: precio final, condiciones de devolución y entrega. Que las sorpresas no lleguen después.','carousel','Checklist de tres comprobaciones.'],
+ ['El coste del impulso','¿Lo querías antes de verlo anunciado? Si no lo tienes claro, date tiempo para pensarlo.','feed','Reloj, lista y botón de pausa en capa.'],
+ ['Lo caro y lo barato','El precio por sí solo no demuestra calidad. Compara características y condiciones concretas.','carousel','Dos columnas con criterios, sin precios ni marcas.'],
+ ['Una etiqueta que conviene leer','Busca información comprensible sobre lo que eliges. Si algo no queda claro, pregunta antes de comprar.','reel','Planos de etiqueta neutra, lupa y pregunta editable.'],
+ ['Regalos que tienen sentido','Piensa primero en la persona, no en el escaparate. Sus hábitos e intereses pueden orientar mejor el regalo.','feed','Objetos simbólicos y tarjeta sin producto ficticio.'],
+ ['Detrás de un buen resultado','Preparar, revisar y cuidar los detalles también aporta valor. Descubre qué hay detrás de aquello que eliges.','reel','Tres planos de un proceso genérico o real de marca.'],
+ ['Una pausa de diez minutos','Deja la decisión en espera y vuelve a tu lista de necesidades. No tienes que resolverlo todo ahora.','story','Temporizador gráfico sin urgencia comercial.'],
+ ['El carrito frente a la lista','Cuando recuerdas que la lista tenía dos cosas y el carrito ya parece una mudanza.','reel','Dos planos de contraste con remate original.'],
+ ['Preguntas que sí ayudan','Si tienes dudas sobre uso, condiciones o entrega, escríbelas antes de decidir.','carousel','Tarjetas de preguntas frecuentes sin respuestas inventadas.'],
+ ['Revisa la letra pequeña','Lee las condiciones de la promoción y qué incluye exactamente. Una oferta clara se entiende sin adivinar.','feed','Documento neutro con detalles destacados.'],
+ ['¿Y si no compras nada?','Reparar, reutilizar o esperar también son alternativas válidas cuando cubren la misma necesidad.','carousel','Tres rutas de decisión con ilustraciones.'],
+ ['Lo que utilizas de verdad','Piensa en los objetos o servicios que forman parte de tu día. ¿Qué características hacen que los sigas eligiendo?','story','Pregunta sobre uso cotidiano.'],
+ ['Reconoce la calidad','Observa materiales, funcionamiento y mantenimiento cuando sean relevantes. Busca información comprobable.','reel','Planos detalle con anotaciones editables.'],
+ ['Ordena prioridades','Imprescindible, útil, prescindible. Clasifica tus opciones antes de que llegue la fecha.','carousel','Tres columnas claras.'],
+ ['Condiciones antes del titular','Comprueba si la promoción tiene límites, fechas o requisitos. No des por hecho que todo está incluido.','feed','Bloque informativo y espacio para condiciones reales.'],
+ ['Cuenta atrás sin presión','Quedan decisiones por tomar, no obligaciones de comprar. Quédate con las opciones que ya has revisado.','story','Calendario sencillo y pregunta.'],
+ ['Antes del último día','Recupera tu lista y confirma lo que aún necesita respuesta. Si hay dudas importantes, pregúntalas.','carousel','Lista con casillas pendientes.'],
+ ['Último repaso','Precio final, entrega, condiciones y necesidad real. Cuatro comprobaciones antes de confirmar.','carousel','Cuatro tarjetas de cierre.'],
+ ['Tu elección, tu ritmo','No hay una compra obligatoria. Decide con la información que tienes y el presupuesto que te has marcado.','feed','Cartel tipográfico con reloj y espacio negativo.'],
+ ],
+ 'christmas'=>[
+ ['Diciembre empieza con una lista distinta','Además de las tareas, reserva tiempo para las personas y los pequeños momentos que quieres disfrutar.','carousel','Planificador con tres bloques: hacer, compartir, descansar.'],
+ ['La tradición que vuelve','Cada familia guarda alguna costumbre que reaparece cuando llega diciembre. ¿Cuál es la tuya?','story','Pregunta sobre fondo de luces suaves.'],
+ ['Un regalo que no ocupa espacio','Una conversación, una receta enseñada o una tarde compartida también pueden convertirse en un regalo.','reel','Tres momentos cotidianos con transiciones suaves.'],
+ ['Cuando diciembre tiene demasiadas cenas','El calendario decía «una tarde tranquila». Diciembre tenía otros planes.','reel','Meme de agenda que se llena y reacción humorística.'],
+ ['Menos envoltorio, más intención','Piensa en lo que la otra persona necesita o disfruta. El detalle empieza antes de envolverlo.','carousel','Papel, tarjeta y objeto simbólico en capas.'],
+ ['Una mesa para conversar','No hace falta que todo salga perfecto para disfrutar de una conversación compartida.','feed','Mesa cálida con sillas distintas, sin personas ficticias de marca.'],
+ ['La historia de un adorno','Elige un objeto que solo aparece en estas fechas y cuenta de dónde viene, si conoces su historia.','story','Marco para foto y pregunta editable.'],
+ ['La receta que alguien recuerda','Hay sabores que nos devuelven a un lugar o a una conversación. ¿Cuál asocias con estas fechas?','reel','Ingredientes, preparación y mesa; archivo autorizado.'],
+ ['El descanso también se celebra','Deja algún hueco sin planes. Celebrar no significa llenar todos los días.','feed','Ventana de invierno y composición tranquila.'],
+ ['Pequeños gestos para acompañar','Pregunta, escucha y ofrece compañía sin imponer un plan. Cada persona vive diciembre a su manera.','carousel','Tres escenas ilustradas inclusivas.'],
+ ['El detalle que quedó para el final','Cuando tienes todo preparado y recuerdas justo aquello que faltaba.','reel','Meme original con lista y remate visual.'],
+ ['Una recomendación para estas fechas','Comparte una lectura, una actividad o una película que te haya acompañado.','story','Tarjetas de recomendación sin portadas protegidas.'],
+ ['Recordar lo compartido','Antes de cerrar el año, piensa en un momento sencillo que te gustaría conservar.','feed','Fotografía abstracta con luz cálida.'],
+ ['Una idea para el próximo capítulo','Elige una cosa que quieras repetir y otra que quieras hacer de una manera distinta.','carousel','Dos bloques de reflexión.'],
+ ['Gracias por estar','A quienes han compartido conversación, tiempo o ideas: gracias por formar parte del camino.','feed','Tipografía de agradecimiento con fondo sencillo.'],
+ ],
+ 'halloween'=>[
+ ['El otoño también cuenta historias','Una castaña, una calabaza o una tarde de hojas secas pueden ser el inicio de una historia.','feed','Bodegón otoñal con textura y luz lateral.'],
+ ['Cuando el susto era el presupuesto','Pensabas que lo difícil era elegir el disfraz. Luego apareció la lista de accesorios.','reel','Meme de accesorios acumulados y reacción final.'],
+ ['Castañada o Halloween','Hay distintas formas de celebrar el otoño. ¿Qué tradición disfrutas y cómo la haces tuya?','story','Dos ambientes visuales sin oposición cultural.'],
+ ['Un ambiente de misterio en tres planos','Sombra, sonido y un detalle inesperado: tres recursos para contar una pequeña historia.','carousel','Tres encuadres ilustrados, sin violencia.'],
+ ['El disfraz improvisado','Cuando tienes cinco minutos y decides que una sábana ya es una dirección de arte.','reel','Humor con disfraz original y remate editable.'],
+ ['Tradiciones que pasan de mano en mano','Pregunta cómo se celebraba el otoño en tu casa y qué costumbres se han mantenido.','feed','Manos preparando castañas y mesa familiar genérica.'],
+ ['Una historia sin monstruos','El misterio puede estar en una puerta entreabierta, una luz que cambia o una pregunta sin responder.','reel','Tres planos de suspense suave.'],
+ ['¿Qué sabor tiene octubre?','Castañas, boniatos, panellets o aquello que asocias con las tardes de otoño.','story','Pregunta con ilustraciones de temporada.'],
+ ['Decorar con lo que ya tienes','Prueba a combinar papel, sombras y objetos cotidianos para crear un rincón otoñal.','carousel','Tres pasos de decoración sencilla.'],
+ ['La película que siempre vuelve','¿Qué película o relato asocias con estas fechas? Cuéntanos qué ambiente te gusta, sin spoilers.','feed','Butaca y proyector abstractos, sin fotogramas protegidos.'],
+ ['La reacción cuando se apaga la luz','Un ruido cotidiano parece otra cosa cuando cambia el ambiente.','reel','Reacción original con final humorístico.'],
+ ['Una noche para compartir historias','Prepara una pequeña historia, una pregunta y algo para compartir. No hace falta un gran escenario.','carousel','Tres tarjetas con instrucciones de encuentro.'],
+ ['Reto: una historia en tres imágenes','Elige un objeto, una sombra y un desenlace. ¿Qué historia puedes construir con ellos?','story','Tres marcos vacíos para participación.'],
+ ['El último detalle antes de celebrar','Reserva tiempo para disfrutar, revisa lo imprescindible y deja hueco a la improvisación.','feed','Checklist otoñal de cierre.'],
+ ],
+ 'summer'=>[
+ ['Un verano con menos prisa','Elige un momento del día que quieras disfrutar sin convertirlo en una tarea.','feed','Sombra, reloj y luz mediterránea.'],
+ ['Tres planes cerca de casa','Pasear, descubrir un rincón nuevo o compartir una tarde. Elige según tus ganas y posibilidades.','carousel','Tres tarjetas de actividades genéricas.'],
+ ['La primera tarde de calor','Cuando sales pensando que la brisa será suficiente y descubres que la sombra tenía razón.','reel','Meme de contraste entre sol y sombra.'],
+ ['Tu rincón de verano','¿Qué lugar cotidiano te ayuda a cambiar de ritmo?','story','Marco fotográfico y pregunta.'],
+ ['Descubrir con otros ojos','Observa un detalle que siempre pasas por alto. Puede ser una textura, un sonido o una conversación.','reel','Tres clips macro y sonido natural.'],
+ ['Preparar una salida sencilla','Revisa el tiempo, las necesidades del grupo y qué puedes llevar sin cargar de más.','carousel','Checklist de preparación sin datos meteorológicos inventados.'],
+ ['Un momento sin pantalla','Prueba a reservar un rato para observar, leer o conversar sin mirar notificaciones.','feed','Libro abierto y móvil boca abajo.'],
+ ['El sabor de una tarde','Una fruta, una bebida o una receta puede convertirse en un recuerdo de verano.','story','Pregunta con detalles gastronómicos.'],
+ ['Una foto, tres encuadres','Prueba a contar el mismo momento desde lejos, desde cerca y desde un ángulo inesperado.','carousel','Tres marcos fotográficos con ejemplos.'],
+ ['El plan B','Cuando el plan perfecto cambia y acabas disfrutando más de lo que habías previsto.','reel','Dos escenas y remate original.'],
+ ['Viajar ligero','Haz una lista de lo imprescindible y otra de lo que puedes dejar en casa.','carousel','Maleta abierta y dos columnas.'],
+ ['Un sonido que guardaría','El mar, una plaza, un ventilador o una conversación. ¿Qué sonido te recuerda al verano?','story','Onda sonora ilustrada y pregunta.'],
+ ['Una historia en el barrio','Pregunta por una anécdota local y verifica sus detalles antes de compartirla.','feed','Calle autorizada y espacio de texto.'],
+ ['La hora dorada','La luz cambia a lo largo del día. Prueba a observar el mismo lugar en dos momentos distintos.','reel','Mismo encuadre con dos luces.'],
+ ['Aprender una cosa pequeña','Elige una habilidad que puedas probar sin exigirte dominarla: una receta, un dibujo o una palabra.','carousel','Tres tarjetas de aprendizaje.'],
+ ['El objeto que siempre olvidas','La lista estaba lista. El objeto imprescindible decidió quedarse en casa.','reel','Meme original de salida y regreso.'],
+ ['Un día de lluvia también cuenta','Cambia el plan, no la expectativa de disfrutar. ¿Qué actividad elegirías bajo techo?','story','Dos alternativas de interior.'],
+ ['Compartir una recomendación','Un libro, una ruta o una actividad que realmente conozcas puede ayudar a otra persona a descubrir algo.','feed','Cuaderno de recomendaciones.'],
+ ['Un mapa de pequeños descubrimientos','Marca tres lugares o detalles que te gustaría conocer mejor antes de que termine el verano.','carousel','Mapa ilustrado sin ubicaciones inventadas.'],
+ ['El momento que no estaba planeado','Las mejores escenas a veces aparecen entre dos planes. Guarda un detalle de lo inesperado.','reel','Montaje de tres momentos espontáneos autorizados.'],
+ ['Una mesa al aire libre','Preparar un encuentro sencillo puede empezar con una pregunta: ¿qué necesita cada persona para estar cómoda?','feed','Mesa exterior genérica y sombra.'],
+ ['¿Qué receta repetirías?','Comparte una preparación que te guste en esta época y explica por qué.','story','Marco culinario y pregunta.'],
+ ['Una idea de reutilización','Antes de comprar accesorios nuevos, revisa qué objetos ya tienes y cómo pueden servirte.','carousel','Tres ejemplos de reutilización.'],
+ ['Turista en tu propia calle','Cuando visitas una esquina conocida con la atención que pondrías en una ciudad nueva.','reel','Planos de fachada, detalle y mirada.'],
+ ['Un descanso que no necesita explicación','No hace falta llenar cada hueco. Un rato tranquilo también puede ser un buen plan.','feed','Hamaca o silla vacía y luz suave.'],
+ ['Reto de colores','Busca tres colores de verano en lugares cotidianos y crea una pequeña composición con ellos.','carousel','Paleta y tres fotos de detalle.'],
+ ['Una conversación pendiente','Piensa en alguien con quien hace tiempo que no hablas. Un mensaje breve puede abrir un encuentro.','story','Tarjeta de pregunta sin datos personales.'],
+ ['El verano en miniatura','Cuenta una tarde con solo tres escenas: llegada, detalle y despedida.','reel','Storyboard de tres planos.'],
+ ['Lo que cambia por la noche','Observa cómo cambia el ambiente de un mismo lugar cuando baja el sol.','feed','Comparación de luces sin afirmar datos horarios.'],
+ ['Una alternativa al plan de siempre','Cambia un pequeño elemento de tu rutina y observa qué ocurre.','carousel','Tres alternativas cotidianas.'],
+ ['El equipaje imaginario','Cuando preparas una bolsa para una tarde y parece que te mudas de continente.','reel','Meme de acumulación con remate.'],
+ ['Tu pequeño ritual','¿Qué haces en verano que te gustaría conservar durante el resto del año?','story','Pregunta sobre fondo calmado.'],
+ ['Una imagen sin filtros','Busca una escena con luz natural y deja que la composición cuente la historia.','feed','Fotografía editorial con espacio negativo.'],
+ ['Mirar antes de fotografiar','Dedica un momento a observar antes de sacar el móvil. Después elige qué quieres recordar.','carousel','Tres pasos de observación.'],
+ ['La última semana no es una carrera','No necesitas completar una lista de planes para que el verano haya valido la pena.','feed','Agenda con espacio libre.'],
+ ['Un recuerdo en cinco segundos','Elige un clip breve que resuma una sensación: luz, sonido o movimiento.','reel','Montaje de clips autorizados.'],
+ ['Una cosa que aprendiste','¿Qué detalle, habilidad o historia has descubierto estos meses?','story','Pregunta para comunidad.'],
+ ['Lo que merece continuar','Elige un hábito agradable del verano y piensa cómo mantenerlo en la rutina.','carousel','Tres tarjetas de continuidad.'],
+ ['Un álbum sin grandes titulares','No todos los recuerdos necesitan un acontecimiento extraordinario.','reel','Montaje de detalles cotidianos.'],
+ ['Volver con calma','Prepara el cambio de ritmo reservando un pequeño espacio para descansar y organizarte.','feed','Mesa de trabajo con luz de final de verano.'],
+ ['El último atardecer del calendario','El verano cambia de capítulo, pero los momentos compartidos pueden seguir acompañándonos.','feed','Atardecer autorizado, titular en capa.'],
+ ],
+ default=>[]};
+}
+function seasonal_long_event(string $title):array {
+ return match($title){
+ 'Black Friday: condiciones reales y cierre de campaña'=>['Hoy es Black Friday. Si encuentras una opción que encaja con tu lista, revisa el precio final y las condiciones antes de decidir.','Cartel editorial con fecha y espacio para una oferta únicamente si está confirmada.','Consulta las condiciones reales.'],
+ 'Puente de diciembre'=>['Estos días pueden ser una ocasión para hacer una pausa, descubrir algo cerca o compartir tiempo.','Escena de paseo y luz de invierno.','¿Qué plan te apetece?'],
+ 'Festividad de diciembre'=>['Una pausa en el calendario puede servir para recuperar un pequeño momento que tenías pendiente.','Composición tranquila con taza y libreta.','Comparte tu idea.'],
+ 'Nochebuena'=>['Que esta noche haya espacio para compartir, descansar o vivirla a tu manera.','Mesa cálida y luz de velas sin productos ficticios.','Envía un saludo a alguien.'],
+ 'Navidad'=>['Feliz Navidad. Que no falten los pequeños gestos que hacen más amable el día.','Luz cálida y tarjeta tipográfica original.','Comparte estas palabras.'],
+ 'Sant Esteve / San Esteban'=>['Bon Sant Esteve. Hoy también podemos disfrutar de lo compartido, con un ritmo más tranquilo.','Mesa de sobremesa y detalles de invierno.','Cuéntanos tu tradición.'],
+ 'Fin de año'=>['Cerramos un capítulo. Quédate con lo aprendido, lo compartido y lo que quieres llevar contigo.','Luces nocturnas y composición de cierre.','¿Qué recuerdo conservarías?'],
+ 'Halloween y Castañada'=>['Entre historias, castañas y disfraces, cada persona encuentra su manera de celebrar el otoño.','Bodegón de castañas y calabazas, humor ligero.','¿Cómo lo celebras?'],
+ 'Todos los Santos'=>['Hoy puede ser una fecha de recuerdo, tradición y tiempo compartido. Cada persona la vive de forma distinta.','Luz natural y flores, composición respetuosa.','Comparte un recuerdo si te apetece.'],
+ 'Víspera de Sant Joan'=>['Una noche para compartir y celebrar con respeto a quienes la viven de otra manera.','Guirnaldas, mesa y luz de tarde.','¿Qué tradición conservas?'],
+ 'Sant Joan'=>['Bon Sant Joan. Que la celebración deje buenos recuerdos y tiempo para disfrutar.','Amanecer mediterráneo.','Comparte un momento de la verbena.'],
+ default=>['Hoy puede ser un buen día para disfrutar de un pequeño descanso y compartir tiempo con quien elijas.','Paisaje estival tranquilo y titular breve.','¿Qué pequeño plan tienes?']};
 }
