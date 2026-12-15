@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/CatalogueAdmission.php';
 function shared_library_rows(PDO $db,int $page=1,?int $item=null):array {
  $offset=(max(1,min(1000,$page))-1)*24;
@@ -20,9 +21,16 @@ function shared_library_parts(array $r):array {
 }
 function shared_library_resolve(PDO $db,array $cfg,int $item,string $part):array {
  $r=shared_library_rows($db,1,$item)[0]??null;
- if(!$r||!isset(shared_library_parts($r)[$part]))throw new InvalidArgumentException('Recurso compartido no disponible.');
+ if(!$r)throw new InvalidArgumentException('Recurso compartido no disponible.');
+ return shared_library_resolve_row($db,$cfg,$r,$part);
+}
+/** Use the same authorization and integrity checks for the catalogue and its media endpoint. */
+function shared_library_resolve_row(PDO $db,array $cfg,array $r,string $part):array {
+ if(!isset(shared_library_parts($r)[$part]))throw new InvalidArgumentException('Recurso compartido no disponible.');
  $path=asset_root().'/'.$r['filename'];
- if(!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path)||!hash_equals((string)$r['result_sha256'],hash_file('sha256',$path)))throw new InvalidArgumentException('Original no disponible.');
+ if(!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path)||!is_readable($path))throw new InvalidArgumentException('Archivo de composición ausente o ilegible.');
+ $digest=@hash_file('sha256',$path);
+ if(!is_string($digest)||!hash_equals((string)$r['result_sha256'],$digest))throw new InvalidArgumentException('Integridad de composición no verificada.');
  $p=json_decode((string)$r['provenance'],true)?:[];
  if(empty($p['generated'])||!empty($p['rights_review_required'])||!empty($p['avatar_id'])||!empty($p['identity_review_required'])||!empty($p['synthetic_identity'])||!empty($p['selected_source'])||!empty($p['montage']))throw new InvalidArgumentException('Recurso no autorizado.');
  $mime=$r['mime'];$source=(int)$r['resource_id'];$license=(string)($r['source_license']??$p['license']??'');
@@ -37,6 +45,15 @@ function shared_library_resolve(PDO $db,array $cfg,int $item,string $part):array
  $sha=hash_file('sha256',$path);
  if(asset_type($path)!==$mime||!is_string($sha))throw new InvalidArgumentException('Archivo no válido.');
  return ['path'=>$path,'sha'=>$sha,'mime'=>$mime,'title'=>shared_library_title($r),'label'=>shared_library_parts($r)[$part],'license'=>$license,'source'=>$source];
+}
+/** Only expose usable parts, without repairing, deleting or generating files on a page view. */
+function shared_library_available_parts(PDO $db,array $cfg,array $row):array {
+ $out=[];
+ foreach(shared_library_parts($row) as $part=>$label){
+  try{shared_library_resolve_row($db,$cfg,$row,$part);$out[$part]=$label;}
+  catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;}
+ }
+ return $out;
 }
 function shared_library_import(PDO $db,array $cfg,int $tenant,int $brand,int $actor,int $item,string $part):int {
  $a=shared_library_resolve($db,$cfg,$item,$part);$ref='shared:'.$a['source'].':'.$a['sha'];$written=null;

@@ -42,7 +42,25 @@ check(str_contains($admin->get('catalogue-admin.php')['body'],'Muestra no dispon
 $admin->csrf=str_repeat('0',64);$n=(int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn();
 $admin->post('catalogue-admin.php',['action'=>'refresh_catalogue']);
 check((int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn()===$n,'CSRF enforced');
-$anon=new HttpClient($env);$v=$anon->get('version.php');$j=json_decode($v['body'],true);
+// A genuine accepted shared file must be served, not just listed in the database.
+$batch=$db->query('SELECT * FROM auto_proposal_batches WHERE shared=1 ORDER BY id LIMIT 1')->fetch();
+$internal=(int)$batch['brand_id'];$operator=(int)$batch['user_id'];
+$db->prepare("INSERT INTO production_orders(tenant_id,brand_id,user_id,request,language,plan) VALUES(?,?,?,'Fixture','es','{}')")->execute([$p,$internal,$operator]);$order=(int)$db->lastInsertId();
+$db->prepare('UPDATE auto_proposal_batches SET order_id=? WHERE id=?')->execute([$order,$batch['id']]);
+$file=bin2hex(random_bytes(24));$path=$env->dir.'/assets/'.$file;
+$im=imagecreatetruecolor(32,32);imagejpeg($im,$path);imagedestroy($im);$sha=hash_file('sha256',$path);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_license) VALUES(?,?,?,'Fixture.jpg','image/jpeg',?,?,'MIT')")->execute([$p,$internal,$file,filesize($path),json_encode(['generated'=>true])]);$resource=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status,result_resource_id,result_sha256,qa) VALUES(?,?,?,1,'post_image',?,'review',?,?,?)")->execute([$order,$p,$internal,json_encode(['title'=>'Shared media fixture']),$resource,$sha,json_encode(['catalogue_admission'=>['state'=>'accepted']])]);$item=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?)')->execute([$item,$batch['id'],$operator,$sha]);
+$url='shared-library-media.php?id='.$item.'&part=composition';
+$actual=$client->get($url);check($actual['status']===200&&hash('sha256',$actual['body'])===$sha,'shared file endpoint delivers verified JPEG bytes');
+check(str_contains($client->get('resources.php?view=shared&brand='.$brand)['body'],'Shared media fixture'),'available shared media listed');
+unlink($path);
+check($client->get($url)['status']===404,'missing shared file rejected');
+check(!str_contains($client->get('resources.php?view=shared&brand='.$brand)['body'],'Shared media fixture'),'missing composition not listed');
+check((int)$db->query('SELECT COUNT(*) FROM shared_proposal_media WHERE item_id='.(int)$item)->fetchColumn()===1,'missing file does not delete database record');
+$anon=new HttpClient($env);
+check($anon->get($url)['status']===403,'anonymous media access rejected');$v=$anon->get('version.php');$j=json_decode($v['body'],true);
 check($v['status']===200&&is_array($j)&&array_keys($j)===['version','commit','branch','built_at','source']&&str_contains($v['headers'],'no-store'),'public build identity, five fields only');
 check(!preg_match('/password|secret|token|\/app|\/home|PHP\//i',$v['body']),'no sensitive data in build identity');
 check(str_contains($admin->get('admin.php')['body'],'Versión desplegada'),'admin overview shows deployed version');
