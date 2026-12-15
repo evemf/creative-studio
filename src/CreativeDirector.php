@@ -262,6 +262,7 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'memory_frame'=>['name'=>'Recuerdo fotográfico','family'=>'photo','needs'=>'image','mood'=>['refined','friendly'],'strategies'=>['paper','tonal','deep'],'pieces'=>['post'=>5,'quote'=>3,'announcement'=>3,'product'=>2],'why'=>'Fotografía ambiental y marco de recuerdo editable con texto separado.','shot'=>'authentic candid lifestyle photograph with a natural composition, no lettering or borders'],
         'quiet_photo'=>['name'=>'Fotografía contemplativa','family'=>'photo','needs'=>'image','mood'=>['refined','clean'],'strategies'=>['deep','tonal'],'pieces'=>['quote'=>6,'post'=>5,'announcement'=>2],'why'=>'Fotografía completa, mensaje central y contraste controlado.','shot'=>'quiet atmospheric editorial photography, generous negative space in the center, soft natural lighting, no lettering'],
         'magazine_mosaic'=>['name'=>'Mosaico de revista','family'=>'photo','needs'=>'photos','mood'=>['refined','clean','friendly'],'strategies'=>['paper','tonal'],'pieces'=>['post'=>5,'product'=>5,'promo'=>4,'announcement'=>3],'why'=>'Composición editorial de dos fotografías, con jerarquía tipográfica y márgenes precisos.','shot'=>'coordinated editorial fashion or lifestyle photography, complementary framing, no lettering'],
         'statement_card'=>['name'=>'Manifiesto tipográfico','family'=>'typography','needs'=>'','mood'=>['refined','clean','bold'],'strategies'=>['paper','deep','tonal'],'pieces'=>['quote'=>5,'post'=>4,'announcement'=>3,'educational'=>2],'why'=>'Mensaje central de gran formato, espacio negativo y detalles mínimos.'],
@@ -617,6 +618,23 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
         return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $p['ink']))];
     }
     switch ($concept) {
+        case 'memory_frame':
+            $top=$f['top'];$usable=$f['bottom']-$top-70;
+            $layers[]=cd_image($c,'hero',0,0,$W,$H);
+            $layers[]=cd_rect('ambient-tone',0,0,$W,$H,$p['ink'],['opacity'=>.28]);
+            $fw=$inner*.84;$fx=($W-$fw)/2;$fy=$top+$usable*.06;$fh=$usable*.53;
+            $layers[]=cd_rect('memory-shadow',$fx+9,$fy+12,$fw,$fh,$p['ink'],['opacity'=>.35]);
+            $layers[]=cd_rect('memory-paper',$fx,$fy,$fw,$fh,'#ffffff');
+            $layers[]=cd_image($c,'hero',$fx+22,$fy+22,$fw-44,$fh*.73);
+            $layers[]=cd_fit(cd_text('memory-title',$copy['headline'],$fx+25,$fy+$fh*.79,$fw-50,$fh*.17,$c['fonts']['head'],600,'#292622',['align'=>'center']),24,54);
+            $by=$fy+$fh+24;$bh=$f['bottom']-90-$by;
+            if($copy['body']!==''||$copy['cta']!==''){
+                $layers[]=cd_rect('memory-caption-panel',$m,$by,$inner,$bh,$p['bg']);
+                if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m+24,$by+16,$inner-48,$bh*.65,$c['fonts']['body'],500,$p['ink'],['align'=>'center']),24,34);
+                if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m+24,$by+$bh*.72,$inner-48,$bh*.25,$c['fonts']['accent'],700,$p['ink'],['align'=>'center']),24,34);
+            }
+            $layers=array_merge($layers,cd_signature($c,'#ffffff','center'));
+            break;
         case 'quiet_photo':
             $layers[]=cd_image($c,'hero',0,0,$W,$H);
             $layers[]=cd_rect('photo-tone',0,0,$W,$H,'#111111',['opacity'=>.62]);
