@@ -13,11 +13,11 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  $check(fn()=>social_assert_auto($p));
  $check(function()use($db,$c,$p,$assets){
   if($p['platform']==='tiktok'){
-   if(count($assets)!==1||$assets[0]['mime']!=='video/mp4')throw new InvalidArgumentException('TikTok necesita un vídeo MP4.');
+   $kind=tt_media_kind($assets);
    tt_key($c);if(empty($c['tiktok_client_key'])||empty($c['tiktok_client_secret']))throw new InvalidArgumentException('Configura TikTok.');
    $s=$db->prepare("SELECT credential FROM social_connections WHERE tenant_id=? AND brand_id=? AND platform='tiktok'");$s->execute([$p['tenant_id'],$p['brand_id']]);$v=$s->fetchColumn();if(!$v)throw new InvalidArgumentException('Conecta TikTok.');
    $token=tt_open($v,$c);if(empty($token['access_token'])||(($token['expires_at']??0)<=time()&&empty($token['refresh_token'])))throw new InvalidArgumentException('Reconecta TikTok.');
-   instagram_asset_url($assets[0],$c);
+   if($kind==='photo'){foreach($assets as $a)tt_photo_url($a,$c);}else instagram_asset_url($assets[0],$c);
   }elseif($p['platform']==='linkedin'){$a=li_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id']);if($assets)li_media_plan($p,$a,$assets,$c);else li_payload($p,$a,[]);}
   elseif(in_array($p['platform'],['instagram','facebook'],true)){
    $a=meta_account($db,$c,(int)$p['tenant_id'],(int)$p['brand_id'],$p['platform']);

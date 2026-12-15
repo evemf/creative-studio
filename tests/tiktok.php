@@ -1,1 +1,8 @@
 <?php require __DIR__.'/../src/TikTok.php';$c=['oauth_encryption_key'=>base64_encode(random_bytes(32))];$v=['access_token'=>'secret'];if(tt_open(tt_seal($v,$c),$c)!==$v)throw new RuntimeException('crypto');$p=tt_payload(['caption'=>'test'],[['mime'=>'video/mp4']],['privacy_level'=>'SELF_ONLY','consent'=>1],'https://example.com/video');if($p['source_info']['source']!=='PULL_FROM_URL')throw new RuntimeException('payload');try{tt_payload(['caption'=>'test'],[],[],'');throw new RuntimeException('validation');}catch(InvalidArgumentException $e){}echo "TikTok local OK\n";
+
+$photos=[['mime'=>'image/png'],['mime'=>'image/jpeg']];
+$o=['privacy_level'=>'SELF_ONLY','consent'=>1,'photo_cover_index'=>1,'auto_add_music'=>1,'is_aigc'=>1,'photo_title'=>'Prueba'];
+$r=tt_photo_payload(['caption'=>'Descripción'],$photos,$o,['https://example.com/1','https://example.com/2']);
+if($r['media_type']!=='PHOTO'||$r['post_mode']!=='DIRECT_POST'||$r['source_info']['photo_cover_index']!==1||count($r['source_info']['photo_images'])!==2||!$r['is_aigc']||!$r['post_info']['auto_add_music']||isset($r['post_info']['disable_duet']))throw new RuntimeException('photo payload');
+foreach([fn()=>tt_media_kind([['mime'=>'image/png'],['mime'=>'video/mp4']]),fn()=>tt_photo_payload(['caption'=>'x'],$photos,array_replace($o,['photo_cover_index'=>2]),['https://example.com/1','https://example.com/2']),fn()=>tt_photo_payload(['caption'=>'x'],$photos,array_replace($o,['consent'=>0]),['https://example.com/1','https://example.com/2'])] as $reject){try{$reject();throw new RuntimeException('photo validation');}catch(InvalidArgumentException $e){}}
+echo "TikTok photo contract OK\n";
