@@ -66,3 +66,12 @@
 .proposal-bulkbar button.proposal-bulk-clear{min-height:40px;background:none!important;border:0!important;color:var(--cw-muted,#6b6357)!important;text-decoration:underline;font-weight:500;padding:4px 6px}
 .creative-workspace.app-layout .proposal-bulkbar button.cw-secondary{background:#fff;color:var(--cw-ink,#29251f);border:1px solid var(--cw-line,#d8d1c4)}
 .creative-workspace.app-layout .proposal-bulkbar button[data-bulk=discard]{color:#9b2c1c;border-color:#e3b7ae}
+
+/* Explicit shared and brand creation actions, including a brandless admin workspace. */
+.proposal-generation-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.proposal-global-generate{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}
+.proposal-global-generate label{margin:0;min-width:0}
+.proposal-global-generate select{max-width:100%;margin:0}
+.proposal-feed-footer .proposal-generation-actions{justify-content:center;flex-basis:100%}
+.proposal-feed-footer [data-feed-note]{flex-basis:100%;text-align:center}
+@media(max-width:640px){.proposal-global-generate{width:100%}.proposal-global-generate label{flex:1 1 150px}.proposal-global-generate button{flex:1 1 auto}}
