@@ -182,6 +182,7 @@ function neural_store_result(PDO $db, array $config, array $j, array $out): int 
     $path = $root.'/'.$name;
     if (file_put_contents($path, $bytes, LOCK_EX) !== strlen($bytes)) { @unlink($path); throw new RuntimeException('Escritura incompleta'); }
     try {
+        if (!chmod($path,0600)) throw new RuntimeException('No se pudo proteger el resultado');
         if (asset_type($path) !== 'video/mp4') throw new RuntimeException('no es MP4');
         $workflow=(string)($j['workflow']??'wan22_ti2v');
         neural_capability($workflow);

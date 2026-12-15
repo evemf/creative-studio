@@ -49,7 +49,9 @@ function avatar_presenter_transcribe(array $cfg,array $take,string $language):ar
 }
 function avatar_presenter_create(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,array $ids,string $title,string $platform,string $format,string $language,bool $captions):int {
  $title=trim($title);if($title===''||mb_strlen($title)>200||!in_array($platform,['instagram','facebook','tiktok','linkedin'],true)||!in_array($format,['reel','story'],true)||($format==='story'&&!in_array($platform,['instagram','facebook'],true))||!in_array($language,['ca','es','en'],true))throw new InvalidArgumentException('Selecciona título, idioma y formato compatibles.');
- $ids=array_values(array_filter($ids,static fn($v)=>is_scalar($v)&&(string)$v!==''&&(string)$v!=='0'));
+ if(count($ids)>3)throw new InvalidArgumentException('Máximo tres tomas.');
+ foreach($ids as $v)if(!is_string($v)&&!is_int($v))throw new InvalidArgumentException('Toma no válida.');
+ $ids=array_values(array_filter(array_map('strval',$ids),static fn($v)=>$v!==''&&$v!=='0'));
  if(!$ids||count($ids)>3||count(array_unique($ids))!==count($ids))throw new InvalidArgumentException('Elige de una a tres tomas distintas, en orden.');
  $scenes=[];$resources=[];$script=[];$takes=[];
  foreach($ids as $id){

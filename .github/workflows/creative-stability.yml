@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 gpu-workers/musetalk/test_local.py
           php tests/avatar_lipsync.php
+          php tests/avatar_presenter.php
           php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -177,7 +178,9 @@ jobs:
           php tests/integration/publication_reuse.php
           php tests/integration/knowledge_security.php
       - name: Resource rights review and revocation
-        run: php tests/integration/resource_rights.php
+        run: |
+          php tests/integration/resource_rights.php
+          php tests/integration/avatar_motion.php
       - name: Creative feedback persistence and tenant isolation
         run: php tests/integration/creative_feedback.php
       - name: Production remote retry safety

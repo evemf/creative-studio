@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/AvatarVideo.php';
 require_once __DIR__.'/AvatarMotionSource.php';
+require_once __DIR__.'/LicenseRegistry.php';
 const AVATAR_LIP_CONSENT='Autorizo procesar mi clip sintético y esta locución mediante RunPod. Tengo derecho a utilizar la voz. El resultado es sintético y requiere revisión antes de publicar.';
 const AVATAR_LIP_ENGINE='musetalk_v15';
 const AVATAR_LIP_TIMEOUT=420;
@@ -14,6 +15,7 @@ function avatar_lip_assets(PDO $db,array $cfg,int $tenant,int $brand,int $avatar
  $q->execute([$clip,$tenant,$brand,$fictional??$avatar,$actor]);$v=$q->fetch(PDO::FETCH_ASSOC);}
  $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('audio/mpeg','audio/wav','audio/x-wav','audio/mp4','audio/x-m4a','audio/aac','audio/ogg','audio/webm')");
  $q->execute([$audio,$tenant,$brand]);$a=$q->fetch(PDO::FETCH_ASSOC);
+ if($a)studio_license_assert_sources([studio_license_resource($a)]);
  $asset=static function($r,int $limit):array{
   if(!$r||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file($path=asset_root().'/'.$r['filename']))throw new InvalidArgumentException('Archivo privado no disponible.');
   $size=filesize($path);if(!$size||$size>$limit||$size!==(int)$r['bytes'])throw new InvalidArgumentException('Archivo alterado o demasiado grande.');
@@ -38,7 +40,7 @@ function avatar_motion_lip_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int
   $id=neural_job_enqueue($db,$tenant,$brand,$actor,'Lip animation on an authorized real performance. Preserve actual body and head motion.','standard',null,'motion-lip:'.$actor.':'.$avatar.':'.$motion.':'.$audio.':'.$nonce,AVATAR_LIP_ENGINE);
   $q=$db->prepare('UPDATE neural_jobs SET avatar_id=?,avatar_reference_sha=?,avatar_video_consent_at=UTC_TIMESTAMP(),avatar_motion_source_id=?,avatar_audio_id=?,avatar_clip_sha=?,avatar_audio_sha=? WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND avatar_id IS NULL');
   $q->execute([$avatar,$ref['sha'],$motion,$audio,$assets['clip']['sha'],$assets['audio']['sha'],$id,$tenant,$brand,$actor]);
-  if($q->rowCount())audit($db,$actor,$tenant,'avatar.motion_lip_consent','avatar:'.$avatar,['job'=>$id,'source'=>$motion,'audio'=>$audio,'consent'=>AVATAR_LIP_CONSENT]);
+  if($q->rowCount())audit($db,$actor,$tenant,'avatar.motion_lip_consent','avatar:'.$avatar,['job'=>$id,'source'=>$motion,'audio'=>$audio,'consent'=>AVATAR_MOTION_CONSENT.' Autorizo enviar también la locución seleccionada a RunPod.']);
   $db->commit();return $id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }

@@ -1,0 +1,20 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/AvatarMotionSource.php';
+$db=test_db_fresh();$a=test_tenant($db,'Presenter A');$b=test_tenant($db,'Presenter B');
+$q=$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'editor')");
+$q->execute([$a,'presenter@test','x']);$owner=(int)$db->lastInsertId();$q->execute([$a,'other-presenter@test','x']);$other=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,'Presenter','')")->execute([$a]);$brand=(int)$db->lastInsertId();
+$id=avatar_create($db,$a,$brand,$owner,'Test presenter','Test holder',true);
+$tmp=tempnam(sys_get_temp_dir(),'avatar-test');$im=imagecreatetruecolor(300,300);imagejpeg($im,$tmp);avatar_save_reference($db,$a,$brand,$id,$owner,'front',$tmp);unlink($tmp);
+$name=bin2hex(random_bytes(24));$path=avatar_root().'/'.$name;file_put_contents($path,'private test fixture');chmod($path,0600);
+$q=$db->prepare('INSERT INTO avatar_motion_sources(tenant_id,brand_id,avatar_id,owner_user_id,label,filename,sha256,bytes,duration,consent_text) VALUES(?,?,?,?,?,?,?,?,?,?)');
+$q->execute([$a,$brand,$id,$owner,'Fixture',$name,hash_file('sha256',$path),filesize($path),10,AVATAR_MOTION_CONSENT]);$source=(int)$db->lastInsertId();
+check(avatar_motion_source($db,$a,$brand,$id,$owner,$source)['path']===$path,'owner resolves private file');
+expect(InvalidArgumentException::class,fn()=>avatar_motion_source($db,$a,$brand,$id,$other,$source),'same tenant other account denied');
+expect(InvalidArgumentException::class,fn()=>avatar_motion_source($db,$b,$brand,$id,$owner,$source),'other tenant denied');
+file_put_contents($path,'modified test data!');expect(InvalidArgumentException::class,fn()=>avatar_motion_source($db,$a,$brand,$id,$owner,$source),'tampered file denied');
+avatar_motion_revoke($db,$a,$brand,$id,$owner,$source);check(!is_file($path),'revocation removes private file');
+expect(InvalidArgumentException::class,fn()=>avatar_motion_source($db,$a,$brand,$id,$owner,$source),'revoked reference denied');
+echo "Avatar motion privacy contracts OK\n";
