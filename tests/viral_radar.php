@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require __DIR__.'/../src/ViralProjects.php';
+require __DIR__.'/../src/ViralProduction.php';
 function vr_check(bool $ok):void{if(!$ok)throw new RuntimeException('Radar viral contract failed');}
 vr_check(viral_watch_url('https://www.instagram.com/reel/Abc_12/?x=1')==='https://www.instagram.com/reel/Abc_12/');
 vr_check(viral_watch_url('https://youtu.be/abcdefghijk')==='https://www.youtube.com/watch?v=abcdefghijk');
@@ -19,3 +19,8 @@ $p['scenes']=array_fill(0,3,['seconds'=>5,'visual'=>'New image','motion'=>'Pan',
 $r=viral_script_validate($p,15);vr_check(array_column($r['scenes'],'start')===[0,5,10]);
 try{viral_script_validate($p,20);throw new LogicException('Expected validation');}catch(InvalidArgumentException){}
 echo "Viral project contracts OK\n";
+
+$sc=[['seconds'=>7,'visual'=>'One','motion'=>'Track','overlay'=>'Hook','narration'=>'Hello'],['seconds'=>8,'visual'=>'Two','motion'=>'Pan','overlay'=>'End','narration'=>'Bye']];
+$sh=viral_scene_shots($sc,5);vr_check(array_column($sh,'seconds')===[4,3,4,4]&&array_column($sh,'start')===[0,4,7,11]&&array_column($sh,'overlay')===['Hook','','End','']);
+$sh=viral_scene_shots($sc,3);vr_check(array_sum(array_column($sh,'seconds'))===15&&max(array_column($sh,'seconds'))===3&&min(array_column($sh,'seconds'))>=2);
+echo "Viral shot contracts OK\n";

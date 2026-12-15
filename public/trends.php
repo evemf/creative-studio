@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/DirectProduction.php';
-require_once __DIR__.'/../src/ViralProjects.php';
+require_once __DIR__.'/../src/ViralProduction.php';
 require_once __DIR__.'/../src/Agents/SocialPractice.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'");
@@ -50,15 +50,16 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $p['storyboard']=mb_substr(implode("\n",array_map(static fn($scene)=>$scene['start'].'–'.($scene['start']+$scene['seconds']).' s: '.$scene['visual'].' · '.$scene['motion'],$p['scenes'])),0,1400);
    $s=$db->prepare("UPDATE viral_projects SET plan=? WHERE id=? AND tenant_id=? AND status='ready'");$s->execute([json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant]);
    if($action==='save'){header('Location: trends.php?project='.$id.'#analysis');exit;}
-   $brand=(int)$r['brand_id'];$cfg=$c;$cfg['_user']=(int)$ctx['user']['id'];$cfg['generation_free_only']=true;
-   $request='Crea un reel de '.$in['duration'].' segundos en '.['ca'=>'catalán','es'=>'castellano','en'=>'inglés','fr'=>'francés'][$in['language']].'.';
-   $plan=production_plan($db,$cfg,$tenant,$brand,$request,static fn($unused)=>['items'=>[['image_prompt'=>$p['image_prompt'],'video_prompt'=>$p['video_prompt'],'social_caption'=>$p['caption']]]]);
-   $item=$plan['items'][0];$item['subject']=$p['concept'];$item['social_caption']=$p['caption'];$item['viral_storyboard']=$p['scenes'];$item['viral_project_id']=$id;$item['require_neural_video']=true;$item['neural_only']=true;$item['material']=['mode'=>'original'];
-   // No original reference resource is ever forwarded to the production queue.
-   $item['image_prompt']=$p['image_prompt'];$item['video_prompt']=$p['video_prompt'];$item['viral_direction']=$p['direction'];$plan['items']=[$item];$plan['request']=$request.' '.$p['concept'];
-   $plan['notes'][]='Guion de referencia guardado; la producción directa genera una toma principal, no monta automáticamente todas las escenas ni su locución.';
-   if($item['motion']==='camera')throw new InvalidArgumentException('No hay motor de vídeo neuronal autorizado. El guion sigue guardado.');
+   $brand=(int)$r['brand_id'];$cfg=$c;$cfg['_user']=(int)$ctx['user']['id'];
+   $plan=viral_make_production_plan($db,$cfg,$tenant,$brand,$id,$in,$p);
    $_SESSION['production_plan_'.$tenant.'_'.(int)$ctx['user']['id']]=['token'=>bin2hex(random_bytes(16)),'brand'=>$brand,'plan'=>$plan];header('Location: assistant.php#plan');exit;
+  }elseif($action==='editor'){
+   $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
+   $job=viral_open_editor($db,$c,$tenant,$id,(int)($_POST['order']??0),(int)$ctx['user']['id']);header('Location: reel.php?id='.$job);exit;
+  }elseif($action==='retry_analysis'){
+   $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
+   $s=$db->prepare("UPDATE viral_projects SET status='queued',stage='measure',evidence=NULL,error=NULL,plan=NULL WHERE id=? AND tenant_id=? AND status='failed' AND lease_token IS NULL");$s->execute([$id,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('El análisis no se puede reintentar.');
+   header('Location: trends.php?project='.$id.'#analysis');exit;
   }else throw new InvalidArgumentException('Acción no válida.');
  }catch(InvalidArgumentException $e){$error=$e->getMessage();}catch(Throwable $e){$error='No se pudo completar la operación. Revisa SearXNG, FFmpeg o los modelos propios autorizados y vuelve a intentarlo.';error_log('ViralRadar: '.get_class($e));}
 }
@@ -85,7 +86,9 @@ $s=$db->prepare('SELECT id,brand_id,stage,status,created_at,input FROM viral_pro
 <h3>Storyboard editable</h3><?php foreach($p['scenes'] as $i=>$scene):?><fieldset><legend>Escena <?=$i+1?> · <?=$scene['start']?>–<?=$scene['start']+$scene['seconds']?> s</legend><?php foreach(['visual'=>'Imagen y acción','motion'=>'Movimiento y cámara','overlay'=>'Texto en pantalla','narration'=>'Locución'] as $k=>$v):?><label><?=h($v)?><textarea name="scenes[<?=$i?>][<?=$k?>]" maxlength="<?=['visual'=>300,'motion'=>200,'overlay'=>100,'narration'=>250][$k]?>"><?=h($scene[$k])?></textarea></label><?php endforeach;?></fieldset><?php endforeach;?>
 <label>Dirección artística<textarea name="direction" maxlength="500" required><?=h($p['direction'])?></textarea></label><label>Texto de publicación y hashtags<textarea name="caption" maxlength="500" required><?=h($p['caption'])?></textarea></label>
 <details><summary>Prompts para los motores neuronales</summary><label>Imagen inicial<textarea name="image_prompt" maxlength="900" required><?=h($p['image_prompt'])?></textarea></label><label>Movimiento de la toma principal<textarea name="video_prompt" maxlength="700" required><?=h($p['video_prompt'])?></textarea></label></details>
-<p>La producción directa utiliza la toma principal. El storyboard completo queda como guion editable; aún no se convierte automáticamente en un montaje de varias tomas.</p><button name="action" value="save" class="secondary">Guardar cambios</button> <button name="action" value="prepare">Preparar producción neuronal</button></form><?php endif;?>
+<p>Se generan tomas independientes para todas las escenas y se preparan en el editor de vídeo, con textos editables y guion de locución. La duración real de cada clip se comprueba antes del montaje.</p><button name="action" value="save" class="secondary">Guardar cambios</button> <button name="action" value="prepare">Preparar todas las tomas</button></form><?php endif;?>
+<?php if($project['status']==='failed'):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="project" value="<?=(int)$project['id']?>"><button name="action" value="retry_analysis">Reintentar análisis</button></form><?php endif;?>
+<?php if($project['status']==='ready'):?><h3>Producciones de esta referencia</h3><?php foreach(viral_orders($db,$tenant,(int)$project['id']) as $o):?><article><p><strong>Producción #<?=(int)$o['id']?></strong> · <?=(int)$o['ready']?>/<?=(int)$o['total']?> tomas listas<?php if((int)$o['blocked']):?> · <?=(int)$o['blocked']?> requieren revisión<?php endif;?></p><a href="assistant.php?order=<?=(int)$o['id']?>#order">Ver estado y reintentar tomas</a><?php if((int)$o['ready']===(int)$o['total']):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="project" value="<?=(int)$project['id']?>"><input type="hidden" name="order" value="<?=(int)$o['id']?>"><button name="action" value="editor">Abrir montaje editable</button></form><?php endif;?></article><?php endforeach;?><?php endif;?>
 <?php if($project['status']!=='running'):?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="project" value="<?=(int)$project['id']?>"><button name="action" value="delete" class="secondary">Eliminar análisis</button></form><?php endif;?></article><?php endif;?>
 <?php foreach($history as $r):if(!isset($names[$r['brand_id']]))continue;$i=json_decode($r['input'],true)?:[];?><p><a href="trends.php?project=<?=(int)$r['id']?>#analysis">#<?=(int)$r['id']?> · <?=h($i['topic']?:'Referencia audiovisual')?> · <?=h($names[$r['brand_id']])?></a> · <?=h(['queued'=>'En cola','running'=>'En proceso','ready'=>'Listo','failed'=>'Error'][$r['status']]??$r['status'])?></p><?php endforeach;?>
 </section></main></body></html>

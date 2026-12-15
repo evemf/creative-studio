@@ -70,6 +70,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     }
     if($it['kind']==='meme')$o['caption']=['top'=>(string)($_POST['caption_top'][$i]??''),'bottom'=>(string)($_POST['caption_bottom'][$i]??'')];if($it['kind']==='whiteboard_video'){$o['title']=(string)($_POST['wb_title'][$i]??'');$o['steps']=[];foreach(preg_split('/\R/u',(string)($_POST['wb_steps'][$i]??''))?:[] as $line){if(trim($line)==='')continue;$parts=explode('|',$line,2);$o['steps'][]=['text'=>trim($parts[0]),'narration'=>trim($parts[1]??$parts[0])];}if(!empty($_POST['no_illustration'][$i]))$o['no_illustration']=true;}if(!empty($_POST['without_audio'][$i]))$o['without_audio']=true;if(!empty($_POST['camera'][$i])&&!isset($it['viral_project_id']))$o['motion']='camera';$over[$i]=$o;}
     $order=production_create($db,$tenant,(int)$saved['brand'],(int)$ctx['user']['id'],$saved['plan'],$over);unset($_SESSION[$planKey]);
+    if(!empty($saved['plan']['viral_project_id'])){header('Location: trends.php?project='.(int)$saved['plan']['viral_project_id'].'#analysis');exit;}
     header('Location: assistant.php?order='.$order.'#order');exit;
    }
    $item=(int)($_POST['item']??0);$op=(string)($_POST['op']??'');$s=$db->prepare('SELECT order_id FROM production_items WHERE id=? AND tenant_id=?');$s->execute([$item,$tenant]);$order=(int)$s->fetchColumn();if(!$order)throw new InvalidArgumentException('Pieza no encontrada');

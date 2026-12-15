@@ -58,11 +58,13 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de vídeo no tiene precio por segundo configurado.';
     if (service_key($db, $config, 'runpod') === '') return 'Falta la clave de RunPod.';
     $guard = new SpendGuard($db);
-    try { $guard->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); }
+    if($guard->stopped('runpod'))return 'RunPod está detenido por el control de gasto.';
+    try { $quote=$guard->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); }
     catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para vídeo: '.$e->getMessage(); }
     $acc = $guard->accountUsage('runpod', 'USD');
     if (!$acc['verified']) return 'Saldo de RunPod sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
-    if (($acc['remaining'] ?? 0) <= 0) return 'Presupuesto mensual de RunPod agotado.';
+    if (($acc['remaining'] ?? 0) < (int)$quote['max_total']) return 'El presupuesto mensual de RunPod no cubre esta generación.';
+    if (($acc['balance_after_verification'] ?? 0) < (int)$quote['max_total']) return 'El saldo verificado no cubre esta generación.';
     return null;
 }
 

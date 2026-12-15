@@ -57,6 +57,9 @@ function gpu_job_submit(PDO $db, string $table, RunPod $client, array $job, arra
         gpu_job_fail($db, $table, (int)$job['id'], $e instanceof CostUnknown ? 'El endpoint no tiene precio configurado: no se ejecuta.' : $e->getMessage());
         return;
     }
+    // Persist the reservation before the first potentially billable network call.
+    // After a crash a queued row with this marker must be reconciled, never sent again.
+    $db->prepare("UPDATE $table SET reservation_id=?,spend_operation_id=?,estimated_micros=? WHERE id=? AND status='queued'")->execute([$res['id'],$ticket->id,$estimate,$job['id']]);
     try {
         $remote = $client->submit((string)$endpoint['endpoint_ref'], $input, $db, $ticket);
     } catch (RemoteOutcomeUncertain $e) {
@@ -141,6 +144,24 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
         $l = $db->prepare('SELECT GET_LOCK(?,0)'); $l->execute([$lock]);
         if (!$l->fetchColumn()) continue;
         try {
+            // The initial queue snapshot may be stale while another worker held the lock.
+            $q=$db->prepare("SELECT j.*, TIMESTAMPDIFF(SECOND,j.updated_at,NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.id=? AND j.status IN ('queued','running')");
+            $q->execute([$j['id']]);$fresh=$q->fetch();if(!$fresh)continue;$j=$fresh;
+            if($j['status']==='queued'&&!empty($j['spend_operation_id'])){
+                $q=$db->prepare("SELECT status,remote_ref FROM spend_operations WHERE id=? AND tenant_id=? AND provider='runpod'");
+                $q->execute([$j['spend_operation_id'],$j['tenant_id']]);$op=$q->fetch();
+                if($op&&$op['status']==='submitted'&&preg_match('/^[A-Za-z0-9_-]{6,120}$/D',(string)$op['remote_ref'])){
+                    $db->prepare("UPDATE $table SET status='running',remote_id=?,error=NULL WHERE id=? AND status='queued'")->execute([$op['remote_ref'],$j['id']]);
+                }elseif($op&&$op['status']==='released'){
+                    gpu_job_fail($db,$table,(int)$j['id'],'Solicitud anterior rechazada; revisa antes de reintentar.');
+                }else{
+                    $message='Envío anterior interrumpido: concilia el trabajo remoto antes de repetirlo.';
+                    if($op)(new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'],$message);
+                    if(!empty($j['reservation_id']))(new CostEngine($db))->settle((int)$j['reservation_id'],null);
+                    $db->prepare("UPDATE $table SET status='uncertain',error=? WHERE id=? AND status='queued'")->execute([$message,$j['id']]);
+                }
+                $done++;continue;
+            }
             $client = new RunPod(service_key($db, $config, 'runpod'), $http);
             $j['status'] === 'queued' ? $submit($j, $client) : $poll($j, $client);
             $done++;

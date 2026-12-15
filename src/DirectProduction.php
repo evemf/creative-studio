@@ -847,6 +847,7 @@ function production_retry(PDO $db, int $tenant, int $item, array $change = []): 
         if($state==='uncertain')throw new InvalidArgumentException('Confirma primero el estado del encargo remoto antes de repetirlo; puede haber sido facturado.');
         if(in_array($state,['running','submitted','processing'],true)&&(!empty($change['camera'])||!empty($change['without_audio'])))throw new InvalidArgumentException('El encargo remoto sigue en ejecución. Espera su resolución antes de cambiar la composición.');
     }
+    if(!empty($spec['require_neural_video'])&&!empty($change['camera']))throw new InvalidArgumentException('Esta pieza requiere vídeo neuronal; no se sustituye por movimiento de una foto.');
     $resetAudio = false; $resetVideo = false;
     if (!empty($change['without_audio'])) { unset($spec['audio'], $spec['audio_spec']); $spec['audio_declined'] = true; $resetAudio = true; }
     if (!empty($change['camera'])) { $spec['motion'] = 'camera'; $resetVideo = true; }
