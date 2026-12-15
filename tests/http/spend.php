@@ -60,6 +60,26 @@ check(preg_match('/name="quote_hash" value="([a-f0-9]{64})"/', $page, $m) === 1,
 $r = $a->post('spend.php', ['action' => 'approve', 'grant' => (string)$g['id'], 'quote_hash' => $m[1]]);
 check(str_contains($r['body'], 'Autorización aprobada') && $db->query('SELECT status FROM spend_grants WHERE id='.(int)$g['id'])->fetchColumn() === 'approved', 'client admin approves own grant');
 
+// Monthly budget: preview shows the itemised example, approval needs the shown quote and confirmation.
+$bud = ['payer' => 'platform', 'tenant' => (string)$B, 'provider' => 'elevenlabs', 'model' => 'eleven_v3', 'operation' => 'tts', 'sample_model' => '', 'sample_operation' => '',
+    'sample_units' => '1000', 'monthly' => '3', 'per_request' => '0,50', 'basis' => 'prepaid_no_autoreload', 'evidence' => 'Panel ElevenLabs: créditos prepago <b>sin</b> recarga', 'valid_until' => gmdate('Y-m-d', strtotime('+2 months'))];
+$r = $a->post('spend.php', ['action' => 'budget_preview'] + $bud);
+check(str_contains($r['body'], 'Revisa y aprueba') && str_contains($r['body'], '0,3630 USD') && str_contains($r['body'], 'caben como mínimo 8 generaciones'), 'budget preview itemised');
+check(!$db->query('SELECT COUNT(*) FROM spend_budgets')->fetchColumn(), 'preview creates nothing');
+check(preg_match('/name="action" value="budget_create"><input type="hidden" name="quote_hash" value="([a-f0-9]{64})"/', $r['body'], $bm) === 1, 'approval form carries the budget quote');
+$r = $a->post('spend.php', ['action' => 'budget_create', 'quote_hash' => $bm[1]] + $bud);
+check(str_contains($r['body'], 'Confirma el presupuesto') && !$db->query('SELECT COUNT(*) FROM spend_budgets')->fetchColumn(), 'unconfirmed budget refused');
+$r = $a->post('spend.php', ['action' => 'budget_create', 'quote_hash' => $bm[1], 'confirmed' => '1'] + $bud);
+$sb = $db->query('SELECT * FROM spend_budgets')->fetch();
+check(str_contains($r['body'], 'Presupuesto mensual aprobado') && $sb['payer'] === 'client' && (int)$sb['tenant_id'] === $A, 'client budget forced to own tenant and payer');
+check((int)$db->query('SELECT COUNT(*) FROM spend_grants WHERE status=\'approved\' AND budget_id='.(int)$sb['id'])->fetchColumn() === 1, 'this month opened without a separate approval');
+check(str_contains($r['body'], 'Presupuestos mensuales') && str_contains($r['body'], 'Usado este mes') && !str_contains($r['body'], '<b>sin</b>'), 'budget listed and escaped');
+check(!str_contains($b->get('spend.php')['body'], 'Usado este mes'), 'B does not see A budgets');
+$b->post('spend.php', ['action' => 'budget_status', 'budget' => (string)$sb['id'], 'status' => 'paused', 'reason' => 'x']);
+check($db->query('SELECT status FROM spend_budgets WHERE id='.(int)$sb['id'])->fetchColumn() === 'active', 'B cannot pause A budget');
+$r = $a->post('spend.php', ['action' => 'budget_status', 'budget' => (string)$sb['id'], 'status' => 'paused', 'reason' => 'Revisión']);
+check(str_contains($r['body'], 'Presupuesto pausado') && $db->query('SELECT status FROM spend_budgets WHERE id='.(int)$sb['id'])->fetchColumn() === 'paused', 'A pauses its budget');
+
 // Root: emergency stop suspends; reconciliation flags an unexplained charge.
 $r = $root->post('spend.php', ['action' => 'stop', 'provider' => 'elevenlabs', 'reason' => 'Prueba']);
 check(str_contains($r['body'], 'Parada activada') && $db->query('SELECT status FROM spend_grants WHERE id='.(int)$g['id'])->fetchColumn() === 'suspended', 'stop suspends grants');

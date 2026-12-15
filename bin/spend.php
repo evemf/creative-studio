@@ -117,11 +117,16 @@ try {
             printf("Conciliados %d · ajustados %d · inciertos resueltos %d · sin explicar %d · enviados sin cargo %d\n", $r['matched'], count($r['adjusted']), count($r['resolved_uncertain']), count($r['unexplained']), count($r['pending_without_charge']));
             if ($r['unexplained']) echo "ATENCIÓN: autorizaciones de $provider suspendidas hasta explicar los cargos en spend.php.\n";
             exit($r['unexplained'] ? 2 : 0);
+        case 'budgets':
+            echo 'Renovados este mes: '.$g->renewBudgets()."\n";
+            foreach ($g->budgets() as $b) printf("#%d %s %s %s/%s · %s · mensual %s · por generación %s · usado %s (+%s reservado) · hasta %s%s\n", $b['id'], $b['status'], $b['payer'].($b['tenant_id'] ? ':'.$b['tenant_id'] : ''), $b['provider'], $b['model'].'/'.$b['operation'], $b['grant_status'] ?? 'sin autorización este mes',
+                money((int)$b['monthly_micros'], $b['currency']), money((int)$b['per_request_micros'], $b['currency']), money((int)$b['spent_micros'], $b['currency']), money((int)$b['reserved_micros'], $b['currency']), $b['valid_until'], $b['last_renewal_error'] ? ' · NO RENOVADO: '.$b['last_renewal_error'] : '');
+            break;
         case 'expire':
             echo 'Caducadas: '.$g->expireGrants()."\n";
             break;
         default:
-            fwrite(STDERR, "Uso: php bin/spend.php status|account|runpod-status|runpod-verify|stop|cancel|resume|reconcile|expire\n");
+            fwrite(STDERR, "Uso: php bin/spend.php status|account|runpod-status|runpod-verify|stop|cancel|resume|reconcile|expire|budgets\n");
             exit(64);
     }
 } catch (Throwable $e) {

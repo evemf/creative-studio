@@ -286,6 +286,114 @@ final class SpendGuard {
         return $this->db->exec("UPDATE spend_grants SET status='expired' WHERE status IN ('pending','approved','suspended') AND expires_at<=UTC_TIMESTAMP()");
     }
 
+    // ---------------------------------------------------------------- monthly budgets
+
+    /**
+     * A standing monthly budget, explicitly approved once by whoever may approve the
+     * equivalent grant. It opens one approved grant per UTC calendar month with the
+     * same limits, so routine work does not wait for new cent-sized authorizations.
+     * Reservations still go through grants, the account cap and the live balance gate.
+     */
+    public function createBudget(array $actor, array $b): int {
+        $payer = (string)($b['payer'] ?? '');
+        if (!in_array($payer, ['platform', 'client'], true)) throw new InvalidArgumentException('Pagador no válido');
+        $tenant = (int)($b['tenant_id'] ?? 0);
+        if ($payer === 'client' && $tenant < 1) throw new InvalidArgumentException('Un gasto del cliente necesita cliente');
+        $this->assertAuthority(['payer' => $payer, 'tenant_id' => $tenant], $actor);
+        $provider = (string)($b['provider'] ?? ''); $model = (string)($b['model'] ?? '*') ?: '*'; $operation = (string)($b['operation'] ?? '*') ?: '*';
+        $this->scope($provider, $model, $operation, true);
+        $monthly = (int)($b['monthly_micros'] ?? 0); $perRequest = (int)($b['per_request_micros'] ?? 0);
+        if ($monthly < 1 || $perRequest < 1 || $perRequest > $monthly) throw new InvalidArgumentException('Importes no válidos');
+        $basis = (string)($b['ceiling_basis'] ?? '');
+        if (!isset(SPEND_CEILING_BASES[$basis])) throw new SpendBlocked('Sin un techo garantizado por el proveedor (saldo prepago sin recarga o límite duro) el gasto queda bloqueado');
+        $evidence = trim((string)($b['ceiling_evidence'] ?? ''));
+        if (mb_strlen($evidence) < 10 || mb_strlen($evidence) > 500) throw new InvalidArgumentException('Describe la evidencia del techo (captura, factura, panel) en 10–500 caracteres');
+        $cap = $this->accountCap($provider, 'USD');
+        if ($cap && $monthly > (int)$cap['cap_micros']) throw new SpendBlocked('El presupuesto mensual supera el techo de cuenta de '.$provider.' ('.money((int)$cap['cap_micros'], 'USD').'); el techo no se amplía desde aquí');
+        $until = DateTimeImmutable::createFromFormat('!Y-m-d', (string)($b['valid_until'] ?? ''), new DateTimeZone('UTC'));
+        $today = new DateTimeImmutable('today', new DateTimeZone('UTC'));
+        if (!$until || $until < $today || $until > $today->modify('+12 months')) throw new InvalidArgumentException('Vigencia entre hoy y 12 meses');
+        $sampleModel = $model === '*' ? (string)($b['sample_model'] ?? '') : $model;
+        $sampleOp = $operation === '*' ? (string)($b['sample_operation'] ?? '') : $operation;
+        $units = (int)($b['sample_units'] ?? 0);
+        $quote = $this->quote($provider, $sampleModel, $sampleOp, $units);
+        if ($quote['max_total'] > $perRequest) throw new SpendBlocked('El máximo por generación no cubre el presupuesto de ejemplo ('.money($quote['max_total'], $quote['currency']).')');
+        if (!hash_equals(spend_quote_hash($quote), (string)($b['quote_hash'] ?? ''))) throw new InvalidArgumentException('Revisa el presupuesto de ejemplo y confirma de nuevo: la cotización mostrada no coincide');
+        $this->db->prepare('INSERT INTO spend_budgets(payer,tenant_id,provider,model,operation,currency,monthly_micros,per_request_micros,ceiling_basis,ceiling_evidence,sample_model,sample_operation,sample_units,valid_until,approved_by,approved_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')
+            ->execute([$payer, $tenant, $provider, $model, $operation, $quote['currency'], $monthly, $perRequest, $basis, $evidence, $sampleModel, $sampleOp, $units, $until->format('Y-m-d'), (int)$actor['id']]);
+        $id = (int)$this->db->lastInsertId();
+        audit($this->db, (int)$actor['id'], $tenant ?: null, 'spend.budget_create', 'budget:'.$id, ['provider' => $provider, 'monthly' => $monthly, 'per_request' => $perRequest, 'until' => $until->format('Y-m-d')]);
+        $this->renewBudgets();
+        return $id;
+    }
+
+    /** Pause, resume or end a budget. Pausing or ending revokes this month's open grant;
+     * reservations already made settle normally. Resuming never raises any limit. */
+    public function setBudgetStatus(int $id, string $status, array $actor, string $reason): void {
+        if (!in_array($status, ['active', 'paused', 'revoked'], true)) throw new InvalidArgumentException('Estado no válido');
+        $this->tx(function () use ($id, $status, $actor, $reason) {
+            $s = $this->db->prepare('SELECT * FROM spend_budgets WHERE id=? FOR UPDATE'); $s->execute([$id]); $b = $s->fetch();
+            if (!$b) throw new InvalidArgumentException('Presupuesto inexistente');
+            $this->assertAuthority($b, $actor);
+            if ($b['status'] === 'revoked') throw new InvalidArgumentException('Un presupuesto finalizado no se reactiva: crea uno nuevo');
+            $this->db->prepare('UPDATE spend_budgets SET status=?,status_reason=? WHERE id=?')->execute([$status, mb_substr($reason, 0, 300) ?: null, $id]);
+            if ($status !== 'active') $this->db->prepare("UPDATE spend_grants SET status='revoked',status_reason=? WHERE budget_id=? AND status IN ('approved','pending','suspended')")
+                ->execute(['Presupuesto mensual '.($status === 'paused' ? 'pausado' : 'finalizado'), $id]);
+        });
+        audit($this->db, (int)$actor['id'], null, 'spend.budget_'.$status, 'budget:'.$id, ['reason' => mb_substr($reason, 0, 200)]);
+        if ($status === 'active') $this->renewBudgets();
+    }
+
+    /**
+     * Opens the current month's grant for every active budget. Idempotent (unique per
+     * budget and month). A budget whose sample quote no longer fits its per-generation
+     * limit, or whose provider is stopped, is not renewed and records why.
+     * @return int grants opened
+     */
+    public function renewBudgets(?DateTimeImmutable $now = null): int {
+        $now ??= new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $period = $now->format('Y-m'); $today = $now->format('Y-m-d');
+        $this->db->prepare("UPDATE spend_budgets SET status='expired' WHERE status='active' AND valid_until<?")->execute([$today]);
+        $s = $this->db->prepare("SELECT b.* FROM spend_budgets b WHERE b.status='active' AND b.valid_until>=? AND NOT EXISTS (SELECT 1 FROM spend_grants g WHERE g.budget_id=b.id AND g.budget_period=?)");
+        $s->execute([$today, $period]);
+        $opened = 0;
+        foreach ($s->fetchAll() as $b) {
+            $error = null;
+            try {
+                if ($this->stopped($b['provider'])) throw new SpendBlocked('Parada de emergencia activa');
+                $quote = $this->quote($b['provider'], $b['sample_model'], $b['sample_operation'], (int)$b['sample_units']);
+                if ($quote['currency'] !== $b['currency']) throw new SpendBlocked('La moneda de la tarifa cambió');
+                if ($quote['max_total'] > (int)$b['per_request_micros']) throw new SpendBlocked('La tarifa verificada subió: una generación de ejemplo cuesta '.money($quote['max_total'], $quote['currency']).' y supera el máximo por generación');
+                $end = $now->modify('last day of this month')->format('Y-m-d');
+                $expires = min($end, (string)$b['valid_until']).' 23:59:59';
+                $ins = $this->db->prepare("INSERT IGNORE INTO spend_grants(payer,tenant_id,provider,model,operation,currency,max_total_micros,max_per_request_micros,ceiling_basis,ceiling_amount_micros,ceiling_evidence,ceiling_attested_at,sample_quote,quote_hash,status,created_by,approved_by,approved_at,expires_at,budget_id,budget_period)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'approved',?,?,UTC_TIMESTAMP(),?,?,?)");
+                $ins->execute([$b['payer'], (int)$b['tenant_id'], $b['provider'], $b['model'], $b['operation'], $b['currency'], (int)$b['monthly_micros'], (int)$b['per_request_micros'],
+                    $b['ceiling_basis'], (int)$b['monthly_micros'], 'Presupuesto mensual #'.$b['id'].': '.$b['ceiling_evidence'], $today,
+                    json_encode($quote, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), spend_quote_hash($quote), (int)$b['approved_by'], (int)$b['approved_by'], $expires, (int)$b['id'], $period]);
+                if ($ins->rowCount() === 1) {
+                    $opened++;
+                    audit($this->db, null, (int)$b['tenant_id'] ?: null, 'spend.budget_renew', 'budget:'.$b['id'], ['period' => $period, 'grant' => (int)$this->db->lastInsertId()]);
+                }
+            } catch (SpendBlocked|SpendQuoteUnavailable|InvalidArgumentException $e) {
+                $error = mb_substr($e->getMessage(), 0, 300);
+                $this->notify($b['payer'] === 'client' ? (int)$b['tenant_id'] : null, $b['payer'] === 'client' ? 'both' : 'admin', 'warning', 'spend_budget_not_renewed',
+                    'Presupuesto mensual de '.$b['provider'].' no renovado para '.$period.': '.$error, 'spend_budget:'.$b['id'].':'.$period);
+            }
+            $this->db->prepare('UPDATE spend_budgets SET last_renewal_error=? WHERE id=?')->execute([$error, (int)$b['id']]);
+        }
+        return $opened;
+    }
+
+    /** Budgets with this month's usage, for the spend page and the CLI. */
+    public function budgets(?int $tenant = null): array {
+        $period = gmdate('Y-m');
+        $sql = 'SELECT b.*, g.id grant_id, g.status grant_status, COALESCE(g.reserved_micros,0) reserved_micros, COALESCE(g.spent_micros,0) spent_micros
+            FROM spend_budgets b LEFT JOIN spend_grants g ON g.budget_id=b.id AND g.budget_period=?'.($tenant !== null ? ' WHERE b.tenant_id=? AND b.payer=\'client\'' : '').' ORDER BY FIELD(b.status,\'active\',\'paused\',\'expired\',\'revoked\'), b.id DESC';
+        $s = $this->db->prepare($sql); $s->execute($tenant !== null ? [$period, $tenant] : [$period]);
+        return $s->fetchAll();
+    }
+
     // ---------------------------------------------------------------- requests
 
     /**
@@ -303,6 +411,7 @@ final class SpendGuard {
     /** For catalog-priced routes (LLM tokens) whose quote is built from ai_models. */
     public function beginWithQuote(int $tenant, string $payer, array $quote, string $key): SpendTicket {
         studio_require_paid_enabled();
+        try { $this->renewBudgets(); } catch (PDOException $e) { error_log('SpendGuard budget renewal failed: '.$e->getCode()); }
         $exhausted = null;
         try {
             return $this->beginTx($tenant, $payer, $quote, $key, $exhausted);
@@ -331,7 +440,7 @@ final class SpendGuard {
                 return $this->ticket($op);
             }
             if ($this->stopped($provider)) throw new SpendBlocked("Parada de emergencia activa para $provider");
-            $grant = $this->findGrant($tenant, $payer, $provider, $model, $operation, $quote['currency'], (int)$quote['max_total']);
+            $grant = $this->findGrant($tenant, $payer, $provider, $model, $operation, $quote['currency'], (int)$quote['max_total'], $exhausted);
             if (!$grant) throw new SpendBlocked("No hay presupuesto autorizado vigente que cubra el máximo de esta solicitud para $provider / $model / $operation");
             if ($grant['currency'] !== $quote['currency']) throw new SpendBlocked('La moneda de la tarifa no coincide con la autorización');
             $max = (int)$quote['max_total'];
@@ -653,7 +762,8 @@ final class SpendGuard {
 
     // ---------------------------------------------------------------- internals
 
-    private function findGrant(int $tenant, string $payer, string $provider, string $model, string $operation, string $currency, int $maximum): ?array {
+    /** $exhausted receives a matching grant that could cover this request's size but has run out, so callers can alert. */
+    private function findGrant(int $tenant, string $payer, string $provider, string $model, string $operation, string $currency, int $maximum, ?array &$exhausted = null): ?array {
         $s = $this->db->prepare("SELECT * FROM spend_grants
             WHERE status='approved' AND expires_at>UTC_TIMESTAMP() AND payer=? AND provider=?
               AND (tenant_id=? OR (tenant_id=0 AND payer='platform'))
@@ -662,7 +772,9 @@ final class SpendGuard {
             FOR UPDATE");
         $s->execute([$payer, $provider, $tenant, $model, $operation]);
         foreach ($s->fetchAll() as $g) {
-            if ($g['currency'] === $currency && $maximum <= (int)$g['max_per_request_micros'] && $maximum <= (int)$g['max_total_micros'] - (int)$g['reserved_micros'] - (int)$g['spent_micros']) return $g;
+            if ($g['currency'] !== $currency || $maximum > (int)$g['max_per_request_micros']) continue;
+            if ($maximum <= (int)$g['max_total_micros'] - (int)$g['reserved_micros'] - (int)$g['spent_micros']) { $exhausted = null; return $g; }
+            $exhausted ??= $g;
         }
         return null;
     }
