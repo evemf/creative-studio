@@ -17,3 +17,17 @@ $blocked=release_neural_summary([],['routes'=>['video'=>['registered'=>true,'blo
 if($blocked['ready_for_test']||$blocked['runpod_comfyui']['state']!=='blocked')throw new RuntimeException('HTTP 200 does not override tariffs');
 $empty=release_neural_summary([],[]);if($empty['runpod_comfyui']['state']!=='not_configured')throw new RuntimeException('Missing endpoint classified as available');
 echo "Independent owned and RunPod ComfyUI readiness OK\n";
+// External deployment probe: classifies the usual Coolify/Traefik failures without network.
+$tlsDefault=fn($h)=>['subject'=>'TRAEFIK DEFAULT CERT','issuer'=>'TRAEFIK DEFAULT CERT','san'=>'','valid_to'=>time()+86400];
+$tlsGood=fn($h)=>['subject'=>$h,'issuer'=>'YR2','san'=>'DNS:'.$h,'valid_to'=>time()+86400];
+$p=release_public_probe('https://localhost',null,$tlsDefault,fn($u)=>['status'=>503,'body'=>'','error'=>'']);
+if($p['ok']||count($p['findings'])<2||!str_contains(implode(' ',$p['findings']),'certificado por defecto'))throw new RuntimeException('Default Traefik certificate not explained');
+$p=release_public_probe('https://localhost',null,$tlsGood,fn($u)=>str_ends_with($u,'version.php')?['status'=>404,'body'=>'','error'=>'']:['status'=>200,'body'=>'ok','error'=>'']);
+if($p['ok']||!str_contains(implode(' ',$p['findings']),'versión anterior'))throw new RuntimeException('Stale deployment not detected');
+$build=fn($commit)=>fn($u)=>str_ends_with($u,'version.php')?['status'=>200,'body'=>json_encode(['commit'=>$commit,'branch'=>'main','secret'=>'x']),'error'=>'']:['status'=>200,'body'=>'ok','error'=>''];
+$p=release_public_probe('https://localhost',str_repeat('b',40),$tlsGood,$build(str_repeat('a',40)));
+if($p['ok']||!str_contains(implode(' ',$p['findings']),'no es el esperado'))throw new RuntimeException('Commit mismatch not detected');
+$p=release_public_probe('https://localhost',str_repeat('a',12),$tlsGood,$build(str_repeat('a',40)));
+if(!$p['ok']||$p['findings']||isset($p['build']['secret']))throw new RuntimeException('Healthy deployment misreported or build fields leaked');
+try{release_public_probe('http://localhost');throw new LogicException('accepted http');}catch(InvalidArgumentException){}
+echo "release public probe OK\n";

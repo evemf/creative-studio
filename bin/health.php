@@ -2,6 +2,8 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
 require __DIR__.'/../src/core.php';require_once __DIR__.'/../src/OpenResearch.php';require_once __DIR__.'/../src/MediaGeneration.php';require_once __DIR__.'/../src/ReleaseHealth.php';
+// External deployment check from any machine: php bin/health.php --public=https://studio-dev.eveliax.com [--expect=<sha>]
+foreach($argv as $a)if(str_starts_with($a,'--public=')){$exp=null;foreach($argv as $b)if(str_starts_with($b,'--expect='))$exp=substr($b,9);try{$r=release_public_probe(substr($a,9),$exp);}catch(Throwable $e){fwrite(STDERR,$e->getMessage()."\n");exit(2);}echo json_encode($r,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES).PHP_EOL;exit($r['ok']?0:1);}
 try{$c=studio_config();if(in_array('--deployment',$argv,true)||in_array('--neural',$argv,true)){
  require_once __DIR__.'/../src/RuntimeHealth.php';
  $identity=release_runtime_identity($c);
