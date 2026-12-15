@@ -73,10 +73,11 @@ function seasonal_configure(PDO $db,int $tenant,int $id,array $in):void {
  if($title===''||mb_strlen($title)>150||!in_array($lang,['es','ca','en'],true)||!is_array($net)||!$net||array_filter($net,fn($v)=>!is_string($v)||!in_array($v,['instagram','facebook','tiktok','linkedin'],true)))throw new InvalidArgumentException('Revisa el nombre, idioma y redes.');
  $db->beginTransaction();try{
   $plan=seasonal_plan($db,$tenant,$id,true);
+  if($plan['template_key']==='custom_saga'){$c=editorial_saga_load($db,$id);if(!$c||array_diff($net,editorial_saga_networks($c['format'])))throw new InvalidArgumentException('Red incompatible con el formato de la saga.');}
   if($plan['template_key']==='january_quiz'&&array_diff($net,['instagram','facebook']))throw new InvalidArgumentException('Esta saga utiliza Stories: selecciona Instagram o Facebook.');
   if($brand){$q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? AND '.workspace_public_brand_sql());$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');}
   $q=$db->prepare('SELECT 1 FROM seasonal_campaign_slots WHERE campaign_id=? AND job_id IS NOT NULL LIMIT 1');$q->execute([$id]);
-  if($q->fetchColumn()&&((int)$plan['brand_id']!==$brand||($plan['template_key']==='january_quiz'&&$plan['language']!==$lang)))throw new InvalidArgumentException('No puedes cambiar la marca de una campaña que ya tiene encargos.');
+  if($q->fetchColumn()&&((int)$plan['brand_id']!==$brand||(in_array($plan['template_key'],['january_quiz','custom_saga'],true)&&$plan['language']!==$lang)))throw new InvalidArgumentException('No puedes cambiar la marca de una campaña que ya tiene encargos.');
   $db->prepare('UPDATE seasonal_campaigns SET title=?,brand_id=?,language=?,platforms=?,active=IF(?=0,0,active) WHERE id=? AND tenant_id=?')->execute([$title,$brand?:null,$lang,json_encode(array_values(array_unique($net)),JSON_THROW_ON_ERROR),$brand,$id,$tenant]);
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -97,7 +98,8 @@ function seasonal_update_slot(PDO $db,int $tenant,int $id,int $slot,array $in):v
  $db->beginTransaction();try{
   $plan=seasonal_plan($db,$tenant,$id,true);
   $q=$db->prepare('SELECT * FROM seasonal_campaign_slots WHERE campaign_id=? AND id=? FOR UPDATE');$q->execute([$id,$slot]);$s=$q->fetch();if(!$s)throw new InvalidArgumentException('Pieza no disponible.');
-  if($plan['template_key']==='january_quiz'&&($format!=='story'||$brief!==$s['brief']))throw new InvalidArgumentException('Las piezas vinculadas conservan su formato y su fuente común; puedes editar la fecha y el título.');
+  if($plan['template_key']==='custom_saga'&&$format!==$s['format'])throw new InvalidArgumentException('El formato pertenece a la configuración común de la saga.');
+  if(editorial_saga_phase($db,$plan,(int)$s['position'])&&($format!==$s['format']||$brief!==$s['brief']))throw new InvalidArgumentException('Las piezas vinculadas conservan su formato y su fuente común; puedes editar la fecha y el título.');
   if($s['job_id']){
    $q=$db->prepare("SELECT 1 FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND p.status NOT IN ('cancelled','purged') LIMIT 1");$q->execute([$tenant,$s['job_id']]);if($q->fetchColumn())throw new InvalidArgumentException('La pieza ya tiene un borrador: cambia su fecha desde el calendario o la publicación.');
    if($title!==$s['title']||$brief!==$s['brief']||$format!==$s['format'])throw new InvalidArgumentException('El encargo ya existe. Edita el contenido desde el encargo.');
@@ -118,9 +120,10 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $format=$slot['format'];
   if($format==='story'&&!in_array('instagram',$platforms,true))$format='feed';
   if($platforms===['tiktok'])$format='reel';
-  if($p['template_key']==='january_quiz'){
-   if(array_diff($platforms,['instagram','facebook']))throw new RuntimeException('Red incompatible con la saga.');
-   $format='story';$phase=editorial_quiz_phase((int)$slot['position']);$snapshot=editorial_quiz_snapshot($db,$p,$phase['day']);
+  if($p['template_key']==='custom_saga'||$p['template_key']==='january_quiz'){
+   $format=$slot['format'];if(array_diff($platforms,editorial_saga_networks($format)))throw new RuntimeException('Red incompatible con la saga.');
+  }
+  if($phase=editorial_saga_phase($db,$p,(int)$slot['position'])){$snapshot=editorial_quiz_snapshot($db,$p,$phase['day']);
    $material=editorial_quiz_material($snapshot,$phase['phase']);
    $slot['brief'].="\nSaga vinculada: día ".$phase['day']."; fase ".$phase['phase'].". Conserva literalmente pregunta y opciones en el mismo orden. No inventes datos ni traduzcas. ".match($phase['phase']){'question'=>'No reveles ni deduzcas la solución.','answer'=>'Marca exclusivamente la respuesta proporcionada.','explanation'=>'Explica con la fuente proporcionada.'}."\nDatos documentales: ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
   }

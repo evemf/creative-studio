@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__.'/Trivia.php';
 require_once __DIR__.'/SeasonalEditorial.php';
+require_once __DIR__.'/NetworkProfiles.php';
+require_once __DIR__.'/StudioRecipes.php';
 function editorial_quiz_phase(int $position):array {
  if($position<1||$position>93)throw new InvalidArgumentException('Posición de saga no válida.');
  return ['day'=>intdiv($position-1,3)+1,'phase'=>['question','answer','explanation'][($position-1)%3]];
@@ -34,4 +36,58 @@ function editorial_quiz_material(array $snapshot,string $phase):array {
  if(!in_array($phase,['answer','explanation'],true))throw new InvalidArgumentException('Fase no válida.');
  $base['answer']=$snapshot['answer'];if($phase==='explanation'){$base['explanation']=$snapshot['explanation'];$base['sources']=$snapshot['sources'];}
  return $base;
+}
+
+/** A reusable finite editorial schedule; every occurrence has stable sequence identity. */
+function editorial_saga_config(array $in):array {
+ $source=$in['source']??'quiz';$recipes=studio_recipes();
+ if(!is_string($source)||!isset($recipes[$source]))throw new InvalidArgumentException('Tipo de contenido no válido.');
+ $start=$in['start']??'';$end=$in['end']??'';$format=$in['format']??'story';
+ if(!is_string($start)||!is_string($end)||!is_string($format)||!in_array($format,['feed','carousel','story','reel'],true))throw new InvalidArgumentException('Revisa fechas y formato.');
+ $tz=new DateTimeZone('Europe/Madrid');$first=DateTimeImmutable::createFromFormat('!Y-m-d',$start,$tz);$last=DateTimeImmutable::createFromFormat('!Y-m-d',$end,$tz);
+ if(!$first||!$last||$first->format('Y-m-d')!==$start||$last->format('Y-m-d')!==$end||$last<$first||$first->diff($last)->days>365||(int)$first->format('Y')<2025||(int)$last->format('Y')>2100)throw new InvalidArgumentException('Elige un periodo de hasta 366 días.');
+ $days=$in['days']??range(1,7);if(!is_array($days)||!$days)throw new InvalidArgumentException('Selecciona días de la semana.');
+ foreach($days as $d)if(!in_array((string)$d,['1','2','3','4','5','6','7'],true))throw new InvalidArgumentException('Día no válido.');
+ $days=array_values(array_unique(array_map('intval',$days)));sort($days);
+ $times=[$in['time']??'07:00'];$phases=['piece'];
+ if($source==='quiz'){$phases=['question','answer'];$times[]=$in['answer_time']??'22:00';if(!empty($in['explanation'])){$times[]=$in['explanation_time']??'22:01';$phases[]='explanation';}}
+ foreach($times as $i=>$time){if(!is_string($time)||!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D',$time)||($i&&$time<=$times[$i-1]))throw new InvalidArgumentException('Los horarios deben ser válidos y estar en orden.');
+ }
+ $topic=$in['topic']??'';if(!is_string($topic)||!preg_match('//u',$topic)||mb_strlen($topic)>600)throw new InvalidArgumentException('Tema demasiado largo.');
+ return compact('source','start','end','format','days','times','phases','topic');
+}
+function editorial_saga_slots(array $c):array {
+ $out=[];$tz=new DateTimeZone('Europe/Madrid');$group=0;$recipe=studio_recipe($c['source']);$last=new DateTimeImmutable($c['end'],$tz);
+ for($d=new DateTimeImmutable($c['start'],$tz);$d<=$last;$d=$d->modify('+1 day')){
+ if(!in_array((int)$d->format('N'),$c['days'],true))continue;$group++;
+ foreach($c['phases'] as $i=>$phase){
+ $when=$d->format('Y-m-d').'T'.$c['times'][$i];$check=DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$when,$tz);if(!$check||$check->format('Y-m-d\TH:i')!==$when)throw new InvalidArgumentException('Una hora seleccionada no existe por el cambio horario.');
+ $label=match($phase){'question'=>'Pregunta','answer'=>'Respuesta','explanation'=>'Explicación',default=>$recipe['title']};
+ $brief=seasonal_editorial_brief($recipe['title'],'Contenido de valor',$recipe['brief'].($c['topic']!==''?"\nTema editorial: ".$c['topic']:''),'Identidad visual común, recursos de marca autorizados y composición nativa del formato.','Invita a participar o aprender.',$c['format'],$label);
+ $out[]=['position'=>count($out)+1,'when'=>$when,'title'=>$label.' · '.$d->format('d/m/Y'),'format'=>$c['format'],'brief'=>$brief,'group'=>$group,'phase'=>$phase];
+ }}
+ if(!$out||count($out)>1100)throw new InvalidArgumentException('El plan no contiene fechas válidas o es demasiado grande.');
+ return $out;
+}
+function editorial_saga_load(PDO $db,int $id):?array {
+ $q=$db->prepare('SELECT configuration FROM editorial_saga_config WHERE campaign_id=?');$q->execute([$id]);$raw=$q->fetchColumn();return $raw?json_decode($raw,true,32,JSON_THROW_ON_ERROR):null;
+}
+function editorial_saga_networks(string $format):array{return studio_proposal_networks(match($format){'feed'=>'post',default=>$format});}
+function editorial_saga_create(PDO $db,int $tenant,array $in):int {
+ $c=editorial_saga_config($in);$slots=editorial_saga_slots($c);$title=studio_recipe($c['source'])['title'].' · '.$c['start'];
+ $db->beginTransaction();try{
+ $db->prepare("INSERT INTO seasonal_campaigns(tenant_id,template_key,campaign_year,title,platforms) VALUES(?,'custom_saga',?,?,?)")->execute([$tenant,(int)substr($c['start'],0,4),$title,'["instagram"]']);
+ $id=(int)$db->lastInsertId();$db->prepare('INSERT INTO editorial_saga_config(campaign_id,configuration) VALUES(?,?)')->execute([$id,json_encode($c,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+ $q=$db->prepare('INSERT INTO seasonal_campaign_slots(campaign_id,position,planned_at,title,brief,format) VALUES(?,?,?,?,?,?)');
+ $link=$db->prepare('INSERT INTO editorial_saga_slots(campaign_id,position,group_number,phase) VALUES(?,?,?,?)');
+ foreach($slots as $slot){$q->execute([$id,$slot['position'],seasonal_local_time($slot['when'])->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),$slot['title'],$slot['brief'],$slot['format']]);$link->execute([$id,$slot['position'],$slot['group'],$slot['phase']]);}
+ $db->commit();return $id;
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function editorial_saga_phase(PDO $db,array $plan,int $position):?array {
+ if($plan['template_key']==='january_quiz')return editorial_quiz_phase($position);
+ if($plan['template_key']!=='custom_saga')return null;
+ $c=editorial_saga_load($db,(int)$plan['id']);if(!$c)throw new RuntimeException('Falta configuración de saga.');
+ if($c['source']!=='quiz')return null;
+ $q=$db->prepare('SELECT group_number AS day,phase FROM editorial_saga_slots WHERE campaign_id=? AND position=?');$q->execute([$plan['id'],$position]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new RuntimeException('Falta vínculo editorial.');return $r;
 }

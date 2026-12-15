@@ -52,3 +52,7 @@ season_check(str_contains(brand_editorial_campaign_context(['interests'=>['web',
 $quiz=seasonal_slots('january_quiz',2027);season_check(count($quiz)===93,'Daily quiz saga');season_check($quiz[0]['when']==='2027-01-01T07:00'&&$quiz[92]['when']==='2027-01-31T22:01','Quiz schedule');
 foreach($quiz as $slot){$phase=editorial_quiz_phase($slot['position']);season_check((int)substr($slot['when'],8,2)===$phase['day'],'Linked daily group');}
 $snapshot=['question'=>'Question','options'=>['A','B','C'],'answer'=>'B','explanation'=>'Fact','sources'=>[['name'=>'Source']]];season_check(!isset(editorial_quiz_material($snapshot,'question')['answer']),'No early answer');season_check(editorial_quiz_material($snapshot,'answer')['answer']==='B','Correct answer');season_check(editorial_quiz_material($snapshot,'explanation')['sources']===$snapshot['sources'],'Shared evidence');
+
+$c=editorial_saga_config(['source'=>'quiz','start'=>'2027-02-01','end'=>'2027-02-28','format'=>'story','days'=>[1,3,5],'time'=>'08:00','answer_time'=>'21:00']);$v=editorial_saga_slots($c);season_check(count($v)===24&&$v[0]['group']===$v[1]['group']&&$v[1]['phase']==='answer','Configurable quiz without explanation');
+$c=editorial_saga_config(['source'=>'education','start'=>'2027-01-01','end'=>'2027-01-03','format'=>'reel','time'=>'08:00']);season_check(count(editorial_saga_slots($c))===3,'Independent educational episodes');
+season_check(editorial_saga_networks('story')===['instagram','facebook'],'Compatible destinations');
