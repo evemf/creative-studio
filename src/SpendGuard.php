@@ -440,7 +440,7 @@ final class SpendGuard {
                 return $this->ticket($op);
             }
             if ($this->stopped($provider)) throw new SpendBlocked("Parada de emergencia activa para $provider");
-            $grant = $this->findGrant($tenant, $payer, $provider, $model, $operation, $quote['currency'], (int)$quote['max_total']);
+            $grant = $this->findGrant($tenant, $payer, $provider, $model, $operation, $quote['currency'], (int)$quote['max_total'], $exhausted);
             if (!$grant) throw new SpendBlocked("No hay presupuesto autorizado vigente que cubra el máximo de esta solicitud para $provider / $model / $operation");
             if ($grant['currency'] !== $quote['currency']) throw new SpendBlocked('La moneda de la tarifa no coincide con la autorización');
             $max = (int)$quote['max_total'];
@@ -762,7 +762,8 @@ final class SpendGuard {
 
     // ---------------------------------------------------------------- internals
 
-    private function findGrant(int $tenant, string $payer, string $provider, string $model, string $operation, string $currency, int $maximum): ?array {
+    /** $exhausted receives a matching grant that could cover this request's size but has run out, so callers can alert. */
+    private function findGrant(int $tenant, string $payer, string $provider, string $model, string $operation, string $currency, int $maximum, ?array &$exhausted = null): ?array {
         $s = $this->db->prepare("SELECT * FROM spend_grants
             WHERE status='approved' AND expires_at>UTC_TIMESTAMP() AND payer=? AND provider=?
               AND (tenant_id=? OR (tenant_id=0 AND payer='platform'))
@@ -771,7 +772,9 @@ final class SpendGuard {
             FOR UPDATE");
         $s->execute([$payer, $provider, $tenant, $model, $operation]);
         foreach ($s->fetchAll() as $g) {
-            if ($g['currency'] === $currency && $maximum <= (int)$g['max_per_request_micros'] && $maximum <= (int)$g['max_total_micros'] - (int)$g['reserved_micros'] - (int)$g['spent_micros']) return $g;
+            if ($g['currency'] !== $currency || $maximum > (int)$g['max_per_request_micros']) continue;
+            if ($maximum <= (int)$g['max_total_micros'] - (int)$g['reserved_micros'] - (int)$g['spent_micros']) { $exhausted = null; return $g; }
+            $exhausted ??= $g;
         }
         return null;
     }
