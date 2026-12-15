@@ -24,3 +24,9 @@ $sc=[['seconds'=>7,'visual'=>'One','motion'=>'Track','overlay'=>'Hook','narratio
 $sh=viral_scene_shots($sc,5);vr_check(array_column($sh,'seconds')===[4,3,4,4]&&array_column($sh,'start')===[0,4,7,11]&&array_column($sh,'overlay')===['Hook','','End','']);
 $sh=viral_scene_shots($sc,3);vr_check(array_sum(array_column($sh,'seconds'))===15&&max(array_column($sh,'seconds'))===3&&min(array_column($sh,'seconds'))>=2);
 echo "Viral shot contracts OK\n";
+
+require_once __DIR__.'/../src/AgentTools.php';
+vr_check(agent_tools()['viral_search']['risk']==='read'&&agent_tools()['viral_project_status']['risk']==='read');
+vr_check(agent_tool_validate('viral_search',['query'=>'curiosidades','network'=>'youtube'])===['query'=>'curiosidades','network'=>'youtube']);
+try{agent_tool_validate('viral_project_status',['project_id'=>0]);throw new LogicException('Expected validation');}catch(InvalidArgumentException){}
+echo "Viral agent tools OK\n";

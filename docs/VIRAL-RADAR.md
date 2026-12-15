@@ -18,3 +18,5 @@ Para procesar una etapa de forma aislada y sin arrancar otras colas: `php bin/wo
 
 ## Producción por tomas
 El storyboard se divide en tomas distintas de duración nativa según motor propio o preset RunPod. La autorización se conserva por trabajo; el plan indica máximo estimado agregado de GPU. Tras terminar todas las tomas, Abrir montaje editable crea una única timeline por encargo con el orden, duración, textos y guion de voz; valida tenant, marca, integridad, tipo, procedencia y duración real. No repite material para rellenar, no reenvía el original ni publica. La voz, música y efectos se seleccionan en el editor; se requiere revisión de continuidad visual y exportación. 
+
+Agentes: las plantillas Investigador, Guionista y Productor audiovisual incluyen herramientas de búsqueda de referencias o consulta de proyectos. Para agentes existentes, la superadministración puede añadirlas en su configuración sin cambiar automáticamente los permisos de versiones ya activas. La búsqueda devuelve resultados no verificados, y ambos instrumentos aplican las protecciones de contenido no fiable. 

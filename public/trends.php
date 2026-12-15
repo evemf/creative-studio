@@ -38,6 +38,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    header('Location: trends.php?project='.$id.'#analysis');exit;
   }elseif($action==='delete'){
    $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
+   if(viral_orders($db,$tenant,$id))throw new InvalidArgumentException('Conserva este análisis: tiene producciones asociadas.');
    $s=$db->prepare("DELETE FROM viral_projects WHERE id=? AND tenant_id=? AND status IN ('ready','failed','queued') AND lease_token IS NULL");$s->execute([$id,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('El análisis está ejecutándose.');
    header('Location: trends.php');exit;
   }elseif(in_array($action,['prepare','save'],true)){
@@ -58,7 +59,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $job=viral_open_editor($db,$c,$tenant,$id,(int)($_POST['order']??0),(int)$ctx['user']['id']);header('Location: reel.php?id='.$job);exit;
   }elseif($action==='retry_analysis'){
    $id=(int)($_POST['project']??0);$r=viral_project_get($db,$tenant,$id);if(!$r||!isset($names[$r['brand_id']]))throw new InvalidArgumentException('Análisis no disponible.');
-   $s=$db->prepare("UPDATE viral_projects SET status='queued',stage='measure',evidence=NULL,error=NULL,plan=NULL WHERE id=? AND tenant_id=? AND status='failed' AND lease_token IS NULL");$s->execute([$id,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('El análisis no se puede reintentar.');
+   $db->beginTransaction();try{
+    $s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new InvalidArgumentException('Cliente no disponible.');
+    $s=$db->prepare("SELECT COUNT(*) FROM viral_projects WHERE tenant_id=? AND status IN ('queued','running')");$s->execute([$tenant]);if((int)$s->fetchColumn()>=3)throw new InvalidArgumentException('Hay tres análisis pendientes.');
+    $s=$db->prepare("UPDATE viral_projects SET status='queued',stage='measure',evidence=NULL,error=NULL,plan=NULL WHERE id=? AND tenant_id=? AND status='failed' AND lease_token IS NULL AND updated_at<=UTC_TIMESTAMP()-INTERVAL 1 MINUTE");$s->execute([$id,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('Espera al menos un minuto antes de reintentar.');
+    $db->commit();
+   }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
    header('Location: trends.php?project='.$id.'#analysis');exit;
   }else throw new InvalidArgumentException('Acción no válida.');
  }catch(InvalidArgumentException $e){$error=$e->getMessage();}catch(Throwable $e){$error='No se pudo completar la operación. Revisa SearXNG, FFmpeg o los modelos propios autorizados y vuelve a intentarlo.';error_log('ViralRadar: '.get_class($e));}

@@ -30,7 +30,7 @@ function viral_make_production_plan(PDO $db,array $cfg,int $tenant,int $brand,in
   if($max<3)throw new InvalidArgumentException('El motor propio necesita una duración nativa de al menos tres segundos.');
   $max=min(5,$max);
  }elseif($template['motion']==='neural_runpod'){
-  $preset=neural_video_blocker($db,$cfg,'standard')===null?'standard':'draft';
+  $preset=neural_proposal_preset($db,$cfg,$tenant);
   $why=neural_video_blocker($db,$cfg,$preset);if($why!==null)throw new InvalidArgumentException($why);
   $max=(int)floor(NEURAL_PRESETS[$preset]['frames']/NEURAL_PRESETS[$preset]['fps']);
   $quote=neural_video_quote($db,$preset);if(!$quote)throw new InvalidArgumentException('No hay cotización GPU verificable.');
