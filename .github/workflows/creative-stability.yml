@@ -14,7 +14,9 @@ jobs:
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry
-        run: node tests/office_camera.cjs
+        run: |
+          node tests/office_camera.cjs
+          node tests/catalan_continuous.cjs
       - name: Compose configuration
         env:
           STUDIO_DB_PASSWORD: ci-placeholder
