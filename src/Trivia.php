@@ -155,7 +155,7 @@ function trivia_discover_proverbs(callable $http,string $lang,int $seed):array {
 function trivia_discover_quotes(callable $http,string $lang,int $seed):array {
  $q=TRIVIA_LANGS[$lang];
  $rows=trivia_sparql($http,'SELECT ?a ?aLabel ?death ?page WHERE { ?a wdt:P31 wd:Q5; wdt:P6886 wd:'.$q.'; wdt:P570 ?death. FILTER(YEAR(?death) < '.(int)gmdate('Y').'-70) ?page schema:about ?a; schema:isPartOf <https://'.$lang.'.wikiquote.org/>. ?a rdfs:label ?aLabel FILTER(LANG(?aLabel)="'.$lang.'") } ORDER BY MD5(CONCAT(STR(?a),"'.$seed.'")) LIMIT 10');
- $authors=array_values(array_filter($rows,static fn($r)=>preg_match('#/wiki/(.+)$#',$r['page'])&&preg_match('#/entity/(Q\d+)$#',$r['a'])));
+ $authors=array_values(array_filter($rows,static fn($r)=>is_string($r['page']??null)&&is_string($r['a']??null)&&is_string($r['aLabel']??null)&&preg_match('#/wiki/(.+)$#',$r['page'])&&preg_match('#/entity/(Q\d+)$#',$r['a'])));
  if(count($authors)<3)return [];
  $names=array_column($authors,'aLabel');$out=[];
  foreach(array_slice($authors,0,3) as $i=>$a){

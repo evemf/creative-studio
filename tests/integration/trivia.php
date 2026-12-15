@@ -37,7 +37,7 @@ $http=function(string $url)use(&$calls,$wq){$calls[]=$url;$h=parse_url($url,PHP_
  if(str_contains($h,'wikiquote')){
   if(($q['list']??'')==='embeddedin')return json_encode(['query'=>['embeddedin'=>[['title'=>'Pa']]]]);
   if(($q['list']??'')==='prefixsearch')return json_encode(['query'=>['prefixsearch'=>[['title'=>'Refranes en español (A)']]]]);
-  return json_encode(['parse'=>['title'=>$q['page'],'revid'=>777,'wikitext'=>$wq[$lang]]]);
+  return json_encode(['parse'=>['title'=>$q['page'],'revid'=>777,'wikitext'=>($wq[$lang]??"")]]);
  }
  if(!isset($q['titles']))return null;
  $pages=[];foreach(explode('|',$q['titles']) as $i=>$title)$pages[]=['title'=>$title,'lastrevid'=>900+$i,'extract'=>$i===2?'Text sense autor.':"Obra escrita per ".(['ca'=>['Joanot Martorell','Verdaguer'],'es'=>['Miguel de Cervantes','Alas']][$lang][$i]??'x').'.'];
