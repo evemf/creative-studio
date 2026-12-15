@@ -558,7 +558,9 @@ final class SpendGuard {
             'unmatched_charges'=>$unmatched, 'committed'=>$committed,
             'cap'=>$cap?(int)$cap['cap_micros']:null, 'remaining'=>$cap?max(0,(int)$cap['cap_micros']-$committed):null,
             'balance_after_verification'=>$cap&&$cap['verified_balance_micros']!==null?(int)$cap['verified_balance_micros']-$since-(int)$g['reserved']:null,
-            'verified_at'=>$cap['verified_at']??null, 'verified'=>$cap?$this->accountVerificationFresh($cap):false];
+            'verified_at'=>$cap['verified_at']??null, 'verified'=>$cap?$this->accountVerificationFresh($cap):false,
+            'autoreload_confirmed'=>$cap && (int)$cap['autoreload_disabled'] === 1 && $this->accountAttestationFresh($cap),
+            'autoreload_attested_at'=>$cap['autoreload_attested_at']??null];
     }
 
     /** Refresh prepaid funds, never the operator's attestation or spending envelope.

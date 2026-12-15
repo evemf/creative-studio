@@ -80,6 +80,18 @@ check($db->query('SELECT status FROM spend_budgets WHERE id='.(int)$sb['id'])->f
 $r = $a->post('spend.php', ['action' => 'budget_status', 'budget' => (string)$sb['id'], 'status' => 'paused', 'reason' => 'Revisión']);
 check(str_contains($r['body'], 'Presupuesto pausado') && $db->query('SELECT status FROM spend_budgets WHERE id='.(int)$sb['id'])->fetchColumn() === 'paused', 'A pauses its budget');
 
+// A saved auto-recharge attestation survives GETs; its lifetime is independent of the balance snapshot.
+$accountCheckbox = '/name="autoreload_off" value="1" required checked/';
+$db->exec("UPDATE provider_account_caps SET autoreload_disabled=0, autoreload_attested_at=NULL WHERE provider='runpod' AND currency='USD'");
+check(!preg_match($accountCheckbox, $root->get('spend.php')['body']), 'unconfirmed recharge checkbox is initially unchecked');
+$r = $root->post('spend.php', ['action'=>'account_verify','provider'=>'runpod','balance'=>'9,94','note'=>'Prueba de saldo prepago','autoreload_off'=>'1']);
+check(str_contains($r['body'], 'Saldo registrado manualmente'), 'root records recharge attestation');
+check(preg_match($accountCheckbox, $root->get('spend.php')['body']) === 1, 'saved recharge attestation displayed on reload');
+$db->exec("UPDATE provider_account_caps SET verified_at=UTC_TIMESTAMP()-INTERVAL 25 HOUR WHERE provider='runpod' AND currency='USD'");
+check(preg_match($accountCheckbox, $root->get('spend.php')['body']) === 1, 'stale balance does not erase current recharge attestation');
+$db->exec("UPDATE provider_account_caps SET autoreload_attested_at=UTC_TIMESTAMP()-INTERVAL 31 DAY WHERE provider='runpod' AND currency='USD'");
+check(!preg_match($accountCheckbox, $root->get('spend.php')['body']), 'expired recharge attestation no longer checked');
+
 // Root: emergency stop suspends; reconciliation flags an unexplained charge.
 $r = $root->post('spend.php', ['action' => 'stop', 'provider' => 'elevenlabs', 'reason' => 'Prueba']);
 check(str_contains($r['body'], 'Parada activada') && $db->query('SELECT status FROM spend_grants WHERE id='.(int)$g['id'])->fetchColumn() === 'suspended', 'stop suspends grants');
