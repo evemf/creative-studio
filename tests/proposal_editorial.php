@@ -55,7 +55,9 @@ foreach(['nature','work'] as $topic)editorial_assert(count(proposal_editorial_li
 
 $mix=[['kind'=>'post'],['kind'=>'reel_video'],['kind'=>'story_image']];
 editorial_assert(proposal_meme_slot($mix,2,'work','auto')===0&&proposal_meme_slot($mix,3,'work','auto')===1,'Meme image/video rotation');
-editorial_assert(proposal_meme_slot($mix,2,'culture','auto')===null&&proposal_meme_slot($mix,2,'work','neural')===null,'Protected editorial mode');
+editorial_assert(proposal_meme_slot($mix,2,'culture','auto')===null&&proposal_meme_slot($mix,2,'work','ideas')===null,'Protected editorial mode');
+editorial_assert(proposal_meme_slot($mix,2,'work','neural')===0&&proposal_meme_slot($mix,3,'work','neural')===1,'Neural image/video meme rotation');
+editorial_assert(proposal_meme_slot([['kind'=>'post'],['kind'=>'post'],['kind'=>'post'],['kind'=>'post']],5,'nature','neural')===1,'Generic image catalogue reserves a meme slot');
 $slot=['m'=>['kind'=>'post','engagement_meme'=>true]];
 $raw=['slot'=>'m','kind'=>'post']+$local[0];
 editorial_assert(!proposal_editorial_select(['items'=>[$raw]],$slot,$memory,[])['accepted'],'Meme without punchline admitted');
