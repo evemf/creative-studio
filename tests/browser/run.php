@@ -20,6 +20,11 @@ $pw = http_user($db, $t, 'browser@example.test', 'owner', true);
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$t, 'Cafè Gràcia', 'Cafetería de especialidad en Barcelona. Tono cercano.']);
 $brand = (int)$db->lastInsertId();
 $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) VALUES(?,?,?,'{}')")->execute([$t, $brand, 'Campaña de lanzamiento de la carta de invierno']);
+// Trivia bank fixture (as discovered from public sources): one long quote, two Catalan questions.
+$tq = $db->prepare('INSERT INTO trivia_items(language,kind,concept_key,question,answer,options,explanation,sources,verification,status) VALUES(?,?,?,?,?,?,?,?,?,?)');
+$tsrc = json_encode([['name' => 'Wikiquote · Joan Maragall', 'url' => 'https://ca.wikiquote.org/w/index.php?oldid=1', 'license' => 'CC BY-SA 4.0']]);
+$tq->execute(['ca', 'quote', 'quote:Q1', "De qui són aquestes paraules?\n«Topant de cap en una i altra soca, avançant d’esma pel camí de l’aigua, se’n ve la vaca tota sola. És cega.»", 'Joan Maragall', json_encode(['Joan Maragall', 'Jacint Verdaguer', 'Narcís Oller']), 'Paraules de Joan Maragall (1911). «La vaca cega», 1893.', $tsrc, 'cited', 'ready']);
+$tq->execute(['ca', 'proverb', 'proverb:a1', 'Completa el refrany: «De mica en mica…»', 's’omple la pica', json_encode(['s’omple la pica', 'tot l’any bogeja', 'fred al nas']), 'De mica en mica, s’omple la pica. Refrany tradicional recollit a Wikiquote · Pa.', $tsrc, 'cited', 'ready']);
 exec('STUDIO_CONFIG='.escapeshellarg($env->configFile).' '.escapeshellarg(PHP_BINARY).' '.escapeshellarg(TEST_ROOT.'/bin/worker.php').' --max-tasks=7 --seconds=20 --quiet');
 // Fixtures: a legacy design (job 1), a manual design project (job 2), brand images and a video, upload files.
 $fx = sys_get_temp_dir().'/studio-fx-'.bin2hex(random_bytes(3));

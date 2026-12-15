@@ -92,7 +92,10 @@ require_once __DIR__."/../src/RuntimeHealth.php";
 runtime_health_mark("worker","started");
 try { ContentSeries::tick($db,$config); } catch (Throwable $e) { error_log("series: ".$e->getMessage()); }
 require_once __DIR__."/../src/SeasonalCampaigns.php";
+require_once __DIR__."/../src/Trivia.php";
 try { seasonal_tick($db,$config); } catch (Throwable $e) { error_log("seasonal: ".get_class($e)); }
+// Continuous public-source trivia discovery: one language and kind per run, throttled per language.
+try { trivia_tick($db,$config); } catch (Throwable $e) { error_log('trivia: '.get_class($e)); }
 // Read-only RunPod balance refresh: recargas manuales do not change grants or budgets.
 try { if (!studio_free_only($config) && ($key=service_key($db,$config,'runpod'))!=='') (new SpendGuard($db))->refreshRunPodBalance(static fn()=>(new RunPod($key))->accountSnapshot()); }
 catch (Throwable $e) { error_log('RunPod balance refresh unavailable'); }

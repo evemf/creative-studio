@@ -104,12 +104,14 @@ function orch_executors(PDO $db, array $config): array {
     };
     return [
         'strategy' => $llm('strategy'), 'script' => $llm('script'), 'copy' => $llm('copy'), 'creative' => $llm('creative'),
-        'research' => fn(array $t, array $ctx) => research_agent([
-            'previous' => $ctx['previous'],
-            'brief' => $ctx['brief'],
-            'brand' => $ctx['brand'],
-            'specialist' => studio_specialist_catalog()['journalist'],
-        ],null,$config),
+        'research' => function (array $t, array $ctx) use ($db, $config): array {
+            $lang = strtolower((string)($ctx['brand']['language'] ?? 'es')); if (!in_array($lang, ['ca','es','en','fr'], true)) $lang = 'es';
+            $facts = [];
+            try { require_once __DIR__.'/Trivia.php'; $facts = trivia_related($db, $lang, array_merge((array)($ctx['previous']['strategy']['pillars'] ?? []), [is_string($ctx['brief']) ? mb_substr($ctx['brief'], 0, 400) : '']), 3); }
+            catch (Throwable $e) { error_log('research facts: '.get_class($e)); }
+            return research_agent(['previous' => $ctx['previous'], 'brief' => $ctx['brief'], 'brand' => $ctx['brand'], 'language' => $lang, 'verified_facts' => $facts,
+                'specialist' => studio_specialist_catalog()['journalist']], null, $config);
+        },
         'media' => function (array $t, array $ctx) use ($db, $config): array {
             try { $plan = media_agent(['previous' => $ctx['previous']]); }
             catch (RuntimeException $e) { throw new PermanentTaskError('El guion no tiene escenas válidas para preparar el montaje'); }

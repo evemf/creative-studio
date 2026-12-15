@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+// Trivia page: client sees usable questions with sources and designs a carousel; only superadmin reviews.
+require __DIR__.'/lib.php';
+$db=test_db_fresh();$a=test_tenant($db,'A');$p=test_tenant($db,'Plataforma');
+$pw=http_user($db,$a,'editor-a@test.invalid','editor');$pwV=http_user($db,$a,'viewer-a@test.invalid','viewer');$pwRoot=http_user($db,$p,'root@test.invalid','owner',true);
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'Llibreria','Llibres']);$brand=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$p,'Plataforma','x']);
+$ins=$db->prepare('INSERT INTO trivia_items(language,kind,concept_key,question,answer,options,explanation,sources,verification,status) VALUES(?,?,?,?,?,?,?,?,?,?)');
+$src=json_encode([['name'=>'Wikidata · Q1','url'=>'https://www.wikidata.org/wiki/Q1','license'=>'CC0'],['name'=>'Viquipèdia · Tirant','url'=>'https://ca.wikipedia.org/w/index.php?oldid=1','license'=>'CC BY-SA 4.0']]);
+$ins->execute(['ca','literature','literature:Q1','Qui va escriure «Tirant lo Blanc»?','Joanot Martorell',json_encode(['Jacint Verdaguer','Joanot Martorell','Mercè Rodoreda']),'«Tirant lo Blanc» és una obra de Joanot Martorell.',$src,'contrasted','ready']);$ready=(int)$db->lastInsertId();
+$ins->execute(['ca','literature','literature:Q9','Qui va escriure «Obra dubtosa»?','Autor X',json_encode(['Autor X','Autor Y','Autor Z']),'x',$src,'single','pending']);$pending=(int)$db->lastInsertId();
+$env=new HttpEnv($db);$ed=new HttpClient($env);$ed->login('editor-a@test.invalid',$pw);$root=new HttpClient($env);$root->login('root@test.invalid',$pwRoot);$view=new HttpClient($env);$view->login('viewer-a@test.invalid',$pwV);
+$r=$ed->get('trivia.php?lang=ca&brand='.$brand);$plain=preg_replace('/\s+/',' ',strip_tags($r['body']));
+check($r['status']===200&&str_contains($plain,'Qui va escriure «Tirant lo Blanc»?')&&str_contains($r['body'],'lang="ca"'),'Catalan question shown in Catalan: '.$r['status'].' '.substr($env->log(),-800));
+check(str_contains($r['body'],'is-answer')&&str_contains($r['body'],'oldid=1')&&str_contains($plain,'Contrastada'),'answer, sources and verification visible');
+check(!str_contains($plain,'Obra dubtosa'),'pending question hidden from clients');
+check(!str_contains($r['body'],'Banco de preguntas')&&!str_contains($r['body'],'value="discover"'),'no bank administration for clients');
+check($ed->post('trivia.php',['action'=>'review','item'=>$pending,'decision'=>'approve','lang'=>'ca'])['status']===403&&$db->query("SELECT status FROM trivia_items WHERE id=$pending")->fetchColumn()==='pending','client cannot approve');
+check($view->get('trivia.php')['status']!==200,'viewer cannot open the design tool');
+$bad=clone $ed;$bad->csrf=str_repeat('0',64);check($bad->post('trivia.php',['action'=>'design','item'=>$ready,'brand'=>$brand])['status']===403,'CSRF enforced');
+$r=$ed->post('trivia.php',['action'=>'design','item'=>$ready,'brand'=>$brand,'lang'=>'ca']);
+check($r['status']===302&&preg_match('/graphic-create\.php\?brief=(\d+)/',$r['headers'],$m),'design redirects to the proposals: '.$r['status'].' '.substr($r['body'],0,300));
+$brief=json_decode((string)$db->query('SELECT brief FROM design_briefs WHERE id='.(int)($m[1]??0).' AND tenant_id='.$a)->fetchColumn(),true);
+check(($brief['trivia_item']??0)===$ready&&($brief['content_language']??'')==='ca','brief linked to the question, in Catalan');
+$r=$ed->get('trivia.php?lang=ca&brand='.$brand);check(!str_contains($r['body'],'Tirant lo Blanc')&&str_contains($r['body'],'No quedan preguntas'),'question not repeated for the brand');
+check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action='trivia.design'")->fetchColumn()===1,'design audited');
+$r=$root->get('trivia.php?lang=ca');check($r['status']===200&&str_contains($r['body'],'Banco de preguntas')&&str_contains($r['body'],'Obra dubtosa'),'superadmin sees the review queue');
+check($root->post('trivia.php',['action'=>'review','item'=>$pending,'decision'=>'reject','lang'=>'ca'])['status']===302&&$db->query("SELECT status FROM trivia_items WHERE id=$pending")->fetchColumn()==='rejected','superadmin rejects');
+$r=$ed->get('trivia.php?lang=xx&kind=<script>&brand=99999');check($r['status']===200&&!str_contains($r['body'],'<script>'),'invalid filters fall back safely');
+echo "Trivia page OK (".test_checks()." checks)\n";
