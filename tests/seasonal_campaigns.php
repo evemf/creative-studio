@@ -26,3 +26,9 @@ season_check(seasonal_editorial_anchor('carnival',2027)->format('Y-m-d')==='2027
 season_check(seasonal_editorial_anchor('mother',2027)->format('Y-m-d')==='2027-05-02','Mother day Spain dynamic');
 season_check(seasonal_editorial_anchor('cyber_monday',2027)->format('Y-m-d')==='2027-11-29','Cyber Monday dynamic');
 echo "Complete annual campaigns with copy, creative brief and CTA OK\n";
+
+foreach(range(2025,2100) as $year)foreach(['black_friday','christmas','halloween','summer'] as $key){
+ $slots=seasonal_slots($key,$year);season_check(count($slots)===count(array_unique(array_column($slots,'title'))),'Repeated editorial title '.$key.' '.$year);
+ season_check(count($slots)===count(array_unique(array_column($slots,'brief'))),'Repeated editorial copy '.$key.' '.$year);
+}
+echo "Long campaign editorial variety through 2100 OK\n";
