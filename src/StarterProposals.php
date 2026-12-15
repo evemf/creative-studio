@@ -67,7 +67,7 @@ function starter_carousel_svg(array $p,int $scene):string {
   foreach([0,1,2] as $i)$art.='<circle cx="'.(154+298*$i).'" cy="'.(250-64*$i).'" r="'.(65-8*$i).'" fill="'.$bg.'"/><text x="'.(154+298*$i).'" y="'.(267-64*$i).'" fill="'.$accent.'" text-anchor="middle" font-size="42" font-weight="700">'.($i+1).'</text>';
   $art.='</g>';
  }else{
-  $art='<g transform="translate(88 '.$y.')"><rect width="904" height="355" fill="'.$ink.'" opacity=".07"/><path d="M0 0H904 M0 355H904" stroke="'.$accent.'" stroke-width="4"/><text x="38" y="188" font-family="Georgia,serif" font-size="180" fill="'.$accent.'">'.sprintf('%d',$scene).'</text><path d="M300 45V310" stroke="'.$ink.'" opacity=".25"/>';
+  $art='<g transform="translate(88 '.$y.')"><rect width="904" height="355" fill="'.$ink.'" opacity=".07"/><path d="M0 0H904 M0 355H904" stroke="'.$accent.'" stroke-width="4"/><text x="38" y="188" font-family="Georgia,serif" font-size="180" fill="'.$accent.'">'.(string)$scene.'</text><path d="M300 45V310" stroke="'.$ink.'" opacity=".25"/>';
   foreach($details as $i=>$line)$art.='<text x="335" y="'.(88+$i*46).'" font-size="32">'.$esc($line).'</text>';
   // Distinct editorial marks rather than identical decorative stock graphics.
   $art.=match($scene%3){1=>'<circle cx="150" cy="275" r="37" fill="none" stroke="'.$accent.'" stroke-width="7"/><circle cx="150" cy="275" r="8" fill="'.$accent.'"/>',2=>'<path d="M110 275H195M167 247L195 275 167 303" stroke="'.$accent.'" stroke-width="7" fill="none"/>',default=>'<path d="M105 295L140 260 165 278 200 240" stroke="'.$accent.'" stroke-width="7" fill="none"/>'};
@@ -76,9 +76,38 @@ function starter_carousel_svg(array $p,int $scene):string {
  $progress='';for($i=0;$i<$count;$i++)$progress.='<rect x="'.(88+$i*64).'" y="'.($h-90).'" width="50" height="5" fill="'.$ink.'" opacity="'.($i===$scene?'1':'.22').'"/>';
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'"><rect width="100%" height="100%" fill="'.$bg.'"/><g fill="'.$ink.'" font-family="Arial,sans-serif"><text x="88" y="'.($top-35).'" font-size="27" font-weight="700" letter-spacing="4">'.($scene===0?'CUADERNO CREATIVO':'APLICACIÓN PRÁCTICA').'</text><path d="M88 '.$top.'H992" stroke="'.$ink.'" opacity=".45" stroke-width="2"/>'.$texts.$art.$progress.'<text x="992" y="'.($h-68).'" text-anchor="end" font-size="25">'.($scene+1).' / '.$count.'</text></g></svg>';
 }
-/** Original vector illustration, not a photograph or a claimed neural output. Fixed catalogue only. */
+/** Edit a private preview copy; the shared template and its identifiers never change. */
+function starter_edit_copy(array $p,array $input):array {
+ $read=static function(mixed $v,int $limit,string $label):string {
+  if(!is_string($v)||!mb_check_encoding($v,'UTF-8'))throw new InvalidArgumentException($label.' no válido.');
+  $v=trim($v);
+  if($v===''||mb_strlen($v)>$limit)throw new InvalidArgumentException($label.': entre 1 y '.$limit.' caracteres.');
+  return $v;
+ };
+ if(isset($input['headline'])){
+  $headline=$read($input['headline'],80,'Titular');
+  $p['lines']=[];foreach(preg_split('/\R/u',$headline)?:[] as $line)$p['lines']=array_merge($p['lines'],starter_wrap($line,18));
+  if(count($p['lines'])>4)throw new InvalidArgumentException('Acorta el titular para que quepa en la composición.');
+  foreach($p['lines'] as $line)if(mb_strlen($line)>22)throw new InvalidArgumentException('Acorta las palabras largas del titular.');
+ }
+ if(isset($input['social_caption']))$p['caption']=$read($input['social_caption'],2200,'Texto de publicación');
+ if($p['kind']==='carousel'&&isset($input['point'],$input['detail'])){
+  if(!is_array($input['point'])||!is_array($input['detail'])||count($input['point'])!==count($p['points'])||count($input['detail'])!==count($p['points']))throw new InvalidArgumentException('Páginas no válidas.');
+  foreach($p['points'] as $i=>$unused){
+   $point=$read($input['point'][$i]??null,52,'Titular de la página '.($i+2));
+   $detail=$read($input['detail'][$i]??null,180,'Texto de la página '.($i+2));
+   if(count(starter_wrap($point,17))>3||count(starter_wrap($detail,30))>6)throw new InvalidArgumentException('Acorta el contenido de la página '.($i+2).' para que quepa.');
+   $p['points'][$i]=$point;$p['details'][$i]=$detail;
+  }
+ }
+ return $p;
+}
+
+/** Original vector illustration, not a photograph or a claimed neural output. */
 function starter_svg(string $id,int $scene=0):string {
- $p=starter_proposal($id);
+ return starter_svg_from_proposal(starter_proposal($id),$scene);
+}
+function starter_svg_from_proposal(array $p,int $scene=0):string {
  if($p['kind']==='carousel'&&empty($p['library']))return starter_carousel_svg($p,$scene);
  if($scene>0&&$p['kind']==='reel'){
   if($scene===1){$p['lines']=['Observa.','Prueba.'];$p['theme']='steps';$p['tag']='2 / EL PROCESO';}
