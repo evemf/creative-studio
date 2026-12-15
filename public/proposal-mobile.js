@@ -190,6 +190,25 @@
  document.addEventListener('invalid',e=>{const field=e.target;if(field.name!=='brand'||!field.closest('.landing-card-form'))return;const card=field.closest('[data-proposal-card]');if(card)cardFeedback(card,'Selecciona la marca a la que quieres añadir esta propuesta.');},true);
  document.addEventListener('submit',e=>{const form=e.target;if(!form.matches('.landing-card-form'))return;const card=form.closest('[data-proposal-card]'),brand=form.querySelector('[name=brand]');if(brand&&!brand.value){e.preventDefault();brand.reportValidity();return;}if(form.dataset.submitting==='1'){e.preventDefault();return;}form.dataset.submitting='1';form.setAttribute('aria-busy','true');if(card)cardFeedback(card,e.submitter?.value==='edit'?'Abriendo el editor…':'Preparando el borrador… No se ha publicado nada.');});
  window.addEventListener('pageshow',()=>{for(const form of document.querySelectorAll('.landing-card-form')){delete form.dataset.submitting;form.removeAttribute('aria-busy');const msg=form.closest('[data-proposal-card]')?.querySelector('[data-card-feedback]');if(msg&&/^(Abriendo el editor|Preparando el borrador)/.test(msg.textContent))msg.remove();}});
+ const variantDialog=document.getElementById('proposal-variant-dialog');
+ if(variantDialog){
+  const form=variantDialog.querySelector('[data-variant-form]');let variantTrigger=null;
+  document.addEventListener('click',e=>{
+   const b=e.target.closest('[data-variant-open]');if(!b)return;
+   const card=b.closest('[data-proposal-card]');if(!card||!variantDialog.showModal)return;
+   let info;try{info=JSON.parse(card.querySelector('[data-preview-info]')?.dataset.previewInfo||'{}');}catch{return;}
+   if(!info.title)return;
+   form.elements.namedItem('start').value=card.dataset.format||'post';
+   form.elements.namedItem('variant').value=String(info.title).slice(0,160);
+   form.elements.namedItem('network').value=selected(card)?.value||info.default||'';
+   const bid=brandId(card);form.elements.namedItem('brand').value=brands[bid]?bid:(Object.keys(brands).length===1?Object.keys(brands)[0]:'');
+   variantDialog.querySelector('[data-variant-subject]').textContent=info.title;
+   variantTrigger=b;variantDialog.showModal();
+  });
+  variantDialog.querySelector('[data-variant-close]').addEventListener('click',()=>variantDialog.close());
+  variantDialog.addEventListener('close',()=>{variantTrigger?.focus({preventScroll:true});variantTrigger=null;});
+  form.addEventListener('submit',()=>{setTimeout(()=>variantDialog.close(),0);});
+ }
  const auto=document.querySelector('a[href="#auto-proposal-create"]'),details=document.getElementById('auto-proposal-create');if(auto&&details)auto.addEventListener('click',()=>{details.open=true;});
 })();
 // Accessible playback recovery for both the admin catalogue and the proposal gallery.
