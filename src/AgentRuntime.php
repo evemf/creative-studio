@@ -297,6 +297,8 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
                 $q['checks']['self_review'] = $review['verdict'];
                 if ($review['verdict'] === 'revise') {
                     $q['checks']['self_review_issues'] = $review['issues'];
+                    $q['passed']=false;
+                    $q['failures']=array_merge($q['failures'],$review['issues']);
                     // Preserve the actual draft if the remaining time expires before revision.
                     $db->prepare('UPDATE agent_runs SET output=?,quality=? WHERE id=?')->execute([json_encode($act['output'],JSON_UNESCAPED_UNICODE),json_encode($q,JSON_UNESCAPED_UNICODE),$runId]);
                     continue; // the issues are in the transcript: the agent revises once
