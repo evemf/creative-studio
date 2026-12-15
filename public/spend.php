@@ -246,13 +246,12 @@ if($isRoot&&isset($_GET['runpod_budget'])){
 function tariff_decimal(?int $micros):string {return $micros===null?'':number_format($micros/1000000,6,'.','');}
 function money_input(int $micros): string { return number_format(ceil($micros / 10_000) / 100, 2, ',', ''); }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autorizaciones de gasto · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css?v=3"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=2" defer></script><?php endif;?><link rel="stylesheet" href="platform-nav.css?v=2"></head>
+<link rel="stylesheet" href="style.css?v=20261215a11y"><link rel="stylesheet" href="studio.css?v=20261215a11y"><link rel="stylesheet" href="workspace.css?v=20261215a11y"><link rel="stylesheet" href="workspace-compact.css?v=1"><?php if($isRoot):?><script src="spend-live.js?v=2" defer></script><?php endif;?><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="spend.css?v=4"></head>
 <body><main class="campaign-workspace spend">
-<?=auth_banner($db)?><?=platform_navigation($db,'spend.php')?>
-<header class="workspace-heading"><div><small><?= $isRoot ? 'PLATAFORMA' : 'CLIENTE' ?></small><h1>Autorizaciones de gasto</h1>
-<p>Nada facturable se ejecuta sin una autorización aprobada con máximo, caducidad y un techo garantizado por el proveedor. Usar tu propia clave no equivale a autorizar gasto.</p></div>
-<div><a class="button secondary" href="consumo.php">Consumo</a><?php if ($isRoot): ?> <a class="button secondary" href="admin.php">Superadministración</a><?php endif ?></div></header>
-<nav class="spend-nav" aria-label="Secciones de gasto"><a href="#ov-title">Resumen</a><a href="#solicitar">Autorizaciones</a><?php if($isRoot):?><a href="#cuenta">Saldo y techo</a><a href="#tarifas">Tarifas</a><a href="#parada">Parada de emergencia</a><?php endif;?></nav>
+<div class="spend-context"><?=auth_banner($db)?></div><?=platform_navigation($db,'spend.php')?>
+<header class="spend-page-heading"><div><p class="spend-eyebrow"><?= $isRoot ? 'ECONOMÍA DE LA PLATAFORMA' : 'ECONOMÍA DEL CLIENTE' ?></p><h1>Gasto y presupuestos</h1><p class="spend-intro">Consulta el saldo, controla tus límites y autoriza los gastos de los motores de IA.</p></div><div class="spend-heading-actions"><a class="spend-link" href="consumo.php">Ver consumo</a><a class="spend-primary-link" href="#solicitar">Nueva autorización</a></div></header>
+<p class="spend-policy"><strong>Control de gasto activo.</strong> Nada facturable se ejecuta sin una autorización aprobada con máximo, caducidad y techo garantizado por el proveedor. Una clave propia no autoriza gastos.</p>
+<nav class="spend-nav" aria-label="Secciones de gasto"><?php if ($overview): ?><a href="#ov-title">Resumen</a><?php endif; ?><a href="#presupuestos">Presupuestos</a><a href="#autorizaciones">Autorizaciones</a><a href="#movimientos">Movimientos</a><?php if($isRoot):?><a href="#cuenta">Saldo y límites</a><a href="#tarifas">Tarifas</a><a href="#parada" class="spend-nav-danger">Emergencia</a><?php endif;?></nav>
 <?php if ($overview) include __DIR__.'/partials/spend-overview.php'; ?>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
@@ -302,7 +301,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <label>Válido hasta<input name="valid_until" type="date" required min="<?=h($today)?>" max="<?=h(gmdate('Y-m-d', strtotime('+12 months')))?>" value="<?=h(gmdate('Y-m-d', strtotime('+3 months')))?>"></label>
 <button>Calcular</button></form></details></section>
 
-<section class="card"><h2>Autorizaciones</h2>
+<section class="card" id="autorizaciones"><header class="spend-section-heading"><h2>Autorizaciones</h2><a class="spend-link" href="#solicitar">Nueva autorización</a></header>
 <?php if (!$grants): ?><p class="muted">Todavía no hay autorizaciones. Sin ellas, RunPod, Runway, ElevenLabs y los modelos de pago permanecen bloqueados.</p><?php endif ?>
 <div class="spend-grants">
 <?php foreach ($grants as $g): $q = json_decode((string)$g['sample_quote'], true); $left = (int)$g['max_total_micros'] - (int)$g['spent_micros'] - (int)$g['reserved_micros']; ?>
@@ -342,7 +341,7 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <button>Calcular y solicitar</button></form>
 <p class="muted">Para RunPod, puedes autorizar un presupuesto superior al saldo actual: cada generación seguirá bloqueada si el saldo verificado no la cubre. No se recarga ni se aumenta el presupuesto automáticamente. Una autorización con modelo y operación * cubre todos los motores del pagador y cliente seleccionados.</p></section>
 
-<section class="card"><h2>Solicitudes facturables recientes</h2>
+<section class="card" id="movimientos"><h2>Solicitudes facturables recientes</h2>
 <?php if (!$ops): ?><p class="muted">Ninguna.</p><?php else: ?><div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Operación</th><th>Máximo</th><th>Real</th><th>Estado</th></tr></thead><tbody>
 <?php foreach ($ops as $o): ?><tr><td><?=h(substr((string)$o['created_at'], 0, 16))?></td><td><?=h($o['provider'])?> · <?=h($o['model'])?></td><td><?=h($o['operation'])?></td><td><?=h(money((int)$o['max_micros'], $o['currency']))?></td><td><?= $o['actual_micros'] === null ? '—' : h(money((int)$o['actual_micros'], $o['currency'])) ?></td><td><?=h($statusLabel[$o['status']] ?? $o['status'])?><?= $o['note'] ? ' · '.h($o['note']) : '' ?></td></tr><?php endforeach ?>
 </tbody></table></div><?php endif ?></section>
@@ -408,9 +407,9 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <input name="evidence" placeholder="Evidencia (panel de facturación…)" value="<?=h((string)$m['billing_evidence'])?>"><button class="secondary">Confirmar hoy</button></form>
 <?php endforeach ?></section>
 
-<section class="card" id="parada"><h2>Parada de emergencia</h2>
+<section class="card spend-emergency" id="parada"><h2>Parada de emergencia</h2>
 <form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="stop">
-<input name="provider" placeholder="runpod, runway… o * para todo" required><input name="reason" placeholder="Motivo" required><button class="danger">Parar gasto</button></form>
+<label>Proveedor<input name="provider" placeholder="runpod, runway… o * para todo" required></label><label>Motivo<input name="reason" placeholder="Motivo de la parada" required></label><button class="danger">Parar gasto</button></form>
 <p class="muted">Suspende las autorizaciones y bloquea nuevos envíos al instante. Para cancelar en el proveedor los trabajos ya enviados: <code>php bin/spend.php cancel</code>.</p></section>
 
 <section class="card"><h2>Conciliación con facturas</h2>
