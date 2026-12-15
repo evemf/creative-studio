@@ -99,6 +99,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
    $candidate[$field]=proposal_editorial_text($raw[$field]??$raw[$alias]??null,$max);
   }
+  if(in_array($slots[$slot]['kind'],['reel_video','story_video'],true))$candidate['narration']=proposal_editorial_text($raw['narration']??null,180);
   // Conservative image-first composition when layout is omitted; explicit invalid layouts still fail.
   $candidate['editorial_layout']=is_string($raw['editorial_layout']??null)?$raw['editorial_layout']:'photo';
   if($candidate['social_caption']!==''&&$candidate['cta']!==''&&!str_contains(proposal_copy_key($candidate['social_caption']),proposal_copy_key($candidate['cta']))){
