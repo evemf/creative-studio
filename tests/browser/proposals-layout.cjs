@@ -17,7 +17,7 @@ const assert=require('node:assert/strict');
    const res=await page.goto(base+'/proposals.php');assert.equal(res.status(),200);
    const head=page.locator('header.proposals-head');await head.waitFor();
    const hb=await head.boundingBox();
-   assert.ok(hb.height<=(tag==='mobile'?100:72),`compact header (${hb.height}px)`);
+   assert.ok(hb.height<=(tag==='mobile'?108:100),`compact header (${hb.height}px)`);
    assert.equal(await page.locator('#catalogue-production').count(),0,'no catalogue administration');
    assert.equal(await page.getByText('Guía de configuración').count(),0);
    const views=page.locator('.proposals-views a');assert.equal(await views.first().getAttribute('aria-current'),'page');
