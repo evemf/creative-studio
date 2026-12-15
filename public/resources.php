@@ -11,6 +11,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){ $written=[];try{if(!$brand||!is_string(
  require_once __DIR__.'/../src/ReusableBackgrounds.php';$ctx=auth_require_role($db,'editor');$asset=(int)($_POST['asset']??0);
  if(!in_array($asset,array_map('intval',array_column(reusable_background_rows($db),'id')),true))throw new InvalidArgumentException('Fondo no disponible.');
  $id=starter_library_import($db,$tenant,$brand,$asset,(int)$ctx['user']['id']);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
+ }if(($_POST['action']??'')==='import_bundled_creative'){
+ require_once __DIR__.'/../src/BundledCreativeAssets.php';$ctx=auth_require_role($db,'editor');$key=$_POST['background']??'';if(!is_string($key))throw new InvalidArgumentException('Recurso no válido.');
+ $id=bundled_creative_import($db,$tenant,$brand,$key);audit($db,(int)$ctx['user']['id'],$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='import_teaching_background'){
  require_once __DIR__.'/../src/TeachingBoard.php';$ctx=auth_require_role($db,'editor');$style=$_POST['background']??'';if(!is_string($style)||!isset(teaching_photo_catalog()[$style]))throw new InvalidArgumentException('Fondo no válido.');$id=teaching_photo_resource($db,(int)$tenant,$brand,$style);audit($db,(int)$ctx['user']['id'],(int)$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='import_airport_board'){
