@@ -136,3 +136,11 @@
 .proposals-page .catalogue-collection-switch small{line-height:1.35;white-space:normal}
 @media(max-width:850px){.creative-workspace.proposals-page .catalogue-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.creative-workspace.proposals-page .catalogue-filters .filter-search{grid-column:1/-1}}
 @media(max-width:640px){.proposals-page .proposals-head .cw-primary{display:inline-flex}.proposals-page .catalogue-collection-switch a{min-height:72px}}
+
+/* Native page strip: actual artwork, never a phone frame baked into an export. */
+.proposals-page .proposal-page-strip{display:flex;gap:5px;overflow-x:auto;padding:5px 1px;scrollbar-width:thin;align-items:flex-start}
+.proposals-page .proposal-page-thumb{position:relative;flex:0 0 52px;width:52px;padding:2px;margin:0;background:#f4f1eb;color:#34332e;border:1px solid #ded8cc;border-radius:4px;box-shadow:none;min-height:0}
+.proposals-page .proposal-page-thumb img{display:block;width:100%;height:64px;object-fit:contain;background:#fff;border-radius:2px}
+.proposals-page .proposal-page-thumb span{display:block;text-align:center;font-size:10px;line-height:16px;color:#34332e}
+.proposals-page .proposal-page-thumb[aria-pressed=true]{border:2px solid var(--studio-accent);padding:1px;background:var(--studio-accent-soft)}
+.proposals-page .proposal-page-thumb:focus-visible{outline:2px solid #34332e;outline-offset:1px}

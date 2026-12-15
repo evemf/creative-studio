@@ -262,6 +262,10 @@ function cd_counter(array $c, int $i, int $n, string $ink): array {
  */
 function cd_concepts(): array {
     return [
+        'quiet_photo'=>['name'=>'Fotografía contemplativa','family'=>'photo','needs'=>'image','mood'=>['refined','clean'],'strategies'=>['deep','tonal'],'pieces'=>['quote'=>6,'post'=>5,'announcement'=>2],'why'=>'Fotografía completa, mensaje central y contraste controlado.','shot'=>'quiet atmospheric editorial photography, generous negative space in the center, soft natural lighting, no lettering'],
+        'magazine_mosaic'=>['name'=>'Mosaico de revista','family'=>'photo','needs'=>'photos','mood'=>['refined','clean','friendly'],'strategies'=>['paper','tonal'],'pieces'=>['post'=>5,'product'=>5,'promo'=>4,'announcement'=>3],'why'=>'Composición editorial de dos fotografías, con jerarquía tipográfica y márgenes precisos.','shot'=>'coordinated editorial fashion or lifestyle photography, complementary framing, no lettering'],
+        'statement_card'=>['name'=>'Manifiesto tipográfico','family'=>'typography','needs'=>'','mood'=>['refined','clean','bold'],'strategies'=>['paper','deep','tonal'],'pieces'=>['quote'=>5,'post'=>4,'announcement'=>3,'educational'=>2],'why'=>'Mensaje central de gran formato, espacio negativo y detalles mínimos.'],
+        'retail_editorial'=>['name'=>'Escaparate comercial editorial','family'=>'product','needs'=>'image','mood'=>['bold','refined','friendly'],'strategies'=>['paper','pop','deep'],'pieces'=>['promo'=>6,'product'=>5,'announcement'=>3],'why'=>'Imagen protagonista y mensaje comercial editable sin inventar precios ni descuentos.','shot'=>'premium commercial editorial photography, subject clearly isolated in composition, no lettering'],
         'editorial_series'=>['name'=>'Historia visual editorial','family'=>'typography','needs'=>'','mood'=>['refined','clean'],'strategies'=>['paper','tonal'],'pieces'=>['post'=>4],'why'=>'Portada, desarrollo y cierre con jerarquía, tipografía y fotografía opcional.','shot'=>'editorial photograph with a clear subject and balanced natural light'],
         'newspaper' => ['name'=>'Periódico · edición de papel','family'=>'typography','needs'=>'','mood'=>['refined','clean'],'strategies'=>['paper','tonal'],'pieces'=>['post'=>4,'announcement'=>5,'educational'=>3,'quote'=>3,'promo'=>3,'product'=>2,'infographic'=>3],'why'=>'Cabecera, filetes, titular serif, retícula de columnas y fotografía opcional. Texto real, no incrustado en una imagen.','shot'=>'authentic documentary editorial photograph of the subject, natural light, no newspaper page, no lettering'],
         'airport_board' => ['name'=>'Pizarra verde · terminal','family'=>'data','needs'=>'','mood'=>['clean','friendly','bold','refined'],'strategies'=>['deep'],'pieces'=>['educational'=>5,'infographic'=>5,'announcement'=>3,'promo'=>3,'post'=>2,'product'=>2],'why'=>'Panel de información con marco, jerarquía, filas, señalética y llamada a la acción independientes. Sin texto incrustado ni datos inventados.'],
@@ -346,7 +350,7 @@ function cd_personality(array $kit, string $context): string {
 /** Type pairing: respect the brand heading font; concept-specific accent face for labels and numbers. */
 function cd_fonts(array $kit, string $concept, string $personality): array {
     $head = $kit['configured'] ?? false ? ($kit['heading_font'] ?? 'modern') : match ($concept) {
-        'editorial_cover', 'framed_gallery', 'quote_mark' => 'editorial', 'type_poster' => 'condensed', 'swiss_grid', 'stats_board' => 'grotesk',
+        'editorial_cover', 'framed_gallery', 'quote_mark','quiet_photo','magazine_mosaic','statement_card' => 'editorial', 'type_poster' => 'condensed', 'swiss_grid', 'stats_board' => 'grotesk',
         'offer_burst', 'headline_first' => 'impact', 'visual_column' => 'grotesk', 'image_stage' => 'display', 'lesson_notes', 'steps_path' => 'expressive', 'geo_illustration' => 'expressive', default => $personality === 'refined' ? 'display' : 'modern',
     };
     $body = $kit['configured'] ?? false ? ($kit['body_font'] ?? 'modern') : (in_array($head, ['editorial', 'display', 'classic'], true) ? 'modern' : 'modern');
@@ -613,6 +617,42 @@ function cd_build_page(string $concept, array $c, int $i, int $n): array {
         return ['background' => $bg, 'layers' => array_merge($layers, cd_counter($c, $i, $n, $p['ink']))];
     }
     switch ($concept) {
+        case 'quiet_photo':
+            $layers[]=cd_image($c,'hero',0,0,$W,$H);
+            $layers[]=cd_rect('photo-tone',0,0,$W,$H,'#111111',['opacity'=>.62]);
+            $layers=array_merge($layers,cd_stack($c,$m,$f['top']+($f['bottom']-$f['top'])*.24,$inner,($f['bottom']-$f['top'])*.62,['align'=>'center','ink'=>'#ffffff','muted'=>'#ffffff','accent'=>'#ffffff','head_max'=>108,'head_weight'=>700,'body'=>34,'measure'=>.9]));
+            $layers=array_merge($layers,cd_signature($c,'#ffffff','center'));
+            break;
+        case 'magazine_mosaic':
+            $top=$f['top'];$usable=$f['bottom']-$top-70;
+            $headH=$usable*.30;$photoH=$usable*.48;$gap=16;$left=($inner-$gap)*.57;
+            $layers[]=cd_rect('masthead-rule',$m,$top,$inner,3,$p['ink']);
+            $headCopy=$c;$headCopy['copy']['body']='';$headCopy['copy']['cta']='';
+            $layers=array_merge($layers,cd_stack($headCopy,$m,$top+24,$inner,$headH-30,['head_max'=>94,'align'=>'center']));
+            $iy=$top+$headH+15;
+            $layers[]=cd_image($c,'hero',$m,$iy,$left,$photoH);
+            $layers[]=cd_image($c,'detail',$m+$left+$gap,$iy,$inner-$left-$gap,$photoH);
+            $by=$iy+$photoH+22;
+            if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m,$by,$inner,$usable*.15,$c['fonts']['body'],500,$p['ink'],['align'=>'center']),25,34);
+            if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$f['bottom']-90,$inner,45,$c['fonts']['accent'],700,$p['ink'],['align'=>'center']),24,32);
+            $layers=array_merge($layers,cd_signature($c,$p['ink'],'center'));
+            break;
+        case 'statement_card':
+            $top=$f['top'];$usable=$f['bottom']-$top;
+            $layers[]=cd_rect('top-rule',$m,$top,$inner,4,$p['accent']);
+            $layers[]=cd_rect('bottom-rule',$m,$f['bottom']-65,$inner,3,$p['accent']);
+            $layers=array_merge($layers,cd_stack($c,$m,$top+$usable*.18,$inner,$usable*.68,['align'=>'center','head_max'=>140,'head_weight'=>700,'body'=>36,'measure'=>.88]));
+            $layers=array_merge($layers,cd_signature($c,$p['ink'],'center'));
+            break;
+        case 'retail_editorial':
+            $top=$f['top'];$usable=$f['bottom']-$top-65;$photoH=$usable*.48;
+            $layers[]=cd_image($c,'hero',0,0,$W,$top+$photoH);
+            $layers[]=cd_rect('editorial-panel',0,$top+$photoH,$W,$H-$top-$photoH,$p['bg']);
+            $layers[]=cd_rect('accent-rule',$m,$top+$photoH+28,110,7,$p['accent']);
+            $layers=array_merge($layers,cd_stack($c,$m,$top+$photoH+56,$inner,$usable-$photoH-56,['head_max'=>105,'body'=>32]));
+            if($copy['offer']!=='')$layers[]=cd_fit(cd_text('offer',$copy['offer'],$m,$top+25,$inner,100,$c['fonts']['head'],800,$p['on_accent'],['bg'=>$p['accent'],'align'=>'center']),36,72);
+            $layers=array_merge($layers,cd_signature($c,$p['ink']));
+            break;
         case 'visual_column':
             $top=$f['top']+30;$height=$f['bottom']-$top-100;
             $left=$inner*.50;$gap=30;$right=$inner-$left-$gap;
@@ -919,7 +959,7 @@ function cd_proposals(array $brief, array $ctx): array {
         if($concept==='newspaper'){$pal=cd_newspaper_palette($pal,$strategy);$fonts=['head'=>'classic','body'=>'editorial','accent'=>'modern'];}
         if($concept==='promo_series')$fonts=['head'=>'impact','body'=>'modern','accent'=>'modern'];
         if ($concept === 'chalkboard') {$pal['bg']='#18352f';$pal['ink']='#f6f2e7';$pal['accent']=cd_ensure_contrast($pal['accent_raw'],$pal['bg'],4.5);$pal['muted']=cd_ensure_contrast('#c7d4ca',$pal['bg'],4.5);$pal['soft']='#29483d';$pal['on_accent']=cd_best_ink($pal['accent']);$fonts=['head'=>'expressive','body'=>'modern','accent'=>'modern'];}
-        if ($concept === 'photo_collage') {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}
+        if (in_array($concept,['photo_collage','magazine_mosaic'],true)) {$images['hero']=['mode'=>'resource','resource'=>$brief['photos'][0]];$images['detail']=['mode'=>'resource','resource'=>$brief['photos'][1]];}
         $wantsImage = in_array($k['needs'], ['image', 'engine'], true) || ($concept === 'offer_burst' && ($brief['photos'] || ($ctx['engine'] && $brief['image_mode'] === 'generate'))) || ($concept==='promo_series'&&$brief['photos']&&$brief['image_mode']!=='none'&&$brief['image_mode']!=='generate') || (in_array($concept,['newspaper','editorial_series'],true)&&$brief['image_mode']!=='none'&&($brief['photos']||($ctx['engine']&&$brief['image_mode']!=='brand')));
         if ($wantsImage) {
             $photo = $brief['photos'][$idx % max(1, count($brief['photos']))] ?? 0;
