@@ -296,8 +296,8 @@ foreach ($models as $m): $ev = $m['metrics']['evaluation'] ?? null; $rt = $m['me
 <section class="panel" id="lexic">
 <h2>5. Diccionari de pronunciació</h2>
 <p class="ca-hint">Noms propis, sigles, marques i paraules estrangeres. Els números, els percentatges, els euros i les hores ja es llegeixen en català; les sigles que no hi siguin es lletregen.</p>
-<form method="post" class="ca-lex-form"><?=$t()?><input type="hidden" name="action" value="lexicon"><label>Escrit<input name="term" required maxlength="120" placeholder="FCSD"></label><label>Com s’ha de dir<input name="spoken" required maxlength="300" placeholder="efa ce essa de"></label>
-<label>Tipus<select name="kind"><option value="name">Nom propi</option><option value="acronym">Sigla</option><option value="foreign">Paraula estrangera</option><option value="word">Altres</option></select></label><button class="secondary">Desa</button></form>
+<form method="post" class="ca-lex-form"><?=$t()?><input type="hidden" name="action" value="lexicon"><label>Escrit<input name="term" required maxlength="120" placeholder="PDF"></label><label>Com s’ha de dir<input name="spoken" required maxlength="300" placeholder="pe de efa"></label>
+<label>Tipus<select name="kind"><option value="name">Nom propi</option><option value="acronym" selected>Sigla</option><option value="foreign">Paraula estrangera</option><option value="word">Altres</option></select></label><button class="secondary">Desa</button></form>
 <ul class="ca-lexicon"><?php foreach ($lexicon as $l): ?><li><strong><?=h($l['term'])?></strong> → <?=h($l['spoken'])?> <form method="post"><?=$t()?><input type="hidden" name="action" value="lexicon_delete"><input type="hidden" name="id" value="<?=(int)$l['id']?>"><button class="secondary" aria-label="Elimina <?=h($l['term'])?>">×</button></form></li><?php endforeach ?></ul>
 </section>
 

@@ -64,10 +64,10 @@ $ref = (int)$db->query("SELECT id FROM voice_models WHERE kind='reference' AND r
 check($ref > 0, 'reference version created from an approved take');
 $o->post('catalan-voice.php', ['action' => 'activate', 'brand' => $brand, 'id' => $ref]);
 check($db->query("SELECT v FROM voice_owner_settings WHERE k='active_model'")->fetchColumn() === (string)$ref, 'version activated');
-$o->post('catalan-voice.php', ['action' => 'lexicon', 'brand' => $brand, 'term' => 'FCSD', 'spoken' => 'efa ce essa de', 'kind' => 'acronym']);
+$o->post('catalan-voice.php', ['action' => 'lexicon', 'brand' => $brand, 'term' => 'PDF', 'spoken' => 'pe de efa', 'kind' => 'acronym']);
 $o->post('catalan-voice.php', ['action' => 'allowed', 'brand' => $brand, 'tenants' => [$B]]);
 $page = $o->get('catalan-voice.php?brand='.$brand)['body'];
-check(str_contains($page, 'efa ce essa de') && str_contains($page, 'Activa'), 'lexicon and active version shown');
+check(str_contains($page, 'pe de efa') && str_contains($page, 'Activa'), 'lexicon and active version shown');
 check($db->query("SELECT v FROM voice_owner_settings WHERE k='allowed_tenants'")->fetchColumn() === (string)$B, 'owner sets which spaces may use her voice');
 $db->prepare("DELETE FROM voice_owner_settings WHERE k='active_model'")->execute();
 

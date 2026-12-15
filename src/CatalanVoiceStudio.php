@@ -238,7 +238,7 @@ function voice_owner_set(PDO $db, string $k, string $v): void {
 
 // ---------------------------------------------------------------- versions of the voice
 
-const VOICE_EVAL_TEXT = 'Bon dia! Avui us presento el nou projecte de la Fundació, que arrenca el 3 de març amb vint-i-cinc persones voluntàries. Quina il·lusió compartir-ho amb vosaltres.';
+const VOICE_EVAL_TEXT = 'Bon dia! Avui us presento un nou projecte, que arrenca el 3 de març amb vint-i-cinc persones voluntàries. Quina il·lusió compartir-ho amb vosaltres.';
 
 /** A reference version = zero-shot cloning from one approved take. No weights change. */
 function voice_model_create_reference(PDO $db, int $tenant, int $brand, int $sampleId, int $actor, string $label = ''): int {
