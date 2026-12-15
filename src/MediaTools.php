@@ -22,10 +22,19 @@ function media_convert_mp4(string $binary,string $input,string $output,string $a
 /** Every stream with its type and codec plus container duration; for measured quality checks. */
 function media_streams(string $ffprobe,string $path,bool $requireDuration=true):array {
  if(!is_file($ffprobe)||!is_executable($ffprobe)||!is_file($path))throw new RuntimeException('ffprobe no disponible');
- $p=proc_open([$ffprobe,'-v','error','-show_entries','stream=codec_type,codec_name,width,height,sample_rate,channels:format=duration,format_name','-of','json',$path],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
+ $p=proc_open([$ffprobe,'-v','error','-protocol_whitelist','file,pipe','-show_entries','stream=codec_type,codec_name,width,height,sample_rate,channels:format=duration,format_name','-of','json',$path],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','w']],$pipes);
  if(!is_resource($p))throw new RuntimeException('ffprobe no disponible');
- stream_set_timeout($pipes[1],30);$out=(string)stream_get_contents($pipes[1],262144);fclose($pipes[1]);
- if(proc_close($p)!==0)throw new RuntimeException('Archivo multimedia no válido');
+ stream_set_blocking($pipes[1],false);$out='';$deadline=hrtime(true)/1e9+30;$exit=-1;
+ try{
+  do{
+   $chunk=fread($pipes[1],8192);if($chunk===false)throw new RuntimeException('Error leyendo multimedia');$out.=$chunk;
+   if(strlen($out)>262144||hrtime(true)/1e9>$deadline)throw new RuntimeException('Límite de análisis multimedia superado');
+   $status=proc_get_status($p);if(!$status['running']){$exit=$status['exitcode'];$out.=(string)stream_get_contents($pipes[1],262145-strlen($out));break;}
+   if($chunk==='')usleep(20000);
+  }while(true);
+ }catch(Throwable $e){proc_terminate($p,9);throw $e;}
+ finally{fclose($pipes[1]);$closed=proc_close($p);}
+ if(($exit>=0?$exit:$closed)!==0||strlen($out)>262144)throw new RuntimeException('Archivo multimedia no válido');
  $j=json_decode($out,true);if(!is_array($j)||($requireDuration&&!is_numeric($j['format']['duration']??null)))throw new RuntimeException('Archivo multimedia no válido');
  $r=['duration'=>is_numeric($j['format']['duration']??null)?(float)$j['format']['duration']:NAN,'format'=>(string)($j['format']['format_name']??''),'video'=>null,'audio'=>null];
  foreach($j['streams']??[] as $s){$t=$s['codec_type']??'';if($t==='video'&&!$r['video'])$r['video']=['codec'=>(string)($s['codec_name']??''),'width'=>(int)($s['width']??0),'height'=>(int)($s['height']??0)];elseif($t==='audio'&&!$r['audio'])$r['audio']=['codec'=>(string)($s['codec_name']??''),'sample_rate'=>(int)($s['sample_rate']??0),'channels'=>(int)($s['channels']??0)];}

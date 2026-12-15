@@ -78,7 +78,19 @@ function speech_transcribe(array $svc, string $path, ?string $language = null, ?
     $out = [];
     foreach ((array)($d['segments'] ?? []) as $s) {
         if (!is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null)) continue;
-        $out[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => trim((string)($s['text'] ?? ''))];
+        $start=(float)$s['start'];$end=(float)$s['end'];
+        if(!is_finite($start)||!is_finite($end)||$start<0||$end<=$start||!is_string($s['text']??null))continue;
+        $segment=['start'=>$start,'end'=>$end,'text'=>trim($s['text'])];
+        $words=[];$last=$start;
+        foreach(array_slice(is_array($s['words']??null)?$s['words']:[],0,500) as $w){
+            if(!is_array($w)||!is_numeric($w['start']??null)||!is_numeric($w['end']??null)||!is_string($w['word']??null))continue;
+            $a=(float)$w['start'];$b=(float)$w['end'];$text=trim($w['word']);
+            if(!is_finite($a)||!is_finite($b)||$a<$start-.1||$b>$end+.1||$b<=$a||$a<$last-.1||$text===''||mb_strlen($text)>100)continue;
+            $a=max($last,$a);if($b<=$a)continue;
+            $words[]=['start'=>$a,'end'=>$b,'word'=>$text];$last=$b;
+        }
+        if($words)$segment['words']=$words;
+        $out[]=$segment;
     }
     return ['language' => (string)($d['language'] ?? ''), 'duration' => (float)($d['duration'] ?? 0), 'segments' => $out];
 }

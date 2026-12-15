@@ -43,6 +43,8 @@ jobs:
           php tests/avatar_lipsync.php
           php tests/avatar_presenter.php
           php tests/avatar_speech.php
+          php tests/actor_captions.php
+          php tests/speech_service.php
           python3 gpu-workers/avatar-speech/test_local.py
           python3 -m py_compile gpu-workers/avatar-speech/handler.py
           php tests/starter_art_direction.php

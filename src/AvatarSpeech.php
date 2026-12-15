@@ -121,11 +121,9 @@ function avatar_speech_editor(PDO $db,array $cfg,int $tenant,int $brand,int $act
  $s=$db->prepare("SELECT * FROM neural_jobs WHERE id=? AND tenant_id=? AND brand_id=? AND user_id=? AND workflow=? AND status='done'");$s->execute([$id,$tenant,$brand,$actor,AVATAR_SPEECH_ENGINE]);$j=$s->fetch(PDO::FETCH_ASSOC);if(!$j)throw new InvalidArgumentException('Actuación no disponible.');
  $a=avatar_speech_job_assets($db,$cfg,$j);$rid=(int)$j['result_resource_id'];$s=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");$s->execute([$rid,$tenant,$brand]);$name=$s->fetchColumn();if(!is_string($name)||!preg_match('/^[a-f0-9]{48}$/D',$name)||!is_file($path=asset_root().'/'.$name))throw new InvalidArgumentException('Vídeo no disponible.');
  $p=media_streams((string)($cfg['ffprobe_binary']??'/usr/bin/ffprobe'),$path);$segments=is_array($a['audio']['segments'])?$a['audio']['segments']:[];
- if($transcribe){
-  if(empty($cfg['viral_speech_owned_confirmed'])||!($svc=speech_service($cfg)))throw new InvalidArgumentException('Whisper privado pendiente de configuración. Puedes abrir el editor sin transcripción.');
-  $http=speech_http();$bounded=static fn($method,$url,$headers,$body,$timeout)=>$http($method,$url,$headers,$body,min(45,$timeout));
-  $r=speech_transcribe($svc,$a['audio']['path'],null,$bounded);$segments=$r['segments'];if(!$segments)throw new InvalidArgumentException('No se obtuvo una transcripción. Revisa la locución.');
- }
+ require_once __DIR__.'/ActorCaptions.php';
+ if($transcribe)$segments=actor_caption_prepare($db,$cfg,$tenant,$brand,$actor,$id);
+ else $segments=actor_caption_cached($db,$tenant,$id,$a['audio']['sha'])??$segments;
  $doc=avatar_speech_document($rid,(float)$p['duration'],$segments,$platform);
  $db->beginTransaction();try{
  $s=$db->prepare('SELECT id FROM neural_jobs WHERE id=? AND tenant_id=? AND user_id=? FOR UPDATE');$s->execute([$id,$tenant,$actor]);if(!$s->fetchColumn())throw new InvalidArgumentException('Actuación no disponible.');

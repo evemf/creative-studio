@@ -14,14 +14,16 @@ try {
     $doc = json_decode($p['document'], true);
     $page = max(0, (int)($_GET['page'] ?? 0));
     if (!isset($doc['pages'][$page])) throw new InvalidArgumentException('Página inexistente');
-    $w = in_array((int)($_GET['w'] ?? 540), [180, 360, 540, 1080], true) ? (int)($_GET['w'] ?? 540) : 540;
+    $requested=(int)($_GET['w']??540);
+    $w=match($requested){180=>180,360=>360,1080=>1080,default=>540};
     $dir = asset_root().'/previews';
     if (!is_dir($dir)) mkdir($dir, 0700, true);
     $file = $dir.'/'.hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.$p['document']).'.png';
     if (!is_file($file)) {
         $r = new DesignRenderer(design_media_resolver($db, $tenant, (int)$p['brand_id']));
         $im = $r->page($doc, $page, $w, 2);
-        file_put_contents($file, $r->encode($im, 'png'));
+        $tmp=tempnam($dir,'preview-');if(!$tmp)throw new RuntimeException('Vista previa no disponible');
+        try{if(file_put_contents($tmp,$r->encode($im,'png'))===false||!rename($tmp,$file))throw new RuntimeException('Vista previa no disponible');}finally{if(is_file($tmp))unlink($tmp);}
     }
     header('Content-Type: image/png');
     header('Cache-Control: private, max-age=86400');
