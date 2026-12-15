@@ -34,20 +34,20 @@ function seasonal_slots(string $key,int $year):array {
  'christmas'=>['12-06'=>'Puente de diciembre','12-08'=>'Festividad de diciembre','12-24'=>'Nochebuena','12-25'=>'Navidad','12-26'=>'Sant Esteve / San Esteban','12-31'=>'Fin de año'],
  'halloween'=>['10-31'=>'Halloween y Castañada','11-01'=>'Todos los Santos'],
  default=>['06-23'=>'Víspera de Sant Joan','06-24'=>'Sant Joan','08-15'=>'Festividad de verano']};
- $angles=[
- 'black_friday'=>['Empieza noviembre: prepara una elección consciente','Tres preguntas antes de decidir','Lo que realmente aporta valor','Expectativa y realidad con humor','Guía rápida para elegir','Pregunta a la comunidad','Comparativa de necesidades, sin inventar precios','Detrás de un detalle del producto o servicio','Lista de comprobación antes de comprar','Un error de decisión que puedes evitar','Un mito comercial frente a la realidad','Una curiosidad documentada del sector','Una idea de regalo adaptada a la marca','El proceso real que hay detrás del resultado','Elige según tu necesidad, no según la prisa','Una situación cotidiana en clave de meme','Preguntas frecuentes sobre la experiencia de compra','Qué debes comprobar antes de aceptar una oferta','Una alternativa responsable','Historias y usos reales, sin testimonios inventados','Cómo reconocer la calidad','Prepara tu lista de prioridades','Recuerda las condiciones que conviene revisar','Cuenta atrás: dudas por resolver','Antes de mañana: consulta condiciones reales','Último repaso antes de Black Friday','Una última pregunta a la comunidad'],
- 'christmas'=>['Ideas útiles para estas fechas','Una tradición y una mirada actual','Historia detrás de un pequeño gesto','Humor cotidiano de diciembre','Una propuesta de regalo responsable','Agradecimiento a la comunidad','Balance y aprendizajes'],
- 'halloween'=>['Curiosidad cultural documentada','Un momento de humor de temporada','Tradición de otoño y participación','Contraste visual divertido','Idea práctica para celebrar','Pregunta o reto creativo'],
- 'summer'=>['Consejo útil de temporada','Una experiencia o historia visual','Mito y realidad con evidencia','Humor de verano','Detalle inspirador','Pregunta a la comunidad','Ideas para disfrutar con responsabilidad'],
- ][$key];
- $out=[];$formats=['feed','carousel','reel','feed','story','carousel','reel'];
+ $days=[];
  for($day=$start;$day<=$end;$day=$day->modify('+1 day')){
-  $md=$day->format('m-d');$event=$special[$md]??null;
-  if($key!=='black_friday'&&!$event&&!in_array((int)$day->format('N'),[1,3,5],true))continue;
-  $i=count($out);$title=$event??$angles[$i%count($angles)];
-  if(!$event&&$i>=count($angles))$title.=' · '.['otra perspectiva','ejemplo práctico','nuevo enfoque','reto de comunidad'][((int)intdiv($i,count($angles))-1)%4];
-  $format=$event?'feed':$formats[$i%count($formats)];
-  $brief=seasonal_long_brief($key,$title,$i,max(1,(int)$start->diff($end)->days),$format,$event);
+  $event=$special[$day->format('m-d')]??null;
+  if($key==='black_friday'||$event||in_array((int)$day->format('N'),[1,3,5],true))$days[]=[$day,$event];
+ }
+ $out=[];$regular=0;$bank=seasonal_long_pieces($key);$t=seasonal_templates()[$key];
+ foreach($days as $i=>[$day,$event]){
+  if($event){$title=$event;[$copy,$visual,$cta]=seasonal_long_event($event);$format='feed';$phase='Fecha clave';}
+  else{
+   [$title,$copy,$format,$visual]=$bank[$regular%count($bank)];$regular++;
+   $cta=match($format){'carousel'=>'Guarda esta idea.','reel'=>'¿Te identificas? Comparte tu versión.','story'=>'Responde a la pregunta.',default=>'Cuéntanos tu experiencia.'};
+   $phase=$i<max(1,(int)(count($days)*.25))?'Anticipación':($i>=(int)(count($days)*.8)?'Cierre':'Desarrollo');
+  }
+  $brief=seasonal_editorial_brief($t['title'],$t['objective'],$copy,$visual,$cta,$format,$phase);
   $out[]=['position'=>$i+1,'when'=>$day->format('Y-m-d').'T'.($event?'10:00':($i%2?'19:00':'12:00')),'title'=>$title,'brief'=>$brief,'format'=>$format];
  }
  return $out;
