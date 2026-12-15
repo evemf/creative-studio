@@ -53,6 +53,7 @@ jobs:
           php tests/brand_creative.php
           php tests/viral_radar.php
           php tests/learning_feedback.php
+          php tests/license_registry.php
       - name: Creative brief regression
         run: |
           php tests/creative_brief.php

@@ -224,13 +224,17 @@ def run_job(job):
     except (ValueError, TypeError, base64.binascii.Error) as e:
         return {"error": str(e)[:200]}
     prompt_id = None
+    dispatched = False
     terminal = False
     try:
         start_comfy()
         preflight_workflow(wf)
         for name, raw in images:
             upload(name, raw)
+        dispatched = True
         prompt_id = http("POST", "/prompt", {"prompt": wf, "client_id": "studio"})["prompt_id"]
+        if not isinstance(prompt_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", prompt_id):
+            raise RuntimeError("invalid prompt id")
         while time.monotonic() - started < JOB_TIMEOUT:
             hist = http("GET", "/history/" + prompt_id)
             entry = hist.get(prompt_id)
@@ -255,7 +259,7 @@ def run_job(job):
         # Never leave an unknown running prompt on a warm worker. Stop before deleting inputs.
         try:
             if not terminal:
-                if prompt_id is not None:
+                if dispatched:
                     stop_comfy()
             elif prompt_id is not None:
                 try:
