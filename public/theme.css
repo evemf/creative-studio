@@ -1,7 +1,7 @@
 /* Single source of truth for Studio UI; never applied to client artwork. */
 :root {
-  --studio-accent: #dd9c0e;
-  --studio-accent-hover: #c58a09;
+  --studio-accent: #916300;
+  --studio-accent-hover: #795100;
   --studio-accent-text: #34332e;
   --studio-accent-soft: #fff3cc;
   --studio-accent-border: #e8ba59;
@@ -11,7 +11,7 @@
   --studio-scroll-track: #f5f3ee;
   --studio-text-muted: #67645d;
   --studio-accent-on-dark: #f5cb5b;
-  --studio-on-accent: #211a0d;
+  --studio-on-accent: #ffffff;
   --studio-nav-text: #34332e;
   --studio-nav-muted: #67645d;
   --studio-nav-hover: var(--studio-accent-soft);
