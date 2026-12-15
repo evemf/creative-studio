@@ -1,4 +1,4 @@
-@import url("theme.css?v=1");
+@import url("theme.css?v=2");
 /* EveliaX / beta — home-only art direction. No external fonts or animation packages. */
 body.creative-workspace .customer-home .studio-home-hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,#12171f,#202b37 70%,#181e26);border:1px solid #394553;border-radius:11px;color:#f8fafc;min-height:0}
 .customer-home .studio-rain{--studio-rain-period:88px;position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
@@ -10,23 +10,23 @@ body.creative-workspace .customer-home .studio-home-hero{position:relative;isola
 body.creative-workspace .customer-home .studio-hero-copy{background:none;min-height:220px;padding:20px 24px;isolation:auto;overflow:visible;text-shadow:0 1px 5px #080c12,0 1px 12px #080c12}
 .customer-home .studio-hero-copy .studio-eyebrow{color:#c8d6e5;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;letter-spacing:.14em}
 .customer-home .studio-hero-copy h1{max-width:none;color:#f6f7fa;font-size:clamp(38px,4.6vw,65px);font-weight:770;line-height:1;letter-spacing:-.07em;margin:10px 0 10px}
-.customer-home .studio-hero-copy h1 .studio-x{color:#e2b665;font-weight:780}
+.customer-home .studio-hero-copy h1 .studio-x{color:var(--studio-accent-on-dark);font-weight:780}
 .customer-home .studio-hero-copy .studio-hero-slogan{max-width:29ch;color:#fff4da;font-family:Georgia,"Times New Roman",serif;font-size:clamp(18px,2.1vw,27px);line-height:1.28;margin:0 0 11px;font-weight:400;letter-spacing:-.025em}
 .customer-home .studio-hero-copy .studio-hero-caption{max-width:38ch;color:#d9e3ed;font-size:12px;line-height:1.5;margin:0 0 14px}
 .customer-home .studio-hero-links{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.customer-home .studio-hero-links a{color:#f4d18e;border-bottom-color:var(--studio-accent)}
+.customer-home .studio-hero-links a{color:var(--studio-accent-on-dark);border-bottom-color:var(--studio-accent)}
 body.creative-workspace .customer-home .studio-hero-links button.studio-rain-toggle{appearance:none;display:inline-flex;align-items:center;gap:6px;min-height:30px;width:auto;min-width:0;margin:0;padding:4px 8px;border:1px solid #aebed65c;border-radius:4px;background:#1a2532cc;color:#e4edf7;font-size:11px;font-weight:500;box-shadow:none;text-decoration:none}
 body.creative-workspace .customer-home .studio-hero-links button.studio-rain-toggle[hidden]{display:none}
 body.creative-workspace .customer-home .studio-hero-links button.studio-rain-toggle:hover{background:#394a5d}
-.customer-home .studio-hero-links :focus-visible{outline:2px solid #f5d18f;outline-offset:3px}
+.customer-home .studio-hero-links :focus-visible{outline:2px solid var(--studio-accent-on-dark);outline-offset:3px}
 body.creative-workspace .customer-home .studio-home-compose{background:#fffefa;border-color:#cbd2d9;box-shadow:0 2px 8px #0002}
-body.creative-workspace.app-layout .customer-home .studio-brief-bottom .cw-primary{background:#253442;color:#fff}
-body.creative-workspace.app-layout .customer-home .studio-brief-bottom .cw-primary:hover{background:#3a4b5c}
+body.creative-workspace.app-layout .customer-home .studio-brief-bottom .cw-primary{background:var(--studio-accent);color:var(--studio-on-accent)}
+body.creative-workspace.app-layout .customer-home .studio-brief-bottom .cw-primary:hover{background:var(--studio-accent-hover)}
 .creative-workspace .customer-home .cw-tile-art{background:#e8e4dc}
 .creative-workspace .customer-home .cw-tile-art>svg.studio-acorn-art{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;overflow:hidden}
 .creative-workspace .customer-home .cw-tile:hover{border-color:var(--studio-accent);box-shadow:0 4px 12px #282d3412}
 .customer-home .studio-launch-art>svg{width:26px;height:26px;display:block}
-.customer-home .studio-launch-art{background:#f1ece2;color:var(--studio-accent-text)}
+.customer-home .studio-launch-art{background:var(--studio-accent-soft);color:var(--studio-on-accent)}
 @media(max-width:760px){body.creative-workspace .customer-home .studio-hero-copy{min-height:0;padding:18px 18px 16px}.customer-home .studio-hero-copy h1{font-size:clamp(37px,9vw,50px)}.customer-home .studio-hero-copy .studio-hero-slogan{max-width:34ch;font-size:21px}.customer-home .studio-rain::after{background:linear-gradient(90deg,#080c1270,#080c1233)}}
 @media(prefers-reduced-motion:reduce){.customer-home .studio-rain-pattern{animation:none!important;transform:none}.customer-home .studio-hero-links .studio-rain-toggle{display:none!important}}
 

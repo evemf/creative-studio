@@ -1,10 +1,19 @@
-/* Single source of truth for Studio's interface, not client artwork. */
+/* Single source of truth for Studio UI; never applied to client artwork. */
 :root {
   --studio-accent: #dd9c0e;
   --studio-accent-hover: #c58a09;
-  --studio-accent-text: #805500;
-  --studio-accent-soft: #fff3d4;
+  --studio-accent-text: #34332e;
+  --studio-accent-soft: #fff3cc;
   --studio-accent-border: #e8ba59;
+  --studio-accent-focus: #846000;
+  --studio-accent-on-dark: #f5cb5b;
   --studio-on-accent: #211a0d;
+  --studio-nav-text: #34332e;
+  --studio-nav-muted: #67645d;
+  --studio-nav-hover: var(--studio-accent-soft);
+  --studio-nav-active: var(--studio-accent-soft);
+  --studio-nav-surface: #fcfbf8;
   --accent: var(--studio-accent);
+  --gold: var(--studio-accent-border);
+  --soft-gold: var(--studio-accent-soft);
 }
