@@ -28,3 +28,4 @@
 .trivia-review{padding:12px 0;border-top:1px solid #eee5d6}
 .trivia-review p{margin:0 0 6px;overflow-wrap:anywhere}
 @media (max-width:640px){.trivia-stats{display:block;overflow-x:auto}.trivia-filters label,.trivia-filters select,.trivia-filters button{width:100%}}
+.trivia-card form,.trivia-review form{border:0;padding:0;background:none;box-shadow:none;margin-top:auto}
