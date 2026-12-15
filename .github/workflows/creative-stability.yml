@@ -179,6 +179,7 @@ jobs:
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
         run: |
+          php tests/integration/cost_engine.php
           php tests/integration/spend_guard.php
           php tests/integration/publication_reuse.php
           php tests/integration/knowledge_security.php
