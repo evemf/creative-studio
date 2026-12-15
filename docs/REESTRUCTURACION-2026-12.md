@@ -53,6 +53,11 @@ Las cifras marcadas como *medido* proceden de ejecuciones reales; *estimado* ind
 | 42ed7ea | **Selección múltiple** en propuestas: guardar, crear borradores (mismo servicio que la tarjeta; nunca aprueba ni publica), descartar y restaurar (`proposal_dismissals`). Filtro Estado (disponibles, guardadas, con borrador, descartadas). Colecciones de la PR #19 (Todas, Mis marcas, Genéricas, Ideas y plantillas) y botón «Generar propuestas» visible. La vista `?catalogue=1` de la PR #19 no se integra: duplica `catalogue-admin.php` | Hecho y probado (`tests/http/proposal_bulk.php`, 21) |
 | c4c3c61 | Panel de aeropuerto: filas a la altura de su texto, centradas; sin cajas vacías gigantes | Hecho y probado (render real revisado; `creative_packs`, `creative_director`) |
 
+| 8b7061a | Diseños vectoriales terminados (sin hueco pendiente, sin errores, puntuación ≥ 70) visibles como propuestas, no solo en «Ideas y plantillas» | Hecho y probado (`proposal_bulk`) |
+| 049f88b, 471a4b4 | **Redes sociales (cliente)**: estado claro por red y marca, una acción principal, «Comprobar conexión» con sonda de identidad de solo lectura (limitada a 1/min, auditada), desconexión explicada; la configuración OAuth de la plataforma solo para superadministración | Hecho y probado (`tests/http/social_connections_page.php`, navegador 1440/390 px) |
+| a232414 | Director de arte: la sintaxis «valor \| detalle» ya no llega al lienzo; pizarra blanca y pizarra verde muestran los puntos como lista; tipografía de marca en colecciones. Peor puntuación revisada (23 conceptos × 4 formatos × 4 kits): **58 → 86/100** | Hecho y probado (hoja de contactos renderizada y revisada) |
+| 77ba82a | `main` = árbol idéntico a `develop` (d453135) | Publicado; despliegue **no verificable** (ver 4b) |
+
 Revisión visual de los diseños automáticos renderizados (servidor, mismo renderizador que la exportación): conceptos distintos, tipografía de marca, cuerpo de texto real y fotos del cliente en collage.
 
 ## 4. Pendiente por fase (orden de ataque)
