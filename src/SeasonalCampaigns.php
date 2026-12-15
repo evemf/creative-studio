@@ -131,6 +131,7 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $saga=$p['template_key']==='custom_saga'?editorial_saga_load($db,(int)$p['id']):null;
   if($phase=editorial_saga_phase($db,$p,(int)$slot['position'])){$snapshot=editorial_quiz_snapshot($db,$p,(int)$phase['day'],(string)($saga['topic']??''));
    $material=editorial_quiz_material($snapshot,$phase['phase']);
+   $slot['brief'].="\nFondo temático compartido por las piezas del grupo ".$phase['day'].". ".editorial_quiz_background_prompt($snapshot)." Reutiliza el mismo fondo autorizado para pregunta, respuesta y explicación. Mantén el texto como capas editables y no reveles la solución mediante la imagen.";
    $slot['brief'].="\nSaga vinculada: día ".$phase['day']."; fase ".$phase['phase'].". Conserva literalmente pregunta y opciones en el mismo orden. No inventes datos ni traduzcas. ".match($phase['phase']){'question'=>'No reveles ni deduzcas la solución.','answer'=>'Marca exclusivamente la respuesta proporcionada.','explanation'=>'Explica con la fuente proporcionada.'}."\nDatos documentales: ".json_encode($material,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
   }
   if($p['template_key']==='custom_saga'){

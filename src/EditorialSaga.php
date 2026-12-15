@@ -116,13 +116,26 @@ function editorial_saga_direction(array $plan,array $slot,?array $config,?array 
 }
 
 /** Deterministic editable quiz artwork: question and answer use exactly the same geometry. */
-function editorial_quiz_document(array $snapshot,string $phase,array $kit,string $format='story'):array {
+function editorial_quiz_document(array $snapshot,string $phase,array $kit,string $format='story',int $backgroundResource=0):array {
  require_once __DIR__.'/CreativeDirector.php';
  if(!in_array($phase,['question','answer','explanation'],true)||count($snapshot['options']??[])!==3||!in_array($snapshot['answer']??null,$snapshot['options'],true))throw new InvalidArgumentException('Datos de pregunta no válidos.');
  $f=cd_frame($format);$pal=cd_palette(cd_brand_roles($kit),'paper');$fonts=cd_fonts($kit,'statement_card','clean');
  $m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$h=$f['bottom']-$top;
  $labels=match($snapshot['language']??'es'){'ca'=>['CULTURA GENERAL','EXPLICACIÓ'],'en'=>['GENERAL KNOWLEDGE','EXPLANATION'],default=>['CULTURA GENERAL','EXPLICACIÓN']};
  $layers=[cd_text('series-label',$labels[0],$m,$top,$w,48,$fonts['accent'],600,$pal['ink'],['size'=>30]),cd_rect('series-rule',$m,$top+58,$w,4,$pal['accent'])];
+ if($backgroundResource>0){
+  $layers=array_merge([
+   ['type'=>'image','name'=>'thematic-background','resource'=>$backgroundResource,'x'=>0,'y'=>0,'w'=>$f['W'],'h'=>$f['H'],'fit'=>'cover'],
+   cd_rect('background-scrim',0,0,$f['W'],$f['H'],'#111111',['opacity'=>.48]),
+   cd_rect('question-panel',$m-22,$top-24,$w+44,$h+48,$pal['bg'],['radius'=>28,'opacity'=>.97])
+  ],$layers);
+ }else{
+  $layers=array_merge([
+   cd_circle('accent-orbit',-$f['W']*.20,-$f['W']*.24,$f['W']*.72,$pal['accent'],['opacity'=>.19]),
+   cd_circle('accent-orbit-2',$f['W']*.73,$f['H']-$f['W']*.36,$f['W']*.52,$pal['accent'],['opacity'=>.15]),
+   cd_circle('soft-orbit',$f['W']*.82,$top*.22,$f['W']*.16,$pal['soft'],['opacity'=>.9])
+  ],$layers);
+ }
  $layers[]=cd_fit(cd_text('question',$snapshot['question'],$m,$top+$h*.10,$w,$h*.27,$fonts['head'],800,$pal['ink']),32,82);
  if($phase==='explanation'){
   $layers[]=cd_fit(cd_text('explanation-label',$labels[1],$m,$top+$h*.40,$w,40,$fonts['accent'],600,$pal['ink']),24,30);
@@ -139,4 +152,11 @@ function editorial_quiz_document(array $snapshot,string $phase,array $kit,string
  }
  if(!empty($kit['handle']))$layers[]=cd_fit(cd_text('signature',$kit['handle'],$m,$f['bottom']-42,$w,40,$fonts['body'],600,$pal['ink'],['align'=>'center']),20,28);
  return studio_document(['format'=>$f['format'],'pages'=>[['background'=>$pal['bg'],'layers'=>$layers]]]);
+}
+
+/** Describe only the subject of the question, never include the solution in the artwork prompt. */
+function editorial_quiz_background_prompt(array $snapshot):string {
+ $question=trim((string)($snapshot['question']??''));
+ if($question==='')throw new InvalidArgumentException('Pregunta sin temática.');
+ return 'Create a lively editorial background illustration for a general knowledge quiz. Depict the broad subject area of this question, not its answer: '.mb_substr($question,0,500).'. Avoid depicting any of the candidate answers as identifiable focal subjects. Use atmospheric textures, depth, interesting peripheral details, and generous uncluttered central negative space. No lettering, numbers, logos, diagrams identifying the answer, or answer hints. Portrait composition for mobile.';
 }
