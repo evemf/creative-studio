@@ -194,7 +194,7 @@ function renderQuickEdit(){
  const root=$('quick-texts'),bg=$('quick-background');if(!root||!bg)return;root.replaceChildren();bg.replaceChildren();
  const texts=P().layers.map((l,i)=>[l,i]).filter(([l])=>l.type==='text'&&!l.hidden);
  for(const [l,i] of texts){const label=h('label',{className:'direct-text'}),name=h('span',{textContent:l.name||'Texto '+(i+1)}),input=h('textarea',{rows:Math.min(4,Math.max(1,Math.ceil(l.text.length/38))),value:l.text,disabled:!D.editable||l.locked,maxLength:4000});let before=null;
- input.onfocus=()=>{before=JSON.stringify(doc);sel=i;draw();renderInspector();};input.oninput=()=>{l.text=input.value;draw();};input.onchange=()=>{if(before&&before!==JSON.stringify(doc)){undo.push(before);redo=[];markDirty();}before=JSON.stringify(doc);renderThumbs();renderLayers();renderInspector();};label.append(name,input);root.append(label);}
+ input.onfocus=()=>{before=JSON.stringify(doc);sel=i;draw();renderInspector();};input.oninput=()=>{if(before!==null){undo.push(before);if(undo.length>80)undo.shift();redo=[];before=null;}l.text=input.value;draw();markDirty();const inspectorText=$('text');if(inspectorText)inspectorText.value=l.text;};input.onchange=()=>{renderThumbs();renderLayers();};label.append(name,input);root.append(label);}
  if(!texts.length)root.append(h('p',{className:'hint',textContent:'No hay texto editable en esta página. Añade uno nuevo si lo necesitas.'}));
  const color=h('input',{type:'color',value:P().background,disabled:!D.editable});color.onchange=()=>{remember();P().background=color.value;refresh();};bg.append(color,h('span',{textContent:'Color de fondo'}));
 }
@@ -210,7 +210,7 @@ function renderInspector() {
     const grid = h('div', { className: 'props' }); box.append(grid);
     if (l.type === 'text') {
       const ta = h('textarea', { rows: 3, value: l.text, id: 'text' }); let before = null;
-      ta.onfocus = () => { before = JSON.stringify(doc); }; ta.oninput = () => { l.text = ta.value; draw(); }; ta.onchange = () => { if (before) { undo.push(before); redo = []; markDirty(); } renderThumbs(); renderLayers(); };
+      ta.onfocus = () => { before = JSON.stringify(doc); }; ta.oninput = () => { if(before!==null){undo.push(before);if(undo.length>80)undo.shift();redo=[];before=null;} l.text = ta.value; draw(); markDirty(); }; ta.onchange = () => { renderThumbs(); renderLayers(); renderQuickEdit(); };
       grid.append(labeled('Texto', ta, true),
         labeled('Tipografía', choice('font', Object.entries(FONTS).map(([k, f]) => [k, f.label])), true),
         labeled('Tamaño', numberInput('size', 8, 400)), labeled('Peso', choice('weight', [[400, 'Normal'], [600, 'Semi'], [800, 'Negrita']])),
