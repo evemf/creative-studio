@@ -18,6 +18,12 @@ const KOKORO_VOICES = ['es' => ['ef_dora' => 'Dora (mujer)', 'em_alex' => 'Álex
     'it' => ['if_sara' => 'Sara (donna)', 'im_nicola' => 'Nicola (uomo)'], 'pt' => ['pf_dora' => 'Dora (mulher)', 'pm_alex' => 'Alex (homem)'], 'de' => []];
 const CHATTERBOX_LANGS = ['es','en','fr','it','pt','de','ar','da','el','fi','he','hi','ja','ko','ms','nl','no','pl','ru','sv','sw','tr','zh'];
 const VOICE_MAX_CHARS = 5000;
+const VOICE_EXPRESSIONS=['natural'=>'Natural','calm'=>'Serena','warm'=>'Cercana','energetic'=>'Enérgica','dramatic'=>'Dramática'];
+function voice_expression_validate(mixed $v,string $engine):string {
+ if(!is_string($v)||!isset(VOICE_EXPRESSIONS[$v]))throw new InvalidArgumentException('Interpretación no válida');
+ if($engine!=='chatterbox'&&$v!=='natural')throw new InvalidArgumentException('La interpretación expresiva requiere Chatterbox.');
+ return $v;
+}
 const VOICE_CONSENT_TEXT = 'Declaro que la persona titular de esta voz ha autorizado expresamente su uso para generar audio sintético para esta marca, que conoce que el audio se procesará en un servicio de GPU en la nube y que puede revocar esta autorización en cualquier momento.';
 
 function voice_root(): string { $c=function_exists('studio_setting')?studio_setting('voice_root',''):''; return is_string($c)&&$c!==''?rtrim($c,'/'):dirname(__DIR__).'/private-voices'; }
@@ -47,7 +53,7 @@ function voice_profile_revoke(PDO $db, int $tenant, int $id, int $userId): void 
         $s->execute([$id, $tenant]);
         if (!$s->rowCount()) throw new InvalidArgumentException('Perfil no disponible');
         // Pending jobs using this voice are cancelled; finished audio stays (the client may delete it).
-        $db->prepare("UPDATE voice_jobs SET status='cancelled',error='Autorización de voz revocada' WHERE profile_id=? AND tenant_id=? AND status IN ('queued','authorization')")->execute([$id, $tenant]);
+        $db->prepare("UPDATE voice_jobs SET status='cancelled',error='Autorización de voz revocada' WHERE profile_id=? AND tenant_id=? AND status IN ('queued','authorization') AND spend_operation_id IS NULL AND reservation_id IS NULL")->execute([$id, $tenant]);
         $db->commit();
     } catch (Throwable $e) { $db->rollBack(); throw $e; }
     audit($db, $userId, $tenant, 'voice.profile_revoked', 'voice_profile:'.$id);
@@ -62,6 +68,8 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
     if (!isset(VOICE_ENGINES[$engine]) || !isset(VOICE_LANGS[$lang])) throw new InvalidArgumentException('Motor o idioma no válido');
     if ($text === '' || !preg_match('//u', $text) || mb_strlen($text) > VOICE_MAX_CHARS) throw new InvalidArgumentException('El texto debe tener entre 1 y '.VOICE_MAX_CHARS.' caracteres');
     if (!is_finite($speed) || $speed < 0.7 || $speed > 1.3) throw new InvalidArgumentException('Velocidad fuera de rango');
+    $expression=voice_expression_validate($p['expression']??'natural',$engine);
+    if($expression!=='natural'&&!(studio_config()['voice_expression_worker_confirmed']??false))throw new InvalidArgumentException('Actualiza y valida primero el worker expresivo de voz.');
     $profile = null; $voice = '';
     if ($engine === 'kokoro') {
         $voice = (string)($p['voice'] ?? '');
@@ -79,19 +87,21 @@ function voice_job_create(PDO $db, int $tenant, int $brand, int $userId, array $
     if (!$endpoints) throw new InvalidArgumentException('No hay ningún servicio de GPU de voz habilitado. La plataforma debe configurarlo en Superadministración → Servicios.');
     $ep = $endpoints[0];
     $est = gpu_estimate_micros($ep, gpu_estimate_seconds($engine, $text));
-    $db->prepare('INSERT INTO voice_jobs(tenant_id,brand_id,profile_id,model_id,engine,voice,language,text,speed,estimated_micros,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-        ->execute([$tenant, $brand, $profile, $ep['id'], $engine, $voice, $lang, $text, $speed, $est, $userId]);
+    $db->prepare('INSERT INTO voice_jobs(tenant_id,brand_id,profile_id,model_id,engine,voice,language,text,speed,expression,estimated_micros,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$tenant, $brand, $profile, $ep['id'], $engine, $voice, $lang, $text, $speed, $expression, $est, $userId]);
     return (int)$db->lastInsertId();
 }
 
 function voice_job_cancel(PDO $db, int $tenant, int $id): void {
-    $s = $db->prepare("UPDATE voice_jobs SET status='cancelled' WHERE id=? AND tenant_id=? AND status IN ('queued','authorization','failed')");
+    $s = $db->prepare("UPDATE voice_jobs SET status='cancelled' WHERE id=? AND tenant_id=? AND status IN ('queued','authorization','failed') AND (status<>'queued' OR spend_operation_id IS NULL)");
     $s->execute([$id, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Encargo no cancelable');
 }
 
 function voice_job_retry(PDO $db, int $tenant, int $id): void {
-    $s = $db->prepare("UPDATE voice_jobs SET status='queued',error=NULL,remote_id=NULL,reservation_id=NULL WHERE id=? AND tenant_id=? AND status='failed' AND attempts < 5 AND remote_id IS NULL AND spend_operation_id IS NULL AND reservation_id IS NULL");
+    // Only a definitive rejection may be retried. Keep historical ledger rows;
+    // a new attempt gets its own idempotency key and fresh authorization.
+    $s = $db->prepare("UPDATE voice_jobs j LEFT JOIN spend_operations o ON o.id=j.spend_operation_id AND o.tenant_id=j.tenant_id AND o.provider='runpod' LEFT JOIN cost_reservations r ON r.id=j.reservation_id AND r.tenant_id=j.tenant_id SET j.status='queued',j.error=NULL,j.remote_id=NULL,j.reservation_id=NULL,j.spend_operation_id=NULL,j.cost_micros=NULL WHERE j.id=? AND j.tenant_id=? AND j.status='failed' AND j.attempts<5 AND j.remote_id IS NULL AND j.cost_micros IS NULL AND (j.spend_operation_id IS NULL OR (o.status='released' AND o.remote_ref IS NULL)) AND (j.reservation_id IS NULL OR r.status='released')");
     $s->execute([$id, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Encargo no reintentable');
 }
@@ -106,14 +116,34 @@ function voice_work(PDO $db, array $config, ?int $tenant = null, ?callable $http
     if (!$rows) return;
     try { $client = new RunPod(service_key($db, $config, 'runpod'), $http); }
     catch (InvalidArgumentException $e) {
-        foreach ($rows as $j) if ($j['status'] === 'queued') $db->prepare("UPDATE voice_jobs SET status='failed',error=? WHERE id=? AND status='queued'")->execute([mb_substr($e->getMessage(), 0, 300), $j['id']]);
+        foreach ($rows as $j) if ($j['status'] === 'queued') $db->prepare("UPDATE voice_jobs SET status='failed',error=? WHERE id=? AND status='queued' AND spend_operation_id IS NULL AND reservation_id IS NULL")->execute([mb_substr($e->getMessage(), 0, 300), $j['id']]);
         return;
     }
     foreach ($rows as $j) {
         $lock = 'studio_voice_'.$j['id'];
         $l = $db->prepare('SELECT GET_LOCK(?,0)'); $l->execute([$lock]);
         if (!$l->fetchColumn()) continue;
-        try { $j['status'] === 'queued' ? voice_submit($db, $config, $client, $j) : voice_poll($db, $client, $j); }
+        try {
+            $q=$db->prepare("SELECT j.*, TIMESTAMPDIFF(SECOND,j.updated_at,NOW()) age FROM voice_jobs j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.id=? AND j.status IN ('queued','running')");
+            $q->execute([$j['id']]);$fresh=$q->fetch();if(!$fresh)continue;$j=$fresh;
+            if($j['status']==='queued'&&!empty($j['spend_operation_id'])){
+                $q=$db->prepare("SELECT status,remote_ref FROM spend_operations WHERE id=? AND tenant_id=? AND provider='runpod'");
+                $q->execute([$j['spend_operation_id'],$j['tenant_id']]);$op=$q->fetch();
+                if($op&&$op['status']==='submitted'&&preg_match('/^[A-Za-z0-9_-]{6,120}$/D',(string)$op['remote_ref'])){
+                    $db->prepare("UPDATE voice_jobs SET status='running',remote_id=?,error=NULL WHERE id=? AND status='queued'")->execute([$op['remote_ref'],$j['id']]);
+                }elseif($op&&$op['status']==='released'){
+                    if(!empty($j['reservation_id']))(new CostEngine($db))->release((int)$j['reservation_id']);
+                    voice_fail($db,(int)$j['id'],'Solicitud anterior rechazada; puedes reintentar tras corregir la causa.');
+                }else{
+                    $message='Envío anterior interrumpido: concilia el trabajo remoto antes de repetirlo.';
+                    if($op)(new SpendGuard($db))->markUncertain((int)$j['spend_operation_id'],$message);
+                    if(!empty($j['reservation_id']))(new CostEngine($db))->settle((int)$j['reservation_id'],null);
+                    $db->prepare("UPDATE voice_jobs SET status='uncertain',error=? WHERE id=? AND status='queued'")->execute([$message,$j['id']]);
+                }
+                continue;
+            }
+            $j['status'] === 'queued' ? voice_submit($db, $config, $client, $j) : voice_poll($db, $client, $j);
+        }
         catch (Throwable $e) { error_log('voice job '.$j['id'].': '.$e->getMessage()); }
         finally { $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]); }
     }
@@ -138,6 +168,11 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
         $file = $s->fetchColumn();
         if (!$file || !preg_match('/^[a-f0-9]{48}$/D', $file) || !is_file($path = voice_root().'/'.$file)) { voice_fail($db, (int)$j['id'], 'La muestra autorizada no está disponible o el perfil fue revocado'); return; }
         $input['reference_audio_b64'] = base64_encode((string)file_get_contents($path));
+    }
+    $expression=voice_expression_validate($j['expression']??'natural',$j['engine']);
+    if($expression!=='natural'){
+        if(empty($config['voice_expression_worker_confirmed'])){voice_fail($db,(int)$j['id'],'Worker expresivo no confirmado.');return;}
+        $input['expression']=$expression;
     }
     // 1. Itemised maximum from the verified tariff (no tariff, no request).
     $guard = new SpendGuard($db);
@@ -176,7 +211,10 @@ function voice_submit(PDO $db, array $config, RunPod $client, array $j): void {
         voice_fail($db, (int)$j['id'], $e instanceof CostUnknown ? 'El servicio de GPU no tiene precio configurado: no se ejecuta.' : $e->getMessage());
         return;
     }
-    // 4. Send. Uncertain outcomes keep everything reserved and are never resent.
+    // 4. Persist the reservation before a potentially billable request.
+    $mark=$db->prepare("UPDATE voice_jobs j LEFT JOIN voice_profiles p ON p.id=j.profile_id AND p.tenant_id=j.tenant_id AND p.brand_id=j.brand_id SET j.reservation_id=?,j.spend_operation_id=?,j.estimated_micros=? WHERE j.id=? AND j.tenant_id=? AND j.status='queued' AND j.spend_operation_id IS NULL AND (j.profile_id IS NULL OR p.status='active')");
+    $mark->execute([$res['id'],$ticket->id,$estimate,$j['id'],$j['tenant_id']]);
+    if($mark->rowCount()!==1){$guard->markRejected($ticket,'Encargo cancelado o autorización revocada antes de enviar');$cost->release($res['id']);voice_fail($db,(int)$j['id'],'Encargo cancelado o autorización revocada.');return;}
     try {
         $remote = $client->submit((string)$ep['endpoint_ref'], $input, $db, $ticket);
     } catch (RemoteOutcomeUncertain $e) {

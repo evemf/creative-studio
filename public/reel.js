@@ -86,12 +86,23 @@ function mediaFor(id) {
   const a = D.assets.find(x => +x.id === +id) || (KIT.logo === +id ? { id, mime: 'image/png' } : null);
   if (!a) return null;
   let m;
-  if (a.mime.startsWith('video/')) { m = el('video', { muted: true, playsInline: true, loop: true, preload: 'auto', crossOrigin: 'use-credentials' }); m.addEventListener('loadeddata', () => draw()); }
+  if (a.mime.startsWith('video/')) { m = el('video', { muted: true, playsInline: true, loop: true, preload: 'auto', crossOrigin: 'use-credentials' }); m.addEventListener('loadeddata', () => {if(!playing&&!exporting)syncVideos(t,false);draw();});m.addEventListener('seeked',()=>{if(!playing&&!exporting)draw();}); }
   else { m = new Image(); m.onload = () => { draw(); renderTimeline(); }; }
   m.onerror = () => status('No se pudo cargar un recurso de la marca');
   m.src = 'resources.php?file=' + encodeURIComponent(id);
   media.set(id, m);
   return m;
+}
+// Chroma key is an explicit green-screen option, not neural segmentation.
+const keyCanvas=document.createElement('canvas'),keyContext=keyCanvas.getContext('2d',{willReadFrequently:true});
+function layerSource(m,layer){
+ if(layer.background!=='green'||m.tagName!=='VIDEO'||!keyContext)return m;
+ const w=Math.min(480,m.videoWidth),h=Math.max(1,Math.round(w*m.videoHeight/m.videoWidth));
+ if(keyCanvas.width!==w||keyCanvas.height!==h){keyCanvas.width=w;keyCanvas.height=h;}
+ keyContext.clearRect(0,0,w,h);keyContext.drawImage(m,0,0,w,h);
+ const pixels=keyContext.getImageData(0,0,w,h),a=pixels.data,threshold=layer.keyStrength??35;
+ for(let i=0;i<a.length;i+=4){const excess=a[i+1]-Math.max(a[i],a[i+2]);if(excess>threshold){a[i+3]=Math.round(255*Math.max(0,1-(excess-threshold)/35));a[i+1]=Math.min(a[i+1],Math.max(a[i],a[i+2])+threshold);}}
+ keyContext.putImageData(pixels,0,0);return keyCanvas;
 }
 const ready = m => m && (m.tagName === 'VIDEO' ? m.readyState >= 2 : m.complete && m.naturalWidth > 0);
 
@@ -112,12 +123,14 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     c.drawImage(m, (W - mw * sc) / 2 + ox, (H - mh * sc) / 2, mw * sc, mh * sc);
     c.filter = "none";
   }
-  if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset)drawBoardDecor(c,W,H,s);
+  const lesson=['lesson_editorial','lesson_culture'].includes(s.boardStyle);
+  if(s.boardStyle&&s.boardStyle!=='none'&&!s.asset&&!lesson)drawBoardDecor(c,W,H,s);
   for(const layer of s.overlays||[]){
-    const image=mediaFor(layer.asset);if(!ready(image)||image.tagName==='VIDEO')continue;
+    const image=mediaFor(layer.asset);if(!ready(image))continue;
+    if(image.tagName==='VIDEO'&&(!Number.isFinite(image.duration)||(layer.sourceStart||0)+lt>=image.duration))continue;
     const value=key=>layer.end?layer[key]+(layer.end[key]-layer[key])*p:layer[key];
-    const lw=W*value('scale')/100,lh=lw*image.naturalHeight/image.naturalWidth;
-    c.save();c.globalAlpha*=value('opacity');c.translate(W*value('x')/100,H*value('y')/100);c.rotate(value('rotation')*Math.PI/180);c.drawImage(image,-lw/2,-lh/2,lw,lh);c.restore();
+    const lw=W*value('scale')/100,lh=lw*(image.videoHeight||image.naturalHeight)/(image.videoWidth||image.naturalWidth);
+    c.save();c.globalAlpha*=value('opacity');c.translate(W*value('x')/100,H*value('y')/100);c.rotate(value('rotation')*Math.PI/180);c.drawImage(layerSource(image,layer),-lw/2,-lh/2,lw,lh);c.restore();
   }
   if (doc.subtitles && s.textStyle !== 'none' && s.text.trim()) {
     const active=playing||exporting,mode=s.textAnimation||'fade';
@@ -125,7 +138,7 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     const appear=active&&mode==='fade'?Math.min(1,lt/.3):1;
     c.save();
     if(mode==='pop'&&active){const scale=.94+.06*Math.min(1,lt/.35);c.translate(W/2,H/2);c.scale(scale,scale);c.translate(-W/2,-H/2);}
-    drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
+    if(lesson)drawLessonText(c,W,H,s,appear);else drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
   }
   if (doc.logo && (s.logoResource||KIT.logo) && s.logoPlacement!=='hidden') { const lg = mediaFor(s.logoResource||KIT.logo); if (ready(lg)) {
     const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
@@ -167,6 +180,30 @@ function drawBoardDecor(c,W,H,s){
   c.globalAlpha*=.16;c.beginPath();c.arc(W*.84,H*.84,W*.22,0,Math.PI*2);c.fill();
  }c.restore();
 }
+// Editorial lesson layout uses the same canvas for editing, preview and export.
+// The bottom/right remains available to a real presenter; no placeholder actor is exported.
+function drawLessonText(c,W,H,s,appear){
+ const dark=s.boardStyle==='lesson_culture',wide=W>H*1.15,u=Math.min(W,H)/720,x=W*.08,area=wide?W*.53:W*.84;
+ const accent=s.boardAccent||'#aa8b50',ink=s.textColor||'#252525',panel=s.textBg||'#ded8c9',bodyInk=dark?'#273a33':ink;
+ c.save();c.globalAlpha*=appear;c.textAlign='left';c.textBaseline='top';
+ function fitted(value,xx,yy,ww,hh,size,color,weight=700){
+  if(!value)return 0;let lines,lh;const min=12*u;
+  do{c.font=weight+' '+size+'px '+fontStack(s.font);lines=wrap(c,value,ww);lh=size*1.22;if(lines.length*lh<=hh&&lines.every(l=>c.measureText(l).width<=ww))break;size-=2*u;}while(size>min);
+  c.save();c.beginPath();c.rect(xx,yy,ww,hh);c.clip();c.fillStyle=color;for(const [i,l] of lines.entries())c.fillText(l,xx,yy+i*lh);c.restore();return Math.min(hh,lines.length*lh);
+ }
+ fitted(s.lessonLabel,x,H*.075,area,H*.06,24*u,accent,800);
+ const titleH=H*.21;fitted(s.lessonTitle,x,H*.14,area,titleH,64*u,ink,800);
+ const py=s.textPos==='bottom'?H*.64:s.textPos==='middle'?H*.45:H*.38,ph=wide?H*.29:H*.23;
+ c.fillStyle=panel;roundRect(c,x,py,area,ph,12*u);c.fill();
+ let tx=x+24*u,tw=area-48*u;
+ if(s.lessonNumber){const r=22*u,cy=py+ph/2;c.fillStyle=accent;c.beginPath();c.arc(tx+r,cy,r,0,Math.PI*2);c.fill();c.fillStyle=dark?'#273a33':'#fff';c.font='800 '+25*u+'px '+fontStack(s.font);c.textAlign='center';c.textBaseline='middle';c.fillText(s.lessonNumber,tx+r,cy);c.textAlign='left';c.textBaseline='top';tx+=2*r+16*u;tw-=2*r+16*u;}
+ else if(dark&&tw>160*u){
+  const r=Math.min(48*u,ph*.32),cx=tx+r,cy=py+ph/2;c.strokeStyle=accent;c.lineWidth=2*u;c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);c.stroke();c.beginPath();c.ellipse(cx,cy,r*.42,r,0,0,Math.PI*2);c.stroke();for(const d of [-.42,0,.42]){const dy=d*r,dx=Math.sqrt(r*r-dy*dy);c.beginPath();c.moveTo(cx-dx,cy+dy);c.lineTo(cx+dx,cy+dy);c.stroke();}tx+=2*r+16*u;tw-=2*r+16*u;
+ }
+ fitted(s.text,tx,py+18*u,Math.max(20*u,tw),ph-36*u,(s.textSize||48)*u,bodyInk,700);
+ if(s.lessonFooter){const fy=H*.865,fw=wide?area:W*.38;c.fillStyle=dark?'#354b40':'#fff';roundRect(c,x,fy,fw,H*.07,7*u);c.fill();fitted(s.lessonFooter,x+10*u,fy+8*u,fw-20*u,H*.07-16*u,22*u,ink,600);}
+ c.restore();
+}
 function drawText(c, W, H, s, k, appear, reveal=1) {
   const base = { subtitle: 40, title: 76, caption: 30 }[s.textStyle] || 40;
   let size = (s.textSize || base) * k;const weight = s.textStyle === 'caption' ? 600 : 800;
@@ -200,7 +237,10 @@ function renderAt(c, W, H, time) {
 function syncVideos(time, play) {
   const [i, lt] = sceneAt(time);
   const s=doc.scenes[i], active=mediaFor(s.asset);
-  for(const m of media.values()) if(m.tagName==='VIDEO' && m!==active) m.pause();
+  const overlays=(s.overlays||[]).map(l=>({l,m:mediaFor(l.asset)})).filter(({m})=>m?.tagName==='VIDEO'&&m!==active);
+  const visible=new Set([active,...overlays.map(({m})=>m)]);
+  for(const m of media.values()) if(m.tagName==='VIDEO' && !visible.has(m)) m.pause();
+  for(const {l,m} of overlays){if(!Number.isFinite(m.duration)||m.duration<=0)continue;const at=(l.sourceStart||0)+lt,target=Math.min(Math.max(0,m.duration-.04),at);m.playbackRate=1;m.loop=false;m.volume=l.volume??0;m.muted=exporting||m.volume===0;if(Math.abs(m.currentTime-target)>.2||(!play&&Math.abs(m.currentTime-target)>.015))m.currentTime=target;if(play&&at<m.duration-.05)m.play().catch(()=>{});else m.pause();}
   if(active?.tagName==='VIDEO' && Number.isFinite(active.duration) && active.duration>0){
     const rate=s.speed||1, target=Math.min(Math.max(0,active.duration-.04),(s.sourceStart||0)+lt*rate);
     active.playbackRate=rate; active.preservesPitch=false; active.loop=false;active.volume=s.clipVolume??0;active.muted=exporting||active.volume===0;
@@ -302,16 +342,25 @@ function swatches(value, onpick) {
   const custom = el('input', { type: 'color', value }); custom.onchange = () => onpick(custom.value); wrap.append(custom);
   return wrap;
 }
-function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; commit(); s[key] = value; refresh(rerenderPanel); }
+function update(key, value, rerenderPanel = false) { const s = doc.scenes[sel]; if (s[key] === value) return; if(key==='asset'&&D.assets.some(a=>+a.id===+value&&a.mime==='video/mp4')&&(s.overlays||[]).some(l=>+l.asset===+value))return status('Este vídeo ya es una capa de la escena.'); commit(); s[key] = value; refresh(rerenderPanel); }
 let layerSelection=0,editEnd=false,layerDrag=null;
 function renderOverlays(pane,s){
- const layers=s.overlays||[],images=D.assets.filter(a=>['image/png','image/jpeg'].includes(a.mime));
- const add=select([['0','Seleccionar imagen para superponer'],...images.map(a=>[String(a.id),a.original_name])],'0',v=>{
-   if(!D.canEdit||exporting||!+v||layers.length>=5)return;pause();commit();(s.overlays??=[]).push({asset:+v,x:50,y:50,scale:30,opacity:1,rotation:0,end:null});layerSelection=s.overlays.length-1;editEnd=false;refresh();
+ const layers=s.overlays||[],images=D.assets.filter(a=>['image/png','image/jpeg','video/mp4'].includes(a.mime));
+ const add=select([['0','Añadir imagen o locutor en vídeo'],...images.map(a=>[String(a.id),(a.mime==='video/mp4'?'▶ ':'')+a.original_name])],'0',v=>{
+   if(!D.canEdit||exporting||!+v||layers.length>=5)return;const video=images.some(a=>+a.id===+v&&a.mime==='video/mp4');if(video&&(+s.asset===+v||layers.some(l=>+l.asset===+v)))return status('Este vídeo ya está en la escena.');pause();commit();(s.overlays??=[]).push({asset:+v,x:video?75:50,y:video?70:50,scale:video?42:30,opacity:1,rotation:0,end:null,sourceStart:0,volume:video?1:0,background:'original',keyStrength:35});layerSelection=s.overlays.length-1;editEnd=false;refresh();
  });add.disabled=!D.canEdit||layers.length>=5;pane.append(field('Añadir capa (máximo 5)',add,'wide'));
  if(!layers.length)return;
  layerSelection=Math.min(layerSelection,layers.length-1);const layer=layers[layerSelection];
  pane.append(field('Capa activa',select(layers.map((l,i)=>[String(i),(i+1)+' · '+(images.find(a=>+a.id===l.asset)?.original_name||'Imagen')]),String(layerSelection),v=>{layerSelection=+v;editEnd=false;renderScenePanel();}),'wide'));
+ const isVideo=images.some(a=>+a.id===+layer.asset&&a.mime==='video/mp4');
+ if(isVideo){const set=(key,v)=>{if(!D.canEdit||exporting)return;pause();commit();layer[key]=v;syncVideos(t,false);refresh();};
+ pane.append(field('Fondo del presentador',select([['original','Conservar fondo original'],['green','Quitar fondo verde (croma)']],layer.background||'original',v=>set('background',v)),'wide'));
+ if(layer.background==='green'){const key=el('input',{type:'range',min:10,max:90,value:layer.keyStrength??35});key.onchange=()=>set('keyStrength',+key.value);pane.append(field('Sensibilidad del croma',key));}
+ const start=el('input',{type:'number',min:0,max:3600,step:.1,value:layer.sourceStart||0});start.onchange=()=>set('sourceStart',Math.max(0,Math.min(3600,+start.value||0)));pane.append(field('Inicio del locutor (s)',start));
+ const volume=el('input',{type:'range',min:0,max:1,step:.05,value:layer.volume??0});volume.onchange=()=>set('volume',+volume.value);pane.append(field('Voz del locutor',volume));
+ for(const [label,x,y] of [['Abajo izquierda',24,72],['Abajo derecha',76,72],['Centro',50,50]]){const b=el('button',{type:'button',className:'secondary',textContent:label});b.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();layer.x=x;layer.y=y;refresh();};pane.append(b);}
+ const apply=el('button',{type:'button',className:'secondary',textContent:'Continuar este locutor en las escenas siguientes'});apply.disabled=!D.canEdit||sel===doc.scenes.length-1;apply.onclick=()=>{if(!D.canEdit||exporting)return;const m=mediaFor(layer.asset);if(!Number.isFinite(m?.duration))return status('Espera a que se cargue el vídeo.');let offset=(layer.sourceStart||0)+s.duration,targets=[];for(const scene of doc.scenes.slice(sel+1)){if(offset>=m.duration)break;if(+scene.asset===+layer.asset||(scene.overlays||[]).some(l=>+l.asset===+layer.asset)||(scene.overlays||[]).length>=5)return status('Revisa las capas existentes antes de continuar el locutor.');targets.push([scene,offset]);offset+=scene.duration;}if(!targets.length)return status('No queda vídeo suficiente para otra escena.');pause();commit();for(const [scene,start] of targets){(scene.overlays??=[]).push({...clone(layer),sourceStart:start,end:null});scene.transition='cut';}refresh();status('Locutor continuado en '+targets.length+' escenas, sin repetir la locución.');};pane.append(apply);
+ pane.append(el('small',{className:'hint wide',textContent:'El vídeo se reproduce una vez, sin repetir labios. Si no tiene audio, añade su locución sincronizada. El croma requiere un fondo verde real.'}));}
  const animate=el('button',{type:'button',className:'secondary',textContent:layer.end?'Quitar animación':'Añadir fotograma final'});
  animate.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();layer.end=layer.end?null:{x:layer.x,y:layer.y,scale:layer.scale,opacity:layer.opacity,rotation:layer.rotation};editEnd=!!layer.end;refresh();};pane.append(animate);
  if(layer.end){pane.append(field('Fotograma',select([['start','Inicio'],['end','Final']],editEnd?'end':'start',v=>{editEnd=v==='end';pause();const start=doc.scenes.slice(0,sel).reduce((a,b)=>a+b.duration,0);seek(start+(editEnd?Math.max(0,s.duration-.001):0));renderScenePanel();})));}else editEnd=false;
@@ -324,7 +373,7 @@ function renderOverlays(pane,s){
  const remove=el('button',{type:'button',className:'secondary',textContent:'Quitar capa'});remove.onclick=()=>{if(!D.canEdit||exporting)return;commit();layers.splice(layerSelection,1);layerSelection=Math.max(0,layerSelection-1);editEnd=false;refresh();};actions.append(remove);pane.append(actions);
  pane.append(el('p',{className:'hint wide',textContent:'Puedes arrastrar la capa activa sobre la vista previa. Los valores del inicio y final se interpolan durante la escena.'}));
 }
-canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.button!==0||document.querySelector('[data-pane=scene]').hidden)return;const s=doc.scenes[sel],layer=s?.overlays?.[layerSelection];if(!layer)return;const [i]=sceneAt(t);if(i!==sel)return;const pose=editEnd&&layer.end?layer.end:layer;const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*100,y=(e.clientY-rect.top)/rect.height*100;const image=mediaFor(layer.asset);if(!ready(image))return;const hh=pose.scale*image.naturalHeight/image.naturalWidth*canvas.width/canvas.height;if(Math.abs(x-pose.x)>pose.scale/2||Math.abs(y-pose.y)>hh/2)return;e.preventDefault();layerDrag={pose,x,y,ox:pose.x,oy:pose.y,snapshot:JSON.stringify(doc),id:e.pointerId};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.button!==0||document.querySelector('[data-pane=scene]').hidden)return;const s=doc.scenes[sel],layer=s?.overlays?.[layerSelection];if(!layer)return;const [i]=sceneAt(t);if(i!==sel)return;const pose=editEnd&&layer.end?layer.end:layer;const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*100,y=(e.clientY-rect.top)/rect.height*100;const image=mediaFor(layer.asset);if(!ready(image))return;const hh=pose.scale*(image.videoHeight||image.naturalHeight)/(image.videoWidth||image.naturalWidth)*canvas.width/canvas.height;if(Math.abs(x-pose.x)>pose.scale/2||Math.abs(y-pose.y)>hh/2)return;e.preventDefault();layerDrag={pose,x,y,ox:pose.x,oy:pose.y,snapshot:JSON.stringify(doc),id:e.pointerId};canvas.setPointerCapture(e.pointerId);});
 canvas.addEventListener('pointermove',e=>{if(!layerDrag||e.pointerId!==layerDrag.id)return;const r=canvas.getBoundingClientRect();layerDrag.pose.x=Math.max(0,Math.min(100,layerDrag.ox+(e.clientX-r.left)/r.width*100-layerDrag.x));layerDrag.pose.y=Math.max(0,Math.min(100,layerDrag.oy+(e.clientY-r.top)/r.height*100-layerDrag.y));draw();});
 function endLayerDrag(e){if(!layerDrag||e.pointerId!==layerDrag.id)return;const old=layerDrag.snapshot;layerDrag=null;if(old!==JSON.stringify(doc))commit('',old);refresh();}
 canvas.addEventListener('pointerup',endLayerDrag);canvas.addEventListener('pointercancel',endLayerDrag);
@@ -370,8 +419,14 @@ function renderScenePanel() {
   pane.append(field('Texto en pantalla', text, 'wide'));
   pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
   pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
-  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
+  pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde'],['lesson_editorial','Microformación · editorial arena'],['lesson_culture','Curiosidades · estudio verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
   if(s.boardStyle&&s.boardStyle!=='none')pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
+  if(['lesson_editorial','lesson_culture'].includes(s.boardStyle)){
+   for(const [key,label,max] of [['lessonLabel','Etiqueta superior',60],['lessonTitle','Titular',120],['lessonNumber','Número o símbolo',12],['lessonFooter','Firma inferior',100]]){
+    const input=el('input',{type:'text',maxLength:max,value:s[key]||''});let before=null;input.onfocus=()=>{before=JSON.stringify(doc);};input.oninput=()=>{if(!D.canEdit||exporting)return;s[key]=input.value;draw();};input.onchange=()=>{if(before&&before!==JSON.stringify(doc))commit('',before);before=null;renderTimeline();};pane.append(field(label,input,'wide'));
+   }
+   const all=el('button',{type:'button',className:'secondary',textContent:'Aplicar diseño a todas las escenas'});all.onclick=()=>{if(!D.canEdit||exporting)return;pause();commit();for(const scene of doc.scenes)for(const key of ['boardStyle','boardAccent','color','textColor','textBg','font','textSize','textStyle','textPos','lessonLabel','lessonTitle','lessonFooter'])scene[key]=s[key];refresh();};pane.append(all);
+  }
   pane.append(field('Posición', select([['top', 'Arriba'], ['middle', 'Centro'], ['bottom', 'Abajo']], s.textPos, v => update('textPos', v))));
   pane.append(field('Tipografía', select(Object.entries(FONTS).map(([k, f]) => [k, f.label]), s.font, v => update('font', v))));
   const size = el('input', { type: 'range', min: 0, max: 140, step: 2, value: s.textSize });
@@ -382,6 +437,9 @@ function renderScenePanel() {
   pane.append(field('Tamaño (0 = automático)', size));
   pane.append(field('Color del texto', swatches(s.textColor, c => update('textColor', c, true)), 'wide'));
   pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
+  pane.append(el('h3',{textContent:'Presentador y capas'}));
+  renderOverlays(pane,s);
+  const avatarLink=el('a',{href:'avatar.php?brand='+encodeURIComponent(D.brand),textContent:'Crear un avatar o clip con voz',target:'_blank',rel:'noopener'});const audioLink=el('button',{type:'button',className:'secondary',textContent:'Añadir voz en off o música'});audioLink.onclick=()=>document.querySelector('[data-tab=audio]').click();pane.append(avatarLink,audioLink);
   pane.append(el('h3', { textContent: 'Imagen o vídeo' }));
   if(D.canEdit){
    const links=el('div',{className:'reel-asset-filters'});
@@ -417,8 +475,7 @@ function renderScenePanel() {
     if(s.logoPlacement==='custom')for(const [key,label,min,max,def] of [['logoX','Horizontal (%)',0,100,50],['logoY','Vertical (%)',0,100,50],['logoWidth','Anchura (%)',5,80,20],['logoAngle','Giro (°)',-45,45,0]]){const slider=el('input',{type:'range',min,max,step:1,value:s[key]??def});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider));}
     pane.append(el('p',{className:'hint',textContent:'Se usa el logotipo original, no uno inventado por IA. La posición es fija en el encuadre; no sigue objetos en movimiento.'}));
   }
-  pane.append(el('h3',{textContent:'Capas de imagen y animación'}));
-  renderOverlays(pane,s);
+  
   pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
   const presetColors={Original:[100,100,100],Calido:[105,105,115],Cine:[95,125,80],Monocromo:[100,115,0],Suave:[110,85,80],Vibrante:[105,115,150]};const looks=select(Object.keys(presetColors).map(k=>[k,k]),'',v=>{const p=presetColors[v];if(!p)return;commit();[s.brightness,s.contrast,s.saturation]=p;refresh();});pane.append(field('Estilo de color',looks));
@@ -571,13 +628,14 @@ async function exportVideo(download=true) {
     let clipStart=0;
     for(const scene of doc.scenes){
       const start=clipStart;clipStart+=scene.duration;
-      if(!(scene.clipVolume>0)||!D.assets.some(a=>+a.id===+scene.asset&&a.mime.startsWith('video/')))continue;
+      const clips=[{asset:scene.asset,volume:scene.clipVolume??0,sourceStart:scene.sourceStart||0,rate:scene.speed||1},...(scene.overlays||[]).map(l=>({asset:l.asset,volume:l.volume??0,sourceStart:l.sourceStart||0,rate:1}))];
+      for(const clip of clips){if(!(clip.volume>0)||!D.assets.some(a=>+a.id===+clip.asset&&a.mime.startsWith('video/')))continue;
       ac??=new AudioContext();await ac.resume();
-      const query=new URLSearchParams({id:String(D.job),clip_audio:String(scene.asset),start:String(scene.sourceStart||0),duration:String(scene.duration*(scene.speed||1))});
+      const query=new URLSearchParams({id:String(D.job),clip_audio:String(clip.asset),start:String(clip.sourceStart),duration:String(scene.duration*clip.rate)});
       const response=await fetch('reel.php?'+query);if(response.status===204)continue;
       if(!response.ok)throw new Error('No se pudo extraer el audio original del clip.');
       const buf=await ac.decodeAudioData(await response.arrayBuffer());
-      tracks.push({kind:'clip',buf,effect:{start,offset:0,duration:scene.duration,volume:scene.clipVolume,rate:scene.speed||1}});
+      tracks.push({kind:'clip',buf,effect:{start,offset:0,duration:scene.duration,volume:clip.volume,rate:clip.rate}});}
     }
     let sources = [];
     if (tracks.length) {
@@ -588,7 +646,7 @@ async function exportVideo(download=true) {
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000) });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     let recorderError=null;const done = new Promise(ok => {rec.onstop=ok;rec.onerror=e=>{recorderError=e.error||new Error('Error del grabador');exporting=false;ok();};});
-    renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
+    syncVideos(0,false);await Promise.all([...media.values()].filter(m=>m.tagName==='VIDEO'&&m.seeking).map(m=>new Promise((resolve,reject)=>{let timer;const done=()=>{clearTimeout(timer);resolve();};m.addEventListener('seeked',done,{once:true});timer=setTimeout(()=>{m.removeEventListener('seeked',done);reject(new Error('No se pudo preparar el inicio de los clips.'));},5000);})));if(!exporting)throw new Error('Exportación cancelada');renderAt(oc, W, H, 0); rec.start(500);const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
     const start = performance.now(), len = total();
     while (exporting) {
       const time = (performance.now() - start) / 1000;

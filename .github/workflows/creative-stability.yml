@@ -14,7 +14,9 @@ jobs:
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry
-        run: node tests/office_camera.cjs
+        run: |
+          node tests/office_camera.cjs
+          node tests/catalan_continuous.cjs
       - name: Compose configuration
         env:
           STUDIO_DB_PASSWORD: ci-placeholder
@@ -39,6 +41,12 @@ jobs:
         run: |
           python3 gpu-workers/musetalk/test_local.py
           php tests/avatar_lipsync.php
+          php tests/avatar_presenter.php
+          php tests/avatar_speech.php
+          php tests/actor_captions.php
+          php tests/speech_service.php
+          python3 gpu-workers/avatar-speech/test_local.py
+          python3 -m py_compile gpu-workers/avatar-speech/handler.py
           php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -46,6 +54,12 @@ jobs:
         run: |
           php tests/home_hero_i18n.php
           php tests/proposal_composition.php
+      - name: Brand studio, viral radar and learning contracts
+        run: |
+          php tests/brand_creative.php
+          php tests/viral_radar.php
+          php tests/learning_feedback.php
+          php tests/license_registry.php
       - name: Creative brief regression
         run: |
           php tests/creative_brief.php
@@ -115,6 +129,9 @@ jobs:
       - name: Neural output admission and temporal sampling
         run: |
           php tests/neural_quality.php
+          php tests/reel_layers.php
+          php tests/fictional_avatar.php
+          php tests/office_avatar_assets.php
           php tests/advanced_neural_workflows.php
           php tests/catalogue_admission.php
       - name: Multi-shot campaign reel render
@@ -165,6 +182,12 @@ jobs:
           php tests/integration/spend_guard.php
           php tests/integration/publication_reuse.php
           php tests/integration/knowledge_security.php
+      - name: Resource rights review and revocation
+        run: |
+          php tests/integration/resource_rights.php
+          php tests/integration/avatar_motion.php
+      - name: Creative feedback persistence and tenant isolation
+        run: php tests/integration/creative_feedback.php
       - name: Production remote retry safety
         run: php tests/integration/production_retry_safety.php
       - name: Curation calendar and tenant isolation

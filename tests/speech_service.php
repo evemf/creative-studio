@@ -30,6 +30,8 @@ $throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn(
 $tmp = tempnam(sys_get_temp_dir(), 'sp'); file_put_contents($tmp, 'audio');
 $t = speech_transcribe($svc, $tmp, 'es', $http);
 $ok($t['segments'][0]['text'] === 'Hola a todos y bienvenidos a esta clase sobre pan de masa madre hecho en casa con calma' && end($sent)[2]['file'] instanceof CURLFile, 'transcription uploads the file');
+$wordResult=speech_transcribe($svc,$tmp,'ca',static fn()=>[200,json_encode(['language'=>'ca','duration'=>2,'segments'=>[['start'=>0.1,'end'=>1.7,'text'=>'Bon dia!','words'=>[['start'=>0.1,'end'=>0.6,'word'=>' Bon'],['start'=>0.7,'end'=>1.7,'word'=>' dia!'],['start'=>5,'end'=>6,'word'=>'invalid']]]]])]);
+$ok(count($wordResult['segments'][0]['words'])===2&&$wordResult['segments'][0]['words'][1]['start']===0.7,'measured word timings retained, invalid word discarded');
 $srt = speech_segments_srt($t['segments']);
 $ok(str_starts_with($srt, "1\n00:00:00,200 --> ") && substr_count($srt, '-->') === 2, 'long segment split into two cues: '.$srt);
 foreach (explode("\n", $srt) as $line) if (!str_contains($line, '-->')) $ok(mb_strlen($line) <= 42, 'line ≤ 42 chars');

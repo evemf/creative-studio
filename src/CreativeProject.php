@@ -51,7 +51,7 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
             $rid=(int)($layer['asset']??0);if(!$rid||!in_array($rid,$allowed,true))throw new InvalidArgumentException('Recurso de capa no disponible');
             $pose=static fn(array $p):array=>['x'=>$number($p['x']??50,50,0,100),'y'=>$number($p['y']??50,50,0,100),'scale'=>$number($p['scale']??30,30,5,100),'opacity'=>$number($p['opacity']??1,1,0,1),'rotation'=>$number($p['rotation']??0,0,-180,180)];
             $from=$pose($layer);$end=$layer['end']??null;if($end!==null&&!is_array($end))throw new InvalidArgumentException('Fotograma final no válido');
-            $overlays[]=['asset'=>$rid]+$from+['end'=>$end===null?null:$pose($end)];
+            $overlays[]=['asset'=>$rid]+$from+['end'=>$end===null?null:$pose($end),'sourceStart'=>$number($layer['sourceStart']??0,0,0,3600),'volume'=>$number($layer['volume']??0,0,0,1),'background'=>$pick($layer['background']??null,['original','green'],'original'),'keyStrength'=>$number($layer['keyStrength']??35,35,10,90)];
         }
         $out[] = [
             'overlays'=>$overlays,
@@ -67,7 +67,11 @@ function creative_project(array $input, array $allowed, array $voiceJobs = [], a
             'logoY' => max(0,min(100,(float)($s['logoY']??50))),
             'logoWidth' => max(5,min(80,(float)($s['logoWidth']??20))),
             'logoAngle' => max(-45,min(45,(float)($s['logoAngle']??0))),
-            'boardStyle' => $pick($s['boardStyle']??null,['none','whiteboard','promo_series','airport_board'],'none'),
+            'boardStyle' => $pick($s['boardStyle']??null,['none','whiteboard','promo_series','airport_board','lesson_editorial','lesson_culture'],'none'),
+            'lessonLabel'=>mb_substr(trim((string)($s['lessonLabel']??'')),0,60),
+            'lessonTitle'=>mb_substr(trim((string)($s['lessonTitle']??'')),0,120),
+            'lessonFooter'=>mb_substr(trim((string)($s['lessonFooter']??'')),0,100),
+            'lessonNumber'=>mb_substr(trim((string)($s['lessonNumber']??'')),0,12),
             'boardAccent' => $color($s['boardAccent']??null,'#227b78'),
             'textAnimation' => $pick($s['textAnimation']??null,['fade','write','pop','none'],'fade'),
             'duration' => $d, 'asset' => $asset, 'text' => $text, 'visual' => $visual,

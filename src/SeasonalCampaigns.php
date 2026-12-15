@@ -4,6 +4,7 @@ require_once __DIR__.'/CreativeBrief.php';
 require_once __DIR__.'/Billing.php';
 require_once __DIR__.'/WorkspaceScope.php';
 require_once __DIR__.'/SeasonalEditorial.php';
+require_once __DIR__.'/BrandEditorialFit.php';
 
 function seasonal_templates():array {
  $base=[
@@ -13,7 +14,7 @@ function seasonal_templates():array {
  'summer'=>['title'=>'Verano','month'=>6,'description'=>'Tres publicaciones semanales de junio a agosto, con contenidos útiles, experiencias y comunidad.'],
  ];
  foreach($base as $key=>&$t){$t['category']=$key==='black_friday'?'commercial':($key==='halloween'?'culture':'seasonal');$t['objective']=match($key){'black_friday'=>'Decisión informada y conversión','christmas'=>'Vínculos y comunidad','halloween'=>'Humor, cultura y participación',default=>'Inspiración y utilidad'};}unset($t);
- foreach(seasonal_editorial_catalogue() as $key=>$t)$base[$key]=['title'=>$t['title'],'month'=>$t['month'],'description'=>$t['objective'].' · '.count($t['pieces']).' propuestas con texto y dirección visual.','category'=>$t['category'],'objective'=>$t['objective']];
+ foreach(seasonal_editorial_catalogue() as $key=>$t)$base[$key]=['title'=>$t['title'],'month'=>$t['month'],'description'=>$t['objective'].' · '.count($t['pieces']).' propuestas con texto y dirección visual.','category'=>$t['category'],'objective'=>$t['objective'],'editorial_tags'=>$t['editorial_tags']??[]];
  uasort($base,static fn($a,$b)=>$a['month']<=>$b['month']?:strcmp($a['title'],$b['title']));
  return $base;
 }
@@ -112,7 +113,8 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $format=$slot['format'];
   if($format==='story'&&!in_array('instagram',$platforms,true))$format='feed';
   if($platforms===['tiktok'])$format='reel';
-  $brief=CreativeBrief::build(['brief'=>$slot['brief']."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
+  $profile=brand_editorial_profile($db,(int)$p['tenant_id'],(int)$p['brand_id']);
+  $brief=CreativeBrief::build(['brief'=>$slot['brief'].brand_editorial_campaign_context($profile,(int)$slot['position'])."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) VALUES(?,?,?,'{}')")->execute([$p['tenant_id'],$p['brand_id'],$brief]);$job=(int)$db->lastInsertId();
   $db->prepare('UPDATE seasonal_campaign_slots SET job_id=?,last_error=NULL,retry_after=NULL WHERE id=? AND job_id IS NULL')->execute([$job,$slot['id']]);$db->commit();return $job;

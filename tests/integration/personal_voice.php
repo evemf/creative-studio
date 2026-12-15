@@ -23,10 +23,16 @@ $db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,?,'')")->execu
 $tmp = sys_get_temp_dir().'/pv-'.getmypid(); @mkdir($tmp);
 exec("ffmpeg -v error -y -f lavfi -i \"aevalsrc='if(between(t,0.4,5.6),0.1*sin(2*PI*190*t)*(0.65+0.35*sin(2*PI*4*t)),0)+0.0003*(random(0)-0.5)':s=24000\" -t 6 -ac 1 -ar 24000 $tmp/take.wav");
 $addTake = function (string $text, string $register = 'narracio') use ($db, $O, $ob, $tmp): int {
-    $name = bin2hex(random_bytes(24)); copy("$tmp/take.wav", voice_root().'/'.$name);
-    $m = catalan_audio_metrics(catalan_audio_pcm(voice_root().'/'.$name));
+    // Distinct deterministic synthetic PCM takes, not copies of the same WAV.
+    // Production deduplication must remain enabled for this integration test.
+    static $takeNumber=0;$frequency=170+(++$takeNumber)*0.4;
+    $name = bin2hex(random_bytes(24));$path=voice_root().'/'.$name;
+    $filter="aevalsrc='if(between(t,0.4,5.6),0.1*sin(2*PI*$frequency*t)*(0.65+0.35*sin(2*PI*4*t)),0)+0.0003*(random(0)-0.5)':s=24000";
+    exec('ffmpeg -v error -y -f lavfi -i '.escapeshellarg($filter).' -t 6 -ac 1 -ar 24000 -f wav '.escapeshellarg($path),$log,$rc);
+    check($rc===0&&is_file($path),'distinct synthetic take created');
+    $m = catalan_audio_metrics(catalan_audio_pcm($path));
     $db->prepare("INSERT INTO voice_samples(tenant_id,brand_id,filename,mime,bytes,transcript,language,register,duration_ms,sha256,metrics) VALUES(?,?,?,?,?,?,'ca',?,?,?,?)")
-        ->execute([$O, $ob, $name, 'audio/wav', filesize("$tmp/take.wav"), $text, $register, (int)($m['duration'] * 1000), hash_file('sha256', voice_root().'/'.$name), json_encode(['original' => $m, 'normalized' => $m])]);
+        ->execute([$O, $ob, $name, 'audio/wav', filesize($path), $text, $register, (int)($m['duration'] * 1000), hash_file('sha256', voice_root().'/'.$name), json_encode(['original' => $m, 'normalized' => $m])]);
     return (int)$db->lastInsertId();
 };
 $take = $addTake(CATALAN_PROMPTS[0]);
@@ -151,7 +157,12 @@ check($wbItem && ($wbItem['voice'] ?? null) === 'ca-personal' && $wbItem['narrat
 check(!voice_finetune_readiness($db, $O, $ob)['ready'], 'two takes are not enough to fine-tune');
 for ($i = 0; $i < 140; $i++) $addTake(CATALAN_PROMPTS[$i % count(CATALAN_PROMPTS)], array_keys(CATALAN_REGISTERS)[$i % 6]);
 $ready = voice_finetune_readiness($db, $O, $ob);
-check($ready['ready'] && $ready['train_minutes'] >= VOICE_FINETUNE_MIN_MINUTES && $ready['dev'] >= 3 && $ready['test'] >= 3, 'corpus ready: train/dev/test split');
+check($ready['ready'] && $ready['train_minutes'] >= VOICE_FINETUNE_MIN_MINUTES && $ready['dev'] >= 3 && $ready['test'] >= 3, 'corpus ready: train/dev/test split · '.json_encode($ready['blocking']));
+$hashes=array_column(array_merge($ready['split']['train'],$ready['split']['dev'],$ready['split']['test']),'sha256');
+check(count($hashes)===count(array_unique($hashes)),'no duplicate audio across train/dev/test');
+$duplicate=$ready['split']['train'][0];$duplicate['id']=999999;
+$splitWithDuplicate=voice_finetune_split(array_merge($ready['split']['train'],$ready['split']['dev'],$ready['split']['test'],[$duplicate]));
+check(in_array('gravació duplicada',array_column($splitWithDuplicate['excluded'],'reason'),true),'duplicate recording still excluded');
 $again = voice_finetune_readiness($db, $O, $ob);
 check(array_column($again['split']['dev'], 'id') === array_column($ready['split']['dev'], 'id'), 'split is deterministic');
 $req = voice_finetune_request($db, $O, $ob, $owner);

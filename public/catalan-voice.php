@@ -27,6 +27,27 @@ header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; fra
 header('Cache-Control: no-store');
 $back = fn(string $msg) => header('Location: catalan-voice.php?brand='.$brand.'&ok='.rawurlencode($msg));
 
+// Continuous recording sends each human-reviewed fragment through the same admission
+// checks as a single take. Session receipts prevent duplicate retries after a lost response.
+if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='continuous_save'){
+ header('Content-Type: application/json; charset=utf-8');
+ try{
+  if(!$brand||!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);throw new InvalidArgumentException('Sessió o marca no vàlida.');}
+  if(($_POST['consent']??'')!=='1')throw new InvalidArgumentException('Cal confirmar que és la teva veu i revisar el fragment.');
+  $token=$_POST['token']??'';if(!is_string($token)||!preg_match('/^[a-f0-9]{32}$/D',$token))throw new InvalidArgumentException('Identificador no vàlid.');
+  $key=$tenant.':'.$brand.':'.$actor.':'.$token;
+  $prior=$_SESSION['ca_continuous_receipts'][$key]??null;
+  if($prior){$q=$db->prepare("SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language='ca'");$q->execute([$prior['id'],$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Aquesta presa ja no existeix.');echo json_encode($prior,JSON_THROW_ON_ERROR);exit;}
+  $r=catalan_sample_save($db,$tenant,$brand,$_FILES['sample']??[],(string)($_POST['transcript']??''),(string)($_POST['register']??'conversa'),null,null,$actor);
+  $receipt=['id'=>$r['id'],'duration'=>$r['metrics']['normalized']['duration'],'warnings'=>$r['metrics']['warnings']];
+  $_SESSION['ca_continuous_receipts'][$key]=$receipt;
+  $_SESSION['ca_continuous_receipts']=array_slice($_SESSION['ca_continuous_receipts'],-200,null,true);
+  echo json_encode($receipt,JSON_THROW_ON_ERROR);
+ }catch(InvalidArgumentException $e){if(http_response_code()!==403)http_response_code(422);echo json_encode(['error'=>$e->getMessage()]);}
+ catch(Throwable $e){error_log('Continuous Catalan voice: '.get_class($e));http_response_code(500);echo json_encode(['error'=>'No s’ha pogut desar el fragment.']);}
+ exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!$brand || !hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) throw new InvalidArgumentException('Sessió o marca no vàlida.');
@@ -111,15 +132,15 @@ $ok = (string)($_GET['ok'] ?? '');
 $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type="hidden" name="brand" value="'.$brand.'">';
 $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=2">
-<script src="studio.js" defer></script><script src="catalan-voice.js?v=3" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=4">
+<script src="studio.js" defer></script><script src="catalan-voice.js?v=3" defer></script><script src="catalan-continuous.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="studio-steps.css"></head>
 <body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?><?=platform_navigation($db,'catalan-voice.php')?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, revisió de cada presa, corpus i veu neuronal personal.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
 <form method="get" class="plain-form"><label>Marca pròpia (una sola persona per marca)<select name="brand"><?php foreach ($brands as $b): ?><option value="<?=(int)$b['id']?>" <?=$brand === (int)$b['id'] ? 'selected' : ''?>><?=h($b['name'])?></option><?php endforeach ?></select></label><button>Obre</button></form>
 <?php if ($flash): ?><p role="alert" class="ca-alert"><?=h($flash)?></p><?php endif ?>
 <?php if ($ok !== ''): ?><p role="status" class="ca-ok"><?=h($ok)?></p><?php endif ?>
 <?php if ($brand): ?>
-<section class="panel ca-voice-readiness" aria-label="Estat de la veu personal"><h2>Estat del teu model de veu</h2><p><strong>Servei ZipVoice-CA:</strong> <?=$configured?'Configurat (cal una prova de síntesi per verificar-lo).':'No configurat.'?> · <strong>Versió activa:</strong> <?=$activeId?'#'.$activeId:'Cap'?> · <strong>Preses:</strong> <?=count($samples)?>.</p><?php if($ready):?><p><strong>Corpus d’entrenament vàlid:</strong> <?=$fmt($ready['train_minutes'])?> / <?=VOICE_FINETUNE_MIN_MINUTES?> minuts mínims. <?=$ready['ready']?'Corpus preparat per sol·licitar ajust fi.':'Encara no està preparat per entrenar.'?></p><?php endif;?><p class="ca-hint">Primer grava i aprova les preses, després prova una referència i activa una versió. L’ajust fi és opcional i només es llança amb autorització expressa. <a href="#lexic">Correccions de pronúncia →</a></p></section><div class="ca-studio-grid">
+<nav class="studio-steps" aria-label="Passos per crear la veu"><a href="#estudi"><strong>1. Enregistra</strong><small>Gravació guiada o lectura contínua</small></a><a href="#corpus"><strong>2. Revisa</strong><small>Escolta i valida les preses</small></a><a href="#prova"><strong>3. Prova la veu</strong><small>Escolta una síntesi real</small></a><a href="#versions"><strong>4. Versions</strong><small>Activa o gestiona el model</small></a></nav><section class="panel ca-voice-readiness" aria-label="Estat de la veu personal"><h2>Estat del teu model de veu</h2><p><strong>Servei ZipVoice-CA:</strong> <?=$configured?'Configurat (cal una prova de síntesi per verificar-lo).':'No configurat.'?> · <strong>Versió activa:</strong> <?=$activeId?'#'.$activeId:'Cap'?> · <strong>Preses:</strong> <?=count($samples)?>.</p><?php if($ready):?><p><strong>Corpus d’entrenament vàlid:</strong> <?=$fmt($ready['train_minutes'])?> / <?=VOICE_FINETUNE_MIN_MINUTES?> minuts mínims. <?=$ready['ready']?'Corpus preparat per sol·licitar ajust fi.':'Encara no està preparat per entrenar.'?></p><?php endif;?><p class="ca-hint">Primer grava i aprova les preses, després prova una referència i activa una versió. L’ajust fi és opcional i només es llança amb autorització expressa. <a href="#lexic">Correccions de pronúncia →</a></p></section><div class="ca-studio-grid">
 <section class="panel ca-identities" id="veus" aria-labelledby="ca-identities-title"><h2 id="ca-identities-title">Veus</h2>
 <p class="ca-hint">Cada veu té el seu corpus i les seves versions, independents de les altres (per exemple, narració i publicitat). Reiniciar un corpus l’arxiva amb totes les preses i en comença un de buit; no s’esborra res.</p>
 <div class="ca-identity-list"><?php foreach ($identities as $vi): $current = (int)$vi['id'] === $identity; ?>
@@ -135,6 +156,31 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 </section>
 <section class="panel" id="estudi">
 <h2>1. Enregistrament · <?=h($identityName)?></h2>
+<section id="ca-continuous" class="ca-continuous" data-brand="<?=$brand?>" data-csrf="<?=h($csrf)?>">
+<h3>Lectura contínua · fins a 5 minuts</h3>
+<p>Enregistra un text complet d'una sola vegada. Fes una pausa d'un segon entre paràgrafs. Et proposarem els punts de tall segons els silencis; comprova que cada fragment coincideixi amb el text abans de desar-lo.</p>
+<label>Registre de lectura<select id="ca-long-register"><?php foreach(CATALAN_REGISTERS as $k=>$l):?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach;?></select></label>
+<label>Text per llegir<textarea id="ca-long-text" rows="9" maxlength="6000">Aquest matí he sortit de casa una mica més d'hora del que és habitual. El carrer encara era tranquil, i el forn de la cantonada començava a fer olor de pa acabat de coure. M'he aturat un moment per observar la ciutat.
+
+Al mercat hi havia préssecs, raïm, maduixes i un munt de verdures de temporada. Una veïna m'ha explicat com prepara l'escalivada. Hem rigut perquè, tot i tenir els mateixos ingredients, cadascú té els seus petits trucs.
+
+A la biblioteca he trobat un llibre que feia temps que volia llegir. M'agrada descobrir paraules noves i tornar a rellegir els passatges que em sorprenen. De vegades una història et fa veure les coses des d'una perspectiva diferent.
+
+Però què passa quan tenim pressa i no ens fixem en els detalls? Ens perdem converses, preguntes i oportunitats de descobrir alguna cosa nova. No sempre cal córrer: també podem gaudir del camí.
+
+Demà començaré un projecte nou. Em fa il·lusió, però també em genera alguns dubtes. Hauré d'organitzar la feina, parlar amb l'equip i decidir quins són els primers passos. Ho farem plegats, amb calma.
+
+I si ens equivoquem? Cap problema! Podem corregir els errors, compartir allò que hem après i tornar-ho a provar. La col·laboració, la paciència i una mica de sentit de l'humor ens ajuden a avançar.</textarea></label>
+<p class="ca-hint">Pots substituir el text per qualsevol relat, article propi o lectura autoritzada. Mantén paràgrafs curts (màxim 400 caràcters, uns 10–25 segons cadascun). No cal gravar-los per separat.</p>
+<div class="ca-actions"><button type="button" id="ca-long-start">● Enregistra tot el text</button><button type="button" id="ca-long-stop" disabled>■ Atura</button><span id="ca-long-clock">0:00</span><button type="button" id="ca-long-mark" disabled class="secondary">Marca final de paràgraf (opcional)</button></div>
+<label>O importa una gravació completa<input id="ca-long-file" type="file" accept="audio/*,video/webm"></label>
+<audio id="ca-long-audio" controls preload="metadata"></audio>
+<p id="ca-long-status" role="status" aria-live="polite"></p>
+<div id="ca-long-review" hidden><h4>Revisa els fragments</h4><p>Els talls són orientatius, no una transcripció automàtica. Ajusta l'inici i el final si cal, escolta cada fragment i confirma només els que coincideixen amb el text.</p><div id="ca-long-segments"></div>
+<label class="check"><input id="ca-long-consent" type="checkbox"> És la meva veu i he comprovat els fragments seleccionats. Autoritzo desar-los al meu corpus privat.</label>
+<div class="ca-actions"><button type="button" id="ca-long-save" disabled>Desa els fragments seleccionats</button><a href="catalan-voice.php?brand=<?=$brand?>#corpus">Veure corpus actualitzat</a></div>
+</div></section>
+<details class="ca-short-heading" open><summary>Gravació de frases curtes i repeticions</summary>
 <form method="post" enctype="multipart/form-data" id="ca-record"><?=$t()?><input type="hidden" name="action" value="save"><input type="hidden" name="replace" id="ca-replace" value="">
 <p class="ca-replacing" id="ca-replacing" hidden>Repetint la presa <strong id="ca-replacing-id"></strong>. L’anterior només s’elimina si la nova supera la validació. <button type="button" class="secondary" id="ca-cancel-replace">Cancel·la</button></p>
 <div class="ca-mode" role="radiogroup" aria-label="Tipus de text"><label><input type="radio" name="mode" value="guided" checked> Frase guiada</label><label><input type="radio" name="mode" value="custom"> Text propi</label></div>
@@ -155,7 +201,7 @@ $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 <input type="file" name="sample" id="ca-upload" hidden>
 <button id="ca-save" disabled>Aprova i desa la presa</button>
 <p class="ca-hint">En desar, el servidor torna a mesurar la presa i la rebutja si hi ha saturació, massa soroll o massa silenci. Normalitza el volum amb un sol guany lineal (veu a −20 dBFS, pics ≤ −1 dBFS) i retalla els silencis dels extrems: no aplica compressió, equalització ni reducció de soroll, de manera que no altera el timbre.</p>
-</form>
+</form></details>
 </section>
 
 <section class="panel" id="corpus">

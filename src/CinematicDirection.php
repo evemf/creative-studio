@@ -18,5 +18,12 @@ function cinematic_framing_options():array {
 function cinematic_motion_prompt(string $action,string $camera='locked',string $framing='auto'):string {
  $action=trim($action);$c=cinematic_camera_options();$f=cinematic_framing_options();
  if(!preg_match('//u',$action)||mb_strlen($action)<3||mb_strlen($action)>1000||!isset($c[$camera],$f[$framing]))throw new InvalidArgumentException('Describe la acción y selecciona una dirección de cámara válida.');
- return $action.'. Camera: '.$c[$camera][1].'. Framing: '.$f[$framing][1].'. Independent visible subject action from the opening frame, physically plausible secondary motion, coherent identity, geometry and lighting. Preserve the reference subject. No static photograph, camera-only zoom, slideshow, flicker, added lettering or logos. '.visual_realism_motion_rules();
+ return $action.'. Camera: '.$c[$camera][1].'. Framing: '.$f[$framing][1].'. Independent visible subject action from the opening frame, physically plausible secondary motion, coherent identity, geometry and lighting. Preserve the reference subject. Hold a coherent composition, preserve screen direction and motivated eyelines, realistic shutter-like motion blur, controlled highlights, consistent color temperature and depth of field. No static photograph, camera-only zoom, slideshow, flicker, added lettering or logos. '.visual_realism_motion_rules();
+}
+
+/** Bounded model-suggested shot direction; invalid enum values do not become engine settings. */
+function cinematic_shot_direction(array $shot,string $fallback):array {
+ $action=is_string($shot['action']??null)?trim($shot['action']):'';if(mb_strlen($action)<3||!preg_match('//u',$action))$action=trim($fallback);if(!preg_match('//u',$action)||mb_strlen($action)<3)$action='Natural visible subject action in the scene';
+ $camera=$shot['camera']??'locked';$framing=$shot['framing']??'auto';
+ return ['action'=>mb_substr($action,0,1000),'camera'=>is_string($camera)&&isset(cinematic_camera_options()[$camera])?$camera:'locked','framing'=>is_string($framing)&&isset(cinematic_framing_options()[$framing])?$framing:'auto'];
 }

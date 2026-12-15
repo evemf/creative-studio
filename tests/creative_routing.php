@@ -54,3 +54,5 @@ $g22t=media_generation_config($cfg22,'video','wan22-t2v')['workflow'];
 if(isset($g22t['6']['inputs']['start_image'])||isset($g22t['12']))throw new RuntimeException('Text-only Wan 2.2 depends on reference');
 if(creative_route_select(media_generation_routes($cfg22),'video',true,'quality','self_hosted')!=='video:wan22-i2v')throw new RuntimeException('Quality route not preferred');
 echo "Opt-in native Wan 2.2 routes and graph contract OK\n";
+
+try{media_generation_graph($g22,'Valid prompt',-1);throw new LogicException('Invalid seed accepted');}catch(InvalidArgumentException $e){}

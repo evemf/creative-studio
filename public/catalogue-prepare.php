@@ -9,8 +9,8 @@ try{
  $op=$_POST['op'];if(!in_array($op,['publish','schedule','distribute','edit'],true))throw new InvalidArgumentException('Acción no válida.');
  $brand=filter_var($_POST['brand']??null,FILTER_VALIDATE_INT);if(!$brand)throw new InvalidArgumentException('Selecciona una marca.');
  $pub=catalogue_prepare_draft($db,(int)$ctx['tenant'],$brand,(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network']);
- $edit='journey.php';if($op==='edit'){$q=$db->prepare('SELECT 1 FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$pub,(int)$ctx['tenant']]);if($q->fetchColumn())$edit='design.php';}
- header('Location: '.($op==='edit'?$edit:($op==='distribute'?'distribute.php':'publish-review.php')).'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
+ if($op==='edit'){require_once __DIR__.'/../src/PublicationVideo.php';header('Location: '.publication_direct_editor($db,(int)$ctx['tenant'],$pub));exit;}
+ header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
 }catch(Throwable $e){error_log('Catalogue preparation: '.get_class($e));$message=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar la publicación. Comprueba los recursos y vuelve a intentarlo.';http_response_code(422);}
 recovery:
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'");

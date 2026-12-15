@@ -15,9 +15,11 @@
     const items=[...list.querySelectorAll('.cal-entry')];
     if(!items.length)return;
     const capacity=list.clientHeight+(more&&!more.hidden?more.offsetHeight:0);
-    const unit=items[0].getBoundingClientRect().height||19;
-    const allHeight=items.length*unit+(items.length-1)*2;
-    const visible=allHeight<=capacity?items.length:Math.max(0,Math.floor((capacity-16+2)/(unit+2)));
+    items.forEach(item=>item.hidden=false);
+    const heights=items.map(item=>item.getBoundingClientRect().height||19);
+    const total=heights.reduce((n,h)=>n+h,0)+(items.length-1)*2;
+    let visible=items.length;
+    if(total>capacity){let used=0;visible=0;for(const h of heights){if(used+h>capacity-16)break;used+=h+2;visible++;}}
     items.forEach((item,i)=>item.hidden=i>=visible);
     if(more){const remaining=items.length-visible;more.hidden=remaining===0;more.textContent='+'+remaining+' más';}
    });

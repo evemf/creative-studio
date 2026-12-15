@@ -16,3 +16,5 @@
 .ca-identity-actions form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ca-identity-new form{display:grid;gap:8px;max-width:460px;margin-top:8px}
 .ca-finetune-mode fieldset{border:1px solid #ddd5c6;border-radius:10px;padding:10px 14px;margin:0 0 10px;display:grid;gap:8px}
+
+.ca-continuous{border:1px solid #aa956b66;border-radius:10px;padding:12px;margin:0 0 14px;display:grid;gap:8px}.ca-continuous textarea{width:100%;line-height:1.55}.ca-continuous audio{width:100%}.ca-continuous [hidden]{display:none!important}.ca-long-segment{display:grid;gap:6px;border-top:1px solid #aa956b66;padding:10px 0}.ca-long-segment textarea{min-height:60px}.ca-long-times{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.ca-long-times input{width:92px}.ca-long-segment small{overflow-wrap:anywhere}.ca-short-heading summary{font-weight:700;cursor:pointer;margin-bottom:10px}

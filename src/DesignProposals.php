@@ -34,7 +34,7 @@ function design_engine_available(PDO $db, array $config): bool {
 function design_brief_create(PDO $db, array $config, int $tenant, int $brand, int $user, array $input, int $variation = 0): int {
     $row = design_brand_row($db, $tenant, $brand);
     $brief = cd_brief($input);
-    if(!empty($input['campaign_origin'])){if(!is_array($input['campaign_origin']))throw new InvalidArgumentException('Origen inválido');$origin=$input['campaign_origin'];$p=campaign_origin($db,$tenant,$brand,(int)($origin['job']??0),(int)($origin['piece']??-1));$brief['campaign_origin']=['job'=>(int)$origin['job'],'piece'=>(int)$origin['piece']];$brief['social_caption']=mb_substr(trim($p['caption']),0,2200);}
+    if(!empty($input['campaign_origin'])){if(!is_array($input['campaign_origin']))throw new InvalidArgumentException('Origen inválido');$origin=$input['campaign_origin'];$p=campaign_origin($db,$tenant,$brand,(int)($origin['job']??0),(int)($origin['piece']??-1));$brief['campaign_origin']=['job'=>(int)$origin['job'],'piece'=>(int)$origin['piece']];if(empty($input['starter_keep_caption'])||empty($brief['social_caption']))$brief['social_caption']=mb_substr(trim($p['caption']),0,2200);}
     $allowed = array_map('intval', array_column(brand_images($db, $tenant, $brand), 'id'));
     if (array_diff($brief['photos'], $allowed)) throw new InvalidArgumentException('Una de las fotografías no pertenece a esta marca');
     $sources=creative_sources($db,$tenant,$brand);

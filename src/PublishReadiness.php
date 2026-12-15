@@ -9,7 +9,7 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
  if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
  $check=static function(callable $fn)use(&$r):void{try{$fn();}catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}};
  $check(function()use($assets){foreach($assets as $a){if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename']??'')||!is_file(asset_root().'/'.$a['filename']))throw new InvalidArgumentException('Falta un archivo adjunto.');}});
- $check(fn()=>studio_license_assert_sources(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id'])));
+ $check(fn()=>studio_license_assert_publication(studio_publication_sources($db,(int)$p['tenant_id'],(int)$p['id'])));
  $check(fn()=>social_assert_auto($p));
  $check(function()use($db,$c,$p,$assets){
   if($p['platform']==='tiktok'){

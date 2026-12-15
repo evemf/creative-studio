@@ -92,3 +92,7 @@ body.app-layout main.planner .calendar-heading p{font-size:11px;color:var(--cal-
 @media(max-width:420px){.planner .year-grid{grid-template-columns:1fr}.planner .calendar-legend>a{font-size:10px}.planner .calendar-header-actions{gap:4px}.planner .calendar-header-actions a{font-size:11px;padding:5px 7px}}
 
 .planner [data-state=share_task]{--state-ink:#61471f;--state-bg:#f9f0dd;--state-line:#aa8241}.planner [data-state=share_done]{--state-ink:#315f54;--state-bg:#e8f1ed;--state-line:#578576}
+
+/* Visual editorial board: real tenant-scoped publication assets, never decorative substitutes. */
+.cal-thumb{width:42px;height:48px;object-fit:cover;border-radius:4px;flex:none;background:var(--surface,#eee)}
+.is-compact .cal-thumb{width:23px;height:28px}.cal-inbox{margin:8px 0;border:1px solid #a7987a;border-radius:9px;padding:8px 12px}.cal-inbox summary{font-weight:700;cursor:pointer}.cal-inbox p{font-size:.82rem;margin:6px 0}.cal-inbox-list{display:flex;gap:8px;overflow-x:auto;padding:6px 0}.cal-inbox-card{flex:0 0 125px;min-width:0;border:1px solid #a7987a;border-radius:6px;padding:6px}.cal-inbox-card[draggable=true]{cursor:grab}.cal-inbox-card a{display:grid;gap:4px;color:inherit;text-decoration:none}.cal-inbox-card img{width:100%;height:100px;object-fit:cover;border-radius:4px}.cal-inbox-card strong{font-size:.8rem;overflow-wrap:anywhere}.cal-inbox-card small{font-size:.72rem}

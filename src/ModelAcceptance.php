@@ -7,7 +7,7 @@ require_once __DIR__.'/ModelAcceptanceGuard.php';
 /** One explicit acceptance job. Uses the normal queue and both spending ledgers;
  * no remote calls, no implicit authorization, no private reference media. */
 function model_acceptance_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $actor,string $cap,string $nonce,string $hash,int $max,string $currency):int {
- if($cap==='lip_sync')throw new InvalidArgumentException('La prueba labial necesita un clip y una locución autorizados desde Avatares.');
+ if(in_array($cap,['lip_sync','speech_video'],true))throw new InvalidArgumentException('La prueba labial necesita un clip y una locución autorizados desde Avatares.');
  $spec=model_operations_specs()[$cap]??throw new InvalidArgumentException('Motor desconocido');
  if($spec['table']===null||!preg_match('/^[a-f0-9]{64}$/D',$nonce)||!preg_match('/^[a-f0-9]{64}$/D',$hash))throw new InvalidArgumentException('Prueba no válida');
  if(studio_free_only($cfg))throw new RuntimeException('Modo gratuito activo');

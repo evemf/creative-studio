@@ -1,13 +1,27 @@
-document.querySelectorAll('[data-viewer]').forEach(viewer=>{const slides=[...viewer.querySelectorAll('[data-slide]')],thumbs=[...viewer.querySelectorAll('[data-page]')],prev=viewer.querySelector('[data-prev]'),next=viewer.querySelector('[data-next]'),position=viewer.querySelector('[data-position]');if(!prev||!next||!slides.length)return;let index=0;function show(n){index=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.hidden=i!==index);thumbs.forEach((t,i)=>t.setAttribute('aria-pressed',String(i===index)));prev.disabled=index===0;next.disabled=index===slides.length-1;position.textContent=(index+1)+' / '+slides.length;}prev.addEventListener('click',()=>show(index-1));next.addEventListener('click',()=>show(index+1));thumbs.forEach(t=>t.addEventListener('click',()=>show(Number(t.dataset.page))));viewer.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1));}});show(0);});
+document.querySelectorAll('[data-viewer]').forEach(viewer=>{const slides=[...viewer.querySelectorAll('[data-slide]')],thumbs=[...viewer.querySelectorAll('[data-page]')],prev=viewer.querySelector('[data-prev]'),next=viewer.querySelector('[data-next]'),position=viewer.querySelector('[data-position]');if(!prev||!next||!slides.length)return;let index=0;function show(n){index=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.hidden=i!==index);thumbs.forEach((t,i)=>t.setAttribute('aria-pressed',String(i===index)));prev.disabled=index===0;next.disabled=index===slides.length-1;position.textContent=(index+1)+' / '+slides.length;viewer.dispatchEvent(new CustomEvent('starter:page',{bubbles:true,detail:{index}}));}prev.addEventListener('click',()=>show(index-1));next.addEventListener('click',()=>show(index+1));thumbs.forEach(t=>t.addEventListener('click',()=>show(Number(t.dataset.page))));viewer.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1));}});show(0);});
 ;(() => {
  const form=document.querySelector('[data-starter-edit]'),media=document.querySelector('[data-starter-media]');
  if(!form||!media)return;
  const feedback=form.querySelector('[data-starter-feedback]'),button=form.querySelector('[data-starter-preview]');
  let timer=null,controller=null,revision=0;
+ const groups=[...form.querySelectorAll('[data-edit-page]')];
+ function showEditor(index){groups.forEach(group=>{group.hidden=Number(group.dataset.editPage)!==index;});}
+ if(groups.length){showEditor(0);media.addEventListener('starter:page',e=>showEditor(e.detail.index));}
+ let invalidPage=null;
+ form.addEventListener('invalid',e=>{const group=e.target.closest('[data-edit-page]');if(group&&invalidPage===null){invalidPage=group.dataset.editPage;media.querySelector('[data-page="'+invalidPage+'"]')?.click();queueMicrotask(()=>{invalidPage=null;});}},true);
+ const campaign=form.querySelector('[data-starter-campaign]'),brand=form.elements.namedItem('brand'),network=form.elements.namedItem('network'),note=form.querySelector('[data-starter-campaign-note]'),use=form.querySelector('[data-starter-use]');
+ function syncCampaign(){
+  if(!campaign||!brand||!network)return;
+  let available=0;for(const option of campaign.options){if(!option.value)continue;const match=option.dataset.brand===brand.value&&option.dataset.networks.split(',').includes(network.value);option.disabled=!match;option.hidden=!match;if(match)available++;}
+  if(campaign.selectedOptions[0]?.disabled)campaign.value='';
+  if(note)note.textContent=available?'Elige una pieza de campaña sin publicación asignada o deja Publicación independiente.':'No hay piezas disponibles para esta marca, red y formato. Puedes crear una publicación independiente.';
+  if(use)use.textContent=campaign.value?'Usar plantilla en esta campaña':'Usar plantilla y abrir editor';
+ }
+ brand?.addEventListener('change',syncCampaign);network?.addEventListener('change',syncCampaign);campaign?.addEventListener('change',syncCampaign);syncCampaign();
  function status(message,error=false){feedback.hidden=!message;feedback.textContent=message;feedback.classList.toggle('starter-edit-error',error);}
  async function preview(){
   const current=++revision;controller?.abort();controller=null;
-  if(!form.checkValidity()){status('Revisa los campos obligatorios y sus límites.',true);return;}
+  if([...form.elements].some(field=>field.validity&&!field.validity.valid)){status('Revisa los campos obligatorios y sus límites.',true);return;}
   controller=new AbortController();const data=new FormData(form);data.set('action','preview');
   button.setAttribute('aria-busy','true');status('Actualizando vista previa…');
   try{

@@ -17,6 +17,7 @@ function model_operations_specs(): array {
         'music'=>['label'=>'Música original','table'=>'audio_jobs','payer'=>'client','url'=>'music.php','units'=>audio_execution_timeout('music',5)],
         'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_PRESETS['draft']['timeout']],
         'video_av'=>['label'=>'Vídeo con sonido neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_KANDINSKY_TIMEOUT],
+        'speech_video'=>['label'=>'Actor digital con voz','table'=>'neural_jobs','payer'=>'client','url'=>'digital-double.php','units'=>AVATAR_SPEECH_TIMEOUT],
         'lip_sync'=>['label'=>'Avatar con locución','table'=>'neural_jobs','payer'=>'client','url'=>'avatar.php','units'=>AVATAR_LIP_TIMEOUT],
         'voice_finetune'=>['label'=>'Entrenamiento de voz','table'=>null,'payer'=>'platform','url'=>'catalan-voice.php','units'=>null],
     ];
@@ -27,6 +28,7 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
     $table=$spec['table']; // fixed allowlist
     $filter=$table==='audio_jobs'?' AND j.engine=?':'';
     $params=[$tenant,$endpoint];if($filter!=='')$params[]=$cap;
+    if($table==='neural_jobs'&&$cap==='speech_video'){$filter=' AND j.workflow=?';$params[]=AVATAR_SPEECH_ENGINE;}
     $q=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros FROM $table j WHERE j.tenant_id=? AND j.model_id=?$filter ORDER BY j.id DESC LIMIT 1");
     $q->execute($params);$latest=$q->fetch(PDO::FETCH_ASSOC)?:null;
     if($table==='voice_jobs'){

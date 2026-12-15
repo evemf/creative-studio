@@ -1,0 +1,1 @@
+(()=>{'use strict';function openTarget(){const id=location.hash.slice(1);if(!/^[a-z-]+$/.test(id))return;const el=document.getElementById(id);if(!el)return;let p=el;while(p){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}el.scrollIntoView({block:'start'});}window.addEventListener('hashchange',openTarget);if(location.hash)openTarget();})();

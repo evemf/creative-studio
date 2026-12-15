@@ -10,7 +10,7 @@ if(form){
  const generate=form.querySelector('[data-generate]'),blocked=generate.disabled;
  const sync=()=>{form.querySelectorAll('[data-engine]').forEach(el=>el.hidden=el.dataset.engine!==engine.value);
   let first=null;[...voice.options].forEach(o=>{const ok=o.dataset.lang===lang.value;o.hidden=!ok;o.disabled=!ok;if(ok&&!first)first=o});
-  if(engine.value==='kokoro'){if(voice.selectedOptions[0]?.disabled||!voice.value)voice.value=first?first.value:'';} const ok=engine.value==='kokoro'?!!first:!!form.elements.profile.value; generate.disabled=blocked||!ok; document.getElementById('voice-availability').textContent=ok?'': 'No hay voces disponibles para esta combinación. Cambia el motor o crea un perfil autorizado.';
+  if(engine.value==='kokoro'){if(form.elements.expression)form.elements.expression.value='natural';if(voice.selectedOptions[0]?.disabled||!voice.value)voice.value=first?first.value:'';} const ok=engine.value==='kokoro'?!!first:!!form.elements.profile.value; generate.disabled=blocked||!ok; document.getElementById('voice-availability').textContent=ok?'': 'No hay voces disponibles para esta combinación. Cambia el motor o crea un perfil autorizado.';
  };engine.addEventListener('change',sync);lang.addEventListener('change',sync);form.elements.profile.addEventListener('change',sync);sync();
 }
 const pending=()=>[...document.querySelectorAll('.voice-job')].some(j=>['queued','running'].includes(j.dataset.status));

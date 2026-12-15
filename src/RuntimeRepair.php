@@ -19,13 +19,14 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
     }
     $account=$guard->accountUsage('runpod','USD');
     $routes=[];
-    foreach(['tts','sfx','music','video'] as $cap){
+    foreach(['tts','sfx','music','video','video_av','lip_sync','speech_video'] as $cap){
         $rows=gpu_endpoints($db,$cap,false);
+        if(in_array($cap,['video_av','lip_sync'],true)&&!$rows)continue;
         $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
         $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;$tariffSuggestion=null;$healthHttp=null;$workers=null;
         if($ep){
             $remoteConfig=$remote[$ep['endpoint_ref']]??null;
-            if($remoteConfig!==null)try{$tariffSuggestion=runpod_tariff_suggestion(['currency'=>'USD','unit'=>'second'],$remoteConfig);}catch(InvalidArgumentException $e){$why[]=$e->getMessage();}
+            if($remoteConfig!==null)try{$tariffSuggestion=runpod_tariff_suggestion(['currency'=>'USD','unit'=>'second','micros_per_munit'=>(int)($ep['price_micros_per_second']??0)*1000000,'overhead_micros_per_second'=>(int)($ep['price_micros_per_second']??0)],$remoteConfig);}catch(InvalidArgumentException $e){$why[]=$e->getMessage();}
             try{
                 $record=$guard->profile('runpod',(string)$ep['model'],$cap);
                 $profile=spend_profile_validate($record['profile']);
@@ -54,6 +55,7 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
         }
         $local=model_gpu_primary_readiness($rows,studio_free_only($cfg),$key!=='',$account,$guard->stopped('runpod'),$profile);
         $why=array_merge($local['blockers'],$why);
+        if($cap==='speech_video'&&($speechWhy=avatar_speech_blocker($db,$cfg)))$why[]=$speechWhy;
         if($quote!==null&&(($account['remaining']??0)<$quote['max_total']||($account['balance_after_verification']??0)<$quote['max_total']))$why[]='Saldo o techo insuficientes para la prueba';
         $routes[$cap]=['registered'=>$ep!==null,'health_http'=>$healthHttp,'workers'=>$workers,'label'=>$ep['label']??$cap,'blockers'=>array_values(array_unique($why)),'remote'=>$remoteConfig,'tariff_suggestion'=>$tariffSuggestion,'quote'=>$quote===null?null:['max_micros'=>$quote['max_total'],'currency'=>$quote['currency']]];
     }

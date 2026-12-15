@@ -10,6 +10,8 @@ neural_qa_assert(!neural_quality_measure([$blank])['passed']);
 neural_qa_assert(!neural_quality_measure([$pattern,$pattern])['passed']);
 neural_qa_assert(neural_quality_measure([$pattern,$shift])['passed']);
 neural_qa_assert(neural_quality_measure([$pattern])['passed']);
+$mixed=neural_quality_measure([$pattern,$pattern,$shift,$blank]);
+neural_qa_assert($mixed['passed']&&$mixed['uniform_samples']===1&&$mixed['near_static_pairs']===1&&count($mixed['review_warnings'])===2);
 $dir=sys_get_temp_dir().'/neural-qa-'.bin2hex(random_bytes(6));mkdir($dir,0700);
 try{
  $motion="$dir/motion.mp4";$frozen="$dir/frozen.mp4";$image="$dir/image.png";

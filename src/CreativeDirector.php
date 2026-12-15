@@ -864,7 +864,7 @@ function cd_image_prompt(array $brief, string $concept, array $pal, string $bran
     $k = cd_concepts()[$concept];
     $subject = $brief['visual'] !== '' ? $brief['visual'] : $brief['headline'].($brief['body'] !== '' ? '. '.$brief['body'] : '');
     $tones = implode(', ', array_unique([$pal['bg'], $pal['accent_raw'], $pal['ink']]));
-    return trim($subject).'. Art direction: '.$k['shot'].'. Colour grading harmonised with the brand palette '.$tones.'. Professional advertising quality for '.$brandName.
+    return trim($subject).'. Art direction: '.$k['shot'].'. Colour grading harmonised with the brand palette '.$tones.'. Professional editorial craftsmanship, credible texture, purposeful visual detail, natural anatomy and expression where relevant, no generic overprocessed stock aesthetic, for '.$brandName.
         (trim($context) !== '' ? ' ('.mb_substr(trim($context), 0, 160).')' : '').'. No text, no letters, no logos, no watermark.';
 }
 

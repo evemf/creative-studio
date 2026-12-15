@@ -39,3 +39,15 @@ function publication_video_open(PDO $db,int $tenant,int $publication):int {
  $db->commit();return (int)$id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($path&&is_file($path))@unlink($path);throw $e;}
 }
+
+/** Called only from an authenticated, CSRF-checked proposal POST. */
+function publication_direct_editor(PDO $db,int $tenant,int $publication):string {
+ $q=$db->prepare("SELECT id FROM publications WHERE id=? AND tenant_id=? AND status='draft'");
+ $q->execute([$publication,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Borrador no disponible.');
+ $assets=asset_list($db,$tenant,$publication);
+ if(count($assets)===1&&$assets[0]['mime']==='video/mp4'){
+  try{return 'reel.php?id='.publication_video_open($db,$tenant,$publication);}
+  catch(Throwable $e){error_log('Video editor import: '.get_class($e));$_SESSION['proposal_video_notice']=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo abrir el vídeo original. Puedes volver a intentarlo.';return 'journey.php?id='.$publication.'#edit-video';}
+ }
+ return 'design.php?id='.$publication;
+}

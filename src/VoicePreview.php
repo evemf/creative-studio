@@ -79,17 +79,19 @@ function voice_preview_tick(PDO $db,?callable $clone=null):void {
    };
    $s=$check();$svc=catalan_voice_service();
    if(!$clone&&!$svc)throw new InvalidArgumentException('Servei privat ZipVoice-CA no configurat.');
-   $text=catalan_text_for_speech($j['script'],personal_voice_lexicon($db,$tenant,$brand));
-   if(mb_strlen($text)>500)throw new InvalidArgumentException('Text massa llarg després de normalitzar la pronunciació. Fes una prova més curta.');
-   $model=['kind'=>'reference','ref_file'=>$s['filename'],'ref_text'=>$s['transcript']];
-   $wav=$clone?$clone($text,$model):personal_voice_service_clone($svc,$text,$model);
+   $resolve=static function()use($check,$tenant,$brand):array{
+    $s=$check();return ['id'=>(int)$s['id'],'tenant_id'=>$tenant,'brand_id'=>$brand,'kind'=>'reference','ref_file'=>$s['filename'],'ref_text'=>$s['transcript']];
+   };
+   // Same segmentation, pauses, audio validation and revocation checks as the production voice.
+   $result=voice_synthesize_reference($db,$tenant,$actor,$j['script'],['chunk_chars'=>140],$resolve,PERSONAL_VOICE_ID,$clone);
+   $wav=$result['wav'];
    if(!is_string($wav)||strlen($wav)<100||strlen($wav)>20*1024*1024||substr($wav,0,4)!=='RIFF'||substr($wav,8,4)!=='WAVE')throw new RuntimeException('Àudio invàlid.');
    $root=asset_root();asset_require_space(strlen($wav));if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Emmagatzematge no disponible.');
    $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
    if(file_put_contents($path,$wav)!==strlen($wav)||!chmod($path,0600))throw new RuntimeException('No s’ha pogut desar.');
    $probe=media_streams('/usr/bin/ffprobe',$path);if(empty($probe['audio'])||($probe['duration']??0)<=0)throw new RuntimeException('Àudio invàlid.');
    $db->beginTransaction();$check();
-   $prov=['generated'=>true,'ai_generated'=>true,'model'=>'ebellob/ZipVoice-CA','engine'=>'ZipVoice-CA','license'=>'Apache-2.0','reference_sample'=>(int)$s['id'],'text'=>$j['script'],'duration'=>$probe['duration'],'voice_preview'=>(int)$j['id']];
+   $prov=['generated'=>true,'ai_generated'=>true,'model'=>'ebellob/ZipVoice-CA','engine'=>'ZipVoice-CA','license'=>'Apache-2.0','reference_sample'=>(int)$s['id'],'text'=>$j['script'],'duration'=>$probe['duration'],'voice_preview'=>(int)$j['id'],'chunks'=>$result['chunks'],'segments'=>$result['segments'],'srt'=>$result['srt']];
    $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'Locució ca ZipVoice '.gmdate('Y-m-d H-i-s').'.wav','audio/wav',strlen($wav),json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
    $id=(int)$db->lastInsertId();
    $db->prepare("UPDATE voice_preview_requests SET status='done',resource_id=?,finished_at=UTC_TIMESTAMP() WHERE id=? AND status='running'")->execute([$id,$j['id']]);
