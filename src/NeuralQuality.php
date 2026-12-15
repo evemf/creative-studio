@@ -17,7 +17,7 @@ function neural_quality_sample(string $ffmpeg,string $path,?float $at):string {
 }
 function neural_quality_measure(array $frames):array {
  if(!$frames||count($frames)>5)throw new InvalidArgumentException('Muestras neuronales no válidas');
- $maxSpatial=0.0;$maxDifference=0.0;$maxChanged=0.0;$prev=null;
+ $maxSpatial=0.0;$maxDifference=0.0;$maxChanged=0.0;$prev=null;$uniform=0;$frozen=0;$pairs=0;
  foreach($frames as $raw){
   if(!is_string($raw)||strlen($raw)!==96*96*3)throw new InvalidArgumentException('Muestra neuronal incompleta');
   $sum=[0,0,0];$sq=[0,0,0];$diff=0;$changed=0;$n=9216;
@@ -29,8 +29,9 @@ function neural_quality_measure(array $frames):array {
    }
    if($peak>3)$changed++;
   }
-  for($k=0;$k<3;$k++)$maxSpatial=max($maxSpatial,sqrt(max(0,$sq[$k]/$n-($sum[$k]/$n)**2)));
-  if($prev!==null){$maxDifference=max($maxDifference,$diff/($n*3));$maxChanged=max($maxChanged,$changed/$n);}
+  $spatial=0.;for($k=0;$k<3;$k++)$spatial=max($spatial,sqrt(max(0,$sq[$k]/$n-($sum[$k]/$n)**2)));
+  $maxSpatial=max($maxSpatial,$spatial);if($spatial<1.)$uniform++;
+  if($prev!==null){$pairs++;$mean=$diff/($n*3);$fraction=$changed/$n;$maxDifference=max($maxDifference,$mean);$maxChanged=max($maxChanged,$fraction);if($mean<.08&&$fraction<.001)$frozen++;}
   $prev=$raw;
  }
  // Reject only almost perfectly uniform material or essentially identical frames.
@@ -38,7 +39,9 @@ function neural_quality_measure(array $frames):array {
  $failures=[];
  if($maxSpatial<1.0)$failures[]='Fotogramas prácticamente uniformes';
  if(count($frames)>1&&$maxDifference<0.08&&$maxChanged<0.001)$failures[]='Sin cambio temporal apreciable en las muestras';
- return ['passed'=>!$failures,'failures'=>$failures,'sample_count'=>count($frames),'spatial_stddev'=>round($maxSpatial,3),
+ $warnings=[];if($uniform>0&&$uniform<count($frames))$warnings[]='Hay muestras casi uniformes: revisar si son fundidos intencionados o un defecto.';
+ if($frozen>0&&$frozen<$pairs)$warnings[]='Hay intervalos muestreados casi estáticos: revisar ritmo y continuidad visual.';
+ return ['passed'=>!$failures,'failures'=>$failures,'review_warnings'=>$warnings,'uniform_samples'=>$uniform,'near_static_pairs'=>$frozen,'sampled_pairs'=>$pairs,'sample_count'=>count($frames),'spatial_stddev'=>round($maxSpatial,3),
   'max_mean_frame_difference'=>round($maxDifference,3),'max_changed_pixel_fraction'=>round($maxChanged,5),'assessment'=>'sampled_technical_only'];
 }
 /** Conservative motion heuristic: compare sampled luminance after fitting simple pan/zoom.

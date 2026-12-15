@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 /** Content locale is independent from the workspace UI locale. */
+require_once __DIR__.'/HumanCreativePractice.php';
 const STUDIO_CONTENT_DEFAULT_LOCALE = 'es';
 const STUDIO_CONTENT_LANGUAGES = ['es'=>'Castellano','ca'=>'Català','en'=>'English','fr'=>'Français'];
 function content_language_validate(mixed $value): string {
@@ -36,7 +37,7 @@ function content_language_delivery_rule(?string $locale): string {
  return 'Audience-facing copy, headlines, on-screen text, subtitles, narration and calls to action must be in '.STUDIO_CONTENT_LANGUAGES[$locale].' ('.$locale.'). Internal technical prompts may use English when needed. Never mix audience-facing languages unless explicitly requested.';
 }
 function content_creative_delivery_rule(): string {
- return 'Creative production: plan a distinct visual hook, coherent establishing/detail/payoff shots, motivated cuts, consistent subject identity, screen direction, lighting and palette. Compose for the actual aspect ratio and safe areas; keep typography and crops editable. Prefer rights-cleared brand resources and verified clips; do not claim a clip, image, licence or export exists unless a tool confirms it. Describe camera animation over stills as editorial motion, not neural footage. Avoid invented metrics, fake testimonials, repetitive slogans and unnecessary effects.';
+ return 'Creative production: plan a distinct visual hook, coherent establishing/detail/payoff shots, motivated cuts, consistent subject identity, screen direction, lighting and palette. Compose for the actual aspect ratio and safe areas; keep typography and crops editable. Prefer rights-cleared brand resources and verified clips; do not claim a clip, image, licence or export exists unless a tool confirms it. Describe camera animation over stills as editorial motion, not neural footage. Avoid invented metrics, fake testimonials, repetitive slogans and unnecessary effects. '.human_creative_rule();
 }
 
 /** A stored editorial locale is authoritative. Detection is only a fallback for legacy material. */
