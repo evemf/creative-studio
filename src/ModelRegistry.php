@@ -166,7 +166,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     };
     $out = [];
     $evaluations=model_latest_evaluations($db);
-    try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'detail' => $e->getMessage()]; }
+    try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'state'=>'error','detail' => $e->getMessage()]; }
     if ($svc) { [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st]; }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
@@ -178,6 +178,12 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     if(!empty($out['speech']['ok'])){
         $ev=model_speech_summary($evaluations);
         $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (Piper + Whisper, por voz)';
+        $out['speech']['voice_evidence']=[];
+        foreach(SPEECH_VOICES as $id=>$v){
+            $rows=model_speech_voice_evidence($evaluations,$id);
+            usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+            $out['speech']['voice_evidence'][$id]=['label'=>$v[1].' ('.$v[0].')','state'=>model_evidence_state($rows,'roundtrip_wer_v4'),'wer'=>isset($rows[0]['value'])?(float)$rows[0]['value']:null];
+        }
     }
     if(!empty($out['zipvoice']['ok'])){
         $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v2');
@@ -185,7 +191,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $latest=array_values(array_filter($evaluations['zipvoice-ca']??[],static fn($e)=>$e['metric']==='synthetic_reference_wer_v2'));
         usort($latest,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
         $last=json_decode((string)($latest[0]['detail']??''),true);
-        if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(preg_match('/^(HTTP [0-9]{1,3}|error de inferencia o audio)$/D',$reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}
+        if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(speech_safe_recorded_failure($reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}elseif(isset($latest[0]['value']))$out['zipvoice']['detail'].=' · WER '.round((float)$latest[0]['value']*100,1).' %';
     }
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
@@ -361,7 +367,7 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
         return ['wer'=>$wer,'rtf'=>$elapsed/$duration,'duration'=>$duration,'heard'=>$heard,'passed'=>$wer<=0.05,'similarity_tested'=>false];
     }catch(Throwable $e){
-        $reason=$e instanceof RuntimeException&&preg_match('/HTTP (\d{1,3})/',$e->getMessage(),$m)?'HTTP '.$m[1]:'error de inferencia o audio';
+        $reason=speech_safe_failure($e);
         $detail=json_encode(['protocol'=>'synthetic-reference-v2','stage'=>$stage,'reason'=>$reason,'similarity_tested'=>false],JSON_THROW_ON_ERROR);
         if(!$db->inTransaction())try{$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v2',1,'ratio',0,$detail,$actor]);}catch(Throwable){}
         throw new RuntimeException('ZipVoice-CA: '.$stage.' · '.$reason,0,$e);

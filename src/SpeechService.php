@@ -32,12 +32,40 @@ function speech_http(): callable {
     };
 }
 
+/** Safe structured failure: do not expose response bodies, voice data or URLs. */
+final class SpeechRuntimeException extends RuntimeException {
+    public function __construct(public readonly int $httpStatus, public readonly string $reasonCode='') {
+        parent::__construct('Servicio de voz no disponible (HTTP '.$httpStatus.')'.($httpStatus===503?' · ocupado, sin modelos o recursos insuficientes':'').($reasonCode!==''?' · '.$reasonCode:''));
+    }
+}
+function speech_failure_codes():array {
+    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio'];
+}
+function speech_failure_reason(int $status,string $raw):string {
+    if(strlen($raw)>4096)return '';
+    $body=json_decode($raw,true);
+    $detail=is_array($body)?($body['detail']??null):null;
+    return is_string($detail)&&in_array($detail,speech_failure_codes(),true)?$detail:'';
+}
+function speech_safe_failure(Throwable $e):string {
+    if($e instanceof SpeechRuntimeException){
+        $status=$e->httpStatus>=0&&$e->httpStatus<=599?$e->httpStatus:0;
+        return 'HTTP '.$status.($e->reasonCode!==''&&in_array($e->reasonCode,speech_failure_codes(),true)?' · '.$e->reasonCode:'');
+    }
+    return 'error de inferencia o audio';
+}
+function speech_safe_recorded_failure(mixed $reason):bool {
+    if(!is_string($reason))return false;
+    if($reason==='error de inferencia o audio')return true;
+    if(!preg_match('/^HTTP [0-9]{1,3}(?: · (.+))?$/D',$reason,$m))return false;
+    return !isset($m[1])||in_array($m[1],speech_failure_codes(),true);
+}
+
 function speech_call(array $svc, string $path, mixed $body, bool $json, int $timeout, ?callable $http): array {
     $headers = ['Authorization: Bearer '.$svc['token'], 'Accept: application/json'];
     if ($json) $headers[] = 'Content-Type: application/json';
     [$status, $raw] = ($http ?? speech_http())('POST', $svc['url'].$path, $headers, $json ? json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : $body, $timeout);
-    if ($status === 503) throw new RuntimeException('Servicio de voz ocupado o sin modelos: inténtalo en unos segundos');
-    if ($status !== 200) throw new RuntimeException('Servicio de voz no disponible (HTTP '.$status.')');
+    if ($status !== 200) throw new SpeechRuntimeException($status,speech_failure_reason($status,$raw));
     $d = json_decode($raw, true);
     if (!is_array($d)) throw new RuntimeException('Respuesta del servicio de voz no válida');
     return $d;

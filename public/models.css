@@ -44,3 +44,17 @@
 .models-health li.ready,.models-health li.verified{border-left-color:#2f6b3a}.models-health li.error{border-left-color:#a3341c}.models-health li.protected,.models-health li.not_configured,.models-health li.configured{border-left-color:#95805c}
 
 .model-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}.model-op{border:1px solid var(--border,#ded8cc);padding:12px;border-radius:8px;display:grid;gap:7px;align-content:start}.model-op header{display:flex;align-items:center;justify-content:space-between;gap:6px}.model-op p,.model-op small{margin:0;overflow-wrap:anywhere}.model-op-checks{list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:.86rem}.model-op-actions{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:.85rem}.model-op-actions a{text-decoration:underline}
+
+/* Avoid expanding the whole document for wide diagnostic tables. */
+.models-center .models-build{font-size:.77rem;color:var(--muted,#6b6458);margin:7px 0}
+.models-center .models-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:1500px){.models-center .models-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:700px){.models-center .models-actions{grid-template-columns:minmax(0,1fr)}}
+.models-center .models-health{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));align-items:stretch}
+.models-center .models-health>li{align-content:start;min-width:0;background:var(--surface,#fff);gap:8px}
+.models-center .models-connection{font-size:.75rem;color:var(--muted,#6b6458);padding-top:6px;border-top:1px solid var(--border,#ded8cc)}
+.models-center .models-voice-results summary{cursor:pointer;font-size:.8rem}
+.models-center .models-voice-results ul{list-style:none;padding:0;margin:6px 0;display:grid;gap:4px}
+.models-center .models-voice-results li{padding:4px 0;border:0;border-bottom:1px solid var(--border,#ded8cc);border-radius:0;display:flex;flex-wrap:wrap;justify-content:space-between;font-size:.75rem;gap:4px}
+.models-center .models-voice-results li span{font-size:inherit}
+.models-center>.card{min-width:0;max-width:100%;box-sizing:border-box}

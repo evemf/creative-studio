@@ -13,5 +13,8 @@ try{
  header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
 }catch(Throwable $e){error_log('Catalogue preparation: '.get_class($e));$message=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar la publicación. Comprueba los recursos y vuelve a intentarlo.';http_response_code(422);}
 recovery:
+$backPage=($_POST['source']??'')==='saved'?'saved-proposals.php':'proposals.php';
+$backBrand=filter_var($_POST['brand']??null,FILTER_VALIDATE_INT);
+$backUrl=$backPage.'?'.http_build_query(['brand'=>max(0,(int)$backBrand)]);
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'");
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preparar publicación · Studio</title><link rel="stylesheet" href="style.css"></head><body><main><h1>No se pudo preparar la propuesta</h1><p role="alert"><?=h($message)?></p><a href="<?=($_POST['source']??'')==='saved'?'saved-proposals.php':'proposals.php'?>?brand=<?=(int)($_POST['brand']??0)?>">Volver a la colección de la marca</a><p>No se ha publicado nada. Puedes seguir editando o elegir otra propuesta.</p></main></body></html>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preparar publicación · Studio</title><link rel="stylesheet" href="style.css"></head><body><main><h1>No se pudo preparar la propuesta</h1><p role="alert"><?=h($message)?></p><a href="<?=h($backUrl)?>">Volver a la colección de la marca</a><p>No se ha publicado nada. Puedes seguir editando o elegir otra propuesta.</p></main></body></html>

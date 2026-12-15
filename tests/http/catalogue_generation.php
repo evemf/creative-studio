@@ -7,7 +7,7 @@ $pw=http_user($db,$a,'client@test.invalid');$pwAdmin=http_user($db,$p,'root@test
 $env=new HttpEnv($db);$client=new HttpClient($env);$client->login('client@test.invalid',$pw);$admin=new HttpClient($env);$admin->login('root@test.invalid',$pwAdmin);
 $root=(int)$db->query("SELECT id FROM users WHERE email='root@test.invalid'")->fetchColumn();
 $r=$admin->get('proposals.php?origin=shared&language=all');
-check($r['status']===200&&substr_count($r['body'],'Generar más genéricas')>=2,'brandless administrator can generate above and below gallery');
+check($r['status']===200&&substr_count($r['body'],'name="action" value="generate_format"')===1&&str_contains($r['body'],'Generar contenido genérico'),'brandless administrator can generate from one dedicated panel');
 $r=$client->get('proposals.php?origin=shared&language=all');
 check($r['status']===200&&!str_contains($r['body'],'name="action" value="generate_format"')&&str_contains($r['body'],'Configurar mi marca'),'brandless customer gets appropriate action');
 $client->post('catalogue-admin.php',['action'=>'generate_format','kind'=>'post']);

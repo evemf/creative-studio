@@ -27,6 +27,11 @@ $throws(InvalidArgumentException::class, fn() => speech_tts($svc, 'hola', 'fr', 
 $throws(InvalidArgumentException::class, fn() => speech_tts($svc, "x\x01", 'es', 1.0, $http), 'control chars refused');
 $throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [200, json_encode(['audio_b64' => base64_encode('ID3...')])]), 'non-WAV refused');
 $throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [503, '']), 'busy reported');
+$ok(speech_failure_reason(502,'{"detail":"inference_dependency"}')==='inference_dependency','fixed ZipVoice cause retained');
+$ok(speech_failure_reason(502,'{"detail":"private token or arbitrary server path"}')==='','arbitrary remote details never propagated');
+$ok(speech_failure_reason(502,str_repeat('x',4097))==='','oversize detail ignored');
+$ok(speech_safe_recorded_failure('HTTP 502 · inference_dependency')&&!speech_safe_recorded_failure('HTTP 502 · arbitrary detail'),'stored safe failure whitelist');
+try{speech_call($svc,'/clone',[],true,10,fn()=>[502,'{"detail":"inference_dependency"}']);$ok(false,'error expected');}catch(SpeechRuntimeException $e){$ok(speech_safe_failure($e)==='HTTP 502 · inference_dependency','structured transport failure');}
 $tmp = tempnam(sys_get_temp_dir(), 'sp'); file_put_contents($tmp, 'audio');
 $t = speech_transcribe($svc, $tmp, 'es', $http);
 $ok($t['segments'][0]['text'] === 'Hola a todos y bienvenidos a esta clase sobre pan de masa madre hecho en casa con calma' && end($sent)[2]['file'] instanceof CURLFile, 'transcription uploads the file');

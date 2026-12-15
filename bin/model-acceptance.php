@@ -123,7 +123,7 @@ try {
             if (!$ok) $failed = true;
         } catch (Throwable $e) {
             // Do not print request bodies, credentials or provider responses.
-            printf("FAIL %s · %s\n",$target,$e instanceof InvalidArgumentException?'Configuración inválida':($target==='zipvoice'&&preg_match('/^ZipVoice-CA: (reference|clone|transcription) · (HTTP [0-9]{1,3}|error de inferencia o audio)$/D',$e->getMessage())?$e->getMessage():'Prueba no completada; revisa servicio y registros del servidor.'));
+            printf("FAIL %s · %s\n",$target,$e instanceof InvalidArgumentException?'Configuración inválida':($target==='zipvoice'&&preg_match('/^ZipVoice-CA: (reference|clone|transcription) · (.+)$/D',$e->getMessage(),$reason)&&speech_safe_recorded_failure($reason[2])?$e->getMessage():($e instanceof SpeechRuntimeException?speech_safe_failure($e):'Prueba no completada; revisa servicio y registros del servidor.')));
             $results[$target]='FAIL';
             $failed = true;
         }
