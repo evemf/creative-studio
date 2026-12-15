@@ -38,7 +38,7 @@ foreach ($variants as $variant) {
     foreach ($cases as $q => $expected) {
         $r = knowledge_search($db, $A, $q, ['brand' => $b, 'limit' => 3], $emb);
         $got = $r['hits'][0]['title'] ?? '—';
-        check($r['mode'] === 'hybrid' && $got === $expected, "$variant «$q» → $expected (obtenido: $got)");
+        check($r['mode'] === 'hybrid' && $got === $expected, "$variant «{$q}» → $expected (obtenido: $got)");
         $ok += $got === $expected ? 1 : 0;
     }
     $report[$variant] = sprintf('primer embedding %.1f s (incluye carga), indexado %.1f s, %d/%d aciertos, %.0f ms por consulta', $first, $indexS, $ok, count($cases), (hrtime(true) - $t0) / 1e6 / count($cases));

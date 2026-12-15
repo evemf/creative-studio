@@ -99,7 +99,7 @@ function agent_config_validate(PDO $db, int $tenant, array $c): array {
     $perm = [];
     foreach (AGENT_LIMITS as $key => [$min, $max]) {
         $v = (int)($p[$key] ?? ['max_iterations' => 6, 'max_tool_calls' => 6, 'max_seconds' => 600][$key]);
-        if ($v < $min || $v > $max) throw new InvalidArgumentException("$key fuera de rango ($min–$max)");
+        if ($v < $min || $v > $max) throw new InvalidArgumentException("$key fuera de rango ({$min}–{$max})");
         $perm[$key] = $v;
     }
     $approval = array_values(array_intersect(array_map('strval', (array)($p['approval_tools'] ?? [])), $tools));
