@@ -77,6 +77,11 @@ function campaign_bind_publication(PDO $db,int $tenant,int $brand,int $job,int $
  if($old&&!in_array($old['status'],['purged','cancelled'],true))throw new InvalidArgumentException('Esta pieza ya tiene una publicación. Revísala o recupera el borrador desde la campaña.');
  if($old)$db->prepare('DELETE FROM campaign_piece_publications WHERE tenant_id=? AND job_id=? AND piece=?')->execute([$tenant,$job,$piece]);
  $db->prepare('INSERT INTO campaign_piece_publications(job_id,piece,tenant_id,publication_id) VALUES(?,?,?,?)')->execute([$job,$piece,$tenant,$pub]);
+ // Keep the planned time on the first draft; never schedule delivery or override a user-selected time.
+ if($piece===0){
+  $q=$db->prepare('SELECT s.planned_at FROM seasonal_campaign_slots s JOIN seasonal_campaigns c ON c.id=s.campaign_id WHERE s.job_id=? AND c.tenant_id=? AND c.brand_id=?');$q->execute([$job,$tenant,$brand]);
+  if($when=$q->fetchColumn())$db->prepare("UPDATE publications SET scheduled_at=? WHERE id=? AND tenant_id=? AND brand_id=? AND status='draft' AND scheduled_at IS NULL")->execute([$when,$pub,$tenant,$brand]);
+ }
 }
 
 function campaign_human_brief(string $brief):string {

@@ -67,8 +67,18 @@ $prepared=[];try{
  $q=$db->prepare("SELECT m.job_id,m.piece,p.id,p.status,p.scheduled_at,p.platform FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=?");$q->execute([$tenant]);
  foreach($q as $p)$prepared[$p['job_id'].':'.$p['piece']]=$p;
 }catch(PDOException){}
+$seasonalJobs=[];
+$q=$db->prepare("SELECT s.id,s.job_id,s.planned_at,s.title,c.id campaign_id,c.brand_id,c.platforms,b.name brand_name FROM seasonal_campaign_slots s JOIN seasonal_campaigns c ON c.id=s.campaign_id LEFT JOIN brands b ON b.id=c.brand_id AND b.tenant_id=c.tenant_id WHERE c.tenant_id=? AND s.planned_at>=? AND s.planned_at<?");
+$q->execute([$tenant,$start->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]);
+foreach($q as $s){
+ if($s['job_id']){$seasonalJobs[(int)$s['job_id']]=true;$linked=$prepared[$s['job_id'].':0']??null;if($linked&&($linked['scheduled_at']||!in_array($linked['status'],['draft','cancelled'],true)))continue;}
+ if($brand&&$brand!==(int)$s['brand_id'])continue;
+ $time=(new DateTimeImmutable($s['planned_at'],$utc))->setTimezone($tz);
+ $add($time->format('Y-m-d'),['state'=>'idea','label'=>'Propuesta por preparar','title'=>$s['title'],'time'=>$time->format('H:i'),'networks'=>json_decode($s['platforms'],true)?:[],'brand'=>(int)$s['brand_id'],'brand_name'=>$s['brand_name']??'Sin marca','url'=>'seasonal-campaigns.php?id='.(int)$s['campaign_id'].'#slot-'.(int)$s['id'],'move'=>false]);
+}
 $q=$db->prepare("SELECT id,brand_id,results FROM jobs WHERE tenant_id=? AND status NOT IN ('cancelled','failed','published') ORDER BY id DESC");$q->execute([$tenant]);
 foreach($q as $job){
+ if(isset($seasonalJobs[(int)$job['id']]))continue;
  if($brand&&$brand!==(int)$job['brand_id'])continue;
  foreach(campaign_edit_items($db,$tenant,(int)$job['id'],json_decode($job['results'],true)?:[]) as $i=>$piece){
   $linked=$prepared[$job['id'].':'.$i]??null;
@@ -97,7 +107,7 @@ $selected=null;$chosen=(int)($_GET['publication']??0);
 if($chosen){$q=$db->prepare("SELECT p.*,b.name FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status NOT IN ('trashed','purged')");$q->execute([$chosen,$tenant]);$selected=$q->fetch();}
 $activeFilters=$brand||$network!=='all'||$category!=='all'||$scope!=='ca'||$state!=='all';
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendario editorial · Eveliax Studio</title><link rel="icon" href="studio-eveliax.webp"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="calendar.css?v=20261214"><script src="studio.js?v=27" defer></script><script src="calendar.js?v=20261211f" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body><main class="planner calendar-workspace"><?=auth_banner($db)?>
-<header class="calendar-heading"><div><h1>Calendario editorial</h1><p>Europe/Madrid · Planifica, revisa y publica</p></div><div class="calendar-header-actions"><a class="cal-secondary" href="publications.php">Historial</a><?php if($canEdit):?><a class="cal-secondary" href="batch-publish.php">Programar en lote</a><a class="create-event" href="quick.php?date=<?=h($date)?>">＋ Publicación</a><?php endif;?></div></header>
+<header class="calendar-heading"><div><h1>Calendario editorial</h1><p>Europe/Madrid · Planifica, revisa y publica</p></div><div class="calendar-header-actions"><a class="cal-secondary" href="seasonal-campaigns.php">Campañas de temporada</a><a class="cal-secondary" href="publications.php">Historial</a><?php if($canEdit):?><a class="cal-secondary" href="batch-publish.php">Programar en lote</a><a class="create-event" href="quick.php?date=<?=h($date)?>">＋ Publicación</a><?php endif;?></div></header>
 <?php if($error):?><p class="cal-alert" role="alert"><?=h($error)?></p><?php endif;?>
 <?php if(isset($_SESSION['calendar_schedule_error'])):?><p class="cal-alert" role="alert"><?=h($_SESSION['calendar_schedule_error'])?></p><?php unset($_SESSION['calendar_schedule_error']);endif;?>
 <?php if($chosen):?><section class="calendar-prepare" id="prepare-publication"><?php if($selected):?><strong><?=platform_badge($selected['platform'])?> <?=h($selected['name'])?> · <?=h(calendar_state_label($selected['status']))?></strong><p>Selecciona la fecha y confirma el envío desde la revisión de publicación.</p><a class="create-event" href="<?=h(($selected['status']==='draft'&&$canEdit?'publish-review.php?id=':'journey.php?id=').$chosen)?>">Revisar publicación</a><?php else:?><p role="alert">Publicación no disponible.</p><?php endif;?></section><?php endif;?>
