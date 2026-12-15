@@ -44,6 +44,14 @@ check($d['verdict']==='decrypt_error'&&$d['sources'][0]['account']===null,'decry
 check((bool)array_filter($d['notes'],fn($n)=>str_contains($n,'descifrar')),'decryption note');
 $inv=credential_panel_inventory($db,$other);check($inv[0]['service']==='runpod'&&$inv[0]['decrypt']==='error'&&$inv[0]['effective']==='panel','inventory shows undecryptable credential');
 check(credential_environment($db,$cfg)['database']!==''&&!str_contains(json_encode(credential_environment($db,$cfg)),'password'),'environment without secrets');
+// Status is credential presence, not successful connectivity; unused alternatives are not failures.
+$services=array_column(services_overview($db,$other+['runpod_api_key'=>$envKey,'provider_keys'=>['groq'=>'example-groq','cloudflare_ai'=>'example-cf']]),null,'id');
+check($services['runpod']['state']==='invalid'&&!$services['runpod']['configured']&&$services['runpod']['has_server_fallback'],'unreadable panel key does not claim configured');
+check($services['groq']['state']==='saved'&&$services['groq']['group']==='selected','Groq key saved without claiming connection');
+check($services['cloudflare_ai']['state']==='incomplete','Cloudflare account ID required');
+check($services['openrouter']['state']==='optional'&&$services['openrouter']['group']==='optional','unused optional provider is not an error');
+check(!str_contains(json_encode($services),$envKey)&&!str_contains(json_encode($services),'example-groq'),'overview never returns raw keys');
+check(SERVICE_ENV_NAMES['runpod']==='STUDIO_RUNPOD_API_KEY','actual Coolify variable name');
 // Grants untouched.
 check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn()===0,'no spend grant created');
 echo "Credential diagnostics OK (".test_checks()." checks)\n";
