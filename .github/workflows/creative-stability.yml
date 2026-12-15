@@ -47,6 +47,7 @@ jobs:
           php tests/speech_service.php
           python3 gpu-workers/avatar-speech/test_local.py
           python3 -m py_compile gpu-workers/avatar-speech/handler.py
+          python3 gpu-workers/gateway/test_gateway.py
           php tests/starter_art_direction.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l

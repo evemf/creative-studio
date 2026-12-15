@@ -4,6 +4,14 @@ Preferred migration path: manually dispatch **Publish GPU worker image** on deve
 
 Keep the existing endpoints and release branches until all four replacement images have passed real inference and no deployment refers to a release branch. Use the same digest for rollback or a compatible alternative host. A portable image is not a provider API adapter.
 
+## Other GPU hosts
+
+Every worker image also contains `/opt/eveliax/gateway.py`, so the same digest runs on Modal, Beam or an independent GPU server behind the `gpu_gateway` provider. See gpu-workers/gateway/README.md.
+
+## Branch retirement checklist
+
+The four release branches carry no commits of their own (all are contained in develop). Delete them only after, for each RunPod endpoint: its container source is a GHCR digest (not a GitHub branch), one real generation succeeded on that digest, and `php bin/health.php --neural` on the deployed app shows the endpoint healthy. Then: `git push origin --delete gpu-voice gpu-video gpu-music gpu-sfx`.
+
 ## Existing branch-based deployments (migration period)
 
 The application stays on develop / main / production. Never point a RunPod endpoint at any of those branches.

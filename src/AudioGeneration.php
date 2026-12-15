@@ -29,17 +29,11 @@ function audio_endpoint(PDO $db, string $engine): ?array {
 /** Why this engine cannot run now (null = it may run, subject to the client's grant and budget). */
 function audio_engine_blocker(PDO $db, array $config, string $engine): ?string {
     if (!isset(AUDIO_ENGINES[$engine])) return 'Motor de audio desconocido';
-    if (studio_free_only()) return 'Modo gratuito activo: la generación de audio neuronal usa GPU de pago (RunPod) y está bloqueada.';
+    if (studio_free_only()) return 'Modo gratuito activo: la generación de audio neuronal usa GPU de pago y está bloqueada.';
     $ep = audio_endpoint($db, $engine);
-    if (!$ep) return 'No hay ningún endpoint RunPod registrado con capacidad «'.$engine.'» (gpu-workers/audio).';
+    if (!$ep) return 'No hay ningún endpoint RunPod ni pasarela GPU propia registrados con capacidad «'.$engine.'» (gpu-workers/audio).';
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de audio no tiene precio por segundo configurado.';
-    if (service_key($db, $config, 'runpod') === '') return 'Falta la clave de RunPod.';
-    $guard = new SpendGuard($db);
-    try { $guard->quote('runpod', (string)$ep['model'], $engine, audio_execution_timeout($engine, AUDIO_ENGINES[$engine]['min'])); }
-    catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para '.$engine.': '.$e->getMessage(); }
-    $acc = $guard->accountUsage('runpod', 'USD');
-    if (!$acc['verified']) return 'Saldo de RunPod sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
-    if (($acc['remaining'] ?? 0) <= 0) return 'Techo acumulado de RunPod agotado.';
+    if ($why = gpu_endpoint_blocker($db, $config, $ep, $engine, audio_execution_timeout($engine, AUDIO_ENGINES[$engine]['min']))) return $why;
     return null;
 }
 

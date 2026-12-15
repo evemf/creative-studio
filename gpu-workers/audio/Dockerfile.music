@@ -16,4 +16,6 @@ COPY gpu-workers/audio/handler.py gpu-workers/audio/warmup.py ./
 ARG MODEL_REVISION=82cd0d7b6322bd28cd4e830fe675ddb6180ce36c
 RUN python warmup.py music $MODEL_REVISION
 ENV MODEL_DIR=/models/ace-step
+# Same image outside RunPod: python -u /opt/eveliax/gateway.py (see gpu-workers/gateway/README.md)
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
 CMD ["python", "-u", "handler.py"]

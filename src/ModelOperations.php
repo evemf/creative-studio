@@ -54,8 +54,8 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
 }
 function model_operations_grant(PDO $db,int $tenant,string $payer,string $model,string $operation,?array $quote):bool {
     if($quote===null)return false;
-    $q=$db->prepare("SELECT * FROM spend_grants WHERE status='approved' AND expires_at>UTC_TIMESTAMP() AND payer=? AND provider='runpod' AND (tenant_id=? OR (tenant_id=0 AND payer='platform')) AND model IN ('*',?) AND operation IN ('*',?) ORDER BY tenant_id DESC, model='*', operation='*', id");
-    $q->execute([$payer,$tenant,$model,$operation]);
+    $q=$db->prepare("SELECT * FROM spend_grants WHERE status='approved' AND expires_at>UTC_TIMESTAMP() AND payer=? AND provider=? AND (tenant_id=? OR (tenant_id=0 AND payer='platform')) AND model IN ('*',?) AND operation IN ('*',?) ORDER BY tenant_id DESC, model='*', operation='*', id");
+    $q->execute([$payer,(string)$quote['provider'],$tenant,$model,$operation]);
     // Match SpendGuard's first grant with remaining funds, rather than promising a different grant.
     foreach($q->fetchAll(PDO::FETCH_ASSOC) as $g){
         $left=(int)$g['max_total_micros']-(int)$g['spent_micros']-(int)$g['reserved_micros'];

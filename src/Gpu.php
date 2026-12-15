@@ -18,8 +18,13 @@ function gpu_execution_timeout(string $engine, string $text): int {
     return (int)max(30, ceil($work * 2) + 15);
 }
 
+/** Providers with an operative GpuTransport. gpu_gateway = our own worker images behind
+ * gpu-workers/gateway/gateway.py on Modal, Beam or an independent GPU server. */
+const GPU_PROVIDERS = ['runpod', 'gpu_gateway'];
+const GPU_GATEWAY_CONTRACT = 'eveliax-gpu/1';
+
 function gpu_endpoints(PDO $db, string $capability, bool $enabledOnly = true): array {
-    $s = $db->prepare("SELECT * FROM ai_models WHERE provider='runpod' AND kind='gpu' AND capability=?".($enabledOnly ? ' AND enabled=1' : '').' ORDER BY priority DESC, id');
+    $s = $db->prepare("SELECT * FROM ai_models WHERE provider IN ('".implode("','", GPU_PROVIDERS)."') AND kind='gpu' AND capability=?".($enabledOnly ? ' AND enabled=1' : '').' ORDER BY priority DESC, id');
     $s->execute([$capability]);
     return $s->fetchAll();
 }
@@ -66,6 +71,7 @@ interface GpuTransport {
 function gpu_transport(PDO $db, array $config, string $provider, ?callable $http = null): GpuTransport {
     return match ($provider) {
         'runpod' => new RunPod(service_key($db, $config, 'runpod'), $http),
+        'gpu_gateway' => new GpuGateway(service_key($db, $config, 'gpu_gateway'), $http),
         default => throw new InvalidArgumentException('Proveedor GPU sin adaptador operativo: '.$provider),
     };
 }
@@ -156,6 +162,85 @@ final class RunPod implements GpuTransport {
         $r = ($this->http)('POST', self::endpoint($endpoint).'/cancel/'.$job, $this->key, null);
         if ($r['status'] < 200 || $r['status'] >= 300) throw new RemoteOutcomeUncertain('RunPod no confirmó la cancelación (HTTP '.$r['status'].')');
     }
+}
+
+/**
+ * Our worker images served by gpu-workers/gateway/gateway.py (contract eveliax-gpu/1) on any
+ * GPU host. endpoint_ref is the gateway's HTTPS base URL. Same spend rules as RunPod: a live
+ * ticket, an unchanged verified tariff and the quoted hard timeout, which the gateway enforces
+ * by killing the job's process. The host's own spending limit is the ceiling of the grant.
+ */
+final class GpuGateway implements GpuTransport {
+    /** @var callable */
+    private $http;
+    public function provider(): string { return 'gpu_gateway'; }
+    public function __construct(private string $token, ?callable $http = null) {
+        if (strlen($token) < 32) throw new InvalidArgumentException('Pasarela GPU sin token válido: añádelo en Superadministración → Servicios (gpu_gateway)');
+        $this->http = $http ?? gpu_http();
+    }
+    public static function base(string $ref): string {
+        $p = parse_url($ref);
+        if (!is_array($p) || ($p['scheme'] ?? '') !== 'https' || empty($p['host']) || isset($p['user']) || isset($p['pass']) || isset($p['query']) || isset($p['fragment'])
+            || !preg_match('/^[A-Za-z0-9.-]{1,190}$/D', $p['host']) || !preg_match('~^(/[A-Za-z0-9._-]+)*/?$~D', $p['path'] ?? '')) {
+            throw new InvalidArgumentException('URL de pasarela GPU no válida (https, sin credenciales ni parámetros)');
+        }
+        return rtrim($ref, '/');
+    }
+    /** Read-only: confirms the endpoint is our gateway and reports its GPU. */
+    public function health(string $endpoint): array {
+        $r = ($this->http)('GET', self::base($endpoint).'/health', $this->token, null);
+        if ($r['status'] === 401) throw new SpendBlocked('La pasarela GPU rechazó el token');
+        if ($r['status'] !== 200 || ($r['body']['contract'] ?? null) !== GPU_GATEWAY_CONTRACT) throw new SpendBlocked('La pasarela GPU no responde con el contrato '.GPU_GATEWAY_CONTRACT.' (HTTP '.$r['status'].')');
+        return $r['body'];
+    }
+    public function submit(string $endpoint, array $input, PDO $db, SpendTicket $ticket, int $ttlMs = 900000): string {
+        compute_require_external_authorization('gpu_gateway', $db, $ticket);
+        $q = $ticket->quote;
+        $guard = new SpendGuard($db);
+        $fresh = $guard->quote('gpu_gateway', $q['model'], $q['operation'], (int)$q['units']);
+        if (!hash_equals(spend_quote_hash($q), spend_quote_hash($fresh))) throw new SpendBlocked('La tarifa cambió después de la reserva; no se ha enviado el trabajo');
+        $this->health($endpoint);
+        compute_require_external_authorization('gpu_gateway', $db, $ticket);
+        $timeout = $ticket->executionTimeoutSeconds();
+        if ($timeout === null || $timeout < 1) throw new SpendBlocked('El ticket no fija un tiempo máximo de ejecución');
+        $r = ($this->http)('POST', self::base($endpoint).'/run', $this->token, ['input' => $input, 'policy' => ['executionTimeout' => $timeout * 1000]]);
+        $id = $r['body']['id'] ?? '';
+        if ($r['status'] === 200 && is_string($id) && preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $id)) return $id;
+        if ($r['status'] === 0 || $r['status'] >= 500 || $r['status'] === 200) throw new RemoteOutcomeUncertain('La pasarela GPU no confirmó el trabajo (HTTP '.$r['status'].'): puede haberse creado');
+        throw new RuntimeException(match ($r['status']) { 401 => 'Token de la pasarela GPU rechazado', 429 => 'Pasarela GPU ocupada: cola llena', default => 'La pasarela GPU no aceptó el trabajo (HTTP '.$r['status'].')' });
+    }
+    public function status(string $endpoint, string $job): array {
+        if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
+        return ($this->http)('GET', self::base($endpoint).'/status/'.$job, $this->token, null);
+    }
+    public function cancelConfirmed(string $endpoint, string $job): void {
+        if (!preg_match('/^[A-Za-z0-9_-]{6,120}$/D', $job)) throw new InvalidArgumentException('Trabajo no válido');
+        $r = ($this->http)('POST', self::base($endpoint).'/cancel/'.$job, $this->token, null);
+        if ($r['status'] < 200 || $r['status'] >= 300) throw new RemoteOutcomeUncertain('La pasarela GPU no confirmó la cancelación (HTTP '.$r['status'].')');
+    }
+}
+
+/** Why a GPU endpoint cannot take a paid job now (null = it may, subject to grant and budget).
+ * Provider-aware: RunPod additionally needs its verified prepaid balance and account budget.
+ * @param ?array $quote receives the maximum quote for $units */
+function gpu_endpoint_blocker(PDO $db, array $config, array $ep, string $operation, int $units, ?array &$quote = null): ?string {
+    $provider = (string)$ep['provider'];
+    $name = $provider === 'runpod' ? 'RunPod' : 'la pasarela GPU';
+    if (!in_array($provider, GPU_PROVIDERS, true)) return 'Proveedor GPU sin adaptador: '.$provider;
+    try { $key = service_key($db, $config, $provider); } catch (Throwable) { return 'No se pudo descifrar la credencial de '.$name.'.'; }
+    if ($key === '') return $provider === 'runpod' ? 'Falta la clave de RunPod.' : 'Falta el token de la pasarela GPU.';
+    $guard = new SpendGuard($db);
+    if ($guard->stopped($provider)) return ucfirst($name).' está detenido por el control de gasto.';
+    try { $quote = $guard->quote($provider, (string)$ep['model'], $operation, $units); }
+    catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para '.$operation.': '.$e->getMessage(); }
+    $cap = $guard->accountCap($provider, (string)$quote['currency']);
+    if ($cap || in_array($provider, SPEND_ACCOUNT_CAP_REQUIRED, true)) {
+        $acc = $guard->accountUsage($provider, (string)$quote['currency']);
+        if (!$acc['verified']) return 'Saldo de '.$name.' sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
+        if (($acc['remaining'] ?? 0) < (int)$quote['max_total']) return 'El presupuesto mensual de '.$name.' no cubre esta generación.';
+        if ($acc['balance_after_verification'] !== null && $acc['balance_after_verification'] < (int)$quote['max_total']) return 'El saldo verificado no cubre esta generación.';
+    }
+    return null;
 }
 
 /** A cancellation response is not a terminal status or a bill. Keep reservations

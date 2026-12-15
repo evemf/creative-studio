@@ -17,4 +17,6 @@ COPY gpu-workers/audio/handler.py gpu-workers/audio/warmup.py ./
 ARG MODEL_REVISION=517659da401f2702565ddafda9379efc7ccfc6ab
 RUN python warmup.py sfx $MODEL_REVISION
 ENV MODEL_DIR=/models/moss-sfx
+# Same image outside RunPod: python -u /opt/eveliax/gateway.py (see gpu-workers/gateway/README.md)
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
 CMD ["python", "-u", "handler.py"]

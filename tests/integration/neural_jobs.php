@@ -72,7 +72,7 @@ $item = $db->query("SELECT * FROM production_items WHERE order_id=$order")->fetc
 check((int)$item['neural_job_id'] > 0, 'neural job created from the generated image');
 neural_work($db, $cfg, $http);
 $nj = $db->query('SELECT * FROM neural_jobs WHERE id='.(int)$item['neural_job_id'])->fetch();
-check($nj['status'] === 'failed' && str_contains((string)$nj['error'], 'No hay autorización de gasto') && $remote === [], 'no client grant: nothing sent');
+check($nj['status'] === 'failed' && str_contains((string)$nj['error'], 'No hay presupuesto autorizado vigente') && $remote === [], 'no client grant: nothing sent');
 $grant = $guard->requestGrant($root, ['payer' => 'client', 'tenant_id' => $A, 'provider' => 'runpod', 'model' => 'gpu:vid123abc', 'operation' => 'video',
     'max_total_micros' => 1_500_000, 'max_per_request_micros' => 400_000, 'ceiling_basis' => 'prepaid_no_autoreload', 'ceiling_amount_micros' => 5_000_000,
     'ceiling_evidence' => 'Panel RunPod: saldo 5 USD, auto-pay desactivado', 'ceiling_attested_at' => gmdate('Y-m-d'), 'expires_at' => gmdate('Y-m-d', time() + 30 * 86400), 'sample_units' => 420]);

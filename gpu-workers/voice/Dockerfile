@@ -17,6 +17,8 @@ COPY gpu-workers/voice/handler.py gpu-workers/voice/warmup.py ./
 # Bake weights into the image to cut cold starts (no download on first request).
 RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio \
     && mkdir -p /models && chown -R studio:studio /models /app
+# Same image outside RunPod: python -u /opt/eveliax/gateway.py (see gpu-workers/gateway/README.md)
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
 USER 10001:10001
 RUN python warmup.py
 CMD ["python", "-u", "handler.py"]

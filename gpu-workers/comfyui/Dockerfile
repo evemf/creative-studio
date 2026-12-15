@@ -21,5 +21,7 @@ RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio \
     && mkdir -p /comfyui/input /comfyui/output /comfyui/temp /comfyui/user /comfyui/models \
     && chown -R studio:studio /comfyui/input /comfyui/output /comfyui/temp /comfyui/user /app \
     && find /comfyui/models -type d -exec chown studio:studio {} +
+# Same image outside RunPod: python -u /opt/eveliax/gateway.py (see gpu-workers/gateway/README.md)
+COPY gpu-workers/gateway/gateway.py /opt/eveliax/gateway.py
 USER 10001:10001
 CMD ["python", "-u", "handler.py"]

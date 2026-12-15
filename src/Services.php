@@ -18,6 +18,7 @@ const BILLING_LABELS = [
 /** Services whose key can be pasted in the panel. */
 const PANEL_SERVICES = [
     'runpod' => ['RunPod (GPU bajo demanda)', 'pay_per_use', 'Voz, imagen y vídeo con modelos abiertos. La facturación puede incluir arranque, espera y tiempo inactivo según configuración. Configura un límite de gasto en tu cuenta de RunPod.', 'https://console.runpod.io/user/credentials'],
+    'gpu_gateway' => ['Pasarela GPU propia (Modal, Beam o servidor GPU)', 'pay_per_use', 'Token compartido con gpu-workers/gateway/gateway.py (mínimo 32 caracteres). Ejecuta nuestras imágenes versionadas fuera de RunPod; el límite de gasto lo fija el proveedor de la GPU.', 'https://modal.com/docs/guide/webhooks'],
     'groq' => ['Groq (texto)', 'free_limited', 'Modelos abiertos de texto. Plan Free sin cargo mientras la cuenta no tenga método de pago.', 'https://console.groq.com/keys'],
     'openrouter' => ['OpenRouter (texto)', 'free_limited', 'Modelos «:free» con límite diario por cuenta. El resto son de pago.', 'https://openrouter.ai/keys'],
     'google' => ['Google AI Studio (texto)', 'free_limited', 'Nivel gratuito con condiciones de datos distintas al de pago: no usar con datos de clientes sin revisar.', 'https://aistudio.google.com/apikey'],
@@ -95,7 +96,7 @@ function config_with_service_keys(PDO $db, array $config): array {
 /** The same environment names are used by the shared web/worker Compose configuration.
  * Presence is not evidence of provider access, quota, or successful inference. */
 const SERVICE_ENV_NAMES = [
- 'runpod'=>'STUDIO_RUNPOD_API_KEY','groq'=>'STUDIO_GROQ_API_KEY','cloudflare_ai'=>'STUDIO_CLOUDFLARE_API_KEY',
+ 'runpod'=>'STUDIO_RUNPOD_API_KEY','gpu_gateway'=>'STUDIO_GPU_GATEWAY_TOKEN','groq'=>'STUDIO_GROQ_API_KEY','cloudflare_ai'=>'STUDIO_CLOUDFLARE_API_KEY',
  'openai'=>'STUDIO_OPENAI_API_KEY','openrouter'=>'STUDIO_OPENROUTER_API_KEY','google'=>'STUDIO_GOOGLE_API_KEY',
  'mistral'=>'STUDIO_MISTRAL_API_KEY','cerebras'=>'STUDIO_CEREBRAS_API_KEY','huggingface'=>'STUDIO_HUGGINGFACE_API_KEY',
  'siliconflow'=>'STUDIO_SILICONFLOW_API_KEY','qwen'=>'STUDIO_QWEN_API_KEY','zai'=>'STUDIO_ZAI_API_KEY',

@@ -56,17 +56,9 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     if($workflow===AVATAR_LIP_ENGINE&&!avatar_lip_enabled())return 'Motor labial pendiente de autorización comercial y despliegue.';
     if (studio_free_only($config)) return 'Modo gratuito activo: el vídeo neuronal usa GPU de pago (RunPod) y está bloqueado.';
     $ep = neural_endpoint($db,$workflow);
-    if (!$ep) return 'No hay ningún endpoint RunPod con capacidad «'.neural_capability($workflow).'» ('.($workflow===AVATAR_SPEECH_ENGINE?'gpu-workers/avatar-speech':($workflow===AVATAR_LIP_ENGINE?'gpu-workers/musetalk':($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui'))).').';
+    if (!$ep) return 'No hay ningún endpoint RunPod ni pasarela GPU propia con capacidad «'.neural_capability($workflow).'» ('.($workflow===AVATAR_SPEECH_ENGINE?'gpu-workers/avatar-speech':($workflow===AVATAR_LIP_ENGINE?'gpu-workers/musetalk':($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui'))).').';
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de vídeo no tiene precio por segundo configurado.';
-    if (service_key($db, $config, 'runpod') === '') return 'Falta la clave de RunPod.';
-    $guard = new SpendGuard($db);
-    if($guard->stopped('runpod'))return 'RunPod está detenido por el control de gasto.';
-    try { $quote=$guard->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); }
-    catch (SpendQuoteUnavailable $e) { return 'Sin tarifa verificada para vídeo: '.$e->getMessage(); }
-    $acc = $guard->accountUsage('runpod', 'USD');
-    if (!$acc['verified']) return 'Saldo de RunPod sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
-    if (($acc['remaining'] ?? 0) < (int)$quote['max_total']) return 'El presupuesto mensual de RunPod no cubre esta generación.';
-    if (($acc['balance_after_verification'] ?? 0) < (int)$quote['max_total']) return 'El saldo verificado no cubre esta generación.';
+    if ($why = gpu_endpoint_blocker($db, $config, $ep, neural_capability($workflow), neural_timeout($preset,$workflow))) return $why;
     return null;
 }
 
@@ -74,7 +66,7 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
 function neural_video_quote(PDO $db, string $preset = 'draft',string $workflow='wan22_ti2v'): ?array {
     $ep = neural_endpoint($db,$workflow);
     if (!$ep) return null;
-    try { return (new SpendGuard($db))->quote('runpod', (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); } catch (SpendQuoteUnavailable) { return null; }
+    try { return (new SpendGuard($db))->quote((string)$ep['provider'], (string)$ep['model'], neural_capability($workflow), neural_timeout($preset,$workflow)); } catch (SpendQuoteUnavailable) { return null; }
 }
 /** Prefer the longer, higher-resolution proposal clip only when the existing
  * authorization and both budgets already cover it. This is a read-only hint:
@@ -83,8 +75,8 @@ function neural_proposal_preset(PDO $db,array $cfg,int $tenant):string {
     if(neural_video_blocker($db,$cfg,'standard')!==null)return 'draft';
     $quote=neural_video_quote($db,'standard');$ep=neural_endpoint($db);
     if(!$quote||!$ep||$quote['currency']!=='USD')return 'draft';
-    $max=(int)$quote['max_total'];$account=(new SpendGuard($db))->accountUsage('runpod','USD');
-    if($max<=0||($account['remaining']??0)<$max||($account['balance_after_verification']??0)<$max)return 'draft';
+    $max=(int)$quote['max_total'];
+    if($max<=0||gpu_endpoint_blocker($db,$cfg,$ep,neural_capability('wan22_ti2v'),neural_timeout('standard','wan22_ti2v'))!==null)return 'draft';
     require_once __DIR__.'/ModelOperations.php';
     if(!model_operations_grant($db,$tenant,'client',(string)$ep['model'],'video',$quote))return 'draft';
     $cost=new CostEngine($db);$policy=$cost->policy($tenant);

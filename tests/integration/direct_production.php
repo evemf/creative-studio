@@ -95,7 +95,7 @@ check($items[0]['status'] === 'waiting' && $items[0]['image_job_id'] && $items[0
 check($items[1]['status'] === 'waiting' && $items[1]['image_job_id'] && !$items[1]['audio_job_id'], 'meme waits for its image only');
 audio_work($db, $cfg, $fakeRunPod);
 $aj = $db->query('SELECT * FROM audio_jobs WHERE id='.(int)$items[0]['audio_job_id'])->fetch();
-check($aj['status'] === 'failed' && str_contains((string)$aj['error'], 'No hay autorización de gasto') && $remote === [], 'no client grant: nothing sent to RunPod');
+check($aj['status'] === 'failed' && str_contains((string)$aj['error'], 'No hay presupuesto autorizado vigente') && $remote === [], 'no client grant: nothing sent to RunPod');
 
 $grant = $guard->requestGrant($root, ['payer' => 'client', 'tenant_id' => $A, 'provider' => 'runpod', 'model' => 'gpu:sfx123abc', 'operation' => 'sfx',
     'max_total_micros' => 1_000_000, 'max_per_request_micros' => 200_000, 'ceiling_basis' => 'prepaid_no_autoreload', 'ceiling_amount_micros' => 5_000_000,

@@ -170,12 +170,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'gpu_save':
                 $id = (int)($_POST['id'] ?? 0);
                 $ref = trim((string)$_POST['endpoint_ref']);
-                if (!preg_match('/^[a-z0-9]{6,40}$/D', $ref)) throw new InvalidArgumentException('ID de endpoint no válido (minúsculas y números, como aparece en RunPod)');
+                $gpuProvider = (string)($_POST['provider'] ?? 'runpod');
+                if (!in_array($gpuProvider, GPU_PROVIDERS, true)) throw new InvalidArgumentException('Proveedor GPU no válido');
+                if ($gpuProvider === 'runpod' && !preg_match('/^[a-z0-9]{6,40}$/D', $ref)) throw new InvalidArgumentException('ID de endpoint no válido (minúsculas y números, como aparece en RunPod)');
+                if ($gpuProvider === 'gpu_gateway') { $ref = GpuGateway::base($ref); if (strlen($ref) > 120) throw new InvalidArgumentException('URL de pasarela demasiado larga (máximo 120 caracteres)'); }
+                $gpuModel = $gpuProvider === 'runpod' ? 'gpu:'.$ref : 'gw:'.substr(hash('sha256', $ref), 0, 16);
                 $cap = (string)$_POST['capability'];
                 if (!in_array($cap, ['tts', 'image', 'video', 'video_av', 'lip_sync', 'speech_video', 'sfx', 'music', 'voice_finetune'], true)) throw new InvalidArgumentException('Uso no válido');
                 $hour = trim((string)$_POST['price_hour']);
                 $perSecond = $hour === '' ? null : (int)ceil(money_parse($hour) / 3600);
-                $vals = ['runpod', 'gpu:'.$ref, mb_substr(trim((string)$_POST['label']), 0, 190), 'infra', 'gpu', $cap, $ref, $perSecond, mb_substr(trim((string)$_POST['region']), 0, 40), empty($_POST['enabled']) ? 0 : 1, (int)($_POST['priority'] ?? 0), 'yes', 'MIT / Apache-2.0 (modelos del worker)'];
+                $vals = [$gpuProvider, $gpuModel, mb_substr(trim((string)$_POST['label']), 0, 190), 'infra', 'gpu', $cap, $ref, $perSecond, mb_substr(trim((string)$_POST['region']), 0, 40), empty($_POST['enabled']) ? 0 : 1, (int)($_POST['priority'] ?? 0), 'yes', 'MIT / Apache-2.0 (modelos del worker)'];
                 if ($id > 0) $db->prepare("UPDATE ai_models SET provider=?,model=?,label=?,cost_class=?,kind=?,capability=?,endpoint_ref=?,price_micros_per_second=?,region=?,enabled=?,priority=?,commercial_use=?,license=? WHERE id=? AND kind='gpu'")->execute([...$vals, $id]);
                 else { $db->prepare('INSERT INTO ai_models(provider,model,label,cost_class,kind,capability,endpoint_ref,price_micros_per_second,region,enabled,priority,commercial_use,license) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($vals); $id = (int)$db->lastInsertId(); }
                 if ($perSecond === null) $flash = 'Guardado sin precio: el coste se considera desconocido y no se ejecutará hasta que indiques el precio por hora.';
@@ -183,9 +187,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             case 'gpu_test':
                 $gpuFeedbackId = (int)$_POST['id'];
-                $q = $db->prepare("SELECT * FROM ai_models WHERE id=? AND kind='gpu' AND provider='runpod'");
+                $q = $db->prepare("SELECT * FROM ai_models WHERE id=? AND kind='gpu'");
                 $q->execute([$gpuFeedbackId]); $ep = $q->fetch();
-                if (!$ep) throw new InvalidArgumentException('Servicio no encontrado');
+                if (!$ep || !in_array($ep['provider'], GPU_PROVIDERS, true)) throw new InvalidArgumentException('Servicio no encontrado');
+                if ($ep['provider'] === 'gpu_gateway') {
+                    try { $hb = (new GpuGateway(service_key($db, studio_config(), 'gpu_gateway')))->health((string)$ep['endpoint_ref']); $gpuFeedbackOk = true;
+                        $gpuFeedback = 'Pasarela correcta ('.GPU_GATEWAY_CONTRACT.'). GPU: '.(is_string($hb['gpu'] ?? null) ? $hb['gpu'] : 'no informada').' · '.(!empty($hb['busy']) ? 'ocupada' : 'libre').' · en cola: '.(int)($hb['queued'] ?? 0).'. No se ha iniciado ninguna generación.'; }
+                    catch (RuntimeException | InvalidArgumentException $e) { $gpuFeedback = $e->getMessage(); }
+                    break;
+                }
                 try {
                     $r = (new RunPod(service_key($db, studio_config(), 'runpod')))->health((string)$ep['endpoint_ref']);
                     $w = $r['body']['workers'] ?? [];
@@ -308,12 +318,13 @@ $optional=array_filter($services,fn($sv)=>$sv['editable']&&$sv['group']==='optio
 <details class="ac-extra"><summary>Otros servicios y herramientas</summary><div class="ac-services"><?php foreach($services as $sv):if($sv['editable'])continue;?><article class="ac-fixed"><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small><p><?=h($sv['description'])?></p></article><?php endforeach;?></div></details></section>
 <?php endif;?>
 <?php if($tab==='gpu'):?>
-<section class="panel" id="gpu_save"><div class="ac-section-head"><div><h2>GPU bajo demanda</h2><p>Endpoints RunPod · conexión sin iniciar generaciones.</p></div><a href="spend.php">Autorizaciones de gasto →</a></div>
+<section class="panel" id="gpu_save"><div class="ac-section-head"><div><h2>GPU bajo demanda</h2><p>Endpoints RunPod o pasarelas propias con nuestras imágenes (gpu-workers/gateway) · conexión sin iniciar generaciones.</p></div><a href="spend.php">Autorizaciones de gasto →</a></div>
 
 <?php foreach ([...$gpus, ['id' => 0]] as $g): $newG = !$g['id']; ?><details class="model-card ac-gpu" id="gpu-<?= (int)$g['id'] ?>" <?= (!$newG && ((int)$g['id']===$gpuFeedbackId)) ? 'open' : '' ?>><summary><?= $newG ? 'Añadir endpoint de GPU +' : '<strong>'.h($g['label'] ?: $g['endpoint_ref']).'</strong> · '.h($g['capability']).' · '.($g['price_micros_per_second'] !== null ? h(money((int)$g['price_micros_per_second'] * 3600)).'/hora' : 'sin precio').' · '.($g['enabled'] ? 'habilitado' : 'deshabilitado') ?></summary>
 <form method="post" class="admin-grid"><?= $token ?><input type="hidden" name="action" value="gpu_save"><input type="hidden" name="id" value="<?= (int)$g['id'] ?>">
 <label>Nombre<input name="label" maxlength="190" value="<?= h($g['label'] ?? 'Voz · RTX 4090 UE') ?>"></label>
-<label>ID del endpoint<input name="endpoint_ref" required pattern="[a-z0-9]{6,40}" value="<?= h($g['endpoint_ref'] ?? '') ?>"></label>
+<label>Proveedor<select name="provider"><option value="runpod">RunPod Serverless</option><option value="gpu_gateway" <?= ($g['provider'] ?? '') === 'gpu_gateway' ? 'selected' : '' ?>>Pasarela propia (Modal, Beam o servidor GPU)</option></select></label>
+<label>ID del endpoint o URL https de la pasarela<input name="endpoint_ref" required maxlength="120" value="<?= h($g['endpoint_ref'] ?? '') ?>"></label>
 <label>Uso<select name="capability"><?php foreach (['tts' => 'Voz', 'image' => 'Imagen', 'video' => 'Vídeo', 'video_av'=>'Vídeo con sonido (Kandinsky)', 'lip_sync'=>'Sincronización labial (MuseTalk)', 'speech_video'=>'Actuación con voz (EchoMimic / Wan S2V)', 'sfx' => 'Efectos y ambientes', 'music' => 'Música', 'voice_finetune'=>'Entrenamiento de voz'] as $k => $l): ?><option value="<?= $k ?>" <?= ($g['capability'] ?? 'tts') === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
 <label>Precio por hora de GPU<input name="price_hour" inputmode="decimal" placeholder="0.69" value="<?= isset($g['price_micros_per_second']) && $g['price_micros_per_second'] !== null ? h(rtrim(rtrim(number_format((int)$g['price_micros_per_second'] * 3600 / 1e6, 4, '.', ''), '0'), '.')) : '' ?>"></label>
 <label>Región<input name="region" maxlength="40" placeholder="EU-RO-1" value="<?= h($g['region'] ?? '') ?>"></label>
