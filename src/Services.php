@@ -17,7 +17,7 @@ const BILLING_LABELS = [
 
 /** Services whose key can be pasted in the panel. */
 const PANEL_SERVICES = [
-    'runpod' => ['RunPod (GPU bajo demanda)', 'pay_per_use', 'Voz, imagen y vídeo con modelos abiertos. La facturación puede incluir arranque, espera y tiempo inactivo según configuración. Configura un límite de gasto en tu cuenta de RunPod.', 'https://www.runpod.io/console/user/settings'],
+    'runpod' => ['RunPod (GPU bajo demanda)', 'pay_per_use', 'Voz, imagen y vídeo con modelos abiertos. La facturación puede incluir arranque, espera y tiempo inactivo según configuración. Configura un límite de gasto en tu cuenta de RunPod.', 'https://console.runpod.io/user/credentials'],
     'groq' => ['Groq (texto)', 'free_limited', 'Modelos abiertos de texto. Plan Free sin cargo mientras la cuenta no tenga método de pago.', 'https://console.groq.com/keys'],
     'openrouter' => ['OpenRouter (texto)', 'free_limited', 'Modelos «:free» con límite diario por cuenta. El resto son de pago.', 'https://openrouter.ai/keys'],
     'google' => ['Google AI Studio (texto)', 'free_limited', 'Nivel gratuito con condiciones de datos distintas al de pago: no usar con datos de clientes sin revisar.', 'https://aistudio.google.com/apikey'],
@@ -92,15 +92,38 @@ function config_with_service_keys(PDO $db, array $config): array {
     return $config;
 }
 
+/** The same environment names are used by the shared web/worker Compose configuration.
+ * Presence is not evidence of provider access, quota, or successful inference. */
+const SERVICE_ENV_NAMES = [
+ 'runpod'=>'STUDIO_RUNPOD_API_KEY','groq'=>'STUDIO_GROQ_API_KEY','cloudflare_ai'=>'STUDIO_CLOUDFLARE_API_KEY',
+ 'openai'=>'STUDIO_OPENAI_API_KEY','openrouter'=>'STUDIO_OPENROUTER_API_KEY','google'=>'STUDIO_GOOGLE_API_KEY',
+ 'mistral'=>'STUDIO_MISTRAL_API_KEY','cerebras'=>'STUDIO_CEREBRAS_API_KEY','huggingface'=>'STUDIO_HUGGINGFACE_API_KEY',
+ 'siliconflow'=>'STUDIO_SILICONFLOW_API_KEY','qwen'=>'STUDIO_QWEN_API_KEY','zai'=>'STUDIO_ZAI_API_KEY',
+ 'moonshot'=>'STUDIO_MOONSHOT_API_KEY','deepseek'=>'STUDIO_DEEPSEEK_API_KEY','pexels'=>'STUDIO_PEXELS_API_KEY',
+ 'pixabay'=>'STUDIO_PIXABAY_API_KEY','image_worker'=>'STUDIO_IMAGE_WORKER_TOKEN'
+];
+function service_panel_group(string $id,bool $present):string {
+ return in_array($id,['runpod','groq','cloudflare_ai'],true)||$present?'selected':'optional';
+}
 /** Overview rows for the panel. */
 function services_overview(PDO $db, array $config): array {
-    $configured = $db->query('SELECT service,hint,updated_at FROM service_credentials')->fetchAll(PDO::FETCH_UNIQUE);
+    $configured = $db->query('SELECT service,sealed,hint,updated_at FROM service_credentials')->fetchAll(PDO::FETCH_UNIQUE);
     $rows = [];
     foreach (PANEL_SERVICES as $id => [$name, $billing, $desc, $url]) {
         $fromConfig = $id === 'runpod' ? !empty($config['runpod_api_key']) : !empty($config['provider_keys'][$id]);
+        $stored=isset($configured[$id]);$present=$stored||$fromConfig;$valid=false;$fingerprint='';$envName=SERVICE_ENV_NAMES[$id]??'';
+        try{$key=$stored?secret_open($configured[$id]['sealed'],$config):($id==='runpod'?(string)($config['runpod_api_key']??''):(string)($config['provider_keys'][$id]??''));
+            $valid=trim($key)!==''&&!preg_match('/\s/',$key);
+            if($valid)$fingerprint=substr(hash('sha256',$key),0,8);
+        }catch(Throwable $e){}
+        $source=$stored?'panel':($fromConfig?'config':'none');
+        $sourceLabel=$stored?'Clave cifrada en Creative Studio':($fromConfig?($envName!==''&&getenv($envName)!==false?'Variable de entorno '.$envName:'Configuración del servidor'):'No se ha añadido una clave');
+        $state=$present?($valid?'saved':'invalid'): (service_panel_group($id,false)==='selected'?'missing':'optional');
+        if($id==='cloudflare_ai'&&$state==='saved'&&empty($config['cloudflare_account_id']))$state='incomplete';
         $rows[] = ['id' => $id, 'name' => $name, 'billing' => $billing, 'description' => $desc, 'url' => $url,
-            'status' => isset($configured[$id]) ? 'Configurado ('.$configured[$id]['hint'].')' : ($fromConfig ? 'Configurado en config.php' : 'Sin configurar'),
-            'configured' => isset($configured[$id]) || $fromConfig, 'editable' => true];
+            'status'=>$sourceLabel,'configured'=>$valid,'present'=>$present,'editable'=>true,'state'=>$state,
+            'group'=>service_panel_group($id,$present),'source'=>$source,'env_name'=>$envName,'fingerprint'=>$fingerprint,
+            'has_server_fallback'=>$stored&&$fromConfig];
     }
     $fixed = [
         ['Kokoro TTS (voces predefinidas)', 'free', 'Modelo abierto Apache-2.0. Gratis como software; se ejecuta en tu GPU (RunPod), que se paga por uso.'],

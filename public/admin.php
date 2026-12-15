@@ -164,7 +164,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'service_key':
                 $svc = (string)$_POST['service'];
                 if (($_POST['op'] ?? '') === 'delete') service_delete_key($db, $svc, $uid);
-                else service_store_key($db, studio_config(), $svc, (string)$_POST['key'], $uid);
+                else service_store_key($db, studio_config(), $svc, (string)($_POST['key']??''), $uid);
+                if($svc==='runpod'){unset($_SESSION['credential_diagnosis'],$_SESSION['credential_diagnosis_at']);}
                 break;
             case 'gpu_save':
                 $id = (int)($_POST['id'] ?? 0);
@@ -237,7 +238,7 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=2"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="social-admin.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=3"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="social-admin.css?v=1"></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
 <header class="ac-heading"><div><h1>Superadministración</h1><p>Clientes, motores, infraestructura y economía en un único espacio.</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
@@ -276,12 +277,34 @@ $stateLabel=['ok'=>'Funciona','invalid_key'=>'Clave no reconocida','insufficient
 <?php if($src['account']):?><ul><li data-state="<?=h($src['account']['state'])?>">Cuenta y saldo (lectura): <?=h($stateLabel[$src['account']['state']]??$src['account']['state'])?> · <?=h($src['account']['text'])?></li><?php foreach($src['endpoints'] as $e):?><li data-state="<?=h($e['state'])?>">Endpoint <?=h($e['capability'])?> <code><?=h($e['endpoint'])?></code><?=$e['enabled']?'':' (desactivado)'?>: <?=h($e['text'])?></li><?php endforeach;?></ul><?php endif;?>
 <p class="cred-source-verdict"><strong><?=h($stateLabel[$src['verdict']]??$src['verdict'])?></strong> · <?=h($src['verdict_text'])?></p><?php endif;?></article><?php endforeach;?>
 <p class="cred-help">Para comparar con otra instancia (p. ej. Contabo), ejecuta allí <code>php bin/credential-diagnose.php</code> o este mismo diagnóstico: si la huella coincide, es la misma clave.</p></div><?php endif;?></section>
-<section class="panel" id="service_key"><div class="ac-section-head"><div><h2>Servicios y credenciales</h2><p>Configura solo los proveedores que utilices.</p></div><a href="models.php">Centro de modelos →</a></div>
-<div class="ac-services"><?php foreach($services as $sv): if(!$sv['editable'])continue;?>
-<details class="ac-service"><summary><div><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small></div><span class="ac-state <?=$sv['configured']?'is-on':''?>"><?=h($sv['configured']?'Configurado':'Sin configurar')?></span></summary>
-<div class="ac-service-body"><p><?=h($sv['description'])?></p><p><small><?=h($sv['status'])?></small><?php if($sv['url']):?> · <a href="<?=h($sv['url'])?>" target="_blank" rel="noopener noreferrer">Obtener clave ↗</a><?php endif;?></p>
-<form method="post" class="admin-row ac-key-form"><?=$token?><input type="hidden" name="action" value="service_key"><input type="hidden" name="service" value="<?=h($sv['id'])?>"><label>API key<input name="key" type="password" autocomplete="off" placeholder="Pegar clave"></label><button>Guardar</button><?php if(str_starts_with($sv['status'],'Configurado (')):?><button type="submit" class="secondary" name="op" value="delete">Quitar</button><?php endif;?></form></div></details>
-<?php endforeach;?></div>
+<section class="panel" id="service_key"><div class="ac-section-head"><div><h2>Servicios de Creative Studio</h2><p>No necesitas una cuenta en cada proveedor. Los servicios alternativos solo se configuran cuando decidas utilizarlos.</p></div><a href="models.php">Estado de los motores →</a></div>
+<div class="ac-service-summary"><div><strong>Texto e investigación</strong><small>Groq y servicios propios · <a href="models.php">Comprobar modelos</a></small></div><div><strong>Imagen</strong><small>Cloudflare Workers AI o motores propios</small></div><div><strong>Vídeo, voz y música</strong><small>RunPod · <a href="admin.php?tab=gpu">Endpoints GPU</a></small></div></div>
+<p class="ac-service-note">Una clave guardada no confirma que el servicio esté operativo. Los permisos, cuotas, tarifas y pruebas de generación se verifican por separado. No se activa ningún gasto al guardar una clave.</p>
+<?php
+$renderService=static function(array $sv)use($token,$diag,$stateLabel):void{
+ $state=$sv['state'];$label=['saved'=>'Clave guardada','invalid'=>'Revisar credencial','incomplete'=>'Falta ID de cuenta','missing'=>'Sin clave','optional'=>'No utilizado'][$state];
+ $effectiveProbe=null;
+ if($sv['id']==='runpod'&&is_array($diag)&&$state==='saved'&&time()-strtotime($diag['checked_at'])<900){
+  foreach($diag['sources']??[] as $src)if($src['source']===$diag['effective']&&$sv['fingerprint']!==''&&hash_equals($sv['fingerprint'],(string)$src['fingerprint'])){$effectiveProbe=$src;break;}
+  if($effectiveProbe){$state=$effectiveProbe['verdict']==='ok'?'verified':'attention';$label=$state==='verified'?'Conexión verificada':($stateLabel[$effectiveProbe['verdict']]??'Revisar conexión');}
+ }
+ ?>
+ <details class="ac-service"><summary><div><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small></div><span class="ac-state <?=$state==='verified'?'is-on':(in_array($state,['attention','invalid','incomplete','missing'],true)?'is-attention':'')?>"><?=h($label)?></span></summary>
+ <div class="ac-service-body"><p><?=h($sv['description'])?></p><p><strong><?=h($sv['status'])?></strong><?php if($sv['fingerprint']):?> · Huella <code><?=h($sv['fingerprint'])?></code><?php endif;?></p>
+ <?php if($sv['has_server_fallback']):?><p>La clave del panel tiene prioridad sobre la del servidor. Quitarla hará que se use la configuración del servidor.</p><?php endif;?>
+ <?php if($sv['id']==='runpod'):?><p>Si ya has guardado <code>STUDIO_RUNPOD_API_KEY</code> en Coolify, no la vuelvas a pegar. <a href="#credential-diagnosis">Diagnosticar conexión y permisos</a> · <a href="admin.php?tab=gpu">Ver endpoints</a>.</p><?php elseif($sv['id']==='cloudflare_ai'&&$sv['state']==='incomplete'):?><p>La clave existe, pero falta el ID de cuenta. <a href="image-engines.php">Configurar motor de imagen</a>.</p><?php endif;?>
+ <?php if($effectiveProbe):?><p><?=h($effectiveProbe['verdict_text'])?></p><?php elseif($sv['configured']):?><p>Conexión no comprobada en este momento.</p><?php endif;?>
+ <details class="ac-key-edit"><summary><?=$sv['present']?'Cambiar credencial':'Añadir credencial'?></summary>
+ <p><?php if($sv['env_name']):?>También puedes configurar <code><?=h($sv['env_name'])?></code> en Coolify.<?php endif;?> <?php if($sv['url']):?><a href="<?=h($sv['url'])?>" target="_blank" rel="noopener noreferrer">Portal del proveedor ↗</a><?php endif;?></p>
+ <form method="post" class="admin-row ac-key-form"><?=$token?><input type="hidden" name="action" value="service_key"><input type="hidden" name="service" value="<?=h($sv['id'])?>"><label>Nueva API key<input name="key" type="password" autocomplete="new-password" placeholder="Pegar solo si es nueva"></label><button>Guardar</button><?php if($sv['source']==='panel'):?><button type="submit" class="secondary" name="op" value="delete"><?=$sv['has_server_fallback']?'Usar clave del servidor':'Quitar clave guardada'?></button><?php endif;?></form>
+ </details></div></details>
+ <?php
+};
+$selected=array_filter($services,fn($sv)=>$sv['editable']&&$sv['group']==='selected');
+$optional=array_filter($services,fn($sv)=>$sv['editable']&&$sv['group']==='optional');
+?>
+<h3>Servicios principales y configurados</h3><div class="ac-services"><?php foreach($selected as $sv)$renderService($sv);?></div>
+<details class="ac-extra"><summary>Proveedores opcionales (<?=count($optional)?>)</summary><p>Alternativas disponibles. No constituyen errores ni bloquean Creative Studio.</p><div class="ac-services"><?php foreach($optional as $sv)$renderService($sv);?></div></details>
 <details class="ac-extra"><summary>Otros servicios y herramientas</summary><div class="ac-services"><?php foreach($services as $sv):if($sv['editable'])continue;?><article class="ac-fixed"><strong><?=h($sv['name'])?></strong><small><?=h(BILLING_LABELS[$sv['billing']])?></small><p><?=h($sv['description'])?></p></article><?php endforeach;?></div></details></section>
 <?php endif;?>
 <?php if($tab==='gpu'):?>
