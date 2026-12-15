@@ -112,6 +112,16 @@ function cd_brief(array $in): array {
     if (count($points) > 8) throw new InvalidArgumentException('Hasta 8 puntos o datos');
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
+    // Quiz carousel: cover with the question and its options, one solution page, a closing call to answer.
+    if(isset($in['quiz'])){
+        $qz=$in['quiz'];$opts=is_array($qz['options']??null)?array_values(array_map(static fn($o)=>trim((string)$o),$qz['options'])):[];
+        $ans=filter_var($qz['answer']??null,FILTER_VALIDATE_INT);$label=trim((string)($qz['solution_label']??''));$why=trim((string)($qz['explanation']??''));
+        if(count($opts)<2||count($opts)>4||$ans===false||!isset($opts[$ans])||in_array('',$opts,true)||$label===''||studio_text_length($label)>40||studio_text_length($why)>400)throw new InvalidArgumentException('Pregunta de trivial incompleta');
+        foreach($opts as $o)if(studio_text_length($o)>120)throw new InvalidArgumentException('Cada opción admite hasta 120 caracteres');
+        $letters=['A','B','C','D'];$b['points']=$points=array_map(static fn($o,$k)=>$letters[$k].' · '.$o,$opts,array_keys($opts));
+        $credit=trim((string)($qz['credit']??''));if(studio_text_length($credit)>160)throw new InvalidArgumentException('Crédito de fuente demasiado largo');
+        $b['quiz']=['options'=>$opts,'answer'=>$ans,'solution_label'=>$label,'explanation'=>$why,'credit'=>$credit];
+    }
     if(isset($in['pack_style'])&&$in['pack_style']!==''){
         if(!in_array($in['pack_style'],['whiteboard','promo_series','airport_board','newspaper','editorial_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
         $b['pack_style']=$in['pack_style'];if(!in_array($b['pack_style'],['newspaper','editorial_series'],true))$b['image_mode']=$b['pack_style']==='promo_series'?'brand':'none';
@@ -409,6 +419,12 @@ function cd_pages_copy(array $brief): array {
         if(($brief['pack_style']??'')==='newspaper' && $brief['points']) $base['body']=implode("\n",array_filter(array_merge([$base['body']],array_map('cd_point_text',$brief['points']))));
         return [$base + ['role' => 'single']];
     }
+    if(!empty($brief['quiz'])){
+        $qz=$brief['quiz'];$letter=['A','B','C','D'][$qz['answer']];
+        return [array_merge($base,['role'=>'cover','cta'=>'','quiz'=>true]),
+            ['role'=>'point','n'=>1,'kicker'=>$qz['solution_label'],'headline'=>$letter.' · '.$qz['options'][$qz['answer']],'body'=>$qz['explanation'],'cta'=>'','offer'=>'','stat'=>false],
+            ['role'=>'close','kicker'=>'','headline'=>$brief['cta']!==''?$brief['cta']:'¿Lo sabías?','body'=>(string)($qz['credit']??''),'cta'=>'','offer'=>'']];
+    }
     $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
@@ -448,7 +464,7 @@ function cd_chalkboard(array $c, int $i, int $n): array {
     $list=in_array($copy['role'],['single','cover'],true)?array_slice(array_map('cd_point_text',$c['points']??[]),0,5):[];
     if($copy['body']!==''){$bodyL=cd_fit(cd_text('body',$copy['body'],$m,$by,$w,max(40,($list?($bottom-$by-74)*.35:$bottom-$by-74)),'modern',400,$ink,['lineHeight'=>1.2]),22,38);$layers[]=$bodyL;$by+=DesignRenderer::textBlock($bodyL)['height']+34;}
     if($list)$layers=array_merge($layers,cd_point_list($list,$m,$by,$w,$bottom-$by-74,$ink,$accent,'lesson-point'));
-    if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$bottom-48,$w,42,'modern',700,$accent),22,30);
+    $tall=$f['H']>1500;if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$bottom-($tall?64:48),$w,$tall?58:42,'modern',700,$accent),$tall?28:22,$tall?42:30);
     elseif($n>1)$layers[]=cd_rect('lesson-progress',$m,$bottom-10,$w*($i+1)/$n,5,$accent);
     return ['background'=>$bg,'layers'=>$layers];
 }
@@ -480,7 +496,8 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $hy=$top+110;$remaining=$bottom-$hy;
  $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
  $cta=$copy['cta'];$offer=(!$white&&$copy['role']!=='point'&&$copy['role']!=='close')?$copy['offer']:'';
- $list=$white&&$copy['body']!==''&&in_array($copy['role'],['single','cover'],true)?array_slice($c['points'],0,5):[];
+ $list=($white&&$copy['body']!==''||!empty($copy['quiz']))&&in_array($copy['role'],['single','cover'],true)?array_slice($c['points'],0,5):[];
+ if(!empty($copy['quiz'])&&$sub===implode(' · ',array_slice($c['points'],0,3)))$sub='';
  $headH=$remaining*($list?.3:($sub!==''||$offer!==''||$cta!==''?.47:.79));
  $withPhoto=!$white&&isset($c['images']['hero']['resource'])&&$c['images']['hero']['resource']>0&&in_array($copy['role'],['cover','single'],true);
  $headW=$withPhoto?$w*.54:$w;
@@ -494,7 +511,7 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $ctaH=$cta!==''?65:0;
  if($sub!==''&&$bottom-$y-$ctaH>48){$bodyL=cd_fit(cd_text('body',$sub,$m,$y,$w,($list?($bottom-$y-$ctaH-16)*.3:$bottom-$y-$ctaH-16),$bodyFont,500,$ink,['lineHeight'=>1.14]),22,38);$layers[]=$bodyL;$y+=DesignRenderer::textBlock($bodyL)['height']+30;}
  if($list)$layers=array_merge($layers,cd_point_list($list,$m,$y,$w,$bottom-$y-$ctaH-16,$ink,$marker,'board-point',$bodyFont));
- if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-54,$w,50,$bodyFont,700,$marker,['lineHeight'=>1.05]),22,32);
+ $tall=$H>1500;if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-($tall?70:54),$w,$tall?66:50,$bodyFont,700,$marker,['lineHeight'=>1.05]),$tall?28:22,$tall?46:32);
  return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
 
@@ -525,7 +542,7 @@ function cd_airport_board(array $c,int $i,int $n):array {
     if($copy['role']==='cover')$rows=array_slice($rows,0,3);
     if($copy['role']==='single'&&count($rows)>4)$rows=array_merge(array_slice($rows,0,3),[implode("\n",array_slice($rows,3))]);
     $hasRows=(bool)$rows;$hasCTA=$copy['cta']!=='';
-    $ctaH=$hasCTA?max(60,$avail*.10):0;
+    $ctaH=$hasCTA?max(60,min(116,$avail*.10)):0;
     $contentBottom=$bottom-$ctaH-($hasCTA?18:0);
     $headH=$avail*($hasRows?.20:($body!==''?.38:.66));
     $head=cd_fit(cd_text('headline',$copy['headline'],$m,$y,$w,$headH,'condensed',800,$ink,['lineHeight'=>1.06]),30,($hasRows?72:104));
@@ -554,7 +571,7 @@ function cd_airport_board(array $c,int $i,int $n):array {
     }
     if($hasCTA){
         $layers[]=cd_rect('Botón CTA',$m,$bottom-$ctaH,$w,$ctaH,$accent,['radius'=>10]);
-        $layers[]=cd_fit(cd_text('Llamada a la acción',$copy['cta'],$m+18,$bottom-$ctaH+10,$w-36,$ctaH-20,'modern',800,cd_best_ink($accent),['align'=>'center','lineHeight'=>1.05]),22,34);
+        $label=cd_fit(cd_text('Llamada a la acción',$copy['cta'],$m+18,$bottom-$ctaH+10,$w-36,$ctaH-20,'modern',800,cd_best_ink($accent),['align'=>'center','lineHeight'=>1.05]),22,(int)max(34,min(56,$ctaH*.42)));$label['y']=$bottom-$ctaH+max(6,($ctaH-DesignRenderer::textBlock($label)['height'])/2);$layers[]=$label;// label ≈40 % of the button, centred
     }
     return ['background'=>$bg,'layers'=>$layers];
 }
@@ -952,6 +969,6 @@ function cd_editorial_series_page(array $c,int $i,int $n):array {
  $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$y,$w,$hh,$c['fonts']['head'],800,$ink,['lineHeight'=>1.08]),32,$cover?105:96);
  $after=$y+$hh+20;$reserve=$hasCTA?74:0;
  if($hasSub)$layers[]=cd_fit(cd_text('body',$sub,$m,$after,$w,max(40,$bottom-$after-$reserve-16),$c['fonts']['body'],500,$ink,['lineHeight'=>1.18]),22,38);
- if($hasCTA)$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$bottom-54,$w,50,'modern',700,$accent),22,32);
+ $tall=$c['frame']['H']>1500;if($hasCTA)$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$bottom-($tall?70:54),$w,$tall?66:50,'modern',700,$accent),$tall?28:22,$tall?46:32);
  return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
