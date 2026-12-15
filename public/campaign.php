@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require __DIR__.'/../src/Worker.php';
 require_once __DIR__.'/../src/Campaigns.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'");
 $db = db();
@@ -112,13 +113,17 @@ $eventLabel = ['run.created' => 'Campaña creada', 'task.started' => 'Empieza', 
     'task.regenerate' => 'Cambios solicitados', 'task.returned' => 'Devuelta por calidad', 'task.version_restored' => 'Versión restaurada', 'task.unblocked' => 'Desbloqueada',
     'run.done' => 'Campaña completada', 'run.failed' => 'Campaña con incidencia', 'run.cancelled' => 'Campaña cancelada', 'run.resumed' => 'Campaña reanudada', 'run.stalled' => 'Campaña detenida', 'run.running' => 'En curso'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Campaña <?= $jobId ?> · Creative Studio</title>
-<link rel="icon" href="studio-eveliax.webp" type="image/webp"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="campaign.css?v=1"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
+<link rel="icon" href="studio-eveliax.webp" type="image/webp"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="campaign.css?v=1"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="social-preview.css?v=3"><script src="social-preview.js?v=3" defer></script><script src="social-preview-launch.js?v=1" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="campaign-room"><?= auth_banner($db) ?>
 <header class="workspace-heading"><div><small><?= h($job['brand']) ?> · CAMPAÑA #<?= $jobId ?></small><h1>Equipo y producción</h1><p><?= h(mb_strimwidth(campaign_human_brief($job['brief']), 0, 240, '…')) ?></p></div>
 <span class="state"><?= h(in_array('waiting_approval', array_column($tasks, 'status'), true) ? 'Pendiente de tu aprobación' : orch_status_label($run['status'] ?? $job['status'])) ?></span></header>
 <?php if ($flash): ?><p class="notice" role="status"><?= h($flash) ?></p><?php endif; ?>
 <?php if ($next): ?><p class="next-step"><strong>Siguiente paso:</strong> <?= h($next) ?></p><?php endif; ?>
 <nav class="workspace-links compact"><?php $originQuery=$db->prepare("SELECT 1 FROM content_series_batches sb JOIN content_series cs ON cs.id=sb.series_id WHERE sb.job_id=? AND cs.tenant_id=? LIMIT 1");$originQuery->execute([$jobId,$tenant]);?><a href="index.php?origin=<?=$originQuery->fetchColumn()?'series':'campaign'?>#campaign-<?= $jobId ?>">Volver a los contenidos</a><a href="calendar.php">Calendario de publicación</a><a href="editor.php?id=<?= $jobId ?>">Guion</a><a href="reel.php?id=<?= $jobId ?>">Vídeo</a><a href="design.php?id=<?= $jobId ?>">Diseño</a><a href="subtitles.php?id=<?= $jobId ?>">Subtítulos (SRT)</a><a href="consumo.php">Consumo y autorizaciones</a></nav>
+<?php
+$previewQ=$db->prepare("SELECT p.id,p.caption,p.platform FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.job_id=? AND m.tenant_id=? AND p.brand_id=? AND p.status NOT IN ('trashed','purged') ORDER BY m.piece,p.id");$previewQ->execute([$jobId,$tenant,$job['brand_id']]);$previewPosts=$previewQ->fetchAll();
+?><script type="application/json" id="social-launch-profiles"><?=json_encode(studio_social_preview_profiles(),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?></script>
+<?php if($previewPosts):?><section><h2>Vista en redes de la campaña</h2><?php foreach($previewPosts as $pp):?><p><?=h(mb_strimwidth((string)$pp['caption'],0,100,'…'))?> · <?=h($pp['platform'])?> <button type="button" class="ssp-launch" data-social-publication="<?=(int)$pp['id']?>">Vista en redes</button></p><?php endforeach;?></section><?php endif;?>
 <?php if (!$run): ?><p>Esta campaña se creó como proyecto manual o ya estaba terminada antes del equipo automático. Sus contenidos siguen disponibles en los editores.</p>
 <?php else: ?>
 <ol class="task-flow">

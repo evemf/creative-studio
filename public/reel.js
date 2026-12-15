@@ -777,6 +777,18 @@ function acceptSceneAsset(e,index){const raw=e.dataTransfer.getData('application
 canvas.addEventListener('dragover',e=>{if(D.canEdit&&!exporting&&e.dataTransfer.types.includes('application/x-studio-reel-asset')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
 canvas.addEventListener('drop',e=>{if(e.dataTransfer.types.includes('application/x-studio-reel-asset')){e.preventDefault();acceptSceneAsset(e,sel);}});
  // ---------- wiring
+$('#reel-social-preview').onclick=()=>{
+ if(exporting||!window.StudioSocialPreview)return;
+ pause();
+ let mirror=null,frame=0,closed=false;
+ window.StudioSocialPreview.open({profiles:D.previewProfiles,kind:'reel',platform:doc.platform||'instagram',account:KIT.handle||KIT.name||'Tu marca',avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:$('#export-caption').value,count:1,
+ renderMedia:(_i,host)=>{mirror=document.createElement('canvas');mirror.setAttribute('aria-label','Reproducción del montaje actual');host.append(mirror);},
+ transport:{toggle:()=>play(),seek:f=>{pause();seek(total()*f);},state:()=>({playing,time:t,duration:total()})},
+ onClose:()=>{closed=true;cancelAnimationFrame(frame);pause();}
+ });
+ function copyFrame(){if(closed||!mirror?.isConnected)return;if(mirror.width!==canvas.width||mirror.height!==canvas.height){mirror.width=canvas.width;mirror.height=canvas.height;}mirror.getContext('2d').drawImage(canvas,0,0);frame=requestAnimationFrame(copyFrame);}
+ copyFrame();
+};
 $('#play').onclick = play;
 $('#scrub').oninput = e => { pause(); seek(total() * e.target.value / 1000); };
 $('#timeline-zoom').oninput = renderTimeline;
@@ -820,7 +832,7 @@ $('#logo').onchange = e => { commit(); doc.logo = e.target.checked; refresh(); }
 $('#export-platform').onchange=e=>{if(!D.canEdit)return;commit();doc.platform=e.target.value;syncProject();};
 $('#export-caption').onchange=e=>{if(!D.canEdit)return;commit();doc.caption=e.target.value;};
 document.addEventListener('keydown', e => {
-  if (exporting || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (exporting || document.querySelector('.ssp-dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (e.code === 'Space') { e.preventDefault(); play(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#redo' : '#undo').click(); }

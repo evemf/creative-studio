@@ -10,6 +10,7 @@ require_once __DIR__.'/../src/MediaGeneration.php';
 require_once __DIR__.'/../src/CinematicDirection.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
 require_once __DIR__.'/../src/ResourceOrigin.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -262,10 +263,10 @@ require_once __DIR__.'/../src/I18n.php';
 $editorLabels=[];foreach(['select','cancel','montage','collage','pick','count','metadata','invalid','limit','changed','audio','done','replace','collageDone','safe'] as $key)$editorLabels[$key]=studio_translate('editor.selection.'.$key);
 $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'personalVoice'=>$personalVoice,'job' => $id, 'brand'=>(int)$j['brand_id'], 'csrf' => $csrf, 'revision' => (int)($saved['revision'] ?? 0), 'document' => $doc, 'assets' => $assets, 'narrations' => $narrations, 'audioResources'=>$audioResources,
     'uploadedAudio' => $uploadedAudio, 'kit' => $kit, 'fonts' => studio_fonts_for_js(), 'canEdit' => $canEdit, 'manual' => $j['status'] === 'manual',
-    'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
+    'previewProfiles'=>studio_social_preview_profiles(), 'title' => $j['brief'], 'caption' => (string)($r['copy']['caption'] ?? ''), 'conversion' => (bool)(studio_config()['allow_media_conversion'] ?? false)];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · <?= h(mb_strimwidth($j['brief'], 0, 40, '…')) ?></title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="reel.css?v=12"><link rel="stylesheet" href="identity.css?v=10">
-<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><script src="reel.js?v=35editoriallesson" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
+<script src="studio.js?v=24" defer></script><script src="mic.js" defer></script><link rel="stylesheet" href="social-preview.css?v=3"><script src="social-preview.js?v=3" defer></script><script src="reel.js?v=social-live-1" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"></head>
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
@@ -279,7 +280,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
 <div class="video-body">
  <section class="video-stage">
   <div class="player"><canvas id="reel" width="720" height="1280" aria-label="Vista previa del vídeo; admite arrastrar recursos de la biblioteca"></canvas></div>
-  <div class="transport"><button id="play" aria-label="Reproducir">▶</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Posición"><span id="clock">0:00 / 0:00</span></div>
+  <button type="button" id="reel-social-preview">Vista en redes</button><div class="transport"><button id="play" aria-label="Reproducir">▶</button><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Posición"><span id="clock">0:00 / 0:00</span></div>
   <div class="timeline-controls"><button id="split-scene">Dividir</button><button id="move-left">← Escena</button><button id="move-right">Escena →</button><label>Zoom <input id="timeline-zoom" type="range" min="1" max="4" step="0.5" value="1"></label></div><div class="timeline-scroll"><div id="timeline-ruler" class="timeline-ruler"></div><div class="timeline" id="timeline" aria-label="Escenas"></div><div id="audio-lanes"></div></div>
   <div class="timeline-actions"><a class="creative-link" href="social-resources.php" target="_blank" rel="noopener noreferrer">Recursos de redes ↗</a> <a class="creative-link" href="sticker-lab.php" target="_blank" rel="noopener">Crear recursos ↗</a><button id="add-scene">+ Escena</button><button id="dup-scene">Duplicar</button><button id="del-scene">Eliminar</button>
    <label>Plantilla <select id="template"><option value="">Elegir…</option><option value="hook">Gancho + 3 consejos</option><option value="producto">Presentación de producto</option><option value="historia">Storytelling</option><option value="antesdespues">Antes y después</option><option value="evento">Anuncio de evento</option><option value="testimonio">Cita / opinión real</option></select></label></div>
