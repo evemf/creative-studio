@@ -45,6 +45,8 @@ if ($_SERVER['REQUEST_METHOD']==='GET'&&($_GET['live']??'')==='runpod') {
     exit;
 }
 $guard->expireGrants();
+try { $guard->renewBudgets(); } catch (Throwable $e) { error_log('Budget renewal failed'); }
+$budgetPreview = null; $budgetQuote = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {
@@ -94,6 +96,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'expires_at' => spend_str('expires_at', 10), 'sample_units' => spend_int('sample_units', 1),
                 ]);
                 $flash = 'Autorización solicitada. Revisa el presupuesto desglosado y apruébala para activarla.';
+                break;
+            case 'budget_preview':
+            case 'budget_create':
+                $budget = ['payer' => $isRoot ? spend_str('payer', 10) : 'client', 'tenant_id' => $isRoot ? spend_int('tenant', 0) : $tenant,
+                    'provider' => spend_str('provider', 30), 'model' => spend_str('model') ?: '*', 'operation' => spend_str('operation', 40) ?: '*',
+                    'sample_model' => spend_str('sample_model'), 'sample_operation' => spend_str('sample_operation', 40), 'sample_units' => spend_int('sample_units', 1),
+                    'monthly_micros' => money_parse(spend_str('monthly', 30)), 'per_request_micros' => money_parse(spend_str('per_request', 30)),
+                    'ceiling_basis' => spend_str('basis', 30), 'ceiling_evidence' => spend_str('evidence', 500), 'valid_until' => spend_str('valid_until', 10)];
+                if ($_POST['action'] === 'budget_preview') {
+                    $budgetQuote = $guard->quote($budget['provider'], $budget['model'] === '*' ? $budget['sample_model'] : $budget['model'], $budget['operation'] === '*' ? $budget['sample_operation'] : $budget['operation'], $budget['sample_units']);
+                    $budgetPreview = $_POST;
+                    break;
+                }
+                if (($_POST['confirmed'] ?? '') !== '1') throw new InvalidArgumentException('Confirma el presupuesto mensual antes de aprobarlo.');
+                $guard->createBudget($actor, $budget + ['quote_hash' => spend_str('quote_hash', 64)]);
+                $flash = 'Presupuesto mensual aprobado. Se renueva cada mes con los mismos límites hasta su fecha final; no se ha lanzado ningún trabajo.';
+                break;
+            case 'budget_status':
+                $guard->setBudgetStatus(spend_int('budget', 1), spend_str('status', 10), $actor, spend_str('reason', 300));
+                $flash = ['active' => 'Presupuesto reanudado.', 'paused' => 'Presupuesto pausado: no se aceptan nuevas generaciones con cargo a él.', 'revoked' => 'Presupuesto finalizado.'][$_POST['status']] ?? 'Hecho.';
                 break;
             case 'approve':
                 $guard->approveGrant(spend_int('grant', 1), $actor, spend_str('quote_hash', 64));
@@ -236,6 +258,49 @@ function money_input(int $micros): string { return number_format(ceil($micros / 
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
 <?php if ($switches): ?><section class="card danger"><h2>Parada de emergencia activa</h2><ul><?php foreach ($switches as $s): ?><li><strong><?=h($s['provider'] === '*' ? 'Todos los proveedores' : $s['provider'])?></strong>: <?=h($s['reason'])?>
 <form method="post" class="inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="resume"><input type="hidden" name="provider" value="<?=h($s['provider'])?>"><button class="secondary">Levantar</button></form></li><?php endforeach ?></ul></section><?php endif ?>
+
+<?php $budgets = $guard->budgets($isRoot ? null : $tenant); $budgetLabel = ['active' => 'Activo', 'paused' => 'Pausado', 'expired' => 'Finalizado por fecha', 'revoked' => 'Finalizado']; ?>
+<section class="card" id="presupuestos"><h2>Presupuestos mensuales</h2>
+<p class="muted">Apruebas una vez un importe mensual y un máximo por generación. Cada mes natural (UTC) se abre automáticamente una autorización con esos límites hasta la fecha final. Cada generación sigue comprobando la tarifa verificada, el techo de la cuenta del proveedor y su saldo real; nada se recarga ni se amplía solo.</p>
+<?php if (!$budgets): ?><p class="muted">Ningún presupuesto mensual. Mientras tanto se usan solo las autorizaciones individuales.</p><?php endif ?>
+<div class="spend-grants">
+<?php foreach ($budgets as $b): $used = (int)$b['spent_micros'] + (int)$b['reserved_micros']; $cur = $b['currency']; ?>
+<article class="spend-grant status-<?= $b['status'] === 'active' ? 'approved' : 'suspended' ?>">
+<header><strong><?=h($b['provider'])?> · <?=h($b['model'])?> · <?=h($b['operation'])?></strong><span class="pill"><?=h($budgetLabel[$b['status']] ?? $b['status'])?></span></header>
+<p><?= $b['payer'] === 'client' ? 'Paga el cliente' : 'Paga la plataforma' ?><?= (int)$b['tenant_id'] ? ' · cliente #'.(int)$b['tenant_id'] : '' ?> · hasta el <?=h($b['valid_until'])?></p>
+<dl class="spend-figures"><div><dt>Mensual</dt><dd><?=h(money((int)$b['monthly_micros'], $cur))?></dd></div><div><dt>Por generación</dt><dd><?=h(money((int)$b['per_request_micros'], $cur))?></dd></div>
+<div><dt>Usado este mes</dt><dd><?=h(money($used, $cur))?></dd></div><div><dt>Disponible este mes</dt><dd><?= $b['grant_id'] && $b['grant_status'] === 'approved' ? h(money(max(0, (int)$b['monthly_micros'] - $used), $cur)) : '—' ?></dd></div></dl>
+<?php if ($b['grant_id'] && $b['grant_status'] === 'approved'): ?><meter min="0" max="<?= (int)$b['monthly_micros'] ?>" value="<?= $used ?>" aria-label="Uso del presupuesto este mes"></meter><?php endif ?>
+<?php if ($b['last_renewal_error']): ?><p class="notice error">No renovado este mes: <?=h($b['last_renewal_error'])?></p><?php endif ?>
+<?php if ($b['status_reason']): ?><p class="muted"><?=h($b['status_reason'])?></p><?php endif ?>
+<div class="actions"><?php foreach (['paused' => ['active', 'Pausar', 'secondary'], 'active' => ['paused', 'Reanudar', ''], 'revoked' => ['active|paused', 'Finalizar', 'secondary']] as $to => [$from, $label, $cls]): if (!in_array($b['status'], explode('|', $from), true)) continue; ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_status"><input type="hidden" name="budget" value="<?= (int)$b['id'] ?>"><input type="hidden" name="status" value="<?=h($to)?>"><button<?= $cls ? ' class="'.$cls.'"' : '' ?>><?=h($label)?></button></form>
+<?php endforeach ?></div></article>
+<?php endforeach ?></div>
+<?php if ($budgetPreview && $budgetQuote): ?>
+<div class="spend-pre"><h3>Revisa y aprueba</h3><p>Generación de ejemplo con <?=h($budgetQuote['provider'].' · '.$budgetQuote['model'].' · '.$budgetQuote['operation'])?>: máximo <?=h(money($budgetQuote['max_total'], $budgetQuote['currency']))?>. Con <?=h(money(money_parse((string)$budgetPreview['monthly']), $budgetQuote['currency']))?> al mes caben como mínimo <?= max(0, intdiv(money_parse((string)$budgetPreview['monthly']), max(1, (int)$budgetQuote['max_total']))) ?> generaciones de este tipo.</p>
+<table class="spend-quote"><?php foreach (spend_quote_lines($budgetQuote) as [$label, $value]): ?><tr><th scope="row"><?=h($label)?></th><td><?=h($value)?></td></tr><?php endforeach ?></table>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_create"><input type="hidden" name="quote_hash" value="<?=h(spend_quote_hash($budgetQuote))?>">
+<?php foreach (['payer','tenant','provider','model','operation','sample_model','sample_operation','sample_units','monthly','per_request','basis','evidence','valid_until'] as $k): ?><input type="hidden" name="<?=h($k)?>" value="<?=h((string)($budgetPreview[$k] ?? ''))?>"><?php endforeach ?>
+<label class="wide"><input type="checkbox" name="confirmed" value="1" required> Autorizo hasta <?=h(money(money_parse((string)$budgetPreview['monthly']), $budgetQuote['currency']))?> al mes y <?=h(money(money_parse((string)$budgetPreview['per_request']), $budgetQuote['currency']))?> por generación hasta el <?=h((string)$budgetPreview['valid_until'])?></label>
+<button>Aprobar presupuesto mensual</button></form></div>
+<?php endif ?>
+<details><summary>Nuevo presupuesto mensual</summary>
+<form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_preview">
+<?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>
+<label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod"></label>
+<label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos"></label>
+<label>Operación<input name="operation" placeholder="tts, text_to_video o *"></label>
+<label>Modelo de ejemplo (si usas *)<input name="sample_model"></label>
+<label>Operación de ejemplo (si usas *)<input name="sample_operation"></label>
+<label>Unidades de la generación tipo<input name="sample_units" type="number" min="1" required value="60"></label>
+<label>Importe mensual<input name="monthly" inputmode="decimal" required placeholder="5,00"></label>
+<label>Máximo por generación<input name="per_request" inputmode="decimal" required placeholder="0,25"></label>
+<label>Techo garantizado<select name="basis" required><option value="">Elige…</option><?php foreach (SPEND_CEILING_BASES as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
+<label class="wide">Evidencia del techo<input name="evidence" required minlength="10" maxlength="500" placeholder="Panel de facturación: saldo prepago, recarga automática desactivada"></label>
+<label>Válido hasta<input name="valid_until" type="date" required min="<?=h($today)?>" max="<?=h(gmdate('Y-m-d', strtotime('+12 months')))?>" value="<?=h(gmdate('Y-m-d', strtotime('+3 months')))?>"></label>
+<button>Calcular</button></form></details></section>
 
 <section class="card"><h2>Autorizaciones</h2>
 <?php if (!$grants): ?><p class="muted">Todavía no hay autorizaciones. Sin ellas, RunPod, Runway, ElevenLabs y los modelos de pago permanecen bloqueados.</p><?php endif ?>
