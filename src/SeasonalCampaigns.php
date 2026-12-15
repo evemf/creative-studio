@@ -29,7 +29,7 @@ function seasonal_slots(string $key,int $year):array {
  'halloween'=>['10-31'=>'Halloween y Castañada','11-01'=>'Todos los Santos'],
  default=>['06-23'=>'Víspera de Sant Joan','06-24'=>'Sant Joan','08-15'=>'Festividad de verano']};
  $angles=[
- 'black_friday'=>['Qué merece la pena elegir y por qué','Error frecuente antes de comprar','Un detalle que marca la diferencia','Expectativa y realidad con humor','Guía rápida para decidir','Pregunta a la comunidad','Comparativa de necesidades, sin inventar precios'],
+ 'black_friday'=>['Empieza noviembre: prepara una elección consciente','Tres preguntas antes de decidir','Lo que realmente aporta valor','Expectativa y realidad con humor','Guía rápida para elegir','Pregunta a la comunidad','Comparativa de necesidades, sin inventar precios','Detrás de un detalle del producto o servicio','Lista de comprobación antes de comprar','Un error de decisión que puedes evitar','Un mito comercial frente a la realidad','Una curiosidad documentada del sector','Una idea de regalo adaptada a la marca','El proceso real que hay detrás del resultado','Elige según tu necesidad, no según la prisa','Una situación cotidiana en clave de meme','Preguntas frecuentes sobre la experiencia de compra','Qué debes comprobar antes de aceptar una oferta','Una alternativa responsable','Historias y usos reales, sin testimonios inventados','Cómo reconocer la calidad','Prepara tu lista de prioridades','Recuerda las condiciones que conviene revisar','Cuenta atrás: dudas por resolver','Antes de mañana: consulta condiciones reales','Último repaso antes de Black Friday','Una última pregunta a la comunidad'],
  'christmas'=>['Ideas útiles para estas fechas','Una tradición y una mirada actual','Historia detrás de un pequeño gesto','Humor cotidiano de diciembre','Una propuesta de regalo responsable','Agradecimiento a la comunidad','Balance y aprendizajes'],
  'halloween'=>['Curiosidad cultural documentada','Un momento de humor de temporada','Tradición de otoño y participación','Contraste visual divertido','Idea práctica para celebrar','Pregunta o reto creativo'],
  'summer'=>['Consejo útil de temporada','Una experiencia o historia visual','Mito y realidad con evidencia','Humor de verano','Detalle inspirador','Pregunta a la comunidad','Ideas para disfrutar con responsabilidad'],
@@ -39,6 +39,7 @@ function seasonal_slots(string $key,int $year):array {
   $md=$day->format('m-d');$event=$special[$md]??null;
   if($key!=='black_friday'&&!$event&&!in_array((int)$day->format('N'),[1,3,5],true))continue;
   $i=count($out);$title=$event??$angles[$i%count($angles)];
+  if(!$event&&$i>=count($angles))$title.=' · '.['otra perspectiva','ejemplo práctico','nuevo enfoque','reto de comunidad'][((int)intdiv($i,count($angles))-1)%4];
   $theme=seasonal_templates()[$key]['title'];
   $brief="Campaña editorial de $theme. Enfoque: $title. Variante ".(1+intdiv($i,count($angles))).". Adapta la idea a la actividad, intereses y recursos reales de la marca; evita repetir conceptos de otras piezas. Usa recursos propios, externos autorizados, memes originales o generación según convenga. No inventes ofertas, precios, disponibilidad, descuentos ni datos. Incluye copy, dirección visual, CTA y hashtags pertinentes. Si hay una afirmación factual, exige evidencia; si no existe, formula una pregunta o una idea original.";
   $out[]=['position'=>$i+1,'when'=>$day->format('Y-m-d').'T'.($event?'10:00':($i%2?'19:00':'12:00')),'title'=>$title,'brief'=>$brief,'format'=>$event?'feed':$formats[$i%count($formats)]];
@@ -100,7 +101,12 @@ function seasonal_dispatch(PDO $db,array $config,int $id):?int {
   $q=$db->prepare("SELECT 1 FROM seasonal_campaign_slots s JOIN jobs j ON j.id=s.job_id AND j.tenant_id=? AND j.brand_id=? WHERE s.campaign_id=? AND j.status IN ('queued','authorization') LIMIT 1");$q->execute([$p['tenant_id'],$p['brand_id'],$id]);if($q->fetchColumn()){$db->commit();return null;}
   $q=$db->prepare('SELECT * FROM seasonal_campaign_slots WHERE campaign_id=? AND job_id IS NULL AND planned_at>UTC_TIMESTAMP() AND planned_at<=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 DAY) AND (retry_after IS NULL OR retry_after<=UTC_TIMESTAMP()) ORDER BY planned_at,id LIMIT 1 FOR UPDATE');$q->execute([$id]);$slot=$q->fetch();if(!$slot){$db->commit();return null;}
   $date=(new DateTimeImmutable($slot['planned_at'],new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Madrid'))->format('Y-m-d H:i');
-  $brief=CreativeBrief::build(['brief'=>$slot['brief']."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$slot['format']]]);
+  $platforms=json_decode($p['platforms'],true)?:[];
+  // A story in the existing publisher requires Instagram; TikTok requires video.
+  $format=$slot['format'];
+  if($format==='story'&&!in_array('instagram',$platforms,true))$format='feed';
+  if($platforms===['tiktok'])$format='reel';
+  $brief=CreativeBrief::build(['brief'=>$slot['brief']."\nCampaña: ".$p['title'].". Pieza: ".$slot['title'].". Fecha editorial: $date (Madrid). Redes permitidas: ".$p['platforms'].". Genera UNA sola pieza independiente para revisar. No publiques automáticamente.",'language'=>$p['language'],'formats'=>[$format]]);
   (new Billing($db,$config))->consume((int)$p['tenant_id'],'campaigns_per_month');
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) VALUES(?,?,?,'{}')")->execute([$p['tenant_id'],$p['brand_id'],$brief]);$job=(int)$db->lastInsertId();
   $db->prepare('UPDATE seasonal_campaign_slots SET job_id=?,last_error=NULL,retry_after=NULL WHERE id=? AND job_id IS NULL')->execute([$job,$slot['id']]);$db->commit();return $job;

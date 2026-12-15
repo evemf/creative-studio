@@ -67,14 +67,16 @@ $prepared=[];try{
  $q=$db->prepare("SELECT m.job_id,m.piece,p.id,p.status,p.scheduled_at,p.platform FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=?");$q->execute([$tenant]);
  foreach($q as $p)$prepared[$p['job_id'].':'.$p['piece']]=$p;
 }catch(PDOException){}
-$seasonalJobs=[];
+$q=$db->prepare('SELECT s.job_id FROM seasonal_campaign_slots s JOIN seasonal_campaigns c ON c.id=s.campaign_id WHERE c.tenant_id=? AND s.job_id IS NOT NULL');$q->execute([$tenant]);$seasonalJobs=array_fill_keys(array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN)),true);
 $q=$db->prepare("SELECT s.id,s.job_id,s.planned_at,s.title,c.id campaign_id,c.brand_id,c.platforms,b.name brand_name FROM seasonal_campaign_slots s JOIN seasonal_campaigns c ON c.id=s.campaign_id LEFT JOIN brands b ON b.id=c.brand_id AND b.tenant_id=c.tenant_id WHERE c.tenant_id=? AND s.planned_at>=? AND s.planned_at<?");
 $q->execute([$tenant,$start->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]);
 foreach($q as $s){
- if($s['job_id']){$seasonalJobs[(int)$s['job_id']]=true;$linked=$prepared[$s['job_id'].':0']??null;if($linked&&($linked['scheduled_at']||!in_array($linked['status'],['draft','cancelled'],true)))continue;}
+ $linked=$s['job_id']?($prepared[$s['job_id'].':0']??null):null;
+ if($linked&&(!in_array($linked['status'],['cancelled','purged'],true))&&($linked['scheduled_at']||$linked['status']!=='draft'))continue;
+ $draft=$linked&&$linked['status']==='draft';
  if($brand&&$brand!==(int)$s['brand_id'])continue;
  $time=(new DateTimeImmutable($s['planned_at'],$utc))->setTimezone($tz);
- $add($time->format('Y-m-d'),['state'=>'idea','label'=>'Propuesta por preparar','title'=>$s['title'],'time'=>$time->format('H:i'),'networks'=>json_decode($s['platforms'],true)?:[],'brand'=>(int)$s['brand_id'],'brand_name'=>$s['brand_name']??'Sin marca','url'=>'seasonal-campaigns.php?id='.(int)$s['campaign_id'].'#slot-'.(int)$s['id'],'move'=>false]);
+ $add($time->format('Y-m-d'),['state'=>$draft?'draft':'idea','label'=>$draft?'Borrador por validar':'Propuesta por preparar','title'=>$s['title'],'time'=>$time->format('H:i'),'networks'=>$draft?[$linked['platform']]:(json_decode($s['platforms'],true)?:[]),'brand'=>(int)$s['brand_id'],'brand_name'=>$s['brand_name']??'Sin marca','url'=>$draft?($canEdit?'publish-review.php?id=':'journey.php?id=').(int)$linked['id']:'seasonal-campaigns.php?id='.(int)$s['campaign_id'].'#slot-'.(int)$s['id'],'move'=>false]);
 }
 $q=$db->prepare("SELECT id,brand_id,results FROM jobs WHERE tenant_id=? AND status NOT IN ('cancelled','failed','published') ORDER BY id DESC");$q->execute([$tenant]);
 foreach($q as $job){
