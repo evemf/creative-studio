@@ -174,7 +174,8 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $plan['request']=$contextual?'Propuestas editoriales originales para '.$memory['name']:$plan['request'];
  $plan['subject']=$contextual?$memory['name']:$plan['subject'];
  $strategy=editorial_interest_brief($memory,$id,count($plan['items']),!empty($row['shared']));
- $memeSlot=empty($row['shared'])?proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']):null;
+ // Reserve one eligible humorous slot in both private and generic batches; culture retains its factual resolver.
+ $memeSlot=proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']);
  $slots=[];foreach($plan['items'] as $i=>$item){$item['engagement_angle']=$strategy['angles'][$i%count($strategy['angles'])];if($i===$memeSlot){$item['engagement_meme']=true;$item['engagement_angle']='relatable humor and an original visual punchline';}$item['research_reference']=creative_evidence_for_slot((string)$row['platform'],$item['kind'],$id+$i);$slots['piece_'.($i+1)]=$item;}
  $seen=$memory['recent_proposals'];foreach($memory['recent_publications'] as $prior)$seen[]=['caption'=>$prior['caption']];
  $sector=proposal_editorial_sector($memory['description'],($contextual||!empty($memory['interests']))?null:(string)$row['topic']);
