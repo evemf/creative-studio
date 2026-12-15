@@ -18,3 +18,12 @@ Antes de actualizar cada entorno, exportar la base de datos de esa instalación 
 
 ## Aceptación y promoción
 Desplegar primero main con el código validado de develop; verificar acceso, actividad del worker, cola de producción y una pieza real (crear, editar, descargar). Validar OAuth y publicar una pieza autorizada en la cuenta de aceptación. No considerar apto un entorno solo por el estado HTTP o por pruebas simuladas. Tras la aceptación, promover ese mismo commit a production; no copiar la BD de preproducción a producción. Registrar el SHA desplegado y mantener una copia restaurable de los datos para rollback. Revisar la aprobación de las plataformas sociales para usuarios externos antes de abrir el servicio a clientes.
+
+## Verificar el commit desplegado
+
+Cada imagen registra el commit y la rama que Coolify le pasa (`SOURCE_COMMIT`, `COOLIFY_BRANCH`) en `build-info.json`. Comprobación pública, sin sesión ni datos sensibles:
+
+    curl -fsS https://studio-dev.eveliax.com/version.php
+    # {"version":"2026.12.15+abc1234","commit":"…","branch":"main","built_at":"…","source":"build"}
+
+`source` = `build` (sellado en la imagen), `environment` (variable de ejecución) o `unknown`. Si aparece `unknown`, activa en Coolify «Include Source Commit in Build» para ese recurso y vuelve a desplegar. Compara `commit` con `git rev-parse origin/<rama>` antes de declarar un despliegue como actualizado. El resumen de Superadministración muestra el mismo dato.

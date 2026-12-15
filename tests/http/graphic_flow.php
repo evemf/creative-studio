@@ -53,7 +53,7 @@ $r = $a->post('graphic-create.php', ['action' => 'publish', 'proposal' => (strin
 check($r['status'] === 302 && preg_match('/Location: publish-review\.php\?id=(\d+)/i', $r['headers'], $m), 'publish hands off to the publication review');
 $pub = (int)$m[1];
 $r = $a->get('publish-review.php?id='.$pub);
-check($r['status'] === 200 && str_contains($r['body'], 'Revisar y publicar'), 'publication review opens for the exported draft');
+check($r['status'] === 200 && str_contains($r['body'], 'Revisar y programar'), 'publication review opens for the exported draft');
 $r = $a->get('graphic-create.php?ready='.$pub);
 check(str_contains($r['body'], 'Composición exportada · revisa la red de destino'), 'export ready, destination reviewed: '.strip_tags(substr($r['body'], strpos($r['body'], 'gx-ready') ?: 0, 600)));
 $asset = $db->query("SELECT filename FROM publication_assets WHERE publication_id=$pub")->fetchColumn();

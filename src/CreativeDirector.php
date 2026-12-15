@@ -401,23 +401,38 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
 // ---------------------------------------------------------------- page builders
 
 /** Copy for one page of a carousel: cover uses the headline, slides use one point each, the last one closes. */
+/** Display form of a point: the «valor | detalle» input syntax never reaches the canvas. */
+function cd_point_text(string $p): string { return trim((string)preg_replace('/\s*\|\s*/u', ' — ', $p)); }
 function cd_pages_copy(array $brief): array {
     $base = ['kicker' => $brief['kicker'], 'headline' => $brief['headline'], 'body' => $brief['body'], 'cta' => $brief['cta'], 'offer' => $brief['offer']];
     if (!in_array($brief['format'],['carousel','vertical_carousel'],true)) {
-        if(($brief['pack_style']??'')==='newspaper' && $brief['points']) $base['body']=implode("\n",array_filter(array_merge([$base['body']],$brief['points'])));
+        if(($brief['pack_style']??'')==='newspaper' && $brief['points']) $base['body']=implode("\n",array_filter(array_merge([$base['body']],array_map('cd_point_text',$brief['points']))));
         return [$base + ['role' => 'single']];
     }
     $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
         $stat = $brief['stats'][$i] ?? null;
-        [$point,$detail]=array_pad(explode(' — ',$p,2),2,'');
+        [$point,$detail]=array_pad(explode(' — ',cd_point_text($p),2),2,'');
         $pages[] = ['role' => 'point', 'n' => $i + 1, 'kicker' => $stat ? '' : sprintf('%02d', $i + 1), 'headline' => $stat ? $stat['value'] : $point, 'body' => $stat ? $stat['label'] : $detail, 'cta' => '', 'offer' => '', 'stat' => (bool)$stat];
     }
     $pages[] = ['role' => 'close', 'kicker' => '', 'headline' => $brief['cta'] !== '' ? $brief['cta'] : 'Guárdalo para tenerlo a mano', 'body' => $brief['cta'] !== '' ? '' : 'Y compártelo con quien lo necesite.', 'cta' => '', 'offer' => ''];
     return array_slice($pages, 0, 10);
 }
 
+/** Points as a native list (marker + text per row) sized to the copy and the space left. */
+function cd_point_list(array $points, float $x, float $y, float $w, float $h, string $ink, string $marker, string $prefix = 'point', string $font = 'modern'): array {
+    $points = array_values(array_slice($points, 0, 5)); if (!$points || $h < 60) return [];
+    $rowH = min(170.0, $h / count($points)); $layers = [];
+    foreach ($points as $k => $pt) {
+        $ry = $y + $k * $rowH;
+        $t = cd_fit(cd_text($prefix.'-'.($k + 1), $pt, $x + 46, $ry, $w - 46, $rowH - 18, $font, 600, $ink, ['lineHeight' => 1.12]), 24, 54);
+        $line = (float)$t['size'] * 1.12;
+        $layers[] = cd_rect($prefix.'-marker-'.($k + 1), $x, $ry + $line / 2 - 11, 22, 22, $marker, ['radius' => 11]);
+        $layers[] = $t;
+    }
+    return $layers;
+}
 /** Editable chalkboard lesson, no external image/font or inference required. */
 function cd_chalkboard(array $c, int $i, int $n): array {
     $f=$c['frame'];$copy=$c['copy'];$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];$height=$bottom-$top;
@@ -426,11 +441,13 @@ function cd_chalkboard(array $c, int $i, int $n): array {
     $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):'');
     if($label!=='')$layers[]=cd_fit(cd_text('lesson-label',$label,$m,$top+35,$w,54,'modern',600,$accent,['lineHeight'=>1.05]),24,36);
     $layers[]=cd_rect('chalk-underline',$m,$top+104,min(180,$w),5,$accent);
-    $hy=$top+135;$hh=$height*($copy['body']!==''?0.34:0.66);
+    $hy=$top+135;$hh=$height*(in_array($copy['role'],['single','cover'],true)&&!empty($c['points'])?0.24:($copy['body']!==''?0.34:0.66));
     $head=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$w,$hh,'expressive',700,$ink,['lineHeight'=>1.12]),32,($copy['role']==='cover'?104:88));
     $layers[]=$head;
     $by=$hy+max($hh,DesignRenderer::textBlock($head)['height'])+24;
-    if($copy['body']!=='')$layers[]=cd_fit(cd_text('body',$copy['body'],$m,$by,$w,max(40,$bottom-$by-74),'modern',400,$ink,['lineHeight'=>1.2]),22,38);
+    $list=in_array($copy['role'],['single','cover'],true)?array_slice(array_map('cd_point_text',$c['points']??[]),0,5):[];
+    if($copy['body']!==''){$bodyL=cd_fit(cd_text('body',$copy['body'],$m,$by,$w,max(40,($list?($bottom-$by-74)*.35:$bottom-$by-74)),'modern',400,$ink,['lineHeight'=>1.2]),22,38);$layers[]=$bodyL;$by+=DesignRenderer::textBlock($bodyL)['height']+34;}
+    if($list)$layers=array_merge($layers,cd_point_list($list,$m,$by,$w,$bottom-$by-74,$ink,$accent,'lesson-point'));
     if($copy['cta']!=='')$layers[]=cd_fit(cd_text('cta',$copy['cta'],$m,$bottom-48,$w,42,'modern',700,$accent),22,30);
     elseif($n>1)$layers[]=cd_rect('lesson-progress',$m,$bottom-10,$w*($i+1)/$n,5,$accent);
     return ['background'=>$bg,'layers'=>$layers];
@@ -438,6 +455,8 @@ function cd_chalkboard(array $c, int $i, int $n): array {
 
 /** Editable graphic campaign system. Decorative elements stay outside text zones. */
 function cd_pack_page(string $concept,array $c,int $i,int $n):array {
+ $c['points']=array_map('cd_point_text',$c['points']??[]);
+ $bodyFont=$c['fonts']['body']??$bodyFont;
  $f=$c['frame'];$copy=$c['copy'];$m=$f['m'];$W=$f['W'];$H=$f['H'];$w=$W-2*$m;$top=$f['top']+30;$bottom=$f['bottom']-105;$height=$bottom-$top;
  $white=$concept==='whiteboard';$accent=$c['pal']['accent_raw'];$bg=$white?'#ffffff':($i%2===0?$c['pal']['bg']:$c['pal']['ink']);
  $ink=$white?'#202a36':cd_ensure_contrast(cd_best_ink($bg),$bg,7);
@@ -457,11 +476,12 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
    $layers[]=cd_rect('top-rule',$m,$top+72,$w,8,$marker);
  }
  $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%02d / %02d',$i+1,$n):'');
- if($label!=='')$layers[]=cd_fit(cd_text('pack-label',$label,$m,$top,$w,60,'modern',700,$marker,['lineHeight'=>1.05]),24,36);
+ if($label!=='')$layers[]=cd_fit(cd_text('pack-label',$label,$m,$top,$w,60,$bodyFont,700,$marker,['lineHeight'=>1.05]),24,36);
  $hy=$top+110;$remaining=$bottom-$hy;
  $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
  $cta=$copy['cta'];$offer=(!$white&&$copy['role']!=='point'&&$copy['role']!=='close')?$copy['offer']:'';
- $headH=$remaining*($sub!==''||$offer!==''||$cta!==''?.47:.79);
+ $list=$white&&$copy['body']!==''&&in_array($copy['role'],['single','cover'],true)?array_slice($c['points'],0,5):[];
+ $headH=$remaining*($list?.3:($sub!==''||$offer!==''||$cta!==''?.47:.79));
  $withPhoto=!$white&&isset($c['images']['hero']['resource'])&&$c['images']['hero']['resource']>0&&in_array($copy['role'],['cover','single'],true);
  $headW=$withPhoto?$w*.54:$w;
  if($withPhoto)$layers[]=cd_image($c,'hero',$m+$headW+28,$hy,$w-$headW-28,$headH,['radius'=>22]);
@@ -469,11 +489,12 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $y=$hy+$headH+24;
  if($offer!==''){
   $ow=min($w,350);$layers[]=cd_rect('offer-panel',$m,$y,$ow,76,$marker,['radius'=>12]);
-  $layers[]=cd_fit(cd_text('offer',$offer,$m+12,$y+9,$ow-24,58,'modern',800,cd_best_ink($marker),['lineHeight'=>1.05]),24,44);$y+=92;
+  $layers[]=cd_fit(cd_text('offer',$offer,$m+12,$y+9,$ow-24,58,$bodyFont,800,cd_best_ink($marker),['lineHeight'=>1.05]),24,44);$y+=92;
  }
  $ctaH=$cta!==''?65:0;
- if($sub!==''&&$bottom-$y-$ctaH>48)$layers[]=cd_fit(cd_text('body',$sub,$m,$y,$w,$bottom-$y-$ctaH-16,'modern',500,$ink,['lineHeight'=>1.14]),22,38);
- if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-54,$w,50,'modern',700,$marker,['lineHeight'=>1.05]),22,32);
+ if($sub!==''&&$bottom-$y-$ctaH>48){$bodyL=cd_fit(cd_text('body',$sub,$m,$y,$w,($list?($bottom-$y-$ctaH-16)*.3:$bottom-$y-$ctaH-16),$bodyFont,500,$ink,['lineHeight'=>1.14]),22,38);$layers[]=$bodyL;$y+=DesignRenderer::textBlock($bodyL)['height']+30;}
+ if($list)$layers=array_merge($layers,cd_point_list($list,$m,$y,$w,$bottom-$y-$ctaH-16,$ink,$marker,'board-point',$bodyFont));
+ if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-54,$w,50,$bodyFont,700,$marker,['lineHeight'=>1.05]),22,32);
  return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
 
@@ -515,13 +536,20 @@ function cd_airport_board(array $c,int $i,int $n):array {
         $y+=max($bodyH,end($layers)['h'])+14;
     }
     if($hasRows){
-        $rowH=max(45,($contentBottom-$y)/count($rows));
+        // Each row is as tall as its own copy needs at a readable size (one line stays one
+        // line); the block is centred in the free board area instead of stretching boxes.
+        $space=$contentBottom-$y;$share=max(45,$space/count($rows));$heights=[];
+        foreach($rows as $row){$need=DesignRenderer::textBlock(cd_text('m',$row,0,0,$w-120,9999,'modern',600,$ink,['lineHeight'=>1.12]),50.0)['height']+44;$heights[]=min($share,max(96,$need));}
+        $sum=array_sum($heights);$gap=$sum<$space?min(18,($space-$sum)/max(1,count($rows))):0;
+        $ry=$y+max(0,($space-$sum-$gap*(count($rows)-1))*.3);
         foreach($rows as $j=>$row){
-            $ry=$y+$j*$rowH;
+            $rowH=$heights[$j];if($j)$ry+=$heights[$j-1]+$gap;
             $layers[]=cd_rect('Fila '.($j+1),$m,$ry,$w,max(10,$rowH-5),$soft,['radius'=>5]);
-            $layers[]=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+12,$ry+8,65,max(24,$rowH-16),'modern',700,$accent),22,30);
-            $layers[]=cd_rect('Divisor '.($j+1),$m+86,$ry+8,3,max(10,$rowH-20),$accent);
-            $layers[]=cd_fit(cd_text('Contenido '.($j+1),$row,$m+105,$ry+8,$w-120,max(25,$rowH-18),'modern',600,$ink,['lineHeight'=>1.12]),22,36);
+            $idx=cd_fit(cd_text('Índice '.($j+1),sprintf('%02d',$j+1),$m+14,$ry+10,66,max(24,$rowH-20),'modern',700,$accent),22,40);
+            $txt=cd_fit(cd_text('Contenido '.($j+1),$row,$m+108,$ry+10,$w-124,max(25,$rowH-20),'modern',600,$ink,['lineHeight'=>1.12]),22,50);
+            // Vertically centre index and copy inside the row.
+            foreach([&$idx,&$txt] as &$t){$t['y']=$ry+max(0,($rowH-5-DesignRenderer::textBlock($t)['height'])/2);$t['h']=$rowH-5-($t['y']-$ry);}unset($t);
+            $layers[]=$idx;$layers[]=cd_rect('Divisor '.($j+1),$m+88,$ry+14,3,max(10,$rowH-33),$accent);$layers[]=$txt;
         }
     }
     if($hasCTA){
@@ -532,6 +560,7 @@ function cd_airport_board(array $c,int $i,int $n):array {
 }
 
 function cd_build_page(string $concept, array $c, int $i, int $n): array {
+    $c['points'] = array_map('cd_point_text', $c['points'] ?? []);
     $f = $c['frame']; $p = $c['pal']; $W = $f['W']; $H = $f['H']; $m = $f['m'];
     $copy = $c['copy']; $role = $copy['role'];
     $inner = $W - 2 * $m;

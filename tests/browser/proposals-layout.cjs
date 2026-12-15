@@ -31,7 +31,7 @@ const assert=require('node:assert/strict');
    assert.ok(page.url().includes('q=zzz-sin-resultados'));
    assert.equal(await page.locator('input[name=q]').inputValue(),'zzz-sin-resultados');
    const cat=await page.goto(base+'/catalogue-admin.php');assert.equal(cat.status(),200);
-   await page.locator('h1',{hasText:'Catálogo global'}).waitFor();
+   await page.locator('header.catalogue-admin-head h1').waitFor();assert.match(await page.title(),/Catálogo global/);
    assert.ok(await page.locator('.platform-nav a[href="catalogue-admin.php"][aria-current=page]').count()===1);
    const o2=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);assert.ok(o2<=1,`catalogue page overflow ${o2}`);
    await page.screenshot({path:`${shots}/catalogue-admin-${tag}.png`,fullPage:false});

@@ -2,6 +2,9 @@ x-app: &app
   build:
     context: .
     dockerfile: deployment/runtime/Dockerfile
+    args:
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+      COOLIFY_BRANCH: ${COOLIFY_BRANCH:-}
   restart: unless-stopped
   environment: &studio-env
     STUDIO_CONFIG: /app/deployment/runtime/config.coolify.php

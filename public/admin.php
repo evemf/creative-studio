@@ -237,6 +237,7 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <?php if ($flash): ?><p class="ac-notice" role="status"><?= h($flash) ?></p><?php elseif(isset($_GET['ok'])):?><p class="ac-notice" role="status">Cambios guardados.</p><?php endif; ?>
 <?php if($tab==='overview'):?>
 <div class="ac-metrics">
+ <?php require_once __DIR__.'/../src/BuildInfo.php';$build=studio_build_info();?><article><small>Versión desplegada</small><strong><?=h($build['version'])?></strong><span><?=h($build['branch']!==''?$build['branch']:'rama no declarada')?><?=$build['built_at']!==''?' · '.h($build['built_at']):''?></span><a href="version.php">Ver identificador</a></article>
  <article><small>Clientes</small><strong><?= count($tenants) ?></strong><a href="?tab=clients">Gestionar clientes</a></article>
  <article><small>Gasto del mes</small><strong><?= h(money((int)$global['spent_micros'])) ?></strong><a href="consumo.php">Ver consumo</a></article>
  <article><small>Presupuesto mensual</small><strong><?= h(money((int)$global['limit_micros'])) ?></strong><a href="?tab=budget">Editar presupuesto</a></article>

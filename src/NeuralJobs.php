@@ -54,7 +54,7 @@ function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',s
     if($workflow===AVATAR_LIP_ENGINE&&!avatar_lip_enabled())return 'Motor labial pendiente de autorización comercial y despliegue.';
     if (studio_free_only($config)) return 'Modo gratuito activo: el vídeo neuronal usa GPU de pago (RunPod) y está bloqueado.';
     $ep = neural_endpoint($db,$workflow);
-    if (!$ep) return 'No hay endpoint RunPod habilitado para '.neural_capability($workflow).'.';
+    if (!$ep) return 'No hay ningún endpoint RunPod con capacidad «'.neural_capability($workflow).'» ('.($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui').').';
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de vídeo no tiene precio por segundo configurado.';
     if (service_key($db, $config, 'runpod') === '') return 'Falta la clave de RunPod.';
     $guard = new SpendGuard($db);
