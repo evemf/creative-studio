@@ -28,11 +28,12 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
    $q->execute([(int)substr($entry['preview'],strlen('starter-asset.php?id=')),$id]);$v=$q->fetchColumn();
    if($v===false)throw new InvalidArgumentException('La muestra ha cambiado. Recarga la galería.');
    $rows=array_values(array_filter(starter_library_assets($db,$id,$c['kind']==='reel'?'video':'composite'),fn($a)=>(int)$a['variant']===(int)$v));
-   $files=[];foreach(catalogue_complete_pages($rows,$c['kind']) as $r){
+   $editable=null;$files=[];foreach(catalogue_complete_pages($rows,$c['kind']) as $r){
+    if(str_starts_with($id,'lib-')&&$editable===null){$meta=json_decode((string)($r['provenance']??''),true)?:[];$editable=$meta['document']??null;}
     $files[]=['path'=>starter_library_path($r),'mime'=>$r['mime'],'hash'=>$r['sha256'],'license'=>$r['license'],'provenance'=>['starter_asset'=>(int)$r['id'],'ai_generated'=>true,'engine'=>$r['engine'],'rights_review_required'=>true]];
    }
    $caption=implode("\n\n",array_filter([$c['headline']??$c['title'],$c['body']??implode(' · ',$c['lines']??[]),!empty($c['points'])?'· '.implode("\n· ",$c['points']):'',$c['cta']??'']));
-   return ['kind'=>studio_proposal_kind($c['kind'],$c['platform']),'title'=>$c['title'],'caption'=>$caption,'files'=>$files];
+   return ['kind'=>studio_proposal_kind($c['kind'],$c['platform']),'title'=>$c['title'],'caption'=>$caption,'files'=>$files,'editable_document'=>$editable];
   }
   $p=starter_proposal($id);
   if($p['kind']!=='reel'||!preg_match('/^[a-z0-9-]+$/D',$id)||!is_file($path=dirname(__DIR__).'/public/starter-media/'.$id.'.mp4'))throw new InvalidArgumentException('Esta idea debe completarse antes de preparar la publicación.');
@@ -57,6 +58,15 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
  $files=array_values($p['files']);foreach($files as $i=>&$file){$file['page']??=$i;}unset($file);$p['files']=catalogue_complete_pages($files,$p['kind']);
  if($captionOverride!==null&&(!preg_match('//u',$captionOverride)||mb_strlen($captionOverride)>studio_network_caption_limit($network)))throw new InvalidArgumentException('Revisa la longitud del texto de publicación.');
  $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
+ // Import only approved shared originals, before the draft transaction.
+ $editable=$p['editable_document']??null;
+ if(is_array($editable)){
+  $editable=studio_document($editable);$map=[];
+  foreach($editable['pages'] as &$page)foreach($page['layers'] as &$layer){if($layer['type']!=='image')continue;$original=(int)$layer['resource'];
+   $check=$db->prepare("SELECT id FROM starter_assets WHERE id=? AND concept='chatgpt-background' AND role='background' AND status='accepted'");$check->execute([$original]);if(!$check->fetchColumn())throw new InvalidArgumentException('Original compartido no disponible.');
+   $map[$original]??=starter_library_import($db,$tenant,$brand,$original,$actor);$layer['resource']=$map[$original];$layer['asset']=0;
+  }unset($page,$layer);
+ }
  $db->beginTransaction();
  try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible');
@@ -77,6 +87,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
    $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_license,source_author) VALUES(?,?,?,?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($p['title'],0,150).' · '.($i+1).$ext,$f['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$source==='starter'?'starter':'catalogue',$f['license'],(string)($prov['source_rights']['author']??($source==='starter'?'Eveliax Studio':''))]);
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$pub,$tenant,$name,$f['mime'],$size,$i+1]);
   }
+  if(is_array($editable)){$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub,$tenant,json_encode($editable,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);}
   if(count($p['files'])===1&&in_array($p['files'][0]['mime'],['image/jpeg','image/png'],true)&&in_array($source,['item','saved'],true)){require_once __DIR__.'/ProposalComposition.php';proposal_seed_image_document($db,$tenant,$brand,$pub,$p['files'][0]['provenance']);}
   if($originalSources)audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$pub,['sources'=>array_values($originalSources),'catalogue_source'=>$source]);
   audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);

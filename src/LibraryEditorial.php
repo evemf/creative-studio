@@ -39,7 +39,7 @@ function library_editorial_plans(array $rows):array {
   }
   if(!empty($p['transparent']))continue;
   foreach(library_editorial_copy($p) as $copyIndex=>$copy)foreach(['post','story'] as $kind){
-   $key='lib-'.substr(hash('sha256','v2|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
+   $key='lib-'.substr(hash('sha256','v3|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
    $plans[$key]=$copy+['kind'=>$kind,'rows'=>[$r],'tags'=>array_unique(array_merge($p['tags']??[],$p['semantic']['tags']??[]))];
   }
  }
@@ -66,12 +66,13 @@ function library_editorial_document(array $p):array {
   if($n===1&&isset($p['body'])){
    $layout=$p['layout']??'greeting';$dark=$layout==='greeting';$bg=$dark?'#24392f':'#faf6ed';$ink=$dark?'#fff9e9':'#29251f';
    $layers=[['type'=>'image','name'=>'image:background','resource'=>(int)$r['id'],'x'=>0,'y'=>0,'w'=>$f['W'],'h'=>$f['H'],'fit'=>'cover']];
-   // Use an opaque editorial panel to guarantee readable text on any original.
-   $panelY=$layout==='literary'?$top+90:$top+180;$panelH=$bottom-$panelY-40;
-   $layers[]=cd_rect('editorial-panel',$m,$panelY,$w,$panelH,$bg,['radius'=>18]);
-   $layers[]=cd_fit(cd_text('headline',$p['title'],$m+40,$panelY+40,$w-80,150,'editorial',800,$ink,['align'=>'center']),32,74);
-   $layers[]=cd_fit(cd_text('message',$p['body'],$m+50,$panelY+205,$w-100,$panelH-300,'editorial',400,$ink,['align'=>'center']),26,56);
-   if(!empty($p['credit']))$layers[]=cd_fit(cd_text('attribution',$p['credit'],$m+40,$panelY+$panelH-85,$w-80,65,'modern',600,$ink,['align'=>'center']),22,29);
+   // Full-bleed original; compact contrast scrim and independently editable text.
+   $panelY=$layout==='literary'?$top+50:$bottom-430;
+   $panelH=$layout==='literary'?min(540,$bottom-$panelY):430;
+   $layers[]=cd_rect('contrast-scrim',$m,$panelY,$w,$panelH,$bg,['radius'=>16,'opacity'=>$layout==='literary'?.92:.84]);
+   $layers[]=cd_fit(cd_text('headline',$p['title'],$m+32,$panelY+24,$w-64,110,'editorial',800,$ink,['align'=>'center']),30,64);
+   $layers[]=cd_fit(cd_text('message',$p['body'],$m+40,$panelY+145,$w-80,$panelH-225,'editorial',400,$ink,['align'=>'center']),26,48);
+   if(!empty($p['credit']))$layers[]=cd_fit(cd_text('attribution',$p['credit'],$m+30,$panelY+$panelH-65,$w-60,48,'modern',600,$ink,['align'=>'center']),22,28);
    $pages[]=['background'=>$bg,'layers'=>$layers];continue;
   }
   $layers=[cd_fit(cd_text('headline',$p['title'],$m,$top,$w,145,'editorial',800,'#29251f'),30,70)];
