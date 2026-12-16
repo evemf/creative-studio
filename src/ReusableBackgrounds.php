@@ -6,10 +6,10 @@ require_once __DIR__.'/Campaigns.php';
 
 /** Only operator-curated, generic images enter the platform-wide collection. */
 function reusable_background_categories():array {
- return ['ambient'=>'Ambientaciones','banners'=>'Carteles y superficies','no_bg'=>'Elementos transparentes','people'=>'Personas y emociones','romantic'=>'Escenas románticas','seasonal'=>'Estaciones del año','seasonal_campains'=>'Navidad y Reyes','other'=>'Otros fondos'];
+ return ['ambient'=>'Ambientaciones','banners'=>'Carteles y superficies','no_bg'=>'Elementos transparentes','people'=>'Personas y emociones','romantic'=>'Escenas románticas','seasonal'=>'Estaciones del año','seasonal_campains'=>'Navidad y Reyes','sequence'=>'Secuencias y procesos','video'=>'Vídeos neutros','other'=>'Otros fondos'];
 }
 function reusable_background_rows(PDO $db):array {
- $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg') ORDER BY id DESC");
+ $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg','video/mp4') ORDER BY id DESC");
  return array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static function(array $r):bool{
   $p=json_decode((string)$r['provenance'],true)?:[];
   return in_array($p['origin']??'',['chatgpt-generated','operator-upload'],true)&&($p['scope']??'')==='shared-approved'&&studio_license_state($r['license'])!=='blocked'&&is_file(starter_library_path($r));
@@ -23,28 +23,47 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  $validated=[];
  foreach($rows as $r){
   if(!is_array($r)||!in_array($r['origin']??'',['chatgpt-generated','operator-upload'],true)||($r['scope']??'')!=='shared-candidate'||($r['role']??'')!=='background')throw new InvalidArgumentException('Solo fondos genéricos originales.');
-  $rel=$r['path']??'';if(!is_string($rel)||!preg_match('~^backgrounds/[a-z0-9/_-]+\.(png|jpg|jpeg)$~D',$rel)||str_contains($rel,'..'))throw new InvalidArgumentException('Ruta no válida.');
-  $path=realpath($root.'/'.$rel);if(!$path||!str_starts_with($path,$root.DIRECTORY_SEPARATOR)||!is_file($path)||filesize($path)>15000000)throw new InvalidArgumentException('Archivo no válido.');
+  $rel=$r['path']??'';if(!is_string($rel)||!preg_match('~^backgrounds/[a-z0-9/_-]+\.(png|jpg|jpeg|mp4)$~D',$rel)||str_contains($rel,'..'))throw new InvalidArgumentException('Ruta no válida.');
+  $path=realpath($root.'/'.$rel);if(!$path||!str_starts_with($path,$root.DIRECTORY_SEPARATOR)||!is_file($path)||filesize($path)>50000000)throw new InvalidArgumentException('Archivo no válido.');
   $sha=hash_file('sha256',$path);if(!is_string($r['sha256']??null)||!hash_equals($r['sha256'],$sha))throw new InvalidArgumentException('Huella incorrecta.');
-  $dim=getimagesize($path);if(!$dim||!in_array($dim['mime'],['image/png','image/jpeg'],true)||$dim[0]<512||$dim[1]<512||$dim[0]*$dim[1]>20000000||$dim[0]!==($r['width']??null)||$dim[1]!==($r['height']??null))throw new InvalidArgumentException('Dimensiones no válidas.');
+  $dim=reusable_media_dimensions($path);if($dim[0]!==($r['width']??null)||$dim[1]!==($r['height']??null))throw new InvalidArgumentException('Dimensiones no válidas.');
   $title=$r['title']??'';$tags=$r['tags']??[];if(!is_string($title)||trim($title)===''||mb_strlen($title)>160||!is_array($tags)||count($tags)>30)throw new InvalidArgumentException('Metadatos no válidos.');
   foreach($tags as $tag)if(!is_string($tag)||mb_strlen($tag)>60)throw new InvalidArgumentException('Etiqueta no válida.');
   $category=$r['category']??'other';if(!is_string($category)||!isset(reusable_background_categories()[$category]))throw new InvalidArgumentException('Categoría no válida.');
   $transparent=$r['transparent']??false;if(!is_bool($transparent)||($transparent&&$dim['mime']!=='image/png'))throw new InvalidArgumentException('Transparencia no válida.');
-  $usage=$transparent?['decoration','reference','overlay']:['background','decoration','reference'];
-  $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage,$r['origin']];
+  $usage=$dim['mime']==='video/mp4'?['clip','reference']:($transparent?['decoration','reference','overlay']:['background','decoration','reference']);
+  $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage,$r['origin'],$dim];
  }
  if(!$db->query("SELECT GET_LOCK('studio_reusable_backgrounds',10)")->fetchColumn())throw new RuntimeException('Importación en curso.');
- try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage,$origin]){
+ try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage,$origin,$dim]){
   $q=$db->prepare('SELECT id,concept,role,status,filename FROM starter_assets WHERE sha256=?');$q->execute([$sha]);$existing=$q->fetch(PDO::FETCH_ASSOC);
   if($existing){if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted'||!is_file(starter_library_path($existing))||!hash_equals($sha,hash_file('sha256',starter_library_path($existing))))throw new RuntimeException('Duplicado fuera de la colección aprobada o archivo ausente.');$out[]=(int)$existing['id'];continue;}
   asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Archivo cambiado.');
-  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
+  $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['width'=>$dim[0],'height'=>$dim[1],'duration_ms'=>$dim['duration_ms']??0,'engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'semantic_key'=>reusable_semantic_key($title,$category,$sha),'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
-function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece):?array {
- $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(!empty($p['transparent']))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',$p['tags']??[])];$rows[$id]=$r;}
+function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image'):?array {
+ $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',$p['tags']??[])];$rows[$id]=$r;}
  $id=campaign_resource_match($piece,$pool);if(!$id)return null;
  $resource=starter_library_import($db,$tenant,$brand,$id,$actor);
  return ['resource'=>$resource,'source'=>'library','origin'=>'starter','review_required'=>true,'mime'=>$rows[$id]['mime']];
+}
+
+function reusable_semantic_key(string $title,string $category,string $sha):string {
+ $slug=trim(preg_replace('/[^a-z0-9]+/','-',strtolower(iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$title)?:''))??'','-');
+ return $category.'/'.substr($slug?:'recurso',0,90).'-'.substr($sha,0,12);
+}
+function reusable_media_dimensions(string $path):array {
+ $mime=(new finfo(FILEINFO_MIME_TYPE))->file($path);
+ if($mime==='video/mp4'){
+  $cmd='/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json '.escapeshellarg($path);
+  exec($cmd,$lines,$code);$data=json_decode(implode("\n",$lines),true);$v=$data['streams'][0]??[];$duration=(float)($data['format']['duration']??0);
+  $dim=[(int)($v['width']??0),(int)($v['height']??0),'mime'=>$mime,'duration_ms'=>(int)round($duration*1000)];
+  if($code||$duration<=0||$duration>300)throw new InvalidArgumentException('Vídeo inválido o superior a 5 minutos.');
+ }else{
+  $dim=@getimagesize($path);
+  if(!$dim||!in_array($mime,['image/png','image/jpeg'],true)||$dim['mime']!==$mime)throw new InvalidArgumentException('Formato no admitido.');
+ }
+ if(min($dim[0],$dim[1])<256||$dim[0]*$dim[1]>20000000)throw new InvalidArgumentException('Dimensiones no válidas.');
+ return $dim;
 }
