@@ -10,7 +10,7 @@ $db = db();
 $ctx = auth_require_role($db, 'editor');
 $tenant = (int)$ctx['tenant'];
 session_write_close();
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 $order = (int)($_GET['order'] ?? 0);
 if (!empty($_GET['advance'])) {
@@ -21,4 +21,4 @@ if (!empty($_GET['advance'])) {
 }
 $view = production_order_view($db, $tenant, $order);
 if (!$view) { http_response_code(404); echo '{}'; exit; }
-echo json_encode(['status' => $view['status'], 'items' => array_map(fn($i) => ['id' => $i['id'], 'status' => $i['status'], 'error' => $i['error'], 'resource' => $i['resource']], $view['items'])], JSON_UNESCAPED_UNICODE);
+echo json_encode(['status' => $view['status'], 'items' => array_map(fn($i) => ['id' => $i['id'], 'status' => $i['status'], 'error' => $i['error'], 'resource' => $i['resource']], $view['items'])], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
