@@ -151,3 +151,19 @@
 @media(min-width:1024px){.creative-workspace.proposals-page .proposals-head{grid-template-columns:auto minmax(0,1fr) auto auto;padding-bottom:8px}.proposals-page .proposals-title{grid-column:1;grid-row:1}.proposals-page .proposals-views{grid-column:2;grid-row:1;display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.proposals-page .proposals-views a{white-space:nowrap}.proposals-page .proposals-extra-tools{grid-column:3}.proposals-page .proposals-head>.cw-primary{grid-column:4}}
 /* Phones: two rows (title + tools, then scrollable views). "Crear contenido" is already in the top bar. */
 @media(max-width:640px){.creative-workspace.proposals-page .proposals-head{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;padding-bottom:6px}.proposals-page .proposals-title{grid-column:1;grid-row:1;min-width:0}.proposals-page .proposals-extra-tools{grid-column:2;grid-row:1}.proposals-page .proposals-head>.cw-primary{display:none!important}.proposals-page .proposals-views{grid-column:1/-1;grid-row:2;display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.proposals-page .proposals-views a{white-space:nowrap}}
+
+/* One catalogue navigation, explicit ownership, compact filters. */
+body.proposals-page main .catalogue-collection-switch{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:3px;margin:0}
+body.proposals-page main .catalogue-collection-switch a{padding:7px 10px;min-height:0;line-height:1.35;color:#302a24}
+body.proposals-page main .catalogue-collection-switch a[aria-current=page]{background:#fff7df;color:#302a24;border-color:#bc850b}
+body.proposals-page main .catalogue-toolbar{gap:6px;margin-bottom:8px;padding-bottom:6px}
+body.proposals-page main .landing-section-head{margin:6px 0 8px}
+body.proposals-page main .landing-section-head h2{font-size:18px;margin:0}
+body.proposals-page main .landing-subtitle{margin:2px 0;font-size:12px}
+body.proposals-page main .catalogue-filters{padding:7px;gap:6px}
+body.proposals-page main .catalogue-filters[data-scope=shared]{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto}
+body.proposals-page main .catalogue-filters :is(input,select,button){min-height:34px}
+body.proposals-page main .proposal-results-heading{margin-bottom:6px}
+body.proposals-page main .proposal-scope-label{position:absolute;z-index:2;bottom:6px;left:6px;max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;border-radius:4px;background:#fffdf5ed;color:#302a24;font-size:10px;font-weight:650;pointer-events:none}
+body.proposals-page main .proposals-head{margin-bottom:6px;padding-bottom:7px}
+@media(max-width:640px){body.proposals-page main .catalogue-collection-switch{grid-template-columns:repeat(3,minmax(0,1fr))}body.proposals-page main .catalogue-collection-switch a{padding:5px;font-size:11px}body.proposals-page main .catalogue-collection-switch small{display:none}body.proposals-page main .catalogue-filters[data-scope=shared]{grid-template-columns:1fr 1fr}}
