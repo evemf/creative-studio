@@ -45,9 +45,16 @@ function shared_upload_metadata(string $path,string $name,string $category,array
  $ext=match($dim['mime']){'image/png'=>'png','video/mp4'=>'mp4',default=>'jpg'};
  return ['path'=>'backgrounds/'.$sha.'.'.$ext,'sha256'=>$sha,'width'=>$dim[0],'height'=>$dim[1],'title'=>$title?:'Recurso','tags'=>$labels,'category'=>$dim['mime']==='video/mp4'?'video':($category==='sequence'?'sequence':($transparent?'no_bg':$category)),'transparent'=>$transparent,'origin'=>'operator-upload','scope'=>'shared-candidate','role'=>'background'];
 }
+/** Server-side import progress, polled by the importer (phase, done, total). No-op unless a progress file is set. */
+function shared_upload_progress(string $phase,int $done=0,int $total=0):void {
+ $file=$GLOBALS['studio_upload_progress_file']??null;if(!is_string($file))return;
+ static $last=0.0;$now=microtime(true);if($done>0&&$done<$total&&$now-$last<0.3)return;$last=$now;
+ @file_put_contents($file.'.tmp',json_encode(['phase'=>$phase,'done'=>$done,'total'=>$total,'at'=>time()],JSON_THROW_ON_ERROR));@rename($file.'.tmp',$file);
+}
 function shared_upload_raw_zip(ZipArchive $z,string $root):void {
  mkdir($root.'/backgrounds',0700);$rows=[];$total=0;
  for($i=0;$i<$z->numFiles;$i++){
+  shared_upload_progress('decompress',$i,$z->numFiles);
   $stat=$z->statIndex($i);$name=$stat['name']??'';
   if(!preg_match('/\.(png|jpe?g|mp4)$/iD',$name)||preg_match('~(?:^|/)(?:__MACOSX|\.[^/]*)(?:/|$)~',$name))continue;
   if($stat['size']<1||$stat['size']>50000000||($total+=$stat['size'])>120000000||count($rows)>=200)throw new InvalidArgumentException('ZIP supera los límites.');
@@ -65,6 +72,7 @@ function shared_upload_images(array $files,string $root,string $category,string 
  $names=$files['name']??[];if(!is_array($names)||!$names||count($names)>100)throw new InvalidArgumentException('Selecciona de 1 a 100 recursos.');
  $labels=array_map('trim',explode(',',$tags));mkdir($root.'/backgrounds',0700);$rows=[];$total=0;
  foreach($names as $i=>$name){
+  shared_upload_progress('validate',(int)$i,count($names));
   $tmp=$files['tmp_name'][$i]??'';if(($files['error'][$i]??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($tmp)||filesize($tmp)>50000000||($total+=filesize($tmp))>120000000)throw new InvalidArgumentException('Subida incompleta o demasiado grande.');
   $row=shared_upload_metadata($tmp,$files['full_path'][$i]??$name,$category,$labels);
   if(isset($rows[$row['sha256']]))continue;

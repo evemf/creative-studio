@@ -16,10 +16,10 @@ const assert=require('node:assert/strict');
    await Promise.all([page.waitForURL(u=>!u.pathname.endsWith('/index.php')),page.press('input[name=password]','Enter')]);
    const res=await page.goto(base+'/resources.php?view=shared');assert.equal(res.status(),200);
    const stats=await page.locator('.lib-stats dd').allInnerTexts();
-   assert.equal(stats.length,4,'four counters');assert.equal(Number(stats[0]),5,'five originals available');
-   assert.equal(Number(stats[1])+Number(stats[2]),5,'classified + pending = total');
+   const total=Number(stats[0]);assert.equal(stats.length,4,'four counters');assert.equal(total,tag==='desktop'?5:6,'originals available (one more after the desktop import)');
+   assert.equal(Number(stats[1])+Number(stats[2]),total,'classified + pending = total');
    assert.ok(Number(stats[3])>=1,'library already feeds proposals');
-   assert.equal(await page.locator('.lib-card').count(),5,'every original shown');
+   assert.equal(await page.locator('.lib-card').count(),total,'every original shown');
    // Thumbnails load (not the original) and are lazy.
    const img=page.locator('.lib-card img').first();await img.scrollIntoViewIfNeeded();
    assert.match(await img.getAttribute('src'),/thumb=480/);assert.equal(await img.getAttribute('loading'),'lazy');
@@ -59,7 +59,21 @@ const assert=require('node:assert/strict');
     const b2=page.locator('.lib-select input');await b2.nth(0).check();await b2.nth(1).check();
     await Promise.all([page.waitForURL(/resources\.php\?brand=\d+#resource-\d+/),page.locator('#lib-bulk button[value=import_reusable_bulk]').click()]);
     assert.ok(await page.locator('#brand-resource-grid article').count()>=2,'copies in the private library');
-    await page.goto(base+'/resources.php?view=shared');assert.equal(await page.locator('.lib-card').count(),5,'originals intact');
+    await page.goto(base+'/resources.php?view=shared');assert.equal(await page.locator('.lib-card').count(),total,'originals intact');
+    // Importer: files mode shows transfer and server phases, then updated counters (available + pending analysis).
+    await page.goto(base+'/shared-library-upload.php');
+    const before=Number(await page.locator('[data-total]').innerText());
+    await page.locator('[data-mode=files]').click();
+    await page.locator('input[name="images[]"]:not([webkitdirectory])').setInputFiles([process.env.STUDIO_FX+'/foto.png']);
+    assert.match(await page.locator('[data-selection-summary]').innerText(),/1 archivo/);
+    await page.locator('input[name=approve]').check();
+    await page.locator('#shared-upload-form button[type=submit]').click();
+    await page.locator('[data-result]').waitFor({state:'visible',timeout:60000});
+    assert.ok(!(await page.locator('[data-result]').getAttribute('class')||'').includes('error'),await page.locator('[data-result]').innerText());
+    assert.equal(await page.locator('.upload-phases li[data-state=done]').count(),5,'all five phases completed');
+    assert.equal(Number(await page.locator('[data-total]').innerText()),before+1,'counter updated');
+    assert.ok(Number(await page.locator('[data-pending]').innerText())>=1,'pending analysis shown');
+    await page.screenshot({path:`${shots}/library-import-${tag}.png`,fullPage:true});
    }
    assert.deepEqual(errors,[],errors.join('\n'));
    await ctx.close();

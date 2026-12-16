@@ -7,11 +7,14 @@ session_boot();$db=db();$ctx=auth_context($db);
 if(empty($ctx['user']['platform_admin'])){http_response_code(403);exit;}
 $ajax=($_SERVER['HTTP_X_STUDIO_UPLOAD']??'')==='1';
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$message='';$error='';
+$progressFile=static fn(string $token):?string=>preg_match('/^[a-f0-9]{32}$/D',$token)?sys_get_temp_dir().'/studio-upload-'.hash('sha256',session_id().':'.$token).'.json':null;
+if(isset($_GET['progress'])){session_write_close();header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');$f=$progressFile((string)$_GET['progress']);$j=$f&&is_file($f)?(string)file_get_contents($f):'';echo $j!==''?$j:'{"phase":"waiting","done":0,"total":0}';exit;}
 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  $root=sys_get_temp_dir().'/studio-import-'.bin2hex(random_bytes(16));
  try{
  if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])||($_POST['approve']??'')!=='yes')throw new InvalidArgumentException('Confirma los derechos y el uso compartido.');
  if(!mkdir($root,0700))throw new RuntimeException('No se pudo preparar importación.');
+ $GLOBALS['studio_upload_progress_file']=$progressFile((string)($_POST['progress_token']??''));session_write_close();shared_upload_progress('receive');
  $zip=$_FILES['pack']??[];$mode=$_POST['mode']??'';
  if($mode==='zip'){
  $tmp=$zip['tmp_name']??'';if(($zip['error']??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($tmp)||filesize($tmp)>120000000)throw new InvalidArgumentException('ZIP no recibido o demasiado grande.');
@@ -19,19 +22,19 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  }elseif($mode==='images'){shared_upload_images($_FILES['images']??[],$root,(string)($_POST['category']??'other'),(string)($_POST['tags']??''));}
  else throw new InvalidArgumentException('Modo no válido.');
  $ids=reusable_background_import_pack($db,$root);audit($db,(int)$ctx['user']['id'],(int)$ctx['tenant'],'library.shared_upload','starter_assets',['ids'=>$ids]);
- $message=count(array_unique($ids)).' recursos disponibles (incluye los ya existentes).';
- }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Revisa el archivo, el espacio y el registro del servidor.';error_log('shared upload: '.get_class($e));}finally{shared_upload_cleanup($root);}
+ shared_upload_progress('classify',count($ids),count($ids));$message=count(array_unique($ids)).' recursos disponibles (incluye los ya existentes). El agente de biblioteca los analizará y preparará propuestas en segundo plano.';
+ }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Revisa el archivo, el espacio y el registro del servidor.';error_log('shared upload: '.get_class($e));}finally{shared_upload_cleanup($root);if(is_string($GLOBALS['studio_upload_progress_file']??null))@unlink($GLOBALS['studio_upload_progress_file']);}
 }
 $rows=reusable_background_rows($db);$categories=reusable_background_categories();$count=count($rows);$size=number_format(array_sum(array_column($rows,'bytes'))/1048576,1);
 $tagged=count(array_filter($rows,static fn($r)=>(json_decode($r['provenance'],true)['semantic']['status']??'')==='ready'));
 if($ajax&&($_SERVER['REQUEST_METHOD']??'')==='POST'){
  header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
  if($error)http_response_code(422);
- echo json_encode(['ok'=>$error==='','message'=>$error?:$message,'total'=>$count,'size'=>$size,'tagged'=>$tagged],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
+ echo json_encode(['ok'=>$error==='','message'=>$error?:$message,'total'=>$count,'size'=>$size,'tagged'=>$tagged,'pending'=>$count-$tagged],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
 }
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Importar recursos · Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="platform-nav.css"><link rel="stylesheet" href="shared-upload.css?v=1"><script src="studio.js?v=contrast20261216" defer></script><script src="shared-upload.js?v=1" defer></script></head><body><main class="library-page upload-page"><?=auth_banner($db)?>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Importar recursos · Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="platform-nav.css"><link rel="stylesheet" href="shared-upload.css?v=2"><script src="studio.js?v=contrast20261216" defer></script><script src="shared-upload.js?v=2" defer></script></head><body><main class="library-page upload-page"><?=auth_banner($db)?>
 <header class="upload-header"><div><a href="resources.php?view=shared">← Biblioteca compartida</a><h1>Importar recursos</h1><p>Añade material reutilizable para todas las marcas. El agente clasificará los recursos en segundo plano.</p></div><a class="upload-secondary" href="resources.php?view=shared">Ver biblioteca</a></header>
-<div class="upload-stats"><div><small>Originales disponibles</small><strong data-total><?=$count?></strong></div><div><small>Almacenamiento</small><strong><span data-size><?=h($size)?></span> MiB</strong></div><div><small>Analizados visualmente</small><strong data-tagged><?=$tagged?></strong></div></div>
+<div class="upload-stats"><div><small>Originales disponibles</small><strong data-total><?=$count?></strong></div><div><small>Almacenamiento</small><strong><span data-size><?=h($size)?></span> MiB</strong></div><div><small>Analizados visualmente</small><strong data-tagged><?=$tagged?></strong></div><div><small>Pendientes de análisis</small><strong data-pending><?=$count-$tagged?></strong></div></div>
 <?php if($message):?><p role="status"><?=h($message)?></p><?php endif;?><?php if($error):?><p role="alert"><?=h($error)?></p><?php endif;?>
 <section class="upload-panel"><h2>1. Selecciona cómo importar</h2><div class="upload-modes" role="group" aria-label="Tipo de importación"><button type="button" data-mode="zip" aria-pressed="true"><strong>ZIP</strong><small>Carpetas comprimidas</small></button><button type="button" data-mode="files" aria-pressed="false"><strong>Archivos</strong><small>Imágenes y vídeos</small></button><button type="button" data-mode="folder" aria-pressed="false"><strong>Directorio</strong><small>Conservar estructura</small></button></div>
 <form method="post" enctype="multipart/form-data" id="shared-upload-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="mode" value="zip">
