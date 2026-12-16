@@ -142,7 +142,7 @@ services:
       - "127.0.0.1:${STUDIO_WEB_PORT:-8095}:80"
     command: ["/bin/sh", "-ec", "php bin/migrate.php && exec apache2-foreground"]
     healthcheck:
-      test: [CMD, php, -r, 'exit(@file_get_contents("http://127.0.0.1/") === false ? 1 : 0);']
+      test: [CMD, php, -r, '$$r = @file_get_contents("http://127.0.0.1/health.php"); exit($$r !== false && str_contains($$r, "\"ok\"") ? 0 : 1);']
       interval: 30s
       timeout: 10s
       retries: 5

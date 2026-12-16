@@ -5,17 +5,32 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 worker="${1:-}"
 mode="${2:---check}"
+from="${3:-production}"   # release only what has been validated in production (override: develop or a commit)
 [[ "$mode" == --check || "$mode" == --publish ]] || { echo "Use --check or --publish" >&2; exit 2; }
 case "$worker" in
-  voice) paths=(gpu-workers/voice/Dockerfile gpu-workers/voice/requirements.txt gpu-workers/voice/handler.py gpu-workers/voice/warmup.py) ;;
-  video) paths=(gpu-workers/comfyui/Dockerfile gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml gpu-workers/comfyui/models.txt gpu-workers/comfyui/fetch_models.sh) ;;
-  music|sfx) paths=("gpu-workers/audio/Dockerfile.$worker" gpu-workers/audio/handler.py gpu-workers/audio/warmup.py) ;;
-  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx [--publish]" >&2; exit 2 ;;
+  voice) dockerfile=gpu-workers/voice/Dockerfile ;;
+  video) dockerfile=gpu-workers/comfyui/Dockerfile ;;
+  music|sfx) dockerfile="gpu-workers/audio/Dockerfile.$worker" ;;
+  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx [--check|--publish] [production|develop|<commit>]" >&2; exit 2 ;;
 esac
-paths+=(.dockerignore)
+[[ "$from" =~ ^[A-Za-z0-9._/-]{1,80}$ ]] || { echo "Invalid source ref" >&2; exit 2; }
 branch="gpu-$worker"
-git fetch origin develop "$branch"
-source="$(git rev-parse refs/remotes/origin/develop)"
+git fetch origin develop production "$branch"
+if git rev-parse -q --verify "refs/remotes/origin/$from^{commit}" >/dev/null; then source="$(git rev-parse "refs/remotes/origin/$from")"
+else source="$(git rev-parse --verify "$from^{commit}")"; fi
+# Runtime inputs = the Dockerfile plus every repository file it COPY/ADDs, read from the source commit
+# (so a new COPY line can never be missed), plus .dockerignore which shapes the build context.
+mapfile -t paths < <(git show "$source:$dockerfile" | python3 -c '
+import shlex, sys
+out = []
+for line in sys.stdin:
+    t = line.strip()
+    if not t.upper().startswith(("COPY ", "ADD ")): continue
+    args = [a for a in shlex.split(t)[1:] if not a.startswith("--")]
+    out += [a for a in args[:-1] if a.startswith("gpu-workers/") or a.startswith("bin/")]
+print("\n".join(dict.fromkeys(out)))')
+paths=("$dockerfile" "${paths[@]}" .dockerignore)
+echo "$branch inputs: ${paths[*]}"
 target="$(git rev-parse "refs/remotes/origin/$branch")"
 if git diff --quiet "$target" "$source" -- "${paths[@]}"; then
   echo "$branch: runtime unchanged; no release or rebuild needed."
@@ -29,4 +44,4 @@ if [[ "$mode" != --publish ]]; then
 fi
 git merge-base --is-ancestor "$target" "$source" || { echo "Non-fast-forward: review branch history manually; no forced push." >&2; exit 1; }
 git push origin "$source:refs/heads/$branch"
-echo "Published $branch. Check RunPod Builds / release status; do not submit paid jobs until ready."
+echo "Published $branch from $from ($source). Check RunPod Builds / release status; do not submit paid jobs until ready."

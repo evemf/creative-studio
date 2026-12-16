@@ -4,7 +4,7 @@ const B = process.env.STUDIO_URL || 'http://127.0.0.1:8099';
 const SHOTS = process.env.STUDIO_SHOTS || '/tmp';
 const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else console.log('ok - ' + m); };
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+  const browser = await chromium.launch(require('node:fs').existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome' } : {});
   for (const [label, viewport, mobile] of [['escritorio', { width: 1440, height: 900 }, false], ['movil', { width: 390, height: 844 }, true]]) {
     const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
     const page = await ctx.newPage(); const errors = [];
@@ -12,7 +12,7 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
     page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) errors.push(r.status() + ' ' + r.url()); });
     await page.goto(B + '/index.php');
     await page.fill('input[name=email]', process.env.STUDIO_EMAIL); await page.fill('input[name=password]', process.env.STUDIO_PASS);
-    await Promise.all([page.waitForNavigation(), page.click('form button')]);
+    await Promise.all([page.waitForURL(u => !u.pathname.endsWith('/index.php')), page.press('input[name=password]', 'Enter')]);
     await page.goto(B + '/index.php');
     const link = page.locator('a[href^="campaign.php?id="]').first();
     ok(await link.count() === 1, `${label}: la campaña enlaza a su espacio de equipo`);

@@ -11,7 +11,7 @@ const assert=require('node:assert/strict');
    await page.goto(base+'/index.php');
    await page.fill('input[name=email]',process.env.STUDIO_EMAIL);
    await page.fill('input[name=password]',process.env.STUDIO_PASS);
-   await Promise.all([page.waitForNavigation(),page.click('form button')]);
+   await Promise.all([page.waitForURL(u => !u.pathname.endsWith('/index.php')), page.press('input[name=password]', 'Enter')]);
    await page.goto(base+'/proposals.php?templates=1');
    const card=page.locator('[data-proposal-card]').filter({has:page.locator('[data-proposal-network][value=facebook]')}).filter({has:page.locator('[data-proposal-network][value=instagram]')}).first();
    await card.waitFor();

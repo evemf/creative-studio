@@ -392,9 +392,16 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         $scored[$id] = $aff * 2 + (in_array($personality, $k['mood'], true) ? 1.5 : 0) + $jitter;
     }
     arsort($scored);
+    // Each further variation starts three places further down the ranking of compatible concepts, so
+    // "generate more" walks through every suitable approach instead of repeating the top three.
+    $ranked = array_keys($scored); $cycle = 0;
+    if ($variation > 0 && count($ranked) > 3) {
+        $shift = ($variation * 3) % count($ranked); $cycle = intdiv($variation * 3, count($ranked));
+        $ranked = array_merge(array_slice($ranked, $shift), array_slice($ranked, 0, $shift));
+    }
     $chosen = []; $families = [];
     foreach ([true, false] as $strict) {
-        foreach (array_keys($scored) as $id) {
+        foreach ($ranked as $id) {
             if (count($chosen) === 3) break 2;
             if (in_array($id, $chosen, true)) continue;
             if ($strict && in_array(cd_concepts()[$id]['family'], $families, true)) continue;
@@ -405,8 +412,11 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
     $used = []; $out = [];
     foreach ($chosen as $id) {
         $strategy = null;
-        foreach (cd_concepts()[$id]['strategies'] as $s) if (!in_array($s, $used, true)) { $strategy = $s; break; }
-        $strategy ??= cd_concepts()[$id]['strategies'][0];
+        // When the ranking wraps around, the same concept comes back with another colour strategy.
+        $strategies = cd_concepts()[$id]['strategies']; $r = $cycle % count($strategies);
+        $strategies = array_merge(array_slice($strategies, $r), array_slice($strategies, 0, $r));
+        foreach ($strategies as $s) if (!in_array($s, $used, true)) { $strategy = $s; break; }
+        $strategy ??= $strategies[0];
         $used[] = $strategy;
         $out[] = ['concept' => $id, 'strategy' => $strategy];
     }

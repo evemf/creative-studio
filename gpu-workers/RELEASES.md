@@ -30,9 +30,14 @@ The root repository is the build context for all four Dockerfiles.
 From an updated clone:
 
 ```bash
-bash bin/gpu-release.sh voice             # check only
-bash bin/gpu-release.sh voice --publish   # explicit release after review
+bash bin/gpu-release.sh voice                       # check against production (default source)
+bash bin/gpu-release.sh voice --check develop       # preview what develop would change
+bash bin/gpu-release.sh voice --publish             # explicit fast-forward release after review
 ```
+
+The source defaults to `production`, the validated application version, so an untested runtime change on
+develop never rebuilds a RunPod endpoint. The inputs are read from the Dockerfile's own COPY/ADD lines in the
+source commit (including the shared `gpu-workers/gateway/gateway.py`), so a newly copied file cannot be missed.
 
 Use video/music/sfx instead of voice as appropriate. Shared audio runtime changes may require both releases.
 No force-push, no provider API calls or GPU jobs from this script. If the endpoint is still tied to develop, change its repository branch in RunPod first (or migrate to a new endpoint if editing is unsupported). Keep the old endpoint until the new one is validated. Preserve zero active workers and SpendGuard approvals.

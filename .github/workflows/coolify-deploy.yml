@@ -1,0 +1,88 @@
+name: Coolify deploy
+# Explicit redeploy through the Coolify API after a push, so a missed Git webhook no longer leaves an
+# environment on an old build. Verifies the result on /version.php and /health.php instead of trusting
+# the API answer. Does nothing (and says so) until the repository is configured:
+#   secrets:   COOLIFY_TOKEN (API token with deploy permission)
+#   variables: COOLIFY_URL (e.g. https://coolify.example.com),
+#              COOLIFY_UUID_DEVELOP / COOLIFY_UUID_MAIN / COOLIFY_UUID_PRODUCTION (application UUIDs),
+#              STUDIO_URL_DEVELOP / STUDIO_URL_MAIN / STUDIO_URL_PRODUCTION (public base URLs)
+on:
+  push:
+    branches: [develop, main, production]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: coolify-deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Resolve target
+        id: target
+        env:
+          BRANCH: ${{ github.ref_name }}
+          UUID_DEVELOP: ${{ vars.COOLIFY_UUID_DEVELOP }}
+          UUID_MAIN: ${{ vars.COOLIFY_UUID_MAIN }}
+          UUID_PRODUCTION: ${{ vars.COOLIFY_UUID_PRODUCTION }}
+          URL_DEVELOP: ${{ vars.STUDIO_URL_DEVELOP }}
+          URL_MAIN: ${{ vars.STUDIO_URL_MAIN }}
+          URL_PRODUCTION: ${{ vars.STUDIO_URL_PRODUCTION }}
+          HAS_TOKEN: ${{ secrets.COOLIFY_TOKEN != '' }}
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+        run: |
+          case "$BRANCH" in
+            develop) uuid="$UUID_DEVELOP"; url="$URL_DEVELOP";;
+            main) uuid="$UUID_MAIN"; url="$URL_MAIN";;
+            production) uuid="$UUID_PRODUCTION"; url="$URL_PRODUCTION";;
+            *) uuid=""; url="";;
+          esac
+          if [ "$HAS_TOKEN" != "true" ] || [ -z "$COOLIFY_URL" ] || [ -z "$uuid" ] || [ -z "$url" ]; then
+            echo "::notice::Coolify deploy not configured for $BRANCH (COOLIFY_TOKEN, COOLIFY_URL, COOLIFY_UUID_*, STUDIO_URL_*). Skipped."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$uuid" in *[!A-Za-z0-9-]*) echo "::error::Invalid application UUID"; exit 1;; esac
+          case "$url$COOLIFY_URL" in *[[:space:]]*) echo "::error::Invalid URL"; exit 1;; esac
+          { echo "enabled=true"; echo "uuid=$uuid"; echo "url=${url%/}"; } >> "$GITHUB_OUTPUT"
+      - name: Previous build
+        if: steps.target.outputs.enabled == 'true'
+        id: before
+        env:
+          URL: ${{ steps.target.outputs.url }}
+        run: |
+          built=$(curl -fsS -m 20 "$URL/version.php" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("built_at",""))' || true)
+          echo "built=$built" >> "$GITHUB_OUTPUT"; echo "Previous build: ${built:-unknown}"
+      - name: Trigger deployment
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          UUID: ${{ steps.target.outputs.uuid }}
+        run: |
+          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' -m 60 -H "Authorization: Bearer $TOKEN" "${COOLIFY_URL%/}/api/v1/deploy?uuid=$UUID&force=false")
+          echo "Coolify answered HTTP $code"
+          python3 -c 'import json;d=json.load(open("/tmp/deploy.json"));print([{k:x.get(k) for k in ("message","resource_uuid","deployment_uuid")} for x in d.get("deployments",[])] or d.get("message",""))' || true
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+      - name: Verify the new build is served
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          URL: ${{ steps.target.outputs.url }}
+          BEFORE: ${{ steps.before.outputs.built }}
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 50); do
+            sleep 30
+            info=$(curl -fsS -m 20 "$URL/version.php" || true)
+            commit=$(printf '%s' "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || true)
+            built=$(printf '%s' "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("built_at",""))' 2>/dev/null || true)
+            if [ "$commit" = "$SHA" ] || { [ -z "$commit" ] && [ -n "$built" ] && [ "$built" != "$BEFORE" ]; }; then
+              [ -z "$commit" ] && echo "::warning::Build changed but the commit is not stamped: enable 'Include Source Commit in Build' in Coolify."
+              health=$(curl -sS -o /dev/null -w '%{http_code}' -m 20 "$URL/health.php" || true)
+              echo "Served build $built commit ${commit:-unstamped}; health.php HTTP $health"
+              [ "$health" = "200" ] || { echo "::error::New build is served but health.php answered $health"; exit 1; }
+              exit 0
+            fi
+          done
+          echo "::error::The new build did not appear at $URL within 25 minutes"; exit 1

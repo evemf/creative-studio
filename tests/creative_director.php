@@ -59,6 +59,9 @@ foreach (array_keys(CD_PIECES) as $piece) {
 $a = array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 0]), 'concept');
 $b2 = array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 3]), 'concept');
 $ok($a === array_column(cd_proposals(cd_brief(['piece' => 'post', 'format' => 'portrait', 'headline' => 'Uno dos tres']), ['kit' => $kits[0], 'brand' => ['name' => 'M', 'context' => ''], 'engine' => true, 'variation' => 0]), 'concept'), 'deterministic for the same brief');
+// "Generate more" must not repeat: consecutive variations bring a different set of concepts.
+$varSets=[];foreach([0,1,2,3] as $v)$varSets[]=implode(',',array_column(cd_proposals(cd_brief(['piece'=>'post','headline'=>'Un día en nuestro taller','photos'=>[1,2],'image_mode'=>'brand']),['kit'=>$kits[0],'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>$v]),'concept'));
+$ok(count(array_unique($varSets))===4,'four consecutive variations give four different concept sets: '.implode(' | ',$varSets));
 // A three-point lesson is a five-page, editable chalkboard carousel.
 $lesson=cd_brief(['piece'=>'educational','format'=>'carousel','headline'=>'Automatiza sin perder el control','points'=>["Empieza por una tarea repetitiva","Valida el resultado","Mide tiempo y coste"],'cta'=>'Guárdalo']);
 $proposals=cd_proposals($lesson,['kit'=>$kits[0],'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
