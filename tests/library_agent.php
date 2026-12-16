@@ -43,6 +43,9 @@ lib_verify(!library_editorial_copy_admissible(['title'=>'El verano nos espera','
 lib_verify(library_editorial_copy_admissible(['title'=>'Un paseo junto al mar','body'=>'Camina por la orilla al atardecer.'], $row), 'accept editorial copy');
 lib_verify(!library_editorial_render_current(['quality'=>'{"errors":0}']), 'legacy render must not enter catalogue');
 lib_verify(library_editorial_render_current(['quality'=>json_encode(['errors'=>0,'editorial_render_revision'=>LIBRARY_EDITORIAL_RENDER_REVISION])]), 'current render eligible');
+$longCopy = ['genre'=>'reflection','body'=>'Una primera frase clara. '.str_repeat('El contenido ampliado se conserva en el texto social. ', 5)];
+lib_verify(library_photo_overlay_entry($longCopy)['body'] === 'Una primera frase clara.', 'long reflection stays in caption');
+lib_verify(mb_strlen($longCopy['body'])>150, 'original caption remains intact');
 $plans = library_editorial_plans([$row]);
 lib_verify(count($plans) >= 1 && count($plans) <= LIBRARY_EDITORIAL_PER_RESOURCE, 'plans for one resource');
 $titles = array_map(static fn($p) => $p['entry']['title'], $plans); lib_verify(count(array_unique($titles)) === count($titles), 'no repeated headline');

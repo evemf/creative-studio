@@ -25,7 +25,7 @@ function library_editorial_copy_admissible(array $entry, array $row): bool {
     $key = library_fold($title);
     if ($key === '' || mb_strlen($title) < 8 || $key === library_fold((string)($p['display_title'] ?? ''))) return false;
     if (preg_match('/^(?:amb|bg|pers|seq|sec|cartel|img|asset)[ _-]/iu', $title) || preg_match('/\.(?:png|jpe?g|webp|mp4)$/iu', $title)) return false;
-    if (preg_match('/(?:que detalle te llama mas la atencion|observa que cambia respecto a la etapa anterior)/u', library_fold($title.' '.$body))) return false;
+    if (preg_match('/(?:qu[eé] detalle te llama m[aá]s la atenci[oó]n|observa qu[eé] cambia respecto a la etapa anterior)/iu', $title.' '.$body)) return false;
     return $body !== '' || !empty($entry['points']) || !empty($entry['options']) || !empty($entry['cta']);
 }
 
@@ -338,6 +338,17 @@ function library_text_side(array $v, array $semantic): string {
 
 // ---------------------------------------------------------------- page builders
 
+/** Keep the long editorial copy in the social caption instead of shrinking it into a poster.
+ * Preserve quotations, factual explanations and multi-page teaching content in full. */
+function library_photo_overlay_entry(array $e): array {
+    $body = trim((string)($e['body'] ?? ''));
+    if (mb_strlen($body) <= 150 || !in_array($e['genre'] ?? '', ['question','reflection','greeting','challenge'], true)) return $e;
+    $sentences = preg_split('/(?<=[.!?])\s+/u', $body, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $first = $sentences[0] ?? '';
+    $e['body'] = mb_strlen($first) <= 150 ? $first : '';
+    return $e;
+}
+
 /** Full-bleed photograph, gradient scrim on the calm side, text over it. */
 function library_page_photo(array $r, array $e, array $f, int $salt, float $strength = 0.0, array $extraItems = []): array {
     $v = library_visual_of($r); $p = json_decode((string)$r['provenance'], true) ?: [];
@@ -353,7 +364,7 @@ function library_page_photo(array $r, array $e, array $f, int $salt, float $stre
     $accent = library_accent($v, $light ? '#fbf8f2' : '#151311', $light ? '#6b4a12' : '#f3d28c');
     $layers = [['type' => 'image', 'name' => 'image:background', 'resource' => (int)$r['id'], 'x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'fit' => 'cover', 'focusX' => 0.5, 'focusY' => $side === 'bottom' ? 0.62 : 0.38]];
     $align = $salt % 3 === 0 ? 'center' : 'left';
-    $items = array_merge(library_items($e, $f['format'], $ink, $accent), $extraItems);
+    $items = array_merge(library_items(library_photo_overlay_entry($e), $f['format'], $ink, $accent), $extraItems);
     // Text first (at most ~half the frame), then a grad filter that is fully dense under it.
     $limit = $H * (0.5 + min(0.12, $strength));
     $area = $side === 'bottom' ? [max($f['top'], $f['bottom'] - $limit), $f['bottom'] - 10] : [$f['top'], min($f['bottom'], $f['top'] + $limit)];
