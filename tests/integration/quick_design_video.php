@@ -11,12 +11,14 @@ $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,rev
 expect(InvalidArgumentException::class,fn()=>quick_design_video($db,$b,$actor,$post,1),'tenant isolation');
 expect(InvalidArgumentException::class,fn()=>quick_design_video($db,$a,$actor,$post,0),'stale revision');
 check((int)$db->query('SELECT COUNT(*) FROM brand_resources')->fetchColumn()===0,'rejected snapshots do not create assets');
+$q=$db->prepare('SELECT document,revision FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$post,$a]);$before=$q->fetch();
 $job=quick_design_video($db,$a,$actor,$post,1);
 $q=$db->prepare('SELECT document FROM creative_projects WHERE job_id=? AND tenant_id=?');$q->execute([$job,$a]);$v=json_decode($q->fetchColumn(),true,512,JSON_THROW_ON_ERROR);
 check($v['aspect']==='9:16'&&count($v['scenes'])===2,'two editable scenes in vertical format');
 check($v['scenes'][0]['duration']===5&&$v['scenes'][1]['duration']===5,'default durations');
 $q=$db->prepare('SELECT document,revision FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$post,$a]);$d=$q->fetch();
-check((int)$d['revision']===1&&json_decode($d['document'],true)===$doc,'original layered document unchanged');
+check((int)$d['revision']===1&&$d['document']===$before['document']&&$d['revision']===$before['revision'],'original layered document unchanged');
+check(studio_document(json_decode($d['document'],true,512,JSON_THROW_ON_ERROR))===$doc,'original design round trips with identical normalized layers');
 check(count(asset_list($db,$a,$post))===0,'no original attachments created or replaced');
 foreach($v['scenes'] as $s){$q=$db->prepare("SELECT filename,mime FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?");$q->execute([$a,$brand,$s['asset']]);$r=$q->fetch();$img=getimagesize(asset_root().'/'.$r['filename']);check($r['mime']==='image/jpeg'&&$img[0]===720&&$img[1]===1280,'valid rendered page');}
 echo "Quick design video integration OK\n";
