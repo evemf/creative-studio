@@ -225,6 +225,8 @@ jobs:
         run: php tests/http/saved_proposals.php
       - name: Brandless global catalogue generation and format queues
         run: php tests/http/catalogue_generation.php
+      - name: Quick editor non-destructive audiovisual copy
+        run: php tests/integration/quick_design_video.php
       - name: Automatic editable design slots and retry integrity
         run: php tests/integration/auto_design_slots.php
       - name: Neural proposal quality and atomic job attachment
