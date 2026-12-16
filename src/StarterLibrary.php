@@ -463,6 +463,8 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
     $out = []; $cat = starter_library_catalog($db);
     foreach ($by as $concept => $variants) {
         if (!isset($cat[$concept])) continue;
+        if(str_starts_with($concept,'lib-')&&preg_match('/^(?:amb|bg|pers|seq|cartel)[ _-]/iu',(string)($cat[$concept]['title']??'')))continue;
+        if(str_starts_with($concept,'lib-')&&str_contains((string)($cat[$concept]['body']??''),'¿Qué detalle te llama más la atención?'))continue;
         $c = $cat[$concept];
         $final = $c['kind'] === 'reel' ? 'video' : 'composite';
         $ready = array_values(array_filter(array_keys($variants), static function($v)use($variants,$final,$c){
