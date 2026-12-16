@@ -3,13 +3,12 @@
 IS-Net (background removal) is published as ONNX by the rembg project.
 Real-ESRGAN realesr-general-x4v3 (SRVGGNetCompact) is published as a PyTorch
 checkpoint; it is converted here to ONNX without installing torch: the zip
-checkpoint is unpickled with a restricted loader and the 32-block network is
+checkpoint metadata is parsed as data without executing pickle reducers and the 32-block network is
 rebuilt with onnx.helper. Every download is verified against a pinned SHA-256.
 """
 import hashlib
-import io
 import os
-import pickle
+import pickletools
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -60,44 +59,145 @@ def fetch(name: str) -> Path:
     return path
 
 
-class _Storage:
-    def __init__(self, key, dtype):
-        self.key, self.dtype = key, dtype
-
-
-def _rebuild_tensor(storage, offset, size, stride, *_):
-    return ("tensor", storage, offset, tuple(size), tuple(stride))
-
-
-class _Unpickler(pickle.Unpickler):
-    """Only what a plain state_dict needs; any other global is refused."""
-    DTYPES = {"FloatStorage": np.float32, "HalfStorage": np.float16}
-
-    def find_class(self, module, name):
-        if module == "torch._utils" and name == "_rebuild_tensor_v2":
-            return _rebuild_tensor
-        if module == "collections" and name == "OrderedDict":
-            import collections
-            return collections.OrderedDict
-        if module == "torch" and name in self.DTYPES:
-            return name
-        raise pickle.UnpicklingError(f"Global no permitido: {module}.{name}")
-
-    def persistent_load(self, pid):
-        _, storage_type, key, _location, _numel = pid
-        return _Storage(key, self.DTYPES[storage_type])
+# Decode the tiny protocol-2 data language used by the pinned PyTorch checkpoint.
+# No pickle.load/Unpickler, dynamic imports, constructors or arbitrary reducers.
+def checkpoint_metadata(data: bytes):
+    if len(data) > 2 * 1024 * 1024:
+        raise ValueError("metadata too large")
+    stack, memo, mark = [], {}, object()
+    globals_allowed = {"collections OrderedDict", "torch._utils _rebuild_tensor_v2",
+                       "torch FloatStorage", "torch HalfStorage"}
+    def group():
+        pos = len(stack) - 1
+        while pos >= 0 and stack[pos] is not mark:
+            pos -= 1
+        if pos < 0:
+            raise ValueError("missing mark")
+        items = stack[pos + 1:]
+        del stack[pos:]
+        return items
+    def pairs(target, items):
+        if not isinstance(target, dict) or len(items) % 2:
+            raise ValueError("invalid mapping")
+        for i in range(0, len(items), 2):
+            key = items[i]
+            if not isinstance(key, str):
+                raise ValueError("invalid mapping key")
+            target[key] = items[i + 1]
+    for i, (op, arg, pos) in enumerate(pickletools.genops(data)):
+        if i > 100000 or len(stack) > 10000 or len(memo) > 10000:
+            raise ValueError("metadata complexity")
+        name = op.name
+        if name == "PROTO":
+            if arg != 2:
+                raise ValueError("unsupported checkpoint protocol")
+        elif name == "MARK":
+            stack.append(mark)
+        elif name == "EMPTY_DICT":
+            stack.append({})
+        elif name == "EMPTY_TUPLE":
+            stack.append(())
+        elif name in ("BINUNICODE", "SHORT_BINSTRING", "BINSTRING"):
+            if not isinstance(arg, str) or len(arg) > 1000:
+                raise ValueError("invalid text")
+            stack.append(arg)
+        elif name in ("BININT", "BININT1", "BININT2", "LONG1", "LONG4"):
+            if abs(arg) > 100000000:
+                raise ValueError("integer too large")
+            stack.append(arg)
+        elif name in ("NEWTRUE", "NEWFALSE", "NONE"):
+            stack.append({"NEWTRUE": True, "NEWFALSE": False, "NONE": None}[name])
+        elif name == "GLOBAL":
+            if arg not in globals_allowed:
+                raise ValueError("unexpected checkpoint global")
+            stack.append(("global", arg))
+        elif name in ("BINPUT", "LONG_BINPUT"):
+            if not 0 <= arg < 10000:
+                raise ValueError("memo index")
+            memo[arg] = stack[-1]
+        elif name in ("BINGET", "LONG_BINGET"):
+            stack.append(memo[arg])
+        elif name == "TUPLE":
+            stack.append(tuple(group()))
+        elif name in ("TUPLE1", "TUPLE2", "TUPLE3"):
+            n = int(name[-1])
+            values = tuple(stack[-n:])
+            del stack[-n:]
+            stack.append(values)
+        elif name == "BINPERSID":
+            value = stack.pop()
+            if not isinstance(value, tuple) or len(value) != 5:
+                raise ValueError("storage tuple")
+            tag, dtype, key, location, count = value
+            if tag != "storage" or dtype not in (("global", "torch FloatStorage"), ("global", "torch HalfStorage")) or not isinstance(key, str) or not key.isascii() or not key.isdigit() or not isinstance(count, int) or not 1 <= count <= 20000000:
+                raise ValueError("invalid storage descriptor")
+            stack.append(("storage", key, dtype[1], count))
+        elif name == "REDUCE":
+            args, symbol = stack.pop(), stack.pop()
+            if symbol == ("global", "collections OrderedDict") and args == ():
+                stack.append({})
+            elif symbol == ("global", "torch._utils _rebuild_tensor_v2") and isinstance(args, tuple) and len(args) == 6:
+                storage, offset, size, stride, grad, hooks = args
+                if not isinstance(storage, tuple) or len(storage) != 4 or storage[0] != "storage":
+                    raise ValueError("invalid tensor storage")
+                stack.append(("tensor", storage, offset, size, stride))
+            else:
+                raise ValueError("unexpected metadata reducer")
+        elif name == "SETITEM":
+            val, key = stack.pop(), stack.pop()
+            pairs(stack[-1], [key, val])
+        elif name == "SETITEMS":
+            items = group()
+            pairs(stack[-1], items)
+        elif name == "BUILD":
+            # PyTorch state_dict OrderedDict may carry only _metadata.
+            state = stack.pop()
+            if not isinstance(stack[-1], dict) or not isinstance(state, dict) or set(state) - {"_metadata"}:
+                raise ValueError("unsupported metadata state")
+        elif name == "STOP":
+            if len(stack) != 1 or pos != len(data) - 1 or not isinstance(stack[0], dict):
+                raise ValueError("invalid checkpoint end")
+            return stack[0]
+        else:
+            raise ValueError("unsupported checkpoint opcode: " + name)
+    raise ValueError("incomplete checkpoint")
 
 
 def load_state_dict(path: Path) -> dict:
+    # Validate the actual file again at the trust boundary, even for direct callers.
+    if path.stat().st_size > 64 * 1024 * 1024 or sha256(path) != MODELS["realesr-general-x4v3.pth"][1]:
+        raise ValueError("unapproved checkpoint")
     with zipfile.ZipFile(path) as z:
-        root = z.namelist()[0].split("/")[0]
-        obj = _Unpickler(io.BytesIO(z.read(f"{root}/data.pkl"))).load()
-        if isinstance(obj, dict) and ("params" in obj or "params_ema" in obj):
+        names = z.namelist()
+        if not names or len(names) != len(set(names)) or len(names) > 512 or sum(i.file_size for i in z.infolist()) > 64 * 1024 * 1024:
+            raise ValueError("invalid checkpoint archive")
+        root = names[0].split("/")[0]
+        metadata = z.getinfo(f"{root}/data.pkl")
+        if metadata.file_size > 2 * 1024 * 1024:
+            raise ValueError("metadata too large")
+        obj = checkpoint_metadata(z.read(metadata))
+        if "params" in obj or "params_ema" in obj:
             obj = obj.get("params_ema", obj.get("params"))
+        if not isinstance(obj, dict) or not 1 <= len(obj) <= 256:
+            raise ValueError("invalid state dict")
         out = {}
-        for k, (_, st, offset, size, stride) in obj.items():
-            raw = np.frombuffer(z.read(f"{root}/data/{st.key}"), dtype=st.dtype)
-            arr = np.lib.stride_tricks.as_strided(raw[offset:], shape=size, strides=[s * raw.itemsize for s in stride])
+        for k, tensor in obj.items():
+            if not isinstance(tensor, tuple) or len(tensor) != 5 or tensor[0] != "tensor":
+                raise ValueError("invalid tensor")
+            _, (_, key, dtype_name, count), offset, size, stride = tensor
+            if not isinstance(offset, int) or offset < 0 or not isinstance(size, tuple) or not isinstance(stride, tuple) or not 1 <= len(size) <= 4 or len(size) != len(stride):
+                raise ValueError("invalid tensor geometry")
+            if any(type(n) is not int or not 1 <= n <= 8192 for n in size) or any(type(n) is not int or n < 0 for n in stride):
+                raise ValueError("invalid tensor dimension")
+            if offset + sum((n - 1) * st for n, st in zip(size, stride)) >= count:
+                raise ValueError("tensor exceeds storage")
+            dtype = np.dtype(np.float32 if dtype_name == "torch FloatStorage" else np.float16)
+            info = z.getinfo(f"{root}/data/{key}")
+            if info.file_size != count * dtype.itemsize:
+                raise ValueError("invalid storage size")
+            raw = z.read(info)
+            # ndarray checks the supplied buffer; unlike as_strided it cannot read beyond it.
+            arr = np.ndarray(size, dtype=dtype, buffer=raw, offset=offset * dtype.itemsize, strides=tuple(st * dtype.itemsize for st in stride))
             out[k] = np.ascontiguousarray(arr).astype(np.float32)
         return out
 
