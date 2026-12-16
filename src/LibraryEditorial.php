@@ -508,8 +508,13 @@ function library_editorial_document(array $p, ?string $format = null): array {
 function library_editorial_destination(PDO $db, string $id, string $network): array {
     require_once __DIR__.'/NetworkProfiles.php';
     $p = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db))[$id] ?? throw new InvalidArgumentException('Propuesta no disponible');
-    $p['format'] = studio_proposal_format($p['kind'], $network, $p['format'] ?? 'portrait');
-    $out = library_editorial_compose($p, starter_library_resolver($db));
+    $target = studio_proposal_format($p['kind'], $network, $p['format'] ?? 'portrait');
+    // Proposal formats map onto canvas sizes: carousels are 4:5 pages, vertical carousels 9:16.
+    $canvas = ['carousel' => 'portrait', 'vertical_carousel' => 'story'][$target] ?? $target;
+    $resolve = starter_library_resolver($db);
+    $out = library_editorial_compose(['format' => $canvas] + $p, $resolve);
+    // Unreadable at the destination size: keep the approved composition (same pages, same layers) rather than fail.
+    $out ??= ($canvas !== ($p['format'] ?? 'portrait') ? library_editorial_compose($p, $resolve) : null);
     if (!$out) throw new RuntimeException('La composición de destino requiere revisión.');
     return $out[0];
 }
