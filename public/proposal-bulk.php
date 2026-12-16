@@ -13,6 +13,6 @@ try{
  $items=$_POST['items']??[];if(!is_array($items))throw new InvalidArgumentException('Selección inválida');
  $results=proposal_bulk($db,(int)$ctx['tenant'],(int)$ctx['user']['id'],(string)($_POST['action']??''),$items,(int)($_POST['brand']??0),is_string($_POST['network']??null)?$_POST['network']:'');
  audit($db,(int)$ctx['user']['id'],(int)$ctx['tenant'],'proposal.bulk_'.(string)$_POST['action'],count($results).' items');
- echo json_encode(['results'=>$results,'ok'=>count(array_filter($results,fn($r)=>$r['ok']))],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
-}catch(InvalidArgumentException $e){if(http_response_code()===200)http_response_code(422);echo json_encode(['error'=>$e->getMessage()],JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
-catch(Throwable $e){error_log('proposal-bulk: '.$e->getMessage());http_response_code(500);echo json_encode(['error'=>'No se pudo completar la acción'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
+ studio_json_response(['results'=>$results,'ok'=>count(array_filter($results,fn($r)=>$r['ok']))],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+}catch(InvalidArgumentException $e){if(http_response_code()===200)http_response_code(422);studio_json_response(['error'=>$e->getMessage()],JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
+catch(Throwable $e){error_log('proposal-bulk: '.$e->getMessage());http_response_code(500);studio_json_response(['error'=>'No se pudo completar la acción'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}

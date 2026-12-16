@@ -9,7 +9,7 @@
   let delay = 3000;
   const tick = async () => {
     try {
-      const r = await fetch('production-status.php?advance=1&order=' + encodeURIComponent(section.dataset.order), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const r = await fetch('production-status.php?order=' + encodeURIComponent(section.dataset.order), { method:'POST', body:new URLSearchParams({advance:'1',csrf:section.dataset.csrf||''}), credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (!r.ok) return;
       const data = await r.json();
       const changed = data.items.some(i => !(seen.get(String(i.id)) || '').includes('status-' + i.status));

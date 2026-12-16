@@ -50,7 +50,7 @@ if (isset($_GET['jobs'])) {
     session_write_close();
     $s = $db->prepare('SELECT id,status,error FROM voice_jobs WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 30');
     $s->execute([$tenant, $brand]);
-    echo json_encode(['jobs' => $s->fetchAll()]);
+    studio_json_response(['jobs' => $s->fetchAll()]);
     exit;
 }
 
@@ -61,8 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$brand) throw new InvalidArgumentException('Crea primero una marca');
         $a = (string)($_POST['action'] ?? '');
         if ($a === 'guided') {
-            if (!$canManageCatalan) { http_response_code(403); header('Content-Type: application/json'); echo json_encode(['error'=>'Corpus català privat de la titular.']); exit; }
-            http_response_code(409);header('Content-Type: application/json');echo json_encode(['error'=>'Fes servir el nou estudi La meva veu en català per validar i desar les preses.','url'=>'catalan-voice.php?brand='.$brand]);exit;
+            if (!$canManageCatalan) { http_response_code(403); header('Content-Type: application/json'); studio_json_response(['error'=>'Corpus català privat de la titular.']); exit; }
+            http_response_code(409);header('Content-Type: application/json');studio_json_response(['error'=>'Fes servir el nou estudi La meva veu en català per validar i desar les preses.','url'=>'catalan-voice.php?brand='.$brand]);exit;
         }
         if (in_array($a, ['sample', 'sample_delete', 'profile', 'revoke', 'character'], true) && !$canManage) throw new InvalidArgumentException('Tu rol no permite gestionar voces');
         if (in_array($a, ['generate', 'local_generate', 'cancel', 'retry','library'], true) && !$canCreate) throw new InvalidArgumentException('Tu rol no permite generar audio');
@@ -130,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (InvalidArgumentException $e) {
         if ($db->inTransaction()) $db->rollBack();
         if ($path && is_file($path)) unlink($path);
-        if (($_POST['action'] ?? '') === 'guided') { http_response_code(400); header('Content-Type: application/json'); echo json_encode(['error' => $e->getMessage()]); exit; }
+        if (($_POST['action'] ?? '') === 'guided') { http_response_code(400); header('Content-Type: application/json'); studio_json_response(['error' => $e->getMessage()]); exit; }
         $flash = $e->getMessage();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();

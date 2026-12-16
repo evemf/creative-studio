@@ -27,7 +27,7 @@ try {
         fclose($out);
         try { $r = voice_finetune_receive($db, $config, $token, $tmp, (string)($_SERVER['HTTP_X_CONTENT_SHA256'] ?? '')); }
         finally { if (is_file($tmp)) @unlink($tmp); }
-        header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff'); echo json_encode(['ok' => true] + $r,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); exit;
+        header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff'); studio_json_response(['ok' => true] + $r,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); exit;
     }
     http_response_code(405);
 } catch (InvalidArgumentException $e) { http_response_code(403); echo 'denied'; }

@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/TeachingDelivery.php';
 session_boot();header('Content-Type: application/json');header('Cache-Control: no-store');
-function teaching_reply(int $status,array $body):never{http_response_code($status);echo json_encode($body,JSON_UNESCAPED_UNICODE);exit;}
+function teaching_reply(int $status,array $body):never{http_response_code($status);studio_json_response($body,JSON_UNESCAPED_UNICODE);exit;}
 $db=db();$ctx=auth_context($db);
 if($_SERVER['REQUEST_METHOD']!=='POST'||!$ctx||empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],(string)($_POST['csrf']??''))||(!($ctx['user']['platform_admin']??false)&&(ROLES[$ctx['user']['role']]??0)<ROLES['editor']))teaching_reply(403,['error'=>'Sesión o permisos no válidos.']);
 $tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];session_write_close();$out=null;$path=null;$lock=null;
@@ -12,7 +12,7 @@ try{
  $platform=(string)($_POST['platform']??'');studio_network($platform);
  $input=['title'=>(string)($_POST['title']??''),'steps'=>array_values(array_filter(array_map('trim',preg_split('/\R/u',trim((string)($_POST['steps']??'')))?:[]),fn($s)=>$s!=='')),'format'=>(string)($_POST['format']??''),'style'=>(string)($_POST['style']??''),'design'=>is_array($_POST['board']??null)?$_POST['board']:[]];teaching_board($input);
  $caption=teaching_delivery_caption($input,$platform);$aspect=match($input['format']){'story'=>'9:16','portrait'=>'4:5','square'=>'1:1','wide'=>'16:9',default=>throw new InvalidArgumentException('Formato no disponible')};
- $ids=array_map(fn($k)=>(int)($_POST[$k]??0),['voice_id','music_id','effect_id']);$external=($_POST['external_audio']??'')==='1';$expected=($_POST['audio_expected']??'')==='1';
+ $ids=[(int)($_POST['voice_id']??0),(int)($_POST['music_id']??0),(int)($_POST['effect_id']??0)];$external=($_POST['external_audio']??'')==='1';$expected=($_POST['audio_expected']??'')==='1';
  if((array_filter($ids)||$external||$expected)&&($_POST['audio_rights']??'')!=='1')throw new InvalidArgumentException('Confirma los derechos de audio.');
  $sources=teaching_delivery_sources($db,$tenant,$brand,$ids);
  if($input['style']==='photo_chalk'){$bg=teaching_photo_resource($db,$tenant,$brand);$q=$db->prepare('SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$bg]);$sources[]=studio_license_resource($q->fetch());}studio_license_assert_sources($sources);
