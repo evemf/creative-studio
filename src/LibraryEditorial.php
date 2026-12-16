@@ -7,6 +7,26 @@ function library_editorial_stage(string $title):?array {
  if(!preg_match('/^(.+?)[ _-]+(?:fase[ _-]*|step[ _-]*|paso[ _-]*)?([1-9][0-9]?)$/iu',trim($title),$m))return null;
  return [mb_strtolower(trim($m[1])),(int)$m[2]];
 }
+/** Curated editorial copy, never a filename passed off as a publication. */
+function library_editorial_copy(array $p):array {
+ $text=mb_strtolower(implode(' ',array_merge([(string)($p['display_title']??''),(string)($p['semantic']['description']??'')],$p['tags']??[],$p['semantic']['tags']??[])));
+ if(preg_match('/navidad|nadal|christmas|noel|noël/u',$text))return [
+ ['title'=>'¡Felices fiestas!','body'=>'Que estos días estén llenos de ilusión, buenos momentos y personas queridas.','goal'=>'branding','layout'=>'greeting'],
+ ['title'=>'Gracias por acompañarnos','body'=>'Os deseamos una Navidad llena de alegría y un nuevo año de oportunidades.','goal'=>'branding','layout'=>'greeting']];
+ if(preg_match('/libro|llibre|book|poes[ií]a|poema|p[aá]gina|libreta|notebook/u',$text))return [
+ ['title'=>'Versos para detener el tiempo','body'=>"Cultivo una rosa blanca\nen junio como en enero,\npara el amigo sincero\nque me da su mano franca.",'credit'=>'José Martí · Versos sencillos (1891)','goal'=>'educativo','layout'=>'literary'],
+ ['title'=>'Una página para recordar','body'=>'En un lugar de la Mancha, de cuyo nombre no quiero acordarme…','credit'=>'Miguel de Cervantes · Don Quijote (1605)','goal'=>'educativo','layout'=>'literary']];
+ if(preg_match('/pelota|deporte|billar|f[uú]tbol|sport|baloncesto/u',$text))return [
+ ['title'=>'¿Cuánto sabes de deporte?','body'=>'¿En qué deporte se utiliza una bola blanca para golpear otras bolas?','answer'=>'El billar.','goal'=>'entretenimiento','layout'=>'quiz'],
+ ['title'=>'Elige tu deporte favorito','body'=>'¿Prefieres los deportes de equipo o los individuales?','goal'=>'entretenimiento','layout'=>'split']];
+ if(preg_match('/maquillaje|cosm[eé]tic|belleza/u',$text))return [['title'=>'Tu ritual, tus reglas','body'=>'¿Prefieres un maquillaje natural o un look lleno de color?','goal'=>'entretenimiento','layout'=>'split']];
+ if(preg_match('/caf[eé]|coffee|t[eé] |cena|gastronom|vino|restaurant/u',$text))return [['title'=>'Un momento para disfrutar','body'=>'¿Qué eliges para desconectar: una sobremesa larga o un café tranquilo?','goal'=>'entretenimiento','layout'=>'split']];
+ if(preg_match('/verano|estiu|playa|summer/u',$text))return [['title'=>'Pequeños placeres del verano','body'=>'Una tarde sin prisas, una conversación y un lugar al aire libre. ¿Cuál es tu plan favorito?','goal'=>'branding','layout'=>'greeting']];
+ if(preg_match('/otoño|tardor|casta[nñ]ada|castanyada|autumn/u',$text))return [['title'=>'Bienvenido, otoño','body'=>'Vuelven los colores cálidos y las tardes de manta. ¿Qué tradición no puede faltar en tu casa?','goal'=>'entretenimiento','layout'=>'greeting']];
+ if(preg_match('/romantic|amor|love|pareja/u',$text))return [['title'=>'Los detalles que cuentan','body'=>'A veces, el mejor regalo es compartir tiempo. ¿Qué pequeño gesto valoras más?','goal'=>'branding','layout'=>'greeting']];
+ if(preg_match('/cielo|infierno|yin|yang|blanco|negro/u',$text))return [['title'=>'Dos maneras de ver el mundo','body'=>'¿Te quedas con la calma o con la intensidad?','goal'=>'entretenimiento','layout'=>'split']];
+ return [];
+}
 function library_editorial_plans(array $rows):array {
  $plans=[];$groups=[];
  foreach($rows as $r){
@@ -18,9 +38,9 @@ function library_editorial_plans(array $rows):array {
    continue;
   }
   if(!empty($p['transparent']))continue;
-  foreach(['post','story'] as $kind){
-   $key='lib-'.substr(hash('sha256','v1|'.$kind.'|'.$r['sha256']),0,32);
-   $plans[$key]=['kind'=>$kind,'title'=>mb_substr($title,0,85),'rows'=>[$r],'tags'=>$p['tags']??[]];
+  foreach(library_editorial_copy($p) as $copyIndex=>$copy)foreach(['post','story'] as $kind){
+   $key='lib-'.substr(hash('sha256','v2|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
+   $plans[$key]=$copy+['kind'=>$kind,'rows'=>[$r],'tags'=>array_unique(array_merge($p['tags']??[],$p['semantic']['tags']??[]))];
   }
  }
  foreach($groups as $title=>$stages){
@@ -36,13 +56,24 @@ function library_editorial_catalogue(PDO $db):array {
  $out=[];
  foreach(library_editorial_plans(reusable_background_rows($db)) as $key=>$p){
   $title=$p['title'];$kind=$p['kind'];
-  $out[$key]=['kind'=>$kind,'platform'=>'instagram','title'=>$title,'headline'=>$title,'body'=>$kind==='carousel'?'Observa cómo cambia de una etapa a la siguiente.':'¿Qué detalle te llama más la atención?','cta'=>'','goal'=>$kind==='carousel'?'educativo':'entretenimiento','style'=>'illustration','piece'=>$kind==='carousel'?'educational':'post','format'=>$kind==='story'?'story':($kind==='carousel'?'carousel':'portrait'),'colors'=>['#29251f','#b98b37','#faf6ed'],'tags'=>$p['tags'],'points'=>$kind==='carousel'?array_map(static fn($i)=>'Etapa '.$i,range(1,count($p['rows']))):[]];
+  $out[$key]=['kind'=>$kind,'platform'=>'instagram','title'=>$title,'headline'=>$title,'body'=>implode("\n",array_filter([$p['body']??'Observa cómo cambia de una etapa a la siguiente.',$p['credit']??'',$p['answer']??''])),'cta'=>'','goal'=>$p['goal']??'educativo','style'=>'illustration','piece'=>$kind==='carousel'?'educational':'post','format'=>$kind==='story'?'story':($kind==='carousel'?'carousel':'portrait'),'colors'=>['#29251f','#b98b37','#faf6ed'],'tags'=>$p['tags'],'points'=>$kind==='carousel'?array_map(static fn($i)=>'Etapa '.$i,range(1,count($p['rows']))):[]];
  }
  return $out;
 }
 function library_editorial_document(array $p):array {
  $f=cd_frame($p['kind']==='story'?'story':'portrait');$pages=[];$n=count($p['rows']);$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];
  foreach($p['rows'] as $i=>$r){
+  if($n===1&&isset($p['body'])){
+   $layout=$p['layout']??'greeting';$dark=$layout==='greeting';$bg=$dark?'#24392f':'#faf6ed';$ink=$dark?'#fff9e9':'#29251f';
+   $layers=[['type'=>'image','name'=>'image:background','resource'=>(int)$r['id'],'x'=>0,'y'=>0,'w'=>$f['W'],'h'=>$f['H'],'fit'=>'cover']];
+   // Use an opaque editorial panel to guarantee readable text on any original.
+   $panelY=$layout==='literary'?$top+90:$top+180;$panelH=$bottom-$panelY-40;
+   $layers[]=cd_rect('editorial-panel',$m,$panelY,$w,$panelH,$bg,['radius'=>18]);
+   $layers[]=cd_fit(cd_text('headline',$p['title'],$m+40,$panelY+40,$w-80,150,'editorial',800,$ink,['align'=>'center']),32,74);
+   $layers[]=cd_fit(cd_text('message',$p['body'],$m+50,$panelY+205,$w-100,$panelH-300,'editorial',400,$ink,['align'=>'center']),26,56);
+   if(!empty($p['credit']))$layers[]=cd_fit(cd_text('attribution',$p['credit'],$m+40,$panelY+$panelH-85,$w-80,65,'modern',600,$ink,['align'=>'center']),22,29);
+   $pages[]=['background'=>$bg,'layers'=>$layers];continue;
+  }
   $layers=[cd_fit(cd_text('headline',$p['title'],$m,$top,$w,145,'editorial',800,'#29251f'),30,70)];
   $layers[]=['type'=>'image','name'=>'image:stage-'.($i+1),'resource'=>(int)$r['id'],'x'=>$m,'y'=>$top+165,'w'=>$w,'h'=>$bottom-$top-270,'fit'=>'contain'];
   $layers[]=cd_text('footer',$n>1?'Etapa '.($i+1).' de '.$n:'¿Qué detalle te llama más la atención?',$m,$bottom-80,$w,65,'modern',600,'#29251f',['size'=>32]);
