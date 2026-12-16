@@ -90,6 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             asset_upload($db, $tenant, $id, $_FILES['assets'] ?? []);
             design_json(200, ['ok' => true, 'assets' => $assetsOf()]);
         }
+        if ($action === 'video_snapshot') {require_once __DIR__.'/../src/QuickDesignVideo.php';$job=quick_design_video($db,$tenant,$uid,$id,(int)($_POST['revision']??-1));design_json(200,['job'=>$job]);}
         if ($action === 'server_export') {
             if(isset($_POST['revision'])){$q=$db->prepare('SELECT revision FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$id,$tenant]);if((int)$q->fetchColumn()!==(int)$_POST['revision'])throw new InvalidArgumentException('El diseño ha cambiado. Guarda la versión actual.');}
             try { $r = design_publication_export($db, $tenant, $uid, $id, !empty($_POST['force'])); }
