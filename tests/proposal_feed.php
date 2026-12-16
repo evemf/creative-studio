@@ -15,3 +15,5 @@ foreach([
  [['post'=>4,'reel'=>4,'story'=>4,'carousel'=>4],'all',null],
  [['post'=>4,'reel'=>4,'story'=>0,'carousel'=>4],'linkedin',null]
 ] as [$counts,$network,$expected])if(proposal_feed_next_format($counts,$network)!==$expected)throw new RuntimeException('Format reserve selection failed');
+
+if(proposal_feed_channels(['linkedin'],'story',true)!==[]||proposal_feed_channels(['tiktok'],'reel',true)!==['tiktok']||proposal_feed_channels([],'post',true)!==[])throw new RuntimeException('Strict brand channel routing failed');

@@ -46,3 +46,5 @@ foreach(['ca','en'] as $lang){$p=teaching_presenter_examples($lang)['presenter-w
 
 foreach(teaching_photo_catalog() as $style=>$spec){$path=teaching_photo_path($style);if(!is_file($path)||asset_type($path)!==$spec['mime'])throw new RuntimeException('Invalid background '.$style);$d=teaching_board(['title'=>'Una idea','steps'=>['Primer paso','Segundo paso'],'style'=>$style,'format'=>$spec['format'],'background_resource'=>42,'design'=>['layout'=>'single']]);if($d['pages'][0]['layers'][0]['resource']!==42)throw new RuntimeException('Background lost '.$style);}
 echo "OK all five original backgrounds\n";
+
+foreach(teaching_template_entries() as $entry){if(!in_array($entry['kind'],['carousel','reel'],true))continue;if(count($entry['preview_pages'])!==$entry['pages'])throw new RuntimeException('Missing preview pages');if($entry['pages']>1&&teaching_preset_svg($entry['id'],'es',0)===teaching_preset_svg($entry['id'],'es',1))throw new RuntimeException('Repeated page preview');}

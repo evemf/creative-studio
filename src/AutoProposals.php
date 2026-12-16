@@ -18,7 +18,7 @@ function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $
  if(!$actor||($shared&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$tenant||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado');
  $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow||workspace_is_catalogue($brandRow)!==$shared)throw new InvalidArgumentException('Marca no disponible para este tipo de encargo');
  // Same channel and workspace: at most one batch per UTC day. Shared assets must be original generations.
- if($shared)$mode='neural';
+ if($shared)$mode='neural';else{$preferred=proposal_brand_channels($db,studio_config(),$tenant,$brand);if($preferred&&!in_array($platform,$preferred,true))throw new InvalidArgumentException('El destino no pertenece a los perfiles de la marca.');}
  $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared) VALUES(?,?,?,UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
  $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared]);return (int)$db->lastInsertId();
 }
@@ -326,6 +326,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
    if(!$order){
     $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$u]);$actor=$auth->fetch();
     if(!$actor||($row['shared']&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$t||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitante ya no autorizado');
+    if(!$row['shared']){$channels=proposal_brand_channels($db,$cfg,$t,$b);if($channels&&!in_array($row['platform'],$channels,true)&&$row['platform']!=='all')throw new InvalidArgumentException('La red de esta solicitud ya no pertenece a los perfiles de la marca.');}
     if($row['mode']==='ideas'){require_once __DIR__.'/ExplorationIdeas.php';exploration_idea_batch($db,$cfg,$row);return 1;}
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){
