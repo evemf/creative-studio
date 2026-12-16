@@ -24,7 +24,7 @@ check(str_contains($c->get('proposals.php?brand='.$brand.'&templates=1')['body']
 $db->exec('DELETE FROM design_proposals');$db->exec('DELETE FROM design_briefs');
 $page=$c->get('proposals.php?brand='.$brand);
 check($page['status']===200&&substr_count($page['body'],'data-select value="item:')===2&&str_contains($page['body'],'data-bulkbar'),'cards selectable with a bulk bar');
-check(str_contains($page['body'],'data-generate-more')&&str_contains($page['body'],'Genéricas')&&str_contains($page['body'],'Ideas y plantillas'),'generation action and four collections');
+check(str_contains($page['body'],'data-generate-more')&&str_contains($page['body'],'Propuestas globales')&&str_contains($page['body'],'Propuestas de marca')&&str_contains($page['body'],'Ideas y plantillas'),'generation action and four collections');
 $post=fn(HttpClient $h,array $f)=>$h->post('proposal-bulk.php',$f);
 check($post($d,['action'=>'discard','items'=>[$items[0]]])['status']===200&&!str_contains($post($d,['action'=>'discard','items'=>[$items[0]]])['body'],'"ok":1'),'foreign tenant cannot act on proposals');
 check((int)$db->query('SELECT COUNT(*) FROM proposal_dismissals')->fetchColumn()===0,'nothing stored for foreign attempt');

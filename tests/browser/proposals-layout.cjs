@@ -21,8 +21,10 @@ const assert=require('node:assert/strict');
    assert.ok(hb.height<=(tag==='mobile'?108:100),`compact header (${hb.height}px)`);
    assert.equal(await page.locator('#catalogue-production').count(),0,'no catalogue administration');
    assert.equal(await page.getByText('Guía de configuración').count(),0);
-   const views=page.locator('.proposals-views a');assert.equal(await views.first().getAttribute('aria-current'),'page');
-   assert.ok(await views.count()>=3);const vb=await page.locator('.proposals-views').boundingBox();assert.ok(vb.height<40,`views on one line (${vb.height}px)`);
+   // The catalogue switch is the single navigation for the current collection; the header views only link elsewhere (no duplicates).
+   const views=page.locator('.proposals-views a');assert.equal(await page.locator('.catalogue-collection-switch a[aria-current=page]').count(),1,'current collection marked once in the catalogue switch');
+   assert.equal(await page.locator('.proposals-views a[href^="proposals.php"], .proposals-views a[href^="resources.php"]').count(),0,'no navigation duplicated in the header');
+   assert.ok(await views.count()>=2);const vb=await page.locator('.proposals-views').boundingBox();assert.ok(vb.height<40,`views on one line (${vb.height}px)`);
    const primary=page.locator('header.proposals-head .cw-primary');assert.equal(await primary.isVisible(),tag==='desktop','header create action only on desktop; mobile uses the app bar');
    if(await primary.isVisible()){const color=await primary.evaluate(e=>getComputedStyle(e).backgroundColor);assert.equal(color,'rgb(221, 156, 14)','primary action uses the global gold');}
    assert.equal(await page.locator('.catalogue-toolbar .catalogue-collection-switch').count(),1);
