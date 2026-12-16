@@ -79,6 +79,21 @@ def probe(path):
     return d, v, a
 
 
+def portrait_filter(reference_size, generated_size):
+    """For near-9:16 references, reject aspect drift instead of silently letterboxing.
+    Slight model rounding is safely removed by a centered crop.
+    Other source shapes deliberately retain the entire composition.
+    """
+    rw, rh = reference_size
+    gw, gh = generated_size
+    target = 720 / 1280
+    if abs((rw / rh) / target - 1) <= .04:
+        if abs((gw / gh) / target - 1) > .06:
+            raise RuntimeError("generated performance lost vertical framing")
+        return "scale=720:1280:force_original_aspect_ratio=increase:force_divisible_by=2,crop=720:1280,setsar=1"
+    return "scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1"
+
+
 def run(data):
     engine = os.environ.get("STUDIO_AVATAR_ENGINE", "")
     prompt, seed, image, audio = validate(data, engine)
@@ -104,6 +119,7 @@ def run(data):
                 raise ValueError("invalid portrait")
             portrait = im.convert("RGB")
             portrait.thumbnail((1600, 1600))
+            reference_size = portrait.size
             portrait.save(tmp / "reference.jpg", quality=95)
         src = tmp / "source-audio"
         src.write_bytes(audio)
@@ -125,7 +141,7 @@ def run(data):
         final = tmp / "result.mp4"
         run_command(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
                      "-i", str(raw), "-i", str(src), "-map", "0:v:0", "-map", "1:a:0", "-t", f"{d:.6f}",
-                     "-vf", "scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                     "-vf", portrait_filter(reference_size, (int(v["width"]), int(v["height"]))),
                      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "20",
                      "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(final)], 60)
         fd, fv, fa = probe(final)

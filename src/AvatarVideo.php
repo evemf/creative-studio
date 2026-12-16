@@ -30,9 +30,10 @@ function avatar_performance_prompt(string $action,string $style='natural'):strin
  $styles=['natural'=>'Relaxed, conversational delivery, soft breathing, occasional asynchronous blinks and small motivated gestures.',
  'teacher'=>'Warm, clear teacher-like delivery, a deliberate explanatory gesture, short natural pauses, attention to camera.',
  'story'=>'Engaged storytelling, subtle shifts of expression, a motivated glance and return to camera, controlled expressive hands.',
- 'product'=>'Natural demonstrator, eyes alternate between the object and camera, purposeful gestures, accurate object handling.'];
+ 'product'=>'Natural demonstrator, eyes alternate between the object and camera, purposeful gestures, accurate object handling.',
+ 'fashion'=>'Full-body fashion presenter, balanced stance, subtle weight shifts, relaxed shoulders, intentional hand gestures showing the outfit, occasional natural glance and return to camera. Preserve garments, seams, accessories, hands and feet; no spontaneous wardrobe changes within the shot.'];
  $action=trim($action);if(!isset($styles[$style])||!preg_match('//u',$action)||mb_strlen($action)<3||mb_strlen($action)>1000)throw new InvalidArgumentException('Describe la actuación y elige una interpretación válida.');
- return 'Preserve the adult subject identity, face and body proportions from the reference. '.$styles[$style].' Natural physically plausible motion, consistent appearance, stable framing and temporal anatomy. Keep the whole face visible, lips unobstructed. Avoid frozen expression, repetitive nodding, exaggerated gestures, rubber-like anatomy, duplicated features and camera-only motion. Performance direction: '.$action;
+ return 'Preserve the adult subject identity, face and body proportions from the reference. '.$styles[$style].' Natural physically plausible motion, consistent appearance, stable framing and temporal anatomy. Keep the whole face visible, lips unobstructed. Retain the reference framing, camera position, background geometry, lighting direction, wardrobe and accessories throughout the take unless explicitly directed otherwise. Do not zoom or crop the body to simulate motion. Avoid frozen expression, repetitive nodding, exaggerated gestures, rubber-like anatomy, duplicated features and camera-only motion. Performance direction: '.$action;
 }
 function avatar_video_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,string $prompt,string $preset,bool $consent,string $style='natural'):int {
  require_once __DIR__.'/NeuralJobs.php';
@@ -63,9 +64,9 @@ function avatar_scene_reference(PDO $db,int $tenant,int $brand,int $avatar,int $
 }
 function avatar_scene_prompt(string $setting,string $framing,string $wardrobe):string {
  $setting=trim($setting);$wardrobe=trim($wardrobe);
- $frames=['medium'=>'Medium shot, waist up','close'=>'Natural close-up, shoulders and head','seated'=>'Seated medium shot with hands visible','standing'=>'Standing three-quarter body shot'];
+ $frames=['medium'=>'Medium shot, waist up','close'=>'Natural close-up, shoulders and head','seated'=>'Seated medium shot with hands visible','standing'=>'Standing three-quarter body shot','full'=>'Full-length head-to-toe portrait, both shoes and hands visible, comfortable headroom and floor margin'];
  if(!isset($frames[$framing])||!preg_match('//u',$setting.$wardrobe)||mb_strlen($setting)<3||mb_strlen($setting)>500||mb_strlen($wardrobe)>200)throw new InvalidArgumentException('Describe el escenario y elige un plano.');
- return 'Photorealistic cinematic vertical frame of the exact consenting adult in the reference portraits. Preserve facial identity, hair, age, body proportions and skin texture. '.$frames[$framing].', clear unobstructed face looking toward camera, realistic hands, natural lighting and depth of field. Scene: '.$setting.'. Wardrobe: '.($wardrobe?:'consistent with reference').'. No lettering, no captions or watermark.';
+ return 'Photorealistic cinematic vertical frame of the exact consenting adult in the reference portraits. Preserve facial identity, hair, age, body proportions and skin texture. '.$frames[$framing].', clear unobstructed face looking toward camera, realistic hands, natural lighting and depth of field. Retain the specified camera, set geometry, lens perspective and lighting for subsequent takes; realistic clothing drape, contact shadows and fabric detail. Scene: '.$setting.'. Wardrobe: '.($wardrobe?:'consistent with reference').'. No lettering, no captions or watermark.';
 }
 function avatar_scene_enqueue(PDO $db,array $cfg,int $tenant,int $brand,int $avatar,int $actor,string $setting,string $framing,string $wardrobe,bool $consent):int {
  if(!$consent)throw new InvalidArgumentException('Confirma la autorización de imagen.');
