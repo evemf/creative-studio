@@ -95,21 +95,21 @@ function library_sequence_metaphor(string $stem,int $count,int $variant=0):array
  ['Revisa lo aprendido','Anota qué funcionó y cambia una sola variable en el siguiente intento.'],
  ['Consolida el cambio','Mantén lo útil y fija un objetivo alcanzable para la próxima semana.']],
  'closing'=>['¿Qué puedes empezar hoy?','Elige un paso pequeño y ponle fecha.']],
- 'change'=>['Cambiar no es volver a empezar','intro'=>'Una transición puede conservar lo aprendido y abrir nuevas posibilidades.','steps'=>[
+ 'change'=>['title'=>'Cambiar no es volver a empezar','intro'=>'Una transición puede conservar lo aprendido y abrir nuevas posibilidades.','steps'=>[
  ['Reconoce el punto de partida','Escribe qué quieres conservar y qué necesitas cambiar.'],
  ['Cuestiona una costumbre','Identifica una rutina que ya no te acerca a tu objetivo.'],
  ['Prueba sin comprometerlo todo','Haz un experimento pequeño, reversible y con una fecha de revisión.'],
  ['Ajusta el rumbo','Utiliza lo observado para decidir qué repetir, modificar o abandonar.'],
  ['Integra lo que funciona','Convierte el cambio en una práctica concreta, sin exigir perfección.']],
  'closing'=>['¿Qué etapa estás viviendo?','Comparte una decisión pequeña que te haya ayudado a cambiar.']],
- 'learning'=>['Aprender es cambiar de estrategia','intro'=>'Una habilidad se construye con práctica deliberada, no solo acumulando información.','steps'=>[
+ 'learning'=>['title'=>'Aprender es cambiar de estrategia','intro'=>'Una habilidad se construye con práctica deliberada, no solo acumulando información.','steps'=>[
  ['Define una pregunta','Delimita qué quieres entender o ser capaz de hacer.'],
  ['Prueba con un ejemplo','Aplica una idea a una situación real y observa dónde te cuesta.'],
  ['Busca una explicación','Contrasta el error con una fuente fiable o con alguien que tenga experiencia.'],
  ['Vuelve a intentarlo','Cambia la estrategia y compara el resultado con el primer intento.'],
  ['Explica lo aprendido','Resume la idea con tus propias palabras y úsala en otro contexto.']],
  'closing'=>['¿Qué estás aprendiendo ahora?','Guarda esta guía para tu próxima sesión de práctica.']],
- 'process'=>['Del propósito al resultado','intro'=>'Un proyecto mejora cuando sus decisiones se convierten en pasos comprobables.','steps'=>[
+ 'process'=>['title'=>'Del propósito al resultado','intro'=>'Un proyecto mejora cuando sus decisiones se convierten en pasos comprobables.','steps'=>[
  ['Concreta el objetivo','Describe un resultado observable, no una intención abstracta.'],
  ['Reduce el alcance','Separa lo imprescindible de lo que puede esperar.'],
  ['Construye una primera versión','Prueba una solución pequeña con las condiciones reales.'],
