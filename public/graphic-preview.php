@@ -25,6 +25,7 @@ try {
     $dir = asset_root().'/previews';
     if (!is_dir($dir)) mkdir($dir, 0700, true);
     $file = $dir.'/'.hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
+    if (is_link($file)) throw new RuntimeException('Vista previa no disponible');
     if (!is_file($file)) {
         if ($adapt) {
             $doc = design_adapt($db, studio_config(), $tenant, $p, $target);
@@ -38,7 +39,9 @@ try {
     header('Content-Type: image/png');
     header('Cache-Control: private, max-age=86400');
     header('X-Content-Type-Options: nosniff');
-    readfile($file);
+    $base=realpath($dir);$resolved=realpath($file);
+    if($base===false||$resolved===false||dirname($resolved)!==$base||is_link($file))throw new RuntimeException('Vista previa no disponible');
+    readfile($resolved);
 } catch (Throwable $e) {
     http_response_code(404);
 }
