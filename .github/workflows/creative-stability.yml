@@ -34,6 +34,7 @@ jobs:
           php tests/tiktok.php
           php tests/social_practice.php
           php tests/social_preview.php
+          php tests/sequence_editorial.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
       - name: Kandinsky and ComfyUI worker contracts
