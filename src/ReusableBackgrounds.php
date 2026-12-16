@@ -21,7 +21,8 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  $rows=json_decode(file_get_contents($manifest),true,32,JSON_THROW_ON_ERROR);
  if(!is_array($rows)||!array_is_list($rows)||!$rows||count($rows)>200)throw new InvalidArgumentException('Paquete no válido.');
  $validated=[];
- foreach($rows as $r){
+ foreach($rows as $ri=>$r){
+  if(function_exists('shared_upload_progress'))shared_upload_progress('validate',(int)$ri,count($rows));
   if(!is_array($r)||!in_array($r['origin']??'',['chatgpt-generated','operator-upload'],true)||($r['scope']??'')!=='shared-candidate'||($r['role']??'')!=='background')throw new InvalidArgumentException('Solo fondos genéricos originales.');
   $rel=$r['path']??'';if(!is_string($rel)||!preg_match('~^backgrounds/[a-z0-9/_-]+\.(png|jpg|jpeg|mp4)$~D',$rel)||str_contains($rel,'..'))throw new InvalidArgumentException('Ruta no válida.');
   $path=realpath($root.'/'.$rel);if(!$path||!str_starts_with($path,$root.DIRECTORY_SEPARATOR)||!is_file($path)||filesize($path)>50000000)throw new InvalidArgumentException('Archivo no válido.');
@@ -35,7 +36,8 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage,$r['origin'],$dim];
  }
  if(!$db->query("SELECT GET_LOCK('studio_reusable_backgrounds',10)")->fetchColumn())throw new RuntimeException('Importación en curso.');
- try{$out=[];foreach($validated as [$path,$sha,$title,$tags,$category,$transparent,$usage,$origin,$dim]){
+ try{$out=[];foreach($validated as $vi=>[$path,$sha,$title,$tags,$category,$transparent,$usage,$origin,$dim]){
+  if(function_exists('shared_upload_progress'))shared_upload_progress('store',(int)$vi,count($validated));
   $q=$db->prepare('SELECT id,concept,role,status,filename FROM starter_assets WHERE sha256=?');$q->execute([$sha]);$existing=$q->fetch(PDO::FETCH_ASSOC);
   if($existing){if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted'||!is_file(starter_library_path($existing))||!hash_equals($sha,hash_file('sha256',starter_library_path($existing))))throw new RuntimeException('Duplicado fuera de la colección aprobada o archivo ausente.');$out[]=(int)$existing['id'];continue;}
   asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Archivo cambiado.');

@@ -48,6 +48,9 @@ foreach ([1, 2] as $n) {
     $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document) VALUES(?,?,?)')->execute([(int)$db->lastInsertId(), $t, json_encode($legacy)]);
 }
 
+// Shared library pack (photo, transparent sign, three-phase sequence) imported and processed by the library agent, offline.
+exec('STUDIO_CONFIG='.escapeshellarg($env->configFile).' '.escapeshellarg(PHP_BINARY).' '.escapeshellarg(__DIR__.'/library-seed.php'));
+
 $shots = getenv('STUDIO_SHOTS') ?: sys_get_temp_dir().'/studio-shots';
 @mkdir($shots, 0700, true);
 $vars = 'STUDIO_URL='.escapeshellarg($env->base).' STUDIO_EMAIL=browser@example.test STUDIO_PASS='.escapeshellarg($pw).' STUDIO_SHOTS='.escapeshellarg($shots).' STUDIO_FX='.escapeshellarg($fx).' NODE_PATH='.escapeshellarg((string)(getenv('NODE_PATH') ?: trim((string)shell_exec('npm root -g'))));

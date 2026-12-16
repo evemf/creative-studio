@@ -65,7 +65,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
  if(is_array($editable)){
   $editable=studio_document($editable);$map=[];
   foreach($editable['pages'] as &$page)foreach($page['layers'] as &$layer){if($layer['type']!=='image')continue;$original=(int)$layer['resource'];
-   $check=$db->prepare("SELECT id FROM starter_assets WHERE id=? AND concept='chatgpt-background' AND role='background' AND status='accepted'");$check->execute([$original]);if(!$check->fetchColumn())throw new InvalidArgumentException('Original compartido no disponible.');
+   $check=$db->prepare("SELECT id FROM starter_assets WHERE id=? AND status='accepted' AND ((concept='chatgpt-background' AND role='background') OR (concept='library-derived' AND role IN ('cutout','segment')))");$check->execute([$original]);if(!$check->fetchColumn())throw new InvalidArgumentException('Original compartido no disponible.');
    $map[$original]??=starter_library_import($db,$tenant,$brand,$original,$actor);$layer['resource']=$map[$original];$layer['asset']=0;
   }unset($page,$layer);
  }

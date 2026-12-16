@@ -12,6 +12,7 @@ $s->execute([(int)($_GET['id'] ?? 0)]);
 $a = $s->fetch();
 try { $path = $a ? starter_library_path($a) : ''; } catch (RuntimeException) { $path = ''; }
 if (!$a || !is_file($path)) { http_response_code(404); exit; }
+if (isset($_GET['thumb'])) { require_once __DIR__.'/../src/LibraryIntelligence.php'; if (library_send_thumbnail($path, (string)$a['sha256'], (string)$a['mime'], (int)$_GET['thumb'])) exit; }
 $etag = '"'.$a['sha256'].'"';
 header('Content-Type: '.$a['mime']);
 header('X-Content-Type-Options: nosniff');
