@@ -52,7 +52,7 @@ def local_request(method, path, data=None, headers=None, timeout=30, limit=4 * 1
         conn.request(method, path, body=data, headers=headers or {})
         response = conn.getresponse()
         if response.status != 200:
-            raise RuntimeError("local service response " + str(response.status))
+            raise urllib.error.HTTPError("http://127.0.0.1",response.status,"local service request failed",None,None)
         payload = response.read(limit + 1)
         if len(payload) > limit:
             raise RuntimeError("local response exceeds limit")

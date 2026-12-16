@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import urllib.error
-import urllib.request
+import http.client
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = "t" * 40
@@ -32,14 +32,13 @@ def free_port():
 
 
 def call(port, method, path, body=None, token=TOKEN):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
-                                 data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    if not path.startswith("/") or path.startswith("//"):raise ValueError("local path only")
+    conn=http.client.HTTPConnection("127.0.0.1",port,timeout=10)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"{}")
+        conn.request(method,path,body=None if body is None else json.dumps(body).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+        response=conn.getresponse()
+        return response.status,json.loads(response.read(4*1024*1024) or b"{}")
+    finally:conn.close()
 
 
 def wait(port, job, states, limit=20):

@@ -5,7 +5,7 @@ Nothing is kept on the worker: the working directory is deleted at the end.
 Stages follow egs/zipvoice/run_finetune.sh of the pinned ZipVoice-CA commit,
 starting from the ZipVoice-CA checkpoint instead of the multilingual base.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.request
+import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, http.client, urllib.parse, re, math
 import runpod
 from huggingface_hub import hf_hub_download
 
@@ -26,13 +26,76 @@ def run(args, log):
     if p.returncode != 0: raise RuntimeError(f"stage failed: {args[2] if len(args) > 2 else args}")
     return p.stdout
 
+def exchange_target(url, version, op):
+    # Deployment config, never a hostname supplied by the job. Refuse redirects.
+    origin=urllib.parse.urlsplit(os.environ.get("STUDIO_FINETUNE_ORIGIN","https://studio.eveliax.com"))
+    target=urllib.parse.urlsplit(url)
+    if origin.scheme!="https" or not origin.hostname or origin.username or origin.password or origin.port not in (None,443) or origin.query or origin.fragment:
+        raise ValueError("invalid configured origin")
+    if target.scheme!="https" or target.netloc!=origin.netloc or target.path!=origin.path.rstrip("/")+"/voice-finetune-io.php" or target.fragment:
+        raise ValueError("unapproved exchange URL")
+    q=urllib.parse.parse_qs(target.query,strict_parsing=True)
+    if set(q)!={"t"} or len(q["t"])!=1 or not re.fullmatch(str(version)+r"\."+op+r"\.\d+\.[a-f0-9]{64}",q["t"][0]):
+        raise ValueError("invalid exchange capability")
+    return origin.hostname,target.path+"?"+target.query
+
+def training_parameters(data):
+    fields={"base_lr":(1e-6,1e-3),"num_iters":(1,20000),"save_every_n":(1,20000),"max_duration":(10,400),"avg":(1,20)}
+    result={}
+    for name,(lo,hi) in fields.items():
+        value=data[name]
+        if type(value) not in (int,float) or not math.isfinite(value) or not lo<=value<=hi or (name!="base_lr" and int(value)!=value):
+            raise ValueError("invalid training parameter")
+        result[name]=float(value) if name=="base_lr" else int(value)
+    if result["save_every_n"]>result["num_iters"] or result["avg"]>result["num_iters"]//result["save_every_n"]:
+        raise ValueError("invalid training schedule")
+    return result
+
+def download_corpus(url,version,path):
+    host,target=exchange_target(url,version,"get")
+    conn=http.client.HTTPSConnection(host,timeout=120)
+    try:
+        conn.request("GET",target)
+        response=conn.getresponse()
+        if response.status!=200:raise RuntimeError("corpus not available")
+        total=0
+        with path.open("xb") as out:
+            while True:
+                block=response.read(1024*1024)
+                if not block:break
+                total+=len(block)
+                if total>3*1024**3:raise RuntimeError("corpus too large")
+                out.write(block)
+    finally:conn.close()
+
+def upload_weights(url,version,weights,digest):
+    host,target=exchange_target(url,version,"put")
+    size=weights.stat().st_size
+    if not 50*1024**2<=size<=3*1024**3:raise ValueError("invalid weights size")
+    conn=http.client.HTTPSConnection(host,timeout=1800)
+    try:
+        with weights.open("rb") as stream:
+            conn.request("PUT",target,body=stream,headers={"X-Content-SHA256":digest,"Content-Length":str(size),"Content-Type":"application/octet-stream"})
+            response=conn.getresponse()
+            if response.status!=200:raise RuntimeError("weights rejected")
+            raw=response.read(65537)
+            if len(raw)>65536:raise RuntimeError("upload response too large")
+            return json.loads(raw)
+    finally:conn.close()
+
 def handler(job):
-    inp = job["input"]; params = inp["params"]; log = []
+    inp = job["input"]; log = []
+    try:
+        version=inp["version"]
+        if type(version) is not int or version<1:raise ValueError("invalid version")
+        params=training_parameters(inp["params"])
+        exchange_target(inp["corpus_url"],version,"get");exchange_target(inp["upload_url"],version,"put")
+    except (ValueError,TypeError,KeyError):return {"ok":False,"error":"invalid training request"}
     work = pathlib.Path(tempfile.mkdtemp(prefix="zipvoice-ft-"))
     (work / "data").mkdir()
     try:
         pkg = work / "corpus.tar.gz"
-        urllib.request.urlretrieve(inp["corpus_url"], pkg)
+        download_corpus(inp["corpus_url"],version,pkg)
         if sha256(pkg) != inp["corpus_sha256"]: raise RuntimeError("corpus hash mismatch")
         with tarfile.open(pkg) as t:
             members = t.getmembers()
@@ -71,8 +134,7 @@ def handler(job):
         weights = exp / f"iter-{params['num_iters']}-avg-{params['avg']}.pt"
         if not weights.is_file(): raise RuntimeError("averaged checkpoint missing")
         digest = sha256(weights)
-        req = urllib.request.Request(inp["upload_url"], data=open(weights, "rb"), method="PUT", headers={"X-Content-SHA256": digest, "Content-Length": str(weights.stat().st_size), "Content-Type": "application/octet-stream"})
-        with urllib.request.urlopen(req, timeout=1800) as r: uploaded = json.loads(r.read())
+        uploaded=upload_weights(inp["upload_url"],version,weights,digest)
         return {"ok": True, "sha256": digest, "bytes": weights.stat().st_size, "uploaded": uploaded, "losses": losses, "stages": log, "train_module": TRAIN,
                 "model_json_sha256": sha256(model_json), "tokens_sha256": sha256(tokens)}
     except Exception as e:
