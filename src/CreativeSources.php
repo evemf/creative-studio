@@ -34,9 +34,9 @@ function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,str
 /** Same source selection for campaigns and direct production. No model or paid request for stock ranking. */
 function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $actor,array $piece,string $kind,int $w,int $h,array $sources,array $used=[],bool $strictFresh=false):?array {
  if($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,$used,$strictFresh))return $local;
- // A relevant owned asset is reusable; do not make a campaign require one upload per piece.
- if(!$strictFresh&&$used&&($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,[])))return $local;
  if(in_array($kind,['image','video'],true)&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece,$kind,$w,$h,$used))return $shared;require_once __DIR__.'/BundledCreativeAssets.php';if($kind==='image'&&$bundled=bundled_creative_pick($db,$tenant,$brand,$piece)){if(!isset($used[(int)$bundled['resource']]))return $bundled;}}
+ // A relevant owned asset is reusable, after checking unused global originals.
+ if(!$strictFresh&&$used&&($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,[])))return $local;
  if(!in_array('stock',$sources,true))return null;
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');
