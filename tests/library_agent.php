@@ -1,0 +1,55 @@
+<?php
+// Library agent, offline: multilingual concepts, pixel analysis, derived parts, sequence grouping, planning and composition quality.
+require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/LibraryEditorial.php';
+function lib_verify(bool $ok, string $what): void { if (!$ok) throw new RuntimeException('Library agent: '.$what); }
+// Multilingual concepts, no false friends.
+foreach (['platja' => 'beach', 'playa' => 'beach', 'beach' => 'beach', 'llibres' => 'reading', 'books' => 'reading', 'Navidad' => 'christmas', 'Nadal' => 'christmas'] as $w => $c) lib_verify(in_array($c, library_concepts_in($w), true), "$w → $c");
+lib_verify(!in_array('food', library_concepts_in('platja'), true), 'platja is not food');
+lib_verify(!in_array('sea', library_concepts_in('seasonal'), true), 'seasonal is not sea');
+lib_verify(!in_array('sadness', library_concepts_in('woman'), true), 'woman is not sadness');
+// Search: a Catalan query ranks the Spanish-named resource.
+$profiles = [['concepts' => ['beach' => ['vision']], 'index' => 'playa verano'], ['concepts' => ['book' => ['name']], 'index' => 'libros']];
+$scores = library_search_scores($profiles, 'platja'); lib_verify(isset($scores[0]) && !isset($scores[1]), 'platja finds the beach only');
+// Sequence stems: sec_/seq_ prefixes group together, ordered by stage.
+lib_verify(library_editorial_stage('sec girasol 5') === ['girasol', 5] && library_editorial_stage('seq_girasol_1') === ['girasol', 1], 'sec/seq share a stem, stage numbers kept');
+lib_verify(library_editorial_stage('platja estiu') === null, 'not a sequence');
+// Pixel analysis: three phases on white are three segments, left to right, with a plain background.
+$dir = sys_get_temp_dir().'/libtest-'.bin2hex(random_bytes(3)); mkdir($dir);
+$im = imagecreatetruecolor(1500, 600); imagefill($im, 0, 0, 0xffffff);
+foreach ([[250, 0x2e7d32, 60], [750, 0x558b2f, 110], [1250, 0xf9a825, 170]] as [$cx, $col, $r]) imagefilledellipse($im, $cx, 300, $r * 2, $r * 2, $col);
+imagepng($im, "$dir/phases.png");
+$v = library_visual_analysis("$dir/phases.png", 'image/png');
+lib_verify(count($v['segments']) === 3 && $v['segments'][0]['x'] < $v['segments'][1]['x'], 'three ordered segments');
+$parts = library_derive_parts("$dir/phases.png", $v);
+lib_verify(count($parts) === 3 && $parts[0]['kind'] === 'segment', 'one derived image per phase');
+$p0 = imagecreatefromstring($parts[0]['png']); lib_verify(((imagecolorat($p0, 0, 0) >> 24) & 0x7f) === 127, 'segment background removed');
+// White matte inside a "transparent" PNG becomes a clean cut-out; the original file is untouched.
+$m = imagecreatetruecolor(800, 800); imagesavealpha($m, true); imagealphablending($m, false); imagefill($m, 0, 0, imagecolorallocatealpha($m, 0, 0, 0, 127));
+imagefilledrectangle($m, 100, 100, 700, 700, imagecolorallocate($m, 252, 252, 252)); imagealphablending($m, true); imagefilledellipse($m, 400, 400, 300, 300, imagecolorallocate($m, 40, 120, 40));
+imagepng($m, "$dir/matte.png"); $sha = hash_file('sha256', "$dir/matte.png");
+$v = library_visual_analysis("$dir/matte.png", 'image/png'); lib_verify(!empty($v['matte']), 'white matte detected');
+$parts = library_derive_parts("$dir/matte.png", $v); lib_verify(count($parts) === 1 && $parts[0]['kind'] === 'cutout', 'clean cut-out derived');
+$c = imagecreatefromstring($parts[0]['png']); lib_verify(((imagecolorat($c, 2, 2) >> 24) & 0x7f) === 127 && ((imagecolorat($c, intdiv(imagesx($c), 2), intdiv(imagesy($c), 2)) >> 24) & 0x7f) === 0, 'matte transparent, subject opaque');
+lib_verify(hash_file('sha256', "$dir/matte.png") === $sha, 'original untouched');
+// Planning and composition on a beach photo: complete editorial documents (text + image layers), quality-gated, unique.
+$b = imagecreatetruecolor(1080, 1350); for ($y = 0; $y < 1350; $y++) imageline($b, 0, $y, 1079, $y, $y < 760 ? imagecolorallocate($b, 120 + (int)($y / 20), 185, 235) : imagecolorallocate($b, 222, 198, 150));
+imagepng($b, "$dir/platja_estiu.png");
+$row = ['id' => 1, 'sha256' => hash_file('sha256', "$dir/platja_estiu.png"), 'mime' => 'image/png', 'width' => 1080, 'height' => 1350, 'status' => 'accepted',
+    'provenance' => json_encode(['display_title' => 'platja estiu', 'category' => 'ambient', 'visual' => library_visual_analysis("$dir/platja_estiu.png", 'image/png')])];
+$plans = library_editorial_plans([$row]);
+lib_verify(count($plans) >= 1 && count($plans) <= LIBRARY_EDITORIAL_PER_RESOURCE, 'plans for one resource');
+$titles = array_map(static fn($p) => $p['entry']['title'], $plans); lib_verify(count(array_unique($titles)) === count($titles), 'no repeated headline');
+foreach ($plans as $p) { foreach ($titles as $t) lib_verify(!preg_match('/platja_|\.png|estiu$/i', $t), 'no filenames in text'); }
+$resolver = static fn(array $l) => (int)($l['resource'] ?? 0) === 1 ? "$dir/platja_estiu.png" : null;
+foreach ($plans as $key => $p) {
+    $out = library_editorial_compose($p, $resolver);
+    lib_verify(is_array($out), "composition $key passes the quality gate");
+    [$doc, $quality] = $out;
+    lib_verify(($quality['errors'] ?? 1) === 0, "composition $key has no quality errors");
+    $layers = array_merge(...array_map(static fn($pg) => $pg['layers'], $doc['pages']));
+    lib_verify(count(array_filter($layers, static fn($l) => $l['type'] === 'text')) >= 2 && count(array_filter($layers, static fn($l) => $l['type'] === 'image')) >= 1, 'editable text and image layers');
+    foreach ($layers as $l) if ($l['type'] === 'rect') lib_verify(!(($l['w'] ?? 0) * ($l['h'] ?? 0) > 0.5 * 1080 * 1350 && ($l['opacity'] ?? 1) > 0.9 && empty($l['fade'])), 'no large opaque rectangle');
+}
+array_map('unlink', glob("$dir/*")); rmdir($dir);
+echo "Library agent checks passed\n";

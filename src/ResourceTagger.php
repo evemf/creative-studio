@@ -163,7 +163,7 @@ function resource_tag_batch(PDO $db, array $cfg, int $limit = 2, ?callable $http
                     if (($semantic['status'] ?? '') !== 'ready') $semantic['version'] = RESOURCE_TAGGER_VERSION;
                     $out['deferred']++;
                     library_agent_log($db, $tenant, 'analyze', $target, 'deferred', $title.': '.$semantic['last_error'].' · nuevo intento en '.(int)round($wait / 60).' min');
-                    error_log('Resource tagger '.$table.' '.(int)$r['id'].': '.get_class($e));
+                    error_log('Resource tagger '.$table.' '.(int)$r['id'].': '.get_class($e).' '.mb_substr($e->getMessage(),0,160));
                     $stop = $e instanceof ImageEngineQuota || str_contains($e->getMessage(), 'no disponible');
                 }
                 resource_tag_patch($db, $table, $r, 'semantic', $semantic);
