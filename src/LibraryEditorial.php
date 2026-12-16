@@ -97,3 +97,15 @@ function library_editorial_refresh(PDO $db,int $limit=4):int {
  }
  return $done;}finally{$db->query("SELECT RELEASE_LOCK('studio_library_editorial')");}
 }
+
+/** Shared composition contract for preview and delivery. */
+function library_editorial_destination(PDO $db,string $id,string $network):array {
+ require_once __DIR__.'/NetworkProfiles.php';
+ $p=library_editorial_plans(reusable_background_rows($db))[$id]??throw new InvalidArgumentException('Propuesta no disponible');
+ $format=studio_proposal_format($p['kind'],$network,'portrait');
+ $doc=library_editorial_document($p,$format);
+ $resolve=starter_library_resolver($db);[$doc,$changes]=design_autofix($doc,$resolve);
+ $quality=design_quality($doc,$resolve);
+ if(!empty($quality['errors']))throw new RuntimeException('La composición de destino requiere revisión.');
+ return $doc;
+}
