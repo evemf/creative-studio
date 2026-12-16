@@ -149,6 +149,9 @@ function resource_tag_batch(PDO $db, array $cfg, int $limit = 2, ?callable $http
                 $tenant = $shared ? 0 : (int)$r['tenant_id']; $target = ($shared ? 'shared:' : 'private:').$r['id'];
                 $title = mb_substr((string)($p['display_title'] ?? ($r['original_name'] ?? '')), 0, 120);
                 $stop = false;
+                $activityLock='studio_library_analysis_'.$tenant.'_'.($shared?0:(int)$r['brand_id']);
+                $activity=$db->prepare('SELECT GET_LOCK(?,0)');$activity->execute([$activityLock]);if(!(int)$activity->fetchColumn())continue;
+                try {
                 try {
                     $path = resource_tag_path($r, $shared); if (!is_file($path)) throw new RuntimeException('Archivo ausente');
                     $semantic = resource_tag_analyze($db, $cfg, $path, (string)$r['mime'], $p, $shared, $http);
@@ -167,6 +170,7 @@ function resource_tag_batch(PDO $db, array $cfg, int $limit = 2, ?callable $http
                     $stop = $e instanceof ImageEngineQuota || str_contains($e->getMessage(), 'no disponible');
                 }
                 resource_tag_patch($db, $table, $r, 'semantic', $semantic);
+                } finally {$release=$db->prepare('SELECT RELEASE_LOCK(?)');$release->execute([$activityLock]);}
                 if ($stop) { $out['skipped']++; break; }
             }
         }
