@@ -499,8 +499,19 @@ function library_editorial_compose(array $p, callable $resolve): ?array {
 }
 
 /** Backwards-compatible single-document builder (used by tests and the editor). */
-function library_editorial_document(array $p): array {
+function library_editorial_document(array $p, ?string $format = null): array {
+    if ($format !== null) $p['format'] = $format;
     return studio_document(['format' => $p['format'] ?? 'portrait', 'pages' => library_editorial_pages($p)]);
+}
+
+/** Shared composition contract for preview and delivery: the same plan recomposed for the destination network, quality-gated. */
+function library_editorial_destination(PDO $db, string $id, string $network): array {
+    require_once __DIR__.'/NetworkProfiles.php';
+    $p = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db))[$id] ?? throw new InvalidArgumentException('Propuesta no disponible');
+    $p['format'] = studio_proposal_format($p['kind'], $network, $p['format'] ?? 'portrait');
+    $out = library_editorial_compose($p, starter_library_resolver($db));
+    if (!$out) throw new RuntimeException('La composición de destino requiere revisión.');
+    return $out[0];
 }
 
 /**

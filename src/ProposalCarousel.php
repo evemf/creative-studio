@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/DesignProposals.php';
+require_once __DIR__.'/CarouselSequence.php';
 /** Build real, editable, multipage documents with the existing graphic engine. */
 function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
@@ -17,12 +18,14 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   $style=['whiteboard','promo_series','airport_board','newspaper'][$index%4];
   $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$style==='promo_series'?'promo':'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'image_mode'=>'none','pack_style'=>$style]);
   $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
+  $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
   foreach($ps as $p){
    if($p['slots']||count($p['document']['pages'])<3)continue;
-   [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);
+   $decorated=carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence);
+   [$doc,$changes]=design_autofix($decorated,$resolve);$quality=design_quality($doc,$resolve);
    if(!empty($quality['errors']))continue;
-   $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[]];
+   $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'sequence_resources'=>$sequence];
    $ready[]=[$brief,$p,$doc,$meta];break;
   }
  }

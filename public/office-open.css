@@ -205,3 +205,8 @@ body.app-layout main.office>.office-head h1,.office>.office-head h1{font-size:21
 .office #team-floor.scene-map button.scene-seated{width:7.1%}
 .office #team-floor.scene-map .scene-seated>strong{font-size:clamp(8px,1.05cqw,14px);max-width:9cqw;padding:1px 2px}
 .office #team-floor.scene-map .scene-seated .scene-state-dot{left:77%;bottom:8%}
+
+/* Physical scene bounds derive from the original bitmap, not flex stretch. */
+body main.office #team-floor.scene-map.open-office:not(.arranging){width:var(--scene-width,100%)!important;height:var(--scene-height,auto)!important;aspect-ratio:var(--scene-ratio,1.3333333333);min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;flex:0 0 auto!important;align-self:center;box-sizing:border-box;background-size:contain!important;background-position:center;background-repeat:no-repeat;zoom:1!important;transform:none!important}
+body main.office .office-workspace.office-full-map .office-viewport:has(#team-floor.scene-map){aspect-ratio:var(--scene-ratio,1.3333333333);overflow:auto}
+body main.office .office-viewport:has(#team-floor.scene-map){align-items:safe center;justify-content:safe center}

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/CreativeDirector.php';
+require_once __DIR__.'/CarouselSequence.php';
 require_once __DIR__.'/DesignQuality.php';
 require_once __DIR__.'/ImageEngine.php';
 require_once __DIR__.'/BrandKit.php';
@@ -49,6 +50,7 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
     $engine = (empty($brief['pack_style'])||in_array($brief['pack_style'],['newspaper','editorial_series'],true))&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
+    $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$user,$brief);}catch(Throwable $e){error_log('Design sequence: '.get_class($e));}
     $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();
@@ -57,10 +59,10 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
             ->execute([$tenant, $brand, $user, json_encode($brief + ['engine' => $engine], JSON_UNESCAPED_UNICODE), $variation]);
         $briefId = (int)$db->lastInsertId();
         foreach ($proposals as $p) {
-            [$doc, $changes] = design_autofix($p['document'], $resolve);
+            [$doc, $changes] = design_autofix(carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence), $resolve);
             $quality = design_quality($doc, $resolve);
             $meta = ['name' => $p['name'], 'family' => $p['family'], 'strategy' => $p['strategy'], 'palette' => $p['palette'], 'fonts' => $p['fonts'],
-                'rationale' => $p['rationale'], 'autofix' => $changes, 'quality' => $quality, 'slots' => $p['slots'], 'jobs' => [], 'diversity' => design_diversity($proposals)];
+                'sequence_resources'=>$sequence,'rationale' => $p['rationale'], 'autofix' => $changes, 'quality' => $quality, 'slots' => $p['slots'], 'jobs' => [], 'diversity' => design_diversity($proposals)];
             $db->prepare('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)')
                 ->execute([$briefId, $tenant, $p['position'], $p['concept'], json_encode($doc, JSON_UNESCAPED_UNICODE), json_encode($meta, JSON_UNESCAPED_UNICODE)]);
         }
@@ -207,7 +209,10 @@ function design_adapt(PDO $db, array $config, int $tenant, array $p, string $for
     $pages = [];
     $copies = cd_pages_copy($brief);
     foreach ($copies as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($p['concept'], $c, $i, count($copies)); }
-    [$doc] = design_autofix(studio_document(['format' => cd_frame($format)['format'], 'pages' => $pages]), design_media_resolver($db, $tenant, (int)$p['brand_id']));
+    $base=studio_document(['format' => cd_frame($format)['format'], 'pages' => $pages]);
+    $ids=[];foreach(json_decode($p['document'],true)['pages'] as $pg)foreach($pg['layers'] as $l)if($l['type']==='image'&&str_starts_with($l['name'],'sequence:'))$ids[(int)substr($l['name'],9)]=(int)$l['resource'];ksort($ids);
+    if($ids)$base=carousel_sequence_decorate($base,$copies,array_values($ids));
+    [$doc] = design_autofix($base, design_media_resolver($db, $tenant, (int)$p['brand_id']));
     // A picture not generated yet stays a placeholder: generation for the new crop is requested explicitly by the user.
     return $doc;
 }
