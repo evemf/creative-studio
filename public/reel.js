@@ -835,7 +835,7 @@ $('#export-platform').onchange=e=>{if(!D.canEdit)return;commit();doc.platform=e.
 $('#export-caption').onchange=e=>{if(!D.canEdit)return;commit();doc.caption=e.target.value;};
 document.addEventListener('keydown', e => {
   if (exporting || document.querySelector('.ssp-dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  if (e.code === 'Space') { e.preventDefault(); play(); }
+  if (e.code === 'Space'&&!e.target.closest?.('button,a,[contenteditable=true]')) { e.preventDefault(); play(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#redo' : '#undo').click(); }
   if(e.key.toLowerCase()==='s'&&!e.ctrlKey&&!e.metaKey&&D.canEdit) $('#split-scene').click();
