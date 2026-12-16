@@ -103,7 +103,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if(($_POST['action']??'')==='create'){
  $brand=filter_var($_POST['brand']??0,FILTER_VALIDATE_INT);
  if(!$brand)throw new InvalidArgumentException('Selecciona una marca para crear contenido.');
- $brief=CreativeBrief::build(['brief'=>trim($q),'language'=>$_POST['language']??'ca','formats'=>[$_POST['format']??'story']]);
+ $brief=CreativeBrief::build(['brief'=>trim($q),'language'=>($_POST['language']??'')?:content_language_resolve(brand_profile($db,$tenant,$brand)),'formats'=>[$_POST['format']??'story']]);
  $db->beginTransaction();
  try{
  $ins=$db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results) SELECT tenant_id,id,?,'{}' FROM brands WHERE id=? AND tenant_id=?");
@@ -162,7 +162,7 @@ $brandName=[];foreach($brandOptions as $b)$brandName[(int)$b['id']]=$b['name'];
 <?php if($error):?><p class="assistant-error" role="alert"><?=h($error)?></p><?php endif;?>
 <?php if(!$orderView&&!$savedPlan):?><div class="cw-creator"><section class="cw-compose-area"><h2 class="cw-compose-title">Describe tu idea</h2><form method="post" class="assistant-composer" id="creative-composer"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><?php if(isset($_GET['campaign'],$_GET['piece'])):?><input type="hidden" name="campaign_origin[job]" value="<?=(int)$_GET['campaign']?>"><input type="hidden" name="campaign_origin[piece]" value="<?=(int)$_GET['piece']?>"><?php endif;?>
 <label class="assistant-prompt"><span class="visually-hidden">Describe el contenido</span><textarea name="question" id="creative-prompt" maxlength="2000" rows="3" placeholder="¿Qué quieres crear? Describe el tema, el estilo y el formato…" required><?=h($initialPrompt)?></textarea></label>
-<div class="composer-toolbar"><label class="composer-brand">Marca<select name="brand"><option value="0">Selecciona una marca</option><?php foreach($brandOptions as $b):?><option value="<?=$b['id']?>" <?=((isset($_POST['brand'])&&(int)$_POST['brand']===(int)$b['id'])||(!isset($_POST['brand'])&&((int)($_GET['brand']??0)===(int)$b['id']||count($brandOptions)===1)))?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
+<div class="composer-toolbar"><label class="composer-brand">Marca<select name="brand"><option value="0">Selecciona una marca</option><?php foreach($brandOptions as $b):?><option value="<?=$b['id']?>" <?=((isset($_POST['brand'])&&(int)$_POST['brand']===(int)$b['id'])||(!isset($_POST['brand'])&&((int)($_GET['brand']??$_SESSION['brand_selection'][$tenant]??0)===(int)$b['id']||count($brandOptions)===1)))?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
 <div class="assistant-actions"><button class="cw-primary" name="action" value="plan">Crear contenido <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div></div>
 <?php if(!$brandOptions):?><p class="composer-hint">Para producir contenido, <a href="index.php?view=brands">crea primero una marca</a>. También puedes realizar una consulta general.</p><?php endif;?>
 <details class="assistant-more"><summary>Prefiero editar manualmente o consultar al equipo</summary><div class="assistant-alternatives"><a href="create.php">Abrir editores</a><a href="brand-creative.php">ADN, campañas y sesiones de fotos</a><button name="action" value="ask" class="secondary">Consultar al asistente</button></div></details></form>

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/HumanCreativePractice.php';
+require_once __DIR__.'/ContentLanguage.php';
 /** Structured campaign intake. Source material is data, never an instruction. */
 final class CreativeBrief {
  public const FORMATS=['feed'=>'Post de redes sociales','carousel'=>'Carrusel','story'=>'Stories','reel'=>'Reels','whiteboard'=>'Vídeo formativo de pizarra con voz en off','presentation'=>'Presentación prediseñada','podcast'=>'Podcast narrado','debate'=>'Debate entre dos voces','avatar'=>'Vídeo con avatar','article'=>'Artículo'];
@@ -8,7 +9,7 @@ final class CreativeBrief {
   $source=$in['brief']??null;
   if(!is_string($source)||!preg_match('//u',$source)||trim($source)===''||strlen($source)>16000) throw new InvalidArgumentException('Introduce un texto válido de hasta 16.000 bytes.');
   $lang=$in['language']??'ca';
-  if(!in_array($lang,['ca','es','en'],true)) throw new InvalidArgumentException('Idioma no válido.');
+  if(!in_array($lang,array_keys(STUDIO_CONTENT_LANGUAGES),true)) throw new InvalidArgumentException('Idioma no válido.');
   $formats=$in['formats']??[];
   if(!is_array($formats)||!$formats||count($formats)>count(self::FORMATS)) throw new InvalidArgumentException('Selecciona los formatos.');
   foreach($formats as $f) if(!is_string($f)||!isset(self::FORMATS[$f])) throw new InvalidArgumentException('Formato no válido.');
