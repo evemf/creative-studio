@@ -29,7 +29,7 @@ function shared_upload_zip(string $path,string $root):void {
 function shared_upload_metadata(string $path,string $name,string $category,array $labels):array {
  $dim=reusable_media_dimensions($path);$sha=hash_file('sha256',$path);
  $parts=explode('/',str_replace('\\','/',$name));$base=array_pop($parts);
- foreach($parts as $part){if(in_array(mb_strtolower($part),['sequencies-visuals','sequences','sequence','secuencias'],true))$category='sequence';elseif($category!=='sequence'&&isset(reusable_background_categories()[$part]))$category=$part;}
+ foreach($parts as $part){if(in_array(mb_strtolower($part),['sequencies_visuals','sequencies-visuals','sequences','sequence','secuencias'],true))$category='sequence';elseif($category!=='sequence'&&isset(reusable_background_categories()[$part]))$category=$part;}
  $title=mb_substr(trim(str_replace(['_','-'],' ',pathinfo($base,PATHINFO_FILENAME))),0,160);
  $words=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($title),-1,PREG_SPLIT_NO_EMPTY)?:[];
  $topics=['pelotas'=>['deporte','balones','competición'],'futbol'=>['deporte','fútbol'],'maquillaje'=>['belleza','cosmética'],'navidad'=>['fiestas','invierno'],'nadal'=>['navidad','tradiciones'],'castanyada'=>['otoño','castañada','tradiciones'],'planta'=>['botánica','crecimiento','naturaleza'],'embrion'=>['embrión','desarrollo','biología'],'construccion'=>['construcción','proceso'],'ducha'=>['higiene','agua','bienestar'],'cielo'=>['naturaleza','espiritualidad'],'infierno'=>['fuego','fantasía']];
