@@ -14,3 +14,5 @@ body main.library-page button:not(:disabled):is(:hover,:focus-visible),body main
 body main.library-page button[aria-pressed=true]:not(:disabled){background:#fff3cc!important;color:#302a24!important}
 body main.library-page button small{color:inherit!important}
 @media(forced-colors:active){body .studio-sidebar #studio-navigation.studio-nav>a,body main.library-page button{forced-color-adjust:auto}}
+
+body.app-layout #studio-navigation.studio-nav>a:not(.nav-create){-webkit-text-fill-color:#302a24!important;text-shadow:none!important}body.app-layout #studio-navigation.studio-nav>a.nav-create{-webkit-text-fill-color:#fff!important}body.app-layout #studio-navigation.studio-nav>a:not(.nav-create) svg,body.app-layout #studio-navigation.studio-nav>a:not(.nav-create) path{stroke:#302a24!important}
