@@ -427,8 +427,26 @@ final class DesignRenderer
 function design_preview_has_visible_text(array $doc, int $page, callable $resolve): bool {
     $layers = $doc['pages'][$page]['layers'] ?? [];
     $withoutText = $doc;
-    $withoutText['pages'][$page]['layers'] = array_values(array_filter($layers, static fn(array $l): bool => $l['type'] !== 'text'));
-    if (count($withoutText['pages'][$page]['layers']) === count($layers)) return false;
+    $referenceLayers = [];
+    $hasText = false;
+    foreach ($layers as $layer) {
+        if ($layer['type'] !== 'text' || !empty($layer['hidden'])) {
+            $referenceLayers[] = $layer;
+            continue;
+        }
+        if (trim((string)$layer['text']) !== '' && (float)$layer['opacity'] > 0) $hasText = true;
+        // Preserve the text box itself: a coloured label with invisible ink
+        // is not evidence that the glyphs have actually been drawn.
+        if (($layer['bg'] ?? '') !== '') {
+            $layer['color'] = $layer['bg'];
+            $layer['shadow'] = false;
+            $layer['stroke'] = '';
+            $layer['strokeWidth'] = 0;
+            $referenceLayers[] = $layer;
+        }
+    }
+    if (!$hasText) return false;
+    $withoutText['pages'][$page]['layers'] = $referenceLayers;
     $renderer = new DesignRenderer($resolve);
     $full = $renderer->page($doc, $page, 540, 2);
     try {
