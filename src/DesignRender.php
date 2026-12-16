@@ -418,6 +418,37 @@ final class DesignRenderer
     }
 }
 
+/**
+ * Verify that the final preview contains visible editable text, rather than
+ * relying on a sparse grid of sampled colours (which misses thin glyphs).
+ * Render the same composition without text and compare all preview pixels.
+ * Backgrounds, photos and gradients alone cannot satisfy this check.
+ */
+function design_preview_has_visible_text(array $doc, int $page, callable $resolve): bool {
+    $layers = $doc['pages'][$page]['layers'] ?? [];
+    $withoutText = $doc;
+    $withoutText['pages'][$page]['layers'] = array_values(array_filter($layers, static fn(array $l): bool => $l['type'] !== 'text'));
+    if (count($withoutText['pages'][$page]['layers']) === count($layers)) return false;
+    $renderer = new DesignRenderer($resolve);
+    $full = $renderer->page($doc, $page, 540, 2);
+    try {
+        $plain = $renderer->page($withoutText, $page, 540, 2);
+        try {
+            $w = imagesx($full); $h = imagesy($full);
+            $minimum = max(24, (int)ceil($w * $h * 0.0005));
+            $changed = 0;
+            for ($y = 0; $y < $h; $y++) for ($x = 0; $x < $w; $x++) {
+                $a = imagecolorat($full, $x, $y); $b = imagecolorat($plain, $x, $y);
+                if ($a === $b) continue;
+                $delta = max(abs((($a >> 16) & 255) - (($b >> 16) & 255)),
+                    abs((($a >> 8) & 255) - (($b >> 8) & 255)), abs(($a & 255) - ($b & 255)));
+                if ($delta >= 24 && ++$changed >= $minimum) return true;
+            }
+            return false;
+        } finally { imagedestroy($plain); }
+    } finally { imagedestroy($full); }
+}
+
 /** Resolver for a tenant: brand resources by id, publication assets by id. Never crosses tenants. */
 function design_media_resolver(PDO $db, int $tenant, int $brand): callable
 {
