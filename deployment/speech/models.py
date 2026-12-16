@@ -48,9 +48,25 @@ def fetch_voice(voice):
             os.unlink(tmp)
             raise SystemExit(f"checksum mismatch for voice {voice}")
         os.replace(tmp, onnx)
-    if not os.path.isfile(cfg):
-        urllib.request.urlretrieve(PIPER + VOICES[voice][1] + ".onnx.json", cfg)
-        json.load(open(cfg))  # must be valid JSON
+    # Reinstall missing or corrupt configs atomically. A partially downloaded JSON
+    # must never cause all subsequent inference attempts to fail.
+    def valid_config(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            return isinstance(data, dict) and isinstance(data.get("audio"), dict) and isinstance(data["audio"].get("sample_rate"), int) and 8000 <= data["audio"]["sample_rate"] <= 48000
+        except (OSError, ValueError, TypeError):
+            return False
+    if not valid_config(cfg):
+        tmp = cfg + ".part"
+        try:
+            urllib.request.urlretrieve(PIPER + VOICES[voice][1] + ".onnx.json", tmp)
+            if not valid_config(tmp):
+                raise RuntimeError("invalid voice configuration")
+            os.replace(tmp, cfg)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
 
 def fetch_whisper(size):
