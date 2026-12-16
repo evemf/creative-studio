@@ -469,13 +469,15 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         $final = $c['kind'] === 'reel' ? 'video' : 'composite';
         $ready = array_values(array_filter(array_keys($variants), static function($v)use($variants,$final,$c){
             $rows=$variants[$v][$final]??[];$n=count($rows);if(!$n||$n>10||($c['kind']==='carousel'?$n<2:$n!==1))return false;
-            foreach($rows as $i=>$row)if((int)$row['page']!==$i||($final==='video'?$row['mime']!=='video/mp4':!in_array($row['mime'],['image/png','image/jpeg'],true)))return false;return true;
+            foreach($rows as $i=>$row)if((int)$row['page']!==$i||($final==='video'?$row['mime']!=='video/mp4':!in_array($row['mime'],['image/png','image/jpeg'],true)))return false;
+            if (str_starts_with((string)($rows[0]['concept']??''),'lib-')) foreach($rows as $row) if(!library_editorial_render_current($row)) return false;
+            return true;
         }));
         if (!$ready) continue;
         $v = $ready[crc32($tenant.'|'.gmdate('o-W').'|'.$concept) % count($ready)];
         $main = $variants[$v][$final][0];
         $poster = $c['kind'] === 'reel' ? ($variants[$v]['shot'][0]['id'] ?? null) : null;
-        $out[] = ['source' => 'starter', 'content_language'=>'es', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
+        $out[] = ['source' => 'starter', 'content_language'=>$c['language']??'es', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
             'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => str_starts_with($concept,'lib-')?gmdate('Y-m-d').' 00:00:00':'2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
             'visual_format'=>$c['format']??'portrait','mime' => $main['mime'], 'pages' => count($variants[$v][$final]), 'preview_pages'=>array_map(static fn($r)=>'starter-asset.php?id='.(int)$r['id'],$variants[$v][$final]), 'pending' => 0, 'publication' => 0, 'edit' => 'starter.php?id='.$concept,
             'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? (!empty(json_decode((string)($main['provenance']??''),true)['neural_motion'])?'Vídeo con animación IA':'Montaje · imágenes IA') : (str_starts_with($concept,'lib-')?'Composición editorial':(['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]??'Diseño')), 'goal' => $c['goal'], 'style' => $c['style'], 'art_concept'=>(json_decode((string)($main['quality']??''),true)['concept']??null), 'tags' => $c['tags']];

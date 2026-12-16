@@ -163,3 +163,10 @@ body.proposals-page main .proposal-results-heading{margin-bottom:6px}
 body.proposals-page main .proposal-scope-label{position:absolute;z-index:2;bottom:6px;left:6px;max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;border-radius:4px;background:#fffdf5ed;color:#302a24;font-size:10px;font-weight:650;pointer-events:none}
 body.proposals-page main .proposals-head{margin-bottom:6px;padding-bottom:7px}
 @media(max-width:640px){body.proposals-page main .catalogue-collection-switch{grid-template-columns:repeat(3,minmax(0,1fr))}body.proposals-page main .catalogue-collection-switch a{padding:5px;font-size:11px}body.proposals-page main .catalogue-collection-switch small{display:none}body.proposals-page main .catalogue-filters[data-scope=shared]{grid-template-columns:1fr 1fr}}
+
+/* More room for the actual creative; do not crop finished artwork to equal-height cards. */
+.creative-workspace.proposals-page .landing-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:16px;align-items:start}
+.creative-workspace.proposals-page .landing-card .landing-preview{max-height:none;overflow:hidden}
+.creative-workspace.proposals-page .landing-card .landing-preview>img,.creative-workspace.proposals-page .landing-card .landing-preview>video{display:block;width:100%;height:100%;object-fit:contain;max-height:none}
+.creative-workspace.proposals-page .landing-card .landing-body h3{font-size:15px;line-height:1.35}
+@media(max-width:600px){.creative-workspace.proposals-page .landing-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px}}

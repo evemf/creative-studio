@@ -15,6 +15,25 @@ require_once __DIR__.'/LibraryContent.php';
  */
 const LIBRARY_EDITORIAL_VERSION = 'v4';
 const LIBRARY_EDITORIAL_PER_RESOURCE = 3;
+const LIBRARY_EDITORIAL_RENDER_REVISION = 5;
+
+/** Asset metadata and empty observation prompts are not editorial copy. */
+function library_editorial_copy_admissible(array $entry, array $row): bool {
+    $title = trim((string)($entry['title'] ?? ''));
+    $body = trim((string)($entry['body'] ?? ''));
+    $p = json_decode((string)($row['provenance'] ?? ''), true) ?: [];
+    $key = library_fold($title);
+    if ($key === '' || mb_strlen($title) < 8 || $key === library_fold((string)($p['display_title'] ?? ''))) return false;
+    if (preg_match('/^(?:amb|bg|pers|seq|sec|cartel|img|asset)[ _-]/iu', $title) || preg_match('/\.(?:png|jpe?g|webp|mp4)$/iu', $title)) return false;
+    if (preg_match('/(?:que detalle te llama mas la atencion|observa que cambia respecto a la etapa anterior)/u', library_fold($title.' '.$body))) return false;
+    return $body !== '' || !empty($entry['points']) || !empty($entry['options']) || !empty($entry['cta']);
+}
+
+/** Only renders reviewed by the current compositor are eligible for the public catalogue. */
+function library_editorial_render_current(array $row): bool {
+    $q = json_decode((string)($row['quality'] ?? ''), true) ?: [];
+    return (int)($q['editorial_render_revision'] ?? 0) === LIBRARY_EDITORIAL_RENDER_REVISION && isset($q['errors']) && (int)$q['errors'] === 0;
+}
 
 // ---------------------------------------------------------------- sequences
 
@@ -101,6 +120,10 @@ function library_editorial_plans(array $rows, array $derived = []): array {
     }
     foreach ($groups as $stem => $stages) {
         $info = library_sequence_info($stem, $stages);
+        // Four-stage butterfly series omits the intermediate moulting illustration.
+        if ($info['key'] === 'butterfly' && count($stages) === 4) array_splice($info['stages'], 2, 1);
+        // Do not infer stage labels from filenames or publish unverified educational sequences.
+        if ($info['key'] === 'generic' || count($info['stages']) !== count($stages)) continue;
         $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|sequence|'.implode('|', array_column($stages, 'sha256'))), 0, 32);
         $plans[$key] = ['kind' => 'carousel', 'layout' => 'sequence', 'format' => 'portrait', 'rows' => $stages, 'sequence' => $info, 'goal' => 'educativo', 'genre' => 'sequence',
             'title' => $info['title'], 'tags' => array_values(array_unique(array_merge([$stem, 'proceso', 'evolución', 'carrusel'], array_map(static fn($c) => library_concept_labels()[$c] ?? $c, $info['concepts'] ?? []))))];
@@ -157,7 +180,7 @@ function library_editorial_plans(array $rows, array $derived = []): array {
     for ($round = 0; $round < LIBRARY_EDITORIAL_PER_RESOURCE; $round++) {
         foreach ($resources as &$res) {
             foreach ($res['cands'] as [, $e]) {
-                if (isset($used[$e['id']]) || isset($res['genres'][$e['genre']])) continue;
+                if (isset($used[$e['id']]) || isset($res['genres'][$e['genre']]) || !library_editorial_copy_admissible($e, $res['video'] ?? $res['row'])) continue;
                 $used[$e['id']] = true; $res['genres'][$e['genre']] = true; $res['taken']++; $n++;
                 $r = $res['row']; $arch = $res['arch'];
                 $kind = $arch === 'video' ? 'reel' : ($e['genre'] === 'quiz' ? 'carousel' : (in_array($arch, ['sign', 'surface'], true) ? 'post' : (($n + (int)$r['id']) % 2 ? 'story' : 'post')));
@@ -225,12 +248,12 @@ function library_cover(array $v, float $W, float $H, float $fx, float $fy): arra
 
 /**
  * Place a (transparent) image so that its visible content fills a box, never
- * upscaling more than 1.5×. Returns [layer, map] where map converts image fractions.
+ * upscaling more than 2×. Returns [layer, map] where map converts image fractions.
  */
 function library_fit_content(array $r, array $v, string $name, float $bx, float $by, float $bw, float $bh, string $valign = 'bottom'): array {
     $c = $v['content_box'] ?? ['x' => 0, 'y' => 0, 'w' => 1, 'h' => 1];
     $iw = (float)$v['width']; $ih = (float)$v['height'];
-    $s = min($bw / max(1, $c['w'] * $iw), $bh / max(1, $c['h'] * $ih), 1.5);
+    $s = min($bw / max(1, $c['w'] * $iw), $bh / max(1, $c['h'] * $ih), 2.0);
     $lw = $iw * $s; $lh = $ih * $s;
     $cx = $bx + ($bw - $c['w'] * $lw) / 2 - $c['x'] * $lw;
     $cy = ($valign === 'bottom' ? $by + $bh - $c['h'] * $lh : ($valign === 'center' ? $by + ($bh - $c['h'] * $lh) / 2 : $by)) - $c['y'] * $lh;
@@ -395,8 +418,11 @@ function library_page_sign(array $r, array $e, array $f, int $salt): ?array {
 /** Transparent cut-out on a soft base with a ground shadow, text on the free side. */
 function library_page_cutout(array $r, array $e, array $f, int $salt): array {
     $v = library_visual_of($r); $W = $f['W']; $H = $f['H']; $m = $f['m'];
-    $base = library_soft_base($v, $salt); $ink = '#1f1b16'; $accent = library_accent($v, $base, '#6b4a12');
-    $imgTop = $H * 0.42;
+    // Cutouts are large editorial subjects, not thumbnail photos on a universal beige card.
+    $dark = $salt % 3 === 0;
+    $base = $dark ? cd_mix('#151c23', $v['palette'][0]['hex'] ?? '#151c23', 0.12) : library_soft_base($v, $salt);
+    $ink = $dark ? '#fffaf2' : '#1f1b16'; $accent = library_accent($v, $base, $dark ? '#f3d28c' : '#6b4a12');
+    $imgTop = $H * 0.38;
     [$img, , $box] = library_fit_content($r, $v, 'image:subject', $m, $imgTop, $W - 2 * $m, $f['bottom'] - $imgTop - 20, 'bottom');
     $layers = [cd_rect('fondo', 0, 0, $W, $H, $base), cd_circle('acento', $W / 2 - $W * 0.42, $box['y'] + $box['h'] / 2 - $W * 0.42, $W * 0.84, cd_mix($base, $accent, 0.16), ['opacity' => 0.8]),
         library_ellipse('sombra', $box['x'] + $box['w'] * 0.15, $box['y'] + $box['h'] - 18, $box['w'] * 0.7, 36, 0.12), $img];
@@ -552,12 +578,13 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
             foreach ($stale as $c) $q->execute([$c]);
             library_agent_log($db, 0, 'retire', 'catalogue', 'done', count($stale).' composiciones antiguas retiradas del catálogo activo; originales y borradores intactos.');
         }
-        $done = 0; $q = $db->prepare("SELECT COUNT(*) FROM starter_assets WHERE concept=? AND role IN ('composite','video') AND status='accepted'");
+        $done = 0; $q = $db->prepare("SELECT quality FROM starter_assets WHERE concept=? AND role IN ('composite','video') AND status='accepted'");
         $failed = $db->prepare("SELECT COUNT(*) FROM library_agent_activity WHERE action='compose' AND target=? AND status='failed' AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY");
         $resolve = starter_library_resolver($db);
         foreach ($plans as $key => $p) {
             if ($done >= $limit) break;
-            $q->execute([$key]); if ((int)$q->fetchColumn() > 0) continue;
+            $q->execute([$key]); $existing = $q->fetchAll(PDO::FETCH_ASSOC);
+            if ($existing && count(array_filter($existing, 'library_editorial_render_current')) === count($existing)) continue;
             // Compose only once the pixels have been analysed (a fast local step that never blocks for long).
             foreach ($p['rows'] as $row) if (!is_array((json_decode((string)$row['provenance'], true) ?: [])['visual'] ?? null)) continue 2;
             try { $failed->execute([$key]); if ((int)$failed->fetchColumn() >= 2) continue; } catch (PDOException) {}
@@ -565,7 +592,7 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
                 $composed = library_editorial_compose($p, $resolve);
                 if (!$composed) { library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': ninguna composición superó la revisión de calidad.'); continue; }
                 [$doc, $quality] = $composed;
-                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout']];
+                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout'], 'editorial_render_revision' => LIBRARY_EDITORIAL_RENDER_REVISION];
                 if ($p['kind'] === 'reel') {
                     $seconds = library_editorial_render_reel($db, $key, $p, $doc, $quality);
                     $done++;
@@ -615,7 +642,7 @@ function library_editorial_render_reel(PDO $db, string $key, array $p, array $do
             $vid = starter_library_store($db, $key, 'video', 1, $video, $meta($ms));
             $shot = starter_library_store($db, $key, 'shot', 1, $poster, $meta(0));
             $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND variant=1 AND role IN ('video','shot') AND status='accepted' AND id NOT IN (?,?)")->execute([$key, $vid, $shot]);
-            $db->prepare("UPDATE starter_assets SET status='accepted' WHERE id IN (?,?) AND concept=?")->execute([$vid, $shot, $key]);
+            $db->prepare("UPDATE starter_assets SET status='accepted',quality=? WHERE id IN (?,?) AND concept=?")->execute([json_encode($quality,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE), $vid, $shot, $key]);
             $db->commit();
         } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
         return $len;
