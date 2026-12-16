@@ -9,7 +9,7 @@ $sql="SELECT o.id,o.request,o.status,o.updated_at,b.name brand_name,
  AND EXISTS (SELECT 1 FROM production_items i WHERE i.order_id=o.id AND i.tenant_id=o.tenant_id AND i.brand_id=o.brand_id AND COALESCE(i.publication_id,0)=0 AND i.status<>'cancelled')";
 $args=[$tenant];if($filterBrand){$sql.=' AND o.brand_id=?';$args[]=$filterBrand;}
 $work=[];$workError=false;
-try{$s=$db->prepare($sql.' ORDER BY o.updated_at DESC,o.id DESC LIMIT 25 OFFSET '.$offset);$s->execute($args);$work=$s->fetchAll();}catch(PDOException $e){error_log('Content production list unavailable');$workError=true;}
+try{$s=$db->prepare($sql.' ORDER BY o.updated_at DESC,o.id DESC LIMIT 25 OFFSET ?');foreach($args as $k=>$value)$s->bindValue($k+1,$value,PDO::PARAM_INT);$s->bindValue(count($args)+1,$offset,PDO::PARAM_INT);$s->execute();$work=$s->fetchAll();}catch(PDOException $e){error_log('Content production list unavailable');$workError=true;}
 $more=count($work)>$limit;$work=array_slice($work,0,$limit);
 $labels=['planned'=>'En preparación','producing'=>'Generando','review'=>'Para revisar','approved'=>'Para preparar publicación','failed'=>'Requiere atención','authorization'=>'Requiere autorización','blocked'=>'Requiere atención','cancelled'=>'Cancelado','published'=>'Publicado'];
 ?><section class="content-work">
