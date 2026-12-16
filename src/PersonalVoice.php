@@ -149,7 +149,7 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
     if (!$clone && !$svc) throw new RuntimeException('Servei privat ZipVoice-CA no disponible: no es genera cap locució');
     $clone ??= static fn(string $chunk, array $m): string => personal_voice_service_clone($svc, $chunk, $m);
     $lexicon = personal_voice_lexicon($db, (int)$model['tenant_id'], (int)$model['brand_id']) + (array)($opt['lexicon'] ?? []);
-    $chunks = personal_voice_chunks($text,(int)($opt['chunk_chars']??PERSONAL_VOICE_CHUNK));
+    $chunks = personal_voice_chunks($text,(int)($opt['chunk_chars']??180));
     if (count($chunks) > 120) throw new InvalidArgumentException('Text massa llarg per a una sola locució');
     $ffmpeg = '/usr/bin/ffmpeg'; $ffprobe = '/usr/bin/ffprobe';
     $dir = sys_get_temp_dir().'/studio-pv-'.bin2hex(random_bytes(8));
@@ -192,7 +192,7 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
 function personal_voice_service_clone(array $svc, string $chunk, array $model): string {
     $body = ['text' => $chunk, 'prompt_text' => (string)$model['ref_text'], 'file' => new CURLFile(voice_root().'/'.$model['ref_file'], 'application/octet-stream', 'reference')];
     if ($model['kind'] === 'finetune') $body['checkpoint'] = (string)$model['artifact'];
-    $r = speech_call($svc, '/clone', $body, false, 300, null);
+    $r = speech_call($svc, '/clone', $body, false, 600, null);
     $wav = base64_decode((string)($r['audio_b64'] ?? ''), true);
     if (!is_string($wav) || ($r['model'] ?? '') !== 'ebellob/ZipVoice-CA') throw new RuntimeException('Resposta del servei de veu invàlida');
     return $wav;
