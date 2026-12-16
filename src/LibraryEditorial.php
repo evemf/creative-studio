@@ -88,7 +88,7 @@ function library_derived_rows(PDO $db): array {
 /** Visual evolution is a metaphor, not the subject of every editorial. */
 function library_sequence_metaphor(string $stem,int $count,int $variant=0):array {
  $key=library_fold($stem);$families=[
- 'growth'=>['title'=>'El progreso no siempre se ve','intro'=>'Cinco minutos de trabajo consciente valen más que esperar el momento perfecto.','steps'=>[
+ 'growth'=>['title'=>'El progreso no siempre se ve','intro'=>'Un pequeño paso repetido puede ayudarte a avanzar sin esperar el momento perfecto.','steps'=>[
  ['Empieza por algo pequeño','Elige una acción que puedas completar hoy, incluso si dispones de poco tiempo.'],
  ['Crea las condiciones','Reserva un momento y elimina una distracción concreta. Facilita repetir la acción.'],
  ['Acepta la incertidumbre','No confundas la falta de resultados inmediatos con la falta de progreso.'],
