@@ -1,111 +1,559 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/ReusableBackgrounds.php';
+require_once __DIR__.'/LibraryIntelligence.php';
+require_once __DIR__.'/LibraryContent.php';
 
-/** Only explicit numbered stages are grouped. A montage is not a set of separate stages. */
-function library_editorial_stage(string $title):?array {
- if(!preg_match('/^(.+?)[ _-]+(?:fase[ _-]*|step[ _-]*|paso[ _-]*)?([1-9][0-9]?)$/iu',trim($title),$m))return null;
- return [mb_strtolower(trim($m[1])),(int)$m[2]];
-}
-/** Curated editorial copy, never a filename passed off as a publication. */
-function library_editorial_copy(array $p):array {
- $text=mb_strtolower(implode(' ',array_merge([(string)($p['display_title']??''),(string)($p['semantic']['description']??'')],$p['tags']??[],$p['semantic']['tags']??[])));
- if(preg_match('/navidad|nadal|christmas|noel|noël/u',$text))return [
- ['title'=>'¡Felices fiestas!','body'=>'Que estos días estén llenos de ilusión, buenos momentos y personas queridas.','goal'=>'branding','layout'=>'greeting'],
- ['title'=>'Gracias por acompañarnos','body'=>'Os deseamos una Navidad llena de alegría y un nuevo año de oportunidades.','goal'=>'branding','layout'=>'greeting']];
- if(preg_match('/libro|llibre|book|poes[ií]a|poema|p[aá]gina|libreta|notebook/u',$text))return [
- ['title'=>'Versos para detener el tiempo','body'=>"Cultivo una rosa blanca\nen junio como en enero,\npara el amigo sincero\nque me da su mano franca.",'credit'=>'José Martí · Versos sencillos (1891)','goal'=>'educativo','layout'=>'literary'],
- ['title'=>'Una página para recordar','body'=>'En un lugar de la Mancha, de cuyo nombre no quiero acordarme…','credit'=>'Miguel de Cervantes · Don Quijote (1605)','goal'=>'educativo','layout'=>'literary']];
- if(preg_match('/pelota|deporte|billar|f[uú]tbol|sport|baloncesto/u',$text))return [
- ['title'=>'¿Cuánto sabes de deporte?','body'=>'¿En qué deporte se utiliza una bola blanca para golpear otras bolas?','answer'=>'El billar.','goal'=>'entretenimiento','layout'=>'quiz'],
- ['title'=>'Elige tu deporte favorito','body'=>'¿Prefieres los deportes de equipo o los individuales?','goal'=>'entretenimiento','layout'=>'split']];
- if(preg_match('/maquillaje|cosm[eé]tic|belleza/u',$text))return [['title'=>'Tu ritual, tus reglas','body'=>'¿Prefieres un maquillaje natural o un look lleno de color?','goal'=>'entretenimiento','layout'=>'split']];
- if(preg_match('/caf[eé]|coffee|t[eé] |cena|gastronom|vino|restaurant/u',$text))return [['title'=>'Un momento para disfrutar','body'=>'¿Qué eliges para desconectar: una sobremesa larga o un café tranquilo?','goal'=>'entretenimiento','layout'=>'split']];
- if(preg_match('/verano|estiu|playa|summer/u',$text))return [['title'=>'Pequeños placeres del verano','body'=>'Una tarde sin prisas, una conversación y un lugar al aire libre. ¿Cuál es tu plan favorito?','goal'=>'branding','layout'=>'greeting']];
- if(preg_match('/otoño|tardor|casta[nñ]ada|castanyada|autumn/u',$text))return [['title'=>'Bienvenido, otoño','body'=>'Vuelven los colores cálidos y las tardes de manta. ¿Qué tradición no puede faltar en tu casa?','goal'=>'entretenimiento','layout'=>'greeting']];
- if(preg_match('/zumba|baile|dansa|dance/u',$text))return [['title'=>'Muévete a tu ritmo','body'=>'Bailar es una manera de disfrutar del movimiento. ¿Qué canción no puede faltar en tu lista?','goal'=>'entretenimiento','layout'=>'split']];
- if(preg_match('/pluja|lluvia|rain/u',$text))return [['title'=>'Que la lluvia no te quite las ganas','body'=>'A veces, los mejores recuerdos nacen de los planes improvisados.','goal'=>'branding','layout'=>'greeting']];
- if(preg_match('/romantic|amor|love|pareja/u',$text))return [['title'=>'Los detalles que cuentan','body'=>'A veces, el mejor regalo es compartir tiempo. ¿Qué pequeño gesto valoras más?','goal'=>'branding','layout'=>'greeting']];
- if(preg_match('/cielo|infierno|yin|yang|blanco|negro/u',$text))return [['title'=>'Dos maneras de ver el mundo','body'=>'¿Te quedas con la calma o con la intensidad?','goal'=>'entretenimiento','layout'=>'split']];
- return [];
-}
-function library_editorial_plans(array $rows):array {
- $plans=[];$groups=[];
- foreach($rows as $r){
-  if(!in_array($r['mime'],['image/png','image/jpeg'],true))continue;
-  $p=json_decode($r['provenance'],true)?:[];$title=trim((string)($p['display_title']??''));if($title==='')continue;
-  if(($p['category']??'')==='sequence'){
-   $stage=library_editorial_stage($title);
-   if($stage){[$group,$n]=$stage;$groups[$group][$n][]=$r;}
-   continue;
-  }
-  if(!empty($p['transparent']))continue;
-  foreach(library_editorial_copy($p) as $copyIndex=>$copy)foreach(['post','story'] as $kind){
-   $key='lib-'.substr(hash('sha256','v4|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
-   $plans[$key]=$copy+['kind'=>$kind,'rows'=>[$r],'tags'=>array_unique(array_merge($p['tags']??[],$p['semantic']['tags']??[]))];
-  }
- }
- foreach($groups as $title=>$stages){
-  ksort($stages);$n=count($stages);
-  if($n<3||$n>8||array_keys($stages)!==range(1,$n)||max(array_map('count',$stages))!==1)continue;
-  $images=array_map(static fn($v)=>$v[0],array_values($stages));
-  $key='lib-'.substr(hash('sha256','v1|carousel|'.implode('|',array_column($images,'sha256'))),0,32);
-  $plans[$key]=['kind'=>'carousel','title'=>mb_substr(ucfirst($title),0,85),'rows'=>$images,'tags'=>[$title,'proceso','evolución']];
- }
- return $plans;
-}
-function library_editorial_catalogue(PDO $db):array {
- $out=[];
- foreach(library_editorial_plans(reusable_background_rows($db)) as $key=>$p){
-  $title=$p['title'];$kind=$p['kind'];
-  $out[$key]=['kind'=>$kind,'platform'=>'instagram','title'=>$title,'headline'=>$title,'body'=>implode("\n",array_filter([$p['body']??'Observa cómo cambia de una etapa a la siguiente.',$p['credit']??'',$p['answer']??''])),'cta'=>'','goal'=>$p['goal']??'educativo','style'=>'illustration','piece'=>$kind==='carousel'?'educational':'post','format'=>$kind==='story'?'story':($kind==='carousel'?'carousel':'portrait'),'colors'=>['#29251f','#b98b37','#faf6ed'],'tags'=>$p['tags'],'points'=>$kind==='carousel'?array_map(static fn($i)=>'Etapa '.$i,range(1,count($p['rows']))):[]];
- }
- return $out;
-}
-function library_editorial_document(array $p,?string $format=null):array {
- $f=cd_frame($format??($p['kind']==='story'?'story':'portrait'));$pages=[];$n=count($p['rows']);$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];
- foreach($p['rows'] as $i=>$r){
-  if($n===1&&isset($p['body'])){
-   $layout=$p['layout']??'greeting';$dark=$layout==='greeting';$bg=$dark?'#24392f':'#faf6ed';$ink=$dark?'#fff9e9':'#29251f';
-   $layers=[['type'=>'image','name'=>'image:background','resource'=>(int)$r['id'],'x'=>0,'y'=>0,'w'=>$f['W'],'h'=>$f['H'],'fit'=>'cover']];
-   // Full-bleed original; compact contrast scrim and independently editable text.
-   $panelY=$layout==='literary'?$top+50:$bottom-430;
-   $panelH=$layout==='literary'?min(540,$bottom-$panelY):430;
-   $layers[]=cd_rect('contrast-scrim',0,$panelY-70,$f['W'],$panelH+70,$bg,['opacity'=>.94,'fade'=>'top']);
-   $layers[]=cd_rect('text-contrast',$m,$panelY,$w,$panelH,$bg,['radius'=>12,'opacity'=>.93]);
-   $layers[]=cd_fit(cd_text('headline',$p['title'],$m+32,$panelY+24,$w-64,110,'editorial',800,$ink,['align'=>'center']),30,64);
-   $layers[]=cd_fit(cd_text('message',$p['body'],$m+40,$panelY+145,$w-80,$panelH-225,'editorial',400,$ink,['align'=>'center']),26,48);
-   if(!empty($p['credit']))$layers[]=cd_fit(cd_text('attribution',$p['credit'],$m+30,$panelY+$panelH-65,$w-60,48,'modern',600,$ink,['align'=>'center']),22,28);
-   $pages[]=['background'=>$bg,'layers'=>$layers];continue;
-  }
-  $layers=[cd_fit(cd_text('headline',$p['title'],$m,$top,$w,145,'editorial',800,'#29251f'),30,70)];
-  $layers[]=['type'=>'image','name'=>'image:stage-'.($i+1),'resource'=>(int)$r['id'],'x'=>$m,'y'=>$top+165,'w'=>$w,'h'=>$bottom-$top-270,'fit'=>'contain'];
-  $layers[]=cd_text('footer',$n>1?'Etapa '.($i+1).' de '.$n:'¿Qué detalle te llama más la atención?',$m,$bottom-80,$w,65,'modern',600,'#29251f',['size'=>32]);
-  $pages[]=['background'=>'#faf6ed','layers'=>$layers];
- }
- return studio_document(['format'=>$f['format'],'pages'=>$pages]);
-}
-function library_editorial_refresh(PDO $db,int $limit=4):int {
- if(!$db->query("SELECT GET_LOCK('studio_library_editorial',0)")->fetchColumn())return 0;
- try{$done=0;$q=$db->prepare("SELECT COUNT(*) FROM starter_assets WHERE concept=? AND role='composite' AND status='accepted'");
- foreach(library_editorial_plans(reusable_background_rows($db)) as $key=>$p){
-  if($done>=$limit)break;$q->execute([$key]);if((int)$q->fetchColumn()===count($p['rows']))continue;
-  try{$doc=library_editorial_document($p);$resolve=starter_library_resolver($db);[$doc,$changes]=design_autofix($doc,$resolve);$quality=design_quality($doc,$resolve)+['autofix'=>$changes,'concept'=>'editorial_series'];
-   if(!empty($quality['errors'])){error_log('Library editorial quality: '.$key);continue;}
-   starter_library_render($db,$key,1,$doc,$quality,(int)$p['rows'][0]['id']);$done++;
-  }catch(Throwable $e){error_log('Library editorial '.$key.': '.$e->getMessage());}
- }
- return $done;}finally{$db->query("SELECT RELEASE_LOCK('studio_library_editorial')");}
+/**
+ * Library → editorial proposals.
+ *
+ * A library image is never a proposal by itself: every plan pairs one or more
+ * originals with curated or agent-ideated content and a layout chosen from what
+ * the pixels allow (calm areas, blank signs and pages, split halves, cut-outs,
+ * ordered phases). Documents stay fully layered and editable; renders that fail
+ * the quality review are not published.
+ */
+const LIBRARY_EDITORIAL_VERSION = 'v4';
+const LIBRARY_EDITORIAL_PER_RESOURCE = 3;
+
+// ---------------------------------------------------------------- sequences
+
+/** [stem, stage] for numbered stages ("seq_girasol_3", "Mariposa fase 2", "3 · crisálida"), else null. */
+function library_editorial_stage(string $title): ?array {
+    $t = library_fold($title);
+    $t = preg_replace('/^(?:sec|seq|secuencia|sequencia|sequence|serie|series|proceso|proces|process)\s+/', '', $t) ?? $t;
+    if (preg_match('/^(.+?)\s+(?:fase|step|paso|pas|etapa|stage|phase)?\s*([1-9][0-9]?)$/', $t, $m)) $stem = $m[1];
+    elseif (preg_match('/^([1-9][0-9]?)\s+(.+)$/', $t, $m)) { $stem = $m[2]; $m[2] = $m[1]; }
+    else return null;
+    $stem = trim(preg_replace('/\s+(?:fase|step|paso|pas|etapa|stage|phase)$/', '', $stem) ?? $stem);
+    return $stem === '' ? null : [$stem, (int)$m[2]];
 }
 
-/** Shared composition contract for preview and delivery. */
-function library_editorial_destination(PDO $db,string $id,string $network):array {
- require_once __DIR__.'/NetworkProfiles.php';
- $p=library_editorial_plans(reusable_background_rows($db))[$id]??throw new InvalidArgumentException('Propuesta no disponible');
- $format=studio_proposal_format($p['kind'],$network,'portrait');
- $doc=library_editorial_document($p,$format);
- $resolve=starter_library_resolver($db);[$doc,$changes]=design_autofix($doc,$resolve);
- $quality=design_quality($doc,$resolve);
- if(!empty($quality['errors']))throw new RuntimeException('La composición de destino requiere revisión.');
- return $doc;
+/** Ordered groups of stages: stem => [rows in order]. Duplicated stage numbers keep the most recent row. */
+function library_editorial_sequences(array $rows): array {
+    $groups = [];
+    foreach ($rows as $r) {
+        if (!in_array($r['mime'], ['image/png', 'image/jpeg'], true)) continue;
+        $p = json_decode((string)$r['provenance'], true) ?: [];
+        $stage = library_editorial_stage((string)($p['display_title'] ?? ''));
+        if (!$stage || (($p['category'] ?? '') !== 'sequence' && !in_array('growth', library_concepts_in((string)($p['display_title'] ?? '').' '.implode(' ', (array)($p['tags'] ?? []))), true))) continue;
+        [$stem, $n] = $stage;
+        $groups[$stem][$n] = $r;
+    }
+    $out = [];
+    foreach ($groups as $stem => $stages) {
+        ksort($stages);
+        if (count($stages) < 3 || count($stages) > 8 || array_key_first($stages) > 2) continue;
+        $out[$stem] = array_values($stages);
+    }
+    return $out;
+}
+
+function library_sequence_info(string $stem, array $rows): array {
+    $words = ' '.library_fold($stem).' ';
+    foreach (library_sequence_knowledge() as $key => $k) foreach ($k['match'] as $m) if (str_contains($words, ' '.library_fold($m))) return ['key' => $key] + $k;
+    // Unknown process: title from the stem, stage texts from the agent's description when available.
+    $stages = [];
+    foreach ($rows as $i => $r) {
+        $p = json_decode((string)$r['provenance'], true) ?: [];
+        $d = ($p['semantic']['status'] ?? '') === 'ready' ? trim((string)($p['semantic']['description'] ?? '')) : '';
+        $stages[] = ['Etapa '.($i + 1), $d !== '' ? $d : 'Observa qué cambia respecto a la etapa anterior.'];
+    }
+    return ['key' => 'generic', 'title' => 'La evolución de '.$stem, 'intro' => 'Un proceso contado paso a paso, de principio a fin.', 'stages' => $stages,
+        'closing' => ['¿Qué etapa te ha sorprendido más?', 'Cuéntanoslo en comentarios.'], 'source' => ''];
+}
+
+// ---------------------------------------------------------------- planning
+
+/** Derived images grouped by original: [source_id => ['cutout' => row|null, 'segments' => [rows]]]. */
+function library_derived_rows(PDO $db): array {
+    try { $rows = $db->query("SELECT * FROM starter_assets WHERE concept='library-derived' AND status='accepted' AND mime='image/png' ORDER BY variant, page, id")->fetchAll(PDO::FETCH_ASSOC); }
+    catch (PDOException) { return []; }
+    $out = [];
+    foreach ($rows as $r) {
+        if (!is_file(starter_library_path($r))) continue;
+        $src = (int)$r['variant'];
+        $out[$src] ??= ['cutout' => null, 'segments' => []];
+        if ($r['role'] === 'cutout') $out[$src]['cutout'] = $r; elseif ($r['role'] === 'segment') $out[$src]['segments'][(int)$r['page']] = $r;
+    }
+    foreach ($out as &$d) { ksort($d['segments']); $d['segments'] = array_values($d['segments']); }
+    return $out;
+}
+
+
+/**
+ * Plans keyed by a stable id. Older resources claim content first, so adding
+ * resources never reshuffles existing proposals; each content entry is used once.
+ */
+function library_editorial_plans(array $rows, array $derived = []): array {
+    usort($rows, static fn($a, $b) => (int)$a['id'] <=> (int)$b['id']);
+    $plans = []; $used = []; $bank = library_content_bank();
+    // Clean cut-outs replace their original in compositions; the original stays in the library.
+    $clean = static fn(array $r): array => $derived[(int)$r['id']]['cutout'] ?? $r;
+    $groups = array_map(static fn($stages) => array_map($clean, $stages), library_editorial_sequences($rows));
+    // One picture with several separable phases becomes its own sequence.
+    foreach ($rows as $r) {
+        $segments = $derived[(int)$r['id']]['segments'] ?? [];
+        if (count($segments) < 3 || count($segments) > 8) continue;
+        $p = json_decode((string)$r['provenance'], true) ?: [];
+        if (library_editorial_stage((string)($p['display_title'] ?? ''))) continue;
+        $groups[library_fold((string)($p['display_title'] ?? 'proceso')) ?: 'proceso'] = $segments;
+    }
+    foreach ($groups as $stem => $stages) {
+        $info = library_sequence_info($stem, $stages);
+        $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|sequence|'.implode('|', array_column($stages, 'sha256'))), 0, 32);
+        $plans[$key] = ['kind' => 'carousel', 'layout' => 'sequence', 'format' => 'portrait', 'rows' => $stages, 'sequence' => $info, 'goal' => 'educativo', 'genre' => 'sequence',
+            'title' => $info['title'], 'tags' => array_values(array_unique(array_merge([$stem, 'proceso', 'evolución', 'carrusel'], array_map(static fn($c) => library_concept_labels()[$c] ?? $c, $info['concepts'] ?? []))))];
+    }
+    // Candidates per resource, then round-robin allocation: every resource gets one proposal
+    // before any gets a second; each content entry is used once.
+    $resources = [];
+    foreach ($rows as $r) {
+        if (!in_array($r['mime'], ['image/png', 'image/jpeg'], true)) continue;
+        $p = json_decode((string)$r['provenance'], true) ?: [];
+        if (($p['category'] ?? '') === 'sequence') continue;
+        $profile = library_profile($r);
+        $concepts = array_keys($profile['concepts']);
+        if (!$concepts) continue;
+        $arch = $profile['archetype'];
+        if ($arch === 'cutout') $r = $clean($r);
+        $cands = [];
+        foreach ($bank as $e) {
+            $fit = $e['fit'] ?? null;
+            if ($fit !== null && !in_array($arch, $fit, true)) continue;
+            if ($fit === null && $arch === 'sign') continue; // signs need content written for a sign
+            if ($e['genre'] === 'dilemma' && $arch === 'surface') continue;
+            $overlap = array_intersect($e['concepts'], $concepts);
+            if (!$overlap) continue;
+            $score = count($overlap) * 10 + (in_array($e['concepts'][0], $concepts, true) ? 6 : 0) + ($fit === null ? 0 : ($fit[0] === $arch ? 8 : -4)) + crc32($e['id'].$r['sha256']) % 5;
+            $cands[] = [$score, $e];
+        }
+        foreach ($profile['ideas'] as $i => $idea) {
+            if ($arch === 'sign' && !in_array($idea['genre'], ['question', 'greeting'], true)) continue;
+            $cands[] = [9 - $i, ['id' => 'idea-'.substr($r['sha256'], 0, 16).'-'.$i, 'genre' => $idea['genre'] === 'tip' ? 'reflection' : $idea['genre'], 'goal' => $idea['genre'] === 'greeting' ? 'branding' : 'entretenimiento',
+                'kicker' => ['question' => 'Pregunta del día', 'dilemma' => 'Tú eliges', 'greeting' => 'Para ti', 'reflection' => 'Para pensar', 'challenge' => 'Reto de la semana'][$idea['genre']] ?? 'Para ti',
+                'title' => $idea['title'], 'body' => $idea['body'], 'agent_idea' => true, 'concepts' => $concepts]];
+        }
+        usort($cands, static fn($a, $b) => $b[0] <=> $a[0]);
+        if ($cands) $resources[] = ['row' => $r, 'arch' => $arch, 'concepts' => $concepts, 'cands' => $cands, 'genres' => [], 'taken' => 0];
+    }
+    $n = 0;
+    for ($round = 0; $round < LIBRARY_EDITORIAL_PER_RESOURCE; $round++) {
+        foreach ($resources as &$res) {
+            foreach ($res['cands'] as [, $e]) {
+                if (isset($used[$e['id']]) || isset($res['genres'][$e['genre']])) continue;
+                $used[$e['id']] = true; $res['genres'][$e['genre']] = true; $res['taken']++; $n++;
+                $r = $res['row']; $arch = $res['arch'];
+                $kind = $e['genre'] === 'quiz' ? 'carousel' : (in_array($arch, ['sign', 'surface'], true) ? 'post' : (($n + (int)$r['id']) % 2 ? 'story' : 'post'));
+                $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|'.$kind.'|'.$e['id'].'|'.$r['sha256']), 0, 32);
+                $plans[$key] = ['kind' => $kind, 'layout' => $arch, 'format' => $kind === 'story' ? 'story' : 'portrait', 'rows' => [$r], 'entry' => $e, 'genre' => $e['genre'], 'goal' => $e['goal'] ?? 'entretenimiento',
+                    'title' => $e['title'], 'tags' => array_values(array_unique(array_merge(array_map(static fn($c) => library_concept_labels()[$c] ?? $c, array_values(array_intersect($e['concepts'] ?? [], $res['concepts']))), [$e['genre'] === 'quiz' ? 'trivial' : $e['genre']])))];
+                break;
+            }
+        }
+        unset($res);
+    }
+    return $plans;
+}
+
+/** Social caption for a plan: complete, attributed and without internal names. */
+function library_editorial_caption(array $p): string {
+    if (($p['layout'] ?? '') === 'sequence') {
+        $s = $p['sequence'];
+        $lines = [$s['title'], $s['intro'], ''];
+        foreach ($s['stages'] as $i => $st) if ($i < count($p['rows'])) $lines[] = ($i + 1).'. '.$st[0].': '.$st[1];
+        $lines[] = ''; $lines[] = $s['closing'][0].' '.$s['closing'][1];
+        if (!empty($s['source'])) $lines[] = 'Fuente: '.$s['source'];
+        return trim(implode("\n", $lines));
+    }
+    $e = $p['entry'];
+    $parts = [$e['title']];
+    if (!empty($e['body'])) $parts[] = $e['body'];
+    if (!empty($e['points'])) $parts[] = implode("\n", array_map(static fn($x, $i) => ($i + 1).'. '.$x, $e['points'], array_keys($e['points'])));
+    if ($e['genre'] === 'quiz') { $parts[] = implode("\n", array_map(static fn($o, $i) => chr(65 + $i).') '.$o, $e['options'], array_keys($e['options']))); $parts[] = 'Desliza para ver la respuesta.'; }
+    if ($e['genre'] === 'dilemma' && !empty($e['options'])) $parts[] = implode(' o ', $e['options']).': ¿con cuál te quedas?';
+    if (!empty($e['credit'])) $parts[] = '— '.$e['credit'];
+    if (!empty($e['source'])) $parts[] = 'Fuente: '.$e['source'];
+    if (!empty($e['cta'])) $parts[] = $e['cta'];
+    return trim(implode("\n\n", $parts));
+}
+
+function library_editorial_catalogue(PDO $db): array {
+    $out = [];
+    foreach (library_editorial_plans(reusable_background_rows($db), library_derived_rows($db)) as $key => $p) {
+        $e = $p['entry'] ?? [];
+        $out[$key] = ['kind' => $p['kind'], 'platform' => 'instagram', 'title' => $p['title'], 'headline' => $p['title'], 'body' => library_editorial_caption($p), 'cta' => (string)($e['cta'] ?? ''),
+            'goal' => $p['goal'], 'style' => match ($p['layout']) { 'sign' => 'mockup', 'cutout', 'sequence' => 'illustration', default => 'photo' }, 'piece' => $p['kind'] === 'carousel' ? 'educational' : 'post',
+            'format' => $p['kind'] === 'story' ? 'story' : ($p['kind'] === 'carousel' ? 'carousel' : 'portrait'), 'colors' => ['#29251f', '#b98b37', '#faf6ed'], 'tags' => $p['tags'],
+            'points' => $p['layout'] === 'sequence' ? array_map(static fn($s) => $s[0], array_slice($p['sequence']['stages'], 0, count($p['rows']))) : ($e['points'] ?? []),
+            'language' => $e['lang'] ?? 'es', 'genre' => $p['genre'], 'agent_idea' => !empty($e['agent_idea'])];
+    }
+    return $out;
+}
+
+// ---------------------------------------------------------------- layout primitives
+
+function library_visual_of(array $r): array {
+    $p = json_decode((string)$r['provenance'], true) ?: [];
+    $v = is_array($p['visual'] ?? null) ? $p['visual'] : [];
+    if (!isset($v['width'])) { $v['width'] = (int)($r['width'] ?? 1080) ?: 1080; $v['height'] = (int)($r['height'] ?? 1350) ?: 1350; }
+    return $v;
+}
+
+/** Placement of an image covering the canvas, and the function mapping image fractions to canvas points. */
+function library_cover(array $v, float $W, float $H, float $fx, float $fy): array {
+    $sc = max($W / $v['width'], $H / $v['height']); $dw = $v['width'] * $sc; $dh = $v['height'] * $sc;
+    $dx = ($W - $dw) * $fx; $dy = ($H - $dh) * $fy;
+    return ['map' => static fn(float $x, float $y): array => [$dx + $x * $dw, $dy + $y * $dh], 'dw' => $dw, 'dh' => $dh];
+}
+
+/**
+ * Place a (transparent) image so that its visible content fills a box, never
+ * upscaling more than 1.5×. Returns [layer, map] where map converts image fractions.
+ */
+function library_fit_content(array $r, array $v, string $name, float $bx, float $by, float $bw, float $bh, string $valign = 'bottom'): array {
+    $c = $v['content_box'] ?? ['x' => 0, 'y' => 0, 'w' => 1, 'h' => 1];
+    $iw = (float)$v['width']; $ih = (float)$v['height'];
+    $s = min($bw / max(1, $c['w'] * $iw), $bh / max(1, $c['h'] * $ih), 1.5);
+    $lw = $iw * $s; $lh = $ih * $s;
+    $cx = $bx + ($bw - $c['w'] * $lw) / 2 - $c['x'] * $lw;
+    $cy = ($valign === 'bottom' ? $by + $bh - $c['h'] * $lh : ($valign === 'center' ? $by + ($bh - $c['h'] * $lh) / 2 : $by)) - $c['y'] * $lh;
+    $layer = ['type' => 'image', 'name' => $name, 'resource' => (int)$r['id'], 'x' => round($cx, 1), 'y' => round($cy, 1), 'w' => round($lw, 1), 'h' => round($lh, 1), 'fit' => 'contain'];
+    return [$layer, static fn(float $x, float $y): array => [$cx + $x * $lw, $cy + $y * $lh], ['x' => $cx + $c['x'] * $lw, 'y' => $cy + $c['y'] * $lh, 'w' => $c['w'] * $lw, 'h' => $c['h'] * $lh]];
+}
+
+/** Most saturated colour of the palette, adjusted to read on $bg. */
+function library_accent(array $v, string $bg, string $fallback): string {
+    $best = null; $sat = -1;
+    foreach ($v['palette'] ?? [] as $p) { [$r, $g, $b] = library_hex_rgb($p['hex']); $s = max($r, $g, $b) - min($r, $g, $b); if ($s > $sat && $p['share'] > 0.03) { $sat = $s; $best = $p['hex']; } }
+    if (!$best || $sat < 50) return $fallback;
+    $dark = cd_lum($bg) < 0.3;
+    $c = $best;
+    for ($i = 0; $i < 8 && cd_contrast($c, $bg) < 4.6; $i++) $c = cd_mix($c, $dark ? '#ffffff' : '#000000', 0.22);
+    return cd_contrast($c, $bg) >= 4.5 ? $c : $fallback;
+}
+
+/** Soft, slightly tinted base colour for illustrated (cut-out) layouts. */
+function library_soft_base(array $v, int $salt): string {
+    $tones = ['#f4efe4', '#e9f0e6', '#eef0f6', '#f6ebe3', '#f3f0e1'];
+    $base = $tones[$salt % count($tones)];
+    foreach ($v['palette'] ?? [] as $p) { [$r, $g, $b] = library_hex_rgb($p['hex']); if (max($r, $g, $b) - min($r, $g, $b) > 60) return cd_mix($base, $p['hex'], 0.12); }
+    return $base;
+}
+
+/**
+ * Vertical stack of editorial texts inside [x, top..bottom], anchored top, bottom or center.
+ * Items: [name, text, font, weight, min, max, extra]. Headline sizes first; the body never
+ * competes with it (hierarchy ≥ 1.3×).
+ */
+function library_stack(array $items, float $x, float $w, float $top, float $bottom, string $anchor, string $ink, string $align = 'left'): array {
+    $items = array_values(array_filter($items, static fn($i) => trim((string)$i[1]) !== ''));
+    $gap = ['kicker' => 20, 'headline' => 28, 'body' => 24, 'points' => 24, 'meta' => 18, 'cta' => 18, 'options' => 24];
+    for ($shrink = 1.0; $shrink > 0.5; $shrink -= 0.1) {
+        $layers = []; $headline = null;
+        foreach ($items as [$name, $text, $font, $weight, $min, $max, $extra]) {
+            $base = preg_replace('/-.*/', '', $name);
+            $mx = (int)max($min, round($max * $shrink));
+            if ($headline !== null && in_array($base, ['body', 'points', 'options'], true)) $mx = (int)max($min, min($mx, floor($headline / 1.3)));
+            $box = ['headline' => 0.42, 'body' => 0.36, 'points' => 0.5, 'options' => 0.3][$base] ?? 0.12;
+            // Fit 4 % narrower: renders at other scales must not wrap differently.
+            $layer = cd_fit(cd_text($name, $text, $x, 0, $w * 0.96, max(40, ($bottom - $top) * $box), $font, $weight, $extra['color'] ?? $ink, ['align' => $align] + $extra), $min, $mx);
+            $layer['w'] = $w; $layer['x'] = $x;
+            $layer['h'] = (float)ceil(DesignRenderer::textBlock($layer)['height']) + 4;
+            if ($base === 'headline') $headline = $layer['size'];
+            $layers[] = $layer;
+        }
+        $total = 0.0;
+        foreach ($layers as $i => $l) $total += $l['h'] + ($i ? $gap[preg_replace('/-.*/', '', $l['name'])] ?? 20 : 0);
+        if ($total <= $bottom - $top) break;
+    }
+    $y = $anchor === 'bottom' ? $bottom - $total : ($anchor === 'center' ? $top + ($bottom - $top - $total) / 2 : $top);
+    foreach ($layers as $i => &$l) { if ($i) $y += $gap[preg_replace('/-.*/', '', $l['name'])] ?? 20; $l['y'] = round($y, 1); $y += $l['h']; }
+    unset($l);
+    return $layers;
+}
+
+/** Content items for an entry (kicker, headline, body/points, meta, cta) with sizes for the format. */
+function library_items(array $e, string $format, string $ink, string $accent, string $headlineFont = 'editorial'): array {
+    $story = $format === 'story';
+    $items = [['kicker', mb_strtoupper((string)($e['kicker'] ?? '')), 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]]];
+    $items[] = ['headline', (string)$e['title'], $headlineFont, 800, 40, $story ? 92 : 80, ['lineHeight' => 1.08]];
+    if (!empty($e['points'])) $items[] = ['points', implode("\n", array_map(static fn($p, $i) => ($i + 1).'  '.$p, $e['points'], array_keys($e['points']))), 'modern', 400, 26, 38, ['lineHeight' => 1.35]];
+    elseif (($e['genre'] ?? '') === 'quote') $items[] = ['body', (string)$e['body'], $headlineFont, 400, 28, $story ? 50 : 44, ['italic' => true, 'lineHeight' => 1.3]];
+    elseif (!empty($e['body'])) $items[] = ['body', (string)$e['body'], 'modern', 400, 26, $story ? 42 : 38, ['lineHeight' => 1.3]];
+    if (!empty($e['credit'])) $items[] = ['meta', '— '.$e['credit'], 'modern', 600, 22, 26, ['lineHeight' => 1.25]];
+    elseif (!empty($e['source'])) $items[] = ['meta', 'Fuente: '.$e['source'], 'modern', 400, 22, 24, ['lineHeight' => 1.25]];
+    if (!empty($e['cta'])) $items[] = ['cta', '→ '.$e['cta'], 'modern', 800, 24, 30, ['color' => $accent]];
+    return $items;
+}
+
+/** Choose top or bottom for text from the pixels, the agent's text_space and the entry. */
+function library_text_side(array $v, array $semantic): string {
+    $space = $semantic['text_space'] ?? [];
+    $calm = ['top' => 0, 'bottom' => 0];
+    foreach ($v['text_zones'] ?? [] as $z) if (isset($calm[$z['name']])) $calm[$z['name']] = (float)$z['calm'];
+    if (in_array('top', $space, true)) $calm['top'] += 15;
+    if (in_array('bottom', $space, true)) $calm['bottom'] += 15;
+    return $calm['top'] > $calm['bottom'] + 8 ? 'top' : 'bottom';
+}
+
+// ---------------------------------------------------------------- page builders
+
+/** Full-bleed photograph, gradient scrim on the calm side, text over it. */
+function library_page_photo(array $r, array $e, array $f, int $salt, float $strength = 0.0, array $extraItems = []): array {
+    $v = library_visual_of($r); $p = json_decode((string)$r['provenance'], true) ?: [];
+    $side = library_text_side($v, (array)($p['semantic'] ?? []));
+    $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $zone = null; foreach ($v['text_zones'] ?? [] as $z) if ($z['name'] === $side) $zone = $z;
+    $zl = (int)($zone['luminance'] ?? 90); $calm = (float)($zone['calm'] ?? 40);
+    // Light and calm areas keep dark ink over a light veil; everything else a dark grad filter.
+    $light = $zl > 175 && $calm > 55 && $strength < 0.1;
+    $darkest = !empty($v['palette']) ? array_reduce($v['palette'], static fn($c, $p) => $c === null || cd_lum($p['hex']) < cd_lum($c) ? $p['hex'] : $c) : '#111111';
+    $veil = $light ? cd_mix('#fbf8f2', $v['palette'][0]['hex'] ?? '#ffffff', 0.08) : cd_mix('#0c0b0a', $darkest, 0.25);
+    $ink = $light ? '#1d1a16' : '#fffaf0';
+    $accent = library_accent($v, $light ? '#fbf8f2' : '#151311', $light ? '#6b4a12' : '#f3d28c');
+    $layers = [['type' => 'image', 'name' => 'image:background', 'resource' => (int)$r['id'], 'x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'fit' => 'cover', 'focusX' => 0.5, 'focusY' => $side === 'bottom' ? 0.62 : 0.38]];
+    $align = $salt % 3 === 0 ? 'center' : 'left';
+    $items = array_merge(library_items($e, $f['format'], $ink, $accent), $extraItems);
+    // Text first (at most ~half the frame), then a grad filter that is fully dense under it.
+    $limit = $H * (0.5 + min(0.12, $strength));
+    $area = $side === 'bottom' ? [max($f['top'], $f['bottom'] - $limit), $f['bottom'] - 10] : [$f['top'], min($f['bottom'], $f['top'] + $limit)];
+    $text = library_stack($items, $m, $W - 2 * $m, $area[0], $area[1], $side === 'bottom' ? 'bottom' : 'top', $ink, $align);
+    $blockTop = min(array_column($text, 'y')); $blockBottom = max(array_map(static fn($t) => $t['y'] + $t['h'], $text));
+    $opacity = min(0.96, ($light ? 0.8 : 0.84) + $strength);
+    $feather = $H * 0.2;
+    if ($side === 'bottom') {
+        $solidTop = max(0, $blockTop - 40);
+        $layers[] = cd_rect('degradado', 0, max(0, $solidTop - $feather), $W, $feather, $veil, ['fade' => 'down', 'opacity' => $opacity]);
+        $layers[] = cd_rect('velo', 0, $solidTop, $W, $H - $solidTop, $veil, ['opacity' => $opacity]);
+    } else {
+        $solidBottom = min($H, $blockBottom + 40);
+        $layers[] = cd_rect('velo', 0, 0, $W, $solidBottom, $veil, ['opacity' => $opacity]);
+        $layers[] = cd_rect('degradado', 0, $solidBottom, $W, $feather, $veil, ['fade' => 'up', 'opacity' => $opacity]);
+    }
+    if ($strength >= 0.1) foreach ($text as &$t) $t['shadow'] = !$light; unset($t);
+    return ['background' => $veil, 'layers' => array_merge($layers, $text)];
+}
+
+/** Text written inside a detected blank surface (page, letter, wall), no scrim. */
+function library_page_surface(array $r, array $e, array $f, int $salt, array $extraItems = []): ?array {
+    $v = library_visual_of($r); $W = $f['W']; $H = $f['H'];
+    $panel = $v['panel'] ?? null;
+    if (!$panel) {
+        foreach ($v['text_zones'] ?? [] as $z) if (in_array($z['name'], ['top', 'bottom'], true)) { $panel = ['x' => 0.06, 'y' => $z['name'] === 'top' ? 0.05 : 0.5, 'w' => 0.88, 'h' => 0.45, 'luminance' => $z['luminance']]; break; }
+        if (!$panel) return null;
+    }
+    $fy = min(1, max(0, $panel['y'] + $panel['h'] / 2 > 0.5 ? 0.6 : 0.4));
+    $cover = library_cover($v, $W, $H, 0.5, $fy);
+    [$x0, $y0] = $cover['map']((float)$panel['x'], (float)$panel['y']); [$x1, $y1] = $cover['map']((float)($panel['x'] + $panel['w']), (float)($panel['y'] + $panel['h']));
+    $x0 = max($x0, 40); $x1 = min($x1, $W - 40); $y0 = max($y0, DQ_SAFE[$f['format']][0] + 10); $y1 = min($y1, DQ_SAFE[$f['format']][1] - 10);
+    $pw = $x1 - $x0; $ph = $y1 - $y0;
+    if ($pw < 420 || $ph < 300) return null;
+    $padX = $pw * 0.09; $padY = $ph * 0.08;
+    $dark = ($panel['luminance'] ?? 200) < 120;
+    $ink = $dark ? '#fbf6ea' : '#221d17';
+    $accent = library_accent($v, $dark ? '#1a1816' : '#f7f3ea', $dark ? '#f0cf86' : '#7a4f10');
+    $items = array_merge(library_items($e, $f['format'], $ink, $accent, ($e['genre'] ?? '') === 'quote' ? 'classic' : 'editorial'), $extraItems);
+    $text = library_stack($items, $x0 + $padX, $pw - 2 * $padX, $y0 + $padY, $y1 - $padY, 'center', $ink, 'center');
+    return ['background' => $dark ? '#1a1816' : '#f7f3ea', 'layers' => array_merge([['type' => 'image', 'name' => 'image:background', 'resource' => (int)$r['id'], 'x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'fit' => 'cover', 'focusX' => 0.5, 'focusY' => $fy]], $text)];
+}
+
+/** Person or hand holding a blank sign: the message goes on the sign. */
+function library_page_sign(array $r, array $e, array $f, int $salt): ?array {
+    $v = library_visual_of($r); $panel = $v['panel'] ?? null;
+    if (!$panel) return null;
+    $W = $f['W']; $H = $f['H'];
+    $base = library_soft_base($v, $salt);
+    $layers = [cd_rect('fondo', 0, 0, $W, $H, $base), cd_circle('acento', $W * ($salt % 2 ? 0.58 : 0.12), $H * 0.18, $W * 0.78, cd_mix($base, '#c9a25a', 0.35), ['opacity' => 0.45])];
+    [$img, $map] = library_fit_content($r, $v, 'image:sign', 40, 60, $W - 80, $H - 60, 'bottom');
+    $layers[] = $img;
+    [$x0, $y0] = $map((float)$panel['x'], (float)$panel['y']); [$x1, $y1] = $map((float)($panel['x'] + $panel['w']), (float)($panel['y'] + $panel['h']));
+    $pw = $x1 - $x0; $ph = $y1 - $y0;
+    if ($pw < 360 || $ph < 200) return null;
+    $ink = ($panel['luminance'] ?? 220) < 120 ? '#ffffff' : '#1b1814';
+    $text = library_stack([['headline', (string)$e['title'], 'impact', 800, 40, 110, ['lineHeight' => 1.02]], ['body', (string)($e['body'] ?? ''), 'rounded', 600, 24, 40, ['lineHeight' => 1.2]]],
+        $x0 + $pw * 0.08, $pw * 0.84, $y0 + $ph * 0.1, $y1 - $ph * 0.1, 'center', $ink, 'center');
+    return ['background' => $base, 'layers' => array_merge($layers, $text)];
+}
+
+/** Transparent cut-out on a soft base with a ground shadow, text on the free side. */
+function library_page_cutout(array $r, array $e, array $f, int $salt): array {
+    $v = library_visual_of($r); $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $base = library_soft_base($v, $salt); $ink = '#1f1b16'; $accent = library_accent($v, $base, '#6b4a12');
+    $imgTop = $H * 0.42;
+    [$img, , $box] = library_fit_content($r, $v, 'image:subject', $m, $imgTop, $W - 2 * $m, $f['bottom'] - $imgTop - 20, 'bottom');
+    $layers = [cd_rect('fondo', 0, 0, $W, $H, $base), cd_circle('acento', $W / 2 - $W * 0.42, $box['y'] + $box['h'] / 2 - $W * 0.42, $W * 0.84, cd_mix($base, $accent, 0.16), ['opacity' => 0.8]),
+        library_ellipse('sombra', $box['x'] + $box['w'] * 0.15, $box['y'] + $box['h'] - 18, $box['w'] * 0.7, 36, 0.12), $img];
+    $text = library_stack(library_items($e, $f['format'], $ink, $accent), $m, $W - 2 * $m, $f['top'], $imgTop - 30, 'top', $ink, 'left');
+    return ['background' => $base, 'layers' => array_merge($layers, $text)];
+}
+
+/** Soft elliptical ground shadow under a cut-out. */
+function library_ellipse(string $name, float $x, float $y, float $w, float $h, float $opacity): array {
+    return array_merge(cd_circle($name, $x, $y, $w, '#000000', ['opacity' => $opacity]), ['h' => $h]);
+}
+
+/** Two options as pill buttons below the copy (dilemmas). */
+function library_options_row(array $options, float $x, float $w, float $y, string $ink, string $fill): array {
+    $gap = 28; $bw = ($w - $gap) / 2; $out = [];
+    foreach (array_slice($options, 0, 2) as $i => $o) {
+        $bx = $x + $i * ($bw + $gap);
+        $out[] = cd_rect('opcion-fondo-'.($i + 1), $bx, $y, $bw, 96, $fill, ['radius' => 48, 'opacity' => 0.94]);
+        $out[] = cd_fit(cd_text('opcion-'.($i + 1), $o, $bx + 20, $y + 22, $bw - 40, 54, 'grotesk', 800, $ink, ['align' => 'center']), 24, 40);
+    }
+    return $out;
+}
+
+/** Build every page of a plan (one variant), without quality decisions. */
+function library_editorial_pages(array $p, float $strength = 0.0, bool $fallback = false): array {
+    $f = cd_frame($p['format']); $r = $p['rows'][0]; $salt = (int)$r['id'];
+    if ($p['layout'] === 'sequence') return library_sequence_pages($p, $f);
+    $e = $p['entry']; $layout = $fallback ? 'photo' : $p['layout'];
+    $page = match ($layout) {
+        'sign' => library_page_sign($r, $e, $f, $salt),
+        'surface' => library_page_surface($r, $e, $f, $salt),
+        'cutout' => library_page_cutout($r, $e, $f, $salt),
+        default => null,
+    };
+    if (($e['genre'] ?? '') === 'dilemma' && !empty($e['options']) && $page === null) {
+        $v = library_visual_of($r);
+        $page = library_page_photo($r, ['body' => ''] + $e, $f, $salt, $strength);
+        $last = end($page['layers']); $y = $last['y'] + $last['h'] + 36;
+        $ink = $last['color'];
+        if ($y + 110 > $f['bottom']) { foreach ($page['layers'] as &$l) if ($l['type'] === 'text') $l['y'] -= ($y + 110 - $f['bottom']); unset($l); $y = $f['bottom'] - 110; }
+        $light = cd_lum($ink) < 0.3;
+        $page['layers'] = array_merge($page['layers'], library_options_row($e['options'], $f['m'], $f['W'] - 2 * $f['m'], $y, $light ? '#fffaf0' : '#1d1a16', $light ? '#1d1a16' : '#fffaf0'));
+    }
+    $page ??= $layout === 'cutout' ? library_page_cutout($r, $e, $f, $salt) : library_page_photo($r, $e, $f, $salt, $strength);
+    $pages = [$page];
+    if (($e['genre'] ?? '') === 'quiz') {
+        $opts = implode("\n", array_map(static fn($o, $i) => chr(65 + $i).'   '.$o, $e['options'], array_keys($e['options'])));
+        $question = ['kicker' => $e['kicker'], 'title' => $e['title'], 'genre' => 'quiz', 'cta' => 'Desliza para ver la respuesta'];
+        $answer = ['kicker' => 'Respuesta', 'title' => $e['answer'], 'body' => $e['explanation'] ?? '', 'source' => $e['source'] ?? '', 'genre' => 'answer'];
+        $optionItems = [['options', $opts, 'grotesk', 600, 26, 40, ['lineHeight' => 1.6]]];
+        $surface = $layout === 'surface' ? [library_page_surface($r, $question, $f, $salt, $optionItems), library_page_surface($r, $answer, $f, $salt + 1)] : [null, null];
+        $pages = $surface[0] && $surface[1] ? $surface : [library_page_photo($r, $question, $f, $salt, $strength, $optionItems), library_page_photo($r, $answer, $f, $salt + 1, max(0.08, $strength))];
+    }
+    return $pages;
+}
+
+/** Carousel for a visual sequence: cover, one page per stage with its own image, closing page. */
+function library_sequence_pages(array $p, array $f): array {
+    $s = $p['sequence']; $rows = $p['rows']; $n = count($rows); $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $vLast = library_visual_of($rows[$n - 1]);
+    $base = library_soft_base($vLast, crc32($s['title'])); $ink = '#1e1a15';
+    $accent = library_accent($vLast, $base, '#4d6b2a');
+    $pages = [];
+    $progress = static function (int $i) use ($n, $m, $W, $f, $accent, $base): array {
+        $out = []; $w = ($W - 2 * $m - ($n - 1) * 12) / $n;
+        for ($k = 0; $k < $n; $k++) $out[] = cd_rect('progreso-'.($k + 1), $m + $k * ($w + 12), $f['bottom'] - 14, $w, 10, $k <= $i ? $accent : cd_mix($base, '#000000', 0.12), ['radius' => 5]);
+        return $out;
+    };
+    // Cover: final stage as hero, title and promise.
+    [$hero, , $hb] = library_fit_content($rows[$n - 1], $vLast, 'image:portada', $m, $H * 0.4, $W - 2 * $m, $f['bottom'] - $H * 0.4 - 40, 'bottom');
+    $cover = [cd_rect('fondo', 0, 0, $W, $H, $base), cd_circle('acento', $W / 2 - $W * 0.36, $hb['y'] + $hb['h'] / 2 - $W * 0.36, $W * 0.72, cd_mix($base, $accent, 0.14), ['opacity' => 0.8]),
+        library_ellipse('sombra', $hb['x'] + $hb['w'] * 0.2, $hb['y'] + $hb['h'] - 16, $hb['w'] * 0.6, 30, 0.1), $hero];
+    $cover = array_merge($cover, library_stack([['kicker', mb_strtoupper($n.' etapas · desliza'), 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $s['title'], 'editorial', 800, 48, 88, ['lineHeight' => 1.05]], ['body', $s['intro'], 'modern', 400, 26, 36, ['lineHeight' => 1.3]]],
+        $m, $W - 2 * $m, $f['top'], $H * 0.4 - 30, 'top', $ink));
+    if ($n <= 6) $pages[] = ['background' => $base, 'layers' => $cover];
+    foreach ($rows as $i => $r) {
+        $v = library_visual_of($r);
+        [$stageTitle, $stageText] = $s['stages'][$i] ?? ['Etapa '.($i + 1), ''];
+        $layers = [cd_rect('fondo', 0, 0, $W, $H, $base),
+            cd_circle('acento', $W * (0.16 + 0.05 * ($i % 3)), $H * 0.2, $W * 0.68, cd_mix($base, $accent, 0.12), ['opacity' => 0.7])];
+        $head = library_stack([['kicker', 'ETAPA '.($i + 1).' DE '.$n, 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $stageTitle, 'editorial', 800, 44, 76, ['lineHeight' => 1.05]]], $m, $W - 2 * $m, $f['top'], $f['top'] + 210, 'top', $ink);
+        $bodyTop = $f['bottom'] - 270;
+        $body = library_stack([['body', $stageText, 'modern', 400, 30, 40, ['lineHeight' => 1.3]]], $m, $W - 2 * $m, $bodyTop, $f['bottom'] - 40, 'bottom', $ink);
+        $imgTop = end($head)['y'] + end($head)['h'] + 30; $imgBottom = $body[0]['y'] - 30;
+        [$img, , $box] = library_fit_content($r, $v, 'image:etapa-'.($i + 1), $m, $imgTop, $W - 2 * $m, $imgBottom - $imgTop, 'center');
+        $layers[] = library_ellipse('sombra', $box['x'] + $box['w'] * 0.18, $box['y'] + $box['h'] - 14, $box['w'] * 0.64, 28, 0.1);
+        $layers[] = $img;
+        $pages[] = ['background' => $base, 'layers' => array_merge($layers, $head, $body, $progress($i))];
+    }
+    if ($n <= 7) {
+        $closing = library_stack(array_filter([['kicker', 'PARA TERMINAR', 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $s['closing'][0], 'editorial', 800, 48, 84, ['lineHeight' => 1.05]], ['body', $s['closing'][1], 'modern', 400, 28, 40, ['lineHeight' => 1.3]],
+            $s['source'] ? ['meta', 'Fuente: '.$s['source'], 'modern', 400, 22, 24, []] : null]), $m, $W - 2 * $m, $f['top'] + 40, $f['bottom'] - 60, 'center', $ink);
+        $thumbs = [];
+        $tw = min(170, ($W - 2 * $m - ($n - 1) * 14) / $n);
+        foreach ($rows as $i => $r) { [$t] = library_fit_content($r, library_visual_of($r), 'image:mini-'.($i + 1), $m + $i * ($tw + 14) + ($W - 2 * $m - $n * $tw - ($n - 1) * 14) / 2, $f['top'], $tw, $tw, 'center'); $thumbs[] = $t; }
+        $pages[] = ['background' => $base, 'layers' => array_merge([cd_rect('fondo', 0, 0, $W, $H, $base)], $thumbs, $closing)];
+    }
+    return $pages;
+}
+
+/**
+ * Compose and review a plan. Tries the primary layout, then stronger contrast,
+ * then the photographic fallback. Returns [document, quality] or null.
+ */
+function library_editorial_compose(array $p, callable $resolve): ?array {
+    $attempts = $p['layout'] === 'sequence' ? [[0.0, false]] : [[0.0, false], [0.12, false], [0.0, true], [0.14, true]];
+    $best = null;
+    foreach ($attempts as [$strength, $fallback]) {
+        try { $doc = studio_document(['format' => $p['format'], 'pages' => library_editorial_pages($p, $strength, $fallback)]); }
+        catch (InvalidArgumentException $e) { error_log('Library compose '.$p['title'].': '.$e->getMessage()); continue; }
+        $q = design_quality($doc, $resolve);
+        if ($q['errors'] === 0 && $q['warnings'] <= 1) return [$doc, $q];
+        if ($q['errors'] === 0 && ($best === null || $q['warnings'] < $best[1]['warnings'])) $best = [$doc, $q];
+    }
+    return $best && $best[1]['warnings'] <= 3 ? $best : null;
+}
+
+/** Backwards-compatible single-document builder (used by tests and the editor). */
+function library_editorial_document(array $p, ?string $format = null): array {
+    if ($format !== null) $p['format'] = $format;
+    return studio_document(['format' => $p['format'] ?? 'portrait', 'pages' => library_editorial_pages($p)]);
+}
+
+/** Shared composition contract for preview and delivery: the same plan recomposed for the destination network, quality-gated. */
+function library_editorial_destination(PDO $db, string $id, string $network): array {
+    require_once __DIR__.'/NetworkProfiles.php';
+    $p = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db))[$id] ?? throw new InvalidArgumentException('Propuesta no disponible');
+    $target = studio_proposal_format($p['kind'], $network, $p['format'] ?? 'portrait');
+    // Proposal formats map onto canvas sizes: carousels are 4:5 pages, vertical carousels 9:16.
+    $canvas = ['carousel' => 'portrait', 'vertical_carousel' => 'story'][$target] ?? $target;
+    $resolve = starter_library_resolver($db);
+    $out = library_editorial_compose(['format' => $canvas] + $p, $resolve);
+    // Unreadable at the destination size: keep the approved composition (same pages, same layers) rather than fail.
+    $out ??= ($canvas !== ($p['format'] ?? 'portrait') ? library_editorial_compose($p, $resolve) : null);
+    if (!$out) throw new RuntimeException('La composición de destino requiere revisión.');
+    return $out[0];
+}
+
+/**
+ * Render pending plans and retire proposals that are no longer planned
+ * (originals and client drafts are never touched). Returns rendered count.
+ */
+function library_editorial_refresh(PDO $db, int $limit = 6): int {
+    if (!$db->query("SELECT GET_LOCK('studio_library_editorial',0)")->fetchColumn()) return 0;
+    try {
+        $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db));
+        // Retire deficient or superseded compositions from the active catalogue (files are kept).
+        $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role='composite' AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
+        $stale = array_values(array_diff($active, array_keys($plans)));
+        if ($stale) {
+            $q = $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND role='composite' AND status='accepted'");
+            foreach ($stale as $c) $q->execute([$c]);
+            library_agent_log($db, 0, 'retire', 'catalogue', 'done', count($stale).' composiciones antiguas retiradas del catálogo activo; originales y borradores intactos.');
+        }
+        $done = 0; $q = $db->prepare("SELECT COUNT(*) FROM starter_assets WHERE concept=? AND role='composite' AND status='accepted'");
+        $failed = $db->prepare("SELECT COUNT(*) FROM library_agent_activity WHERE action='compose' AND target=? AND status='failed' AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY");
+        $resolve = starter_library_resolver($db);
+        foreach ($plans as $key => $p) {
+            if ($done >= $limit) break;
+            $q->execute([$key]); if ((int)$q->fetchColumn() > 0) continue;
+            // Compose only once the pixels have been analysed (a fast local step that never blocks for long).
+            foreach ($p['rows'] as $row) if (!is_array((json_decode((string)$row['provenance'], true) ?: [])['visual'] ?? null)) continue 2;
+            try { $failed->execute([$key]); if ((int)$failed->fetchColumn() >= 2) continue; } catch (PDOException) {}
+            try {
+                $composed = library_editorial_compose($p, $resolve);
+                if (!$composed) { library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': ninguna composición superó la revisión de calidad.'); continue; }
+                [$doc, $quality] = $composed;
+                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout']];
+                starter_library_render($db, $key, 1, $doc, $quality, (int)$p['rows'][0]['id']);
+                $done++;
+                library_agent_log($db, 0, 'compose', $key, 'done', $p['title'].' · '.count($doc['pages']).' página(s) · calidad '.$quality['score'], 'DesignRenderer');
+            } catch (Throwable $e) { error_log('Library editorial '.$key.': '.$e->getMessage()); library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': '.get_class($e)); }
+        }
+        return $done;
+    } finally { $db->query("SELECT RELEASE_LOCK('studio_library_editorial')"); }
 }
