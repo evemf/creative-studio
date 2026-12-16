@@ -15,3 +15,9 @@ assert args[args.index("--num_inference_steps")+1]=="8"
 args=handler.command("wan",p/"python",p,p/"weights","Natural",1,p/"reference.jpg",p/"audio.wav",p/"output.mp4",7)
 assert args[args.index("--task")+1]=="s2v-14B" and "--enable_tts" not in args and "--use_prompt_extend" not in args
 print("Audio-driven avatar worker contracts OK (no GPU)")
+
+assert "crop=720:1280" in handler.portrait_filter((720,1280),(544,960))
+assert "pad=720:1280" in handler.portrait_filter((1024,1280),(640,800))
+try: handler.portrait_filter((720,1280),(768,768))
+except RuntimeError: pass
+else: raise AssertionError("vertical aspect drift admitted")
