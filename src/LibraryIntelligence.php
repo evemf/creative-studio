@@ -256,11 +256,20 @@ function library_visual_analysis(string $path, string $mime): array {
     elseif (!$isCutout && abs($T['luminance'] - $B['luminance']) > 110) $split = ['axis' => 'horizontal', 'first' => $T['luminance'], 'second' => $B['luminance']];
     // Separable parts: connected components of visible pixels (cut-outs) or of non-background pixels.
     $segments = [];
-    if ($isCutout || ($panel === null && library_background_is_plain($rgb, $alpha, $w, $h))) {
+    $plainBackground = !$isCutout && library_background_is_plain($rgb, $alpha, $w, $h);
+    if ($isCutout || $plainBackground) {
         $bg = $rgb[0];
         $mask = [];
         for ($i = 0; $i < $total; $i++) $mask[$i] = $isCutout ? ($alpha[$i] <= 100 ? 1 : 0) : (library_color_distance_rgb($rgb[$i], $bg) > 40 ? 1 : 0);
         $segments = library_components($mask, $w, $h);
+    }
+    // White box inside a "transparent" PNG, or an object photographed on a plain light background.
+    $matte = false;
+    if ($maxX >= 0 && ($isCutout || $plainBackground)) {
+        $edge = 0; $white = 0;
+        for ($x = $minX; $x <= $maxX; $x++) foreach ([$minY, $maxY] as $y) { $i = $y * $w + $x; if ($alpha[$i] > 100) continue; $edge++; if (min($rgb[$i]) > 205 && $detail[$i] < 8) $white++; }
+        for ($y = $minY; $y <= $maxY; $y++) foreach ([$minX, $maxX] as $x) { $i = $y * $w + $x; if ($alpha[$i] > 100) continue; $edge++; if (min($rgb[$i]) > 205 && $detail[$i] < 8) $white++; }
+        $matte = $edge > 20 && $white / $edge > 0.55;
     }
     $content = $maxX >= 0 ? ['x' => round($minX / $w, 3), 'y' => round($minY / $h, 3), 'w' => round(($maxX - $minX + 1) / $w, 3), 'h' => round(($maxY - $minY + 1) / $h, 3)] : ['x' => 0, 'y' => 0, 'w' => 1, 'h' => 1];
     $meanL = $vis ? $sumL / $vis : 0;
@@ -276,7 +285,7 @@ function library_visual_analysis(string $path, string $mime): array {
     if (count($segments) >= 2) $tags[] = 'varias fases';
     return ['version' => 2, 'width' => $W, 'height' => $H, 'orientation' => $W > $H * 1.15 ? 'landscape' : ($H > $W * 1.15 ? 'portrait' : 'square'),
         'palette' => $palette, 'luminance' => (int)round($meanL), 'transparent' => round($transparentShare, 3), 'cutout' => $isCutout, 'content_box' => $content,
-        'text_zones' => $zones, 'panel' => $panel, 'split' => $split, 'segments' => $segments, 'tags' => $tags];
+        'text_zones' => $zones, 'panel' => $panel, 'split' => $split, 'segments' => $segments, 'matte' => $matte, 'plain_background' => $plainBackground, 'tags' => $tags];
 }
 
 function library_background_is_plain(array $rgb, array $alpha, int $w, int $h): bool {
@@ -333,6 +342,97 @@ function library_components(array $mask, int $w, int $h): array {
 function library_hex_rgb(string $hex): array { return [hexdec(substr($hex, 1, 2)), hexdec(substr($hex, 3, 2)), hexdec(substr($hex, 5, 2))]; }
 function library_color_distance_rgb(array $a, array $b): float { return sqrt(($a[0] - $b[0]) ** 2 + ($a[1] - $b[1]) ** 2 + ($a[2] - $b[2]) ** 2); }
 function library_color_distance(string $a, string $b): float { return library_color_distance_rgb(library_hex_rgb($a), library_hex_rgb($b)); }
+
+// ---------------------------------------------------------------- derived cut-outs and phases
+
+/**
+ * Remove a plain light background connected to the borders (or to existing transparency),
+ * with a soft edge. Works in place on a true-colour image with alpha; returns removed share.
+ */
+function library_matte_remove(GdImage $im): float {
+    $w = imagesx($im); $h = imagesy($im); $n = $w * $h;
+    imagealphablending($im, false); imagesavealpha($im, true);
+    $bg = [0, 0, 0]; $cnt = 0; $px = [];
+    for ($y = 0; $y < $h; $y++) for ($x = 0; $x < $w; $x++) { $c = imagecolorat($im, $x, $y); $px[$y * $w + $x] = $c; }
+    $isBg = static function (int $c) use (&$bg): bool { if ((($c >> 24) & 0x7f) > 100) return true; $r = ($c >> 16) & 0xff; $g = ($c >> 8) & 0xff; $b = $c & 0xff; return abs($r - $bg[0]) + abs($g - $bg[1]) + abs($b - $bg[2]) < 48; };
+    // Background colour: light visible pixels on the outer ring of the image or next to transparency.
+    for ($i = 0; $i < $n; $i += 7) { $c = $px[$i]; if ((($c >> 24) & 0x7f) > 100) continue; $x = $i % $w; $y = intdiv($i, $w);
+        $near = $x < 3 || $y < 3 || $x >= $w - 3 || $y >= $h - 3 || ($x > 0 && ((($px[$i - 1] >> 24) & 0x7f) > 100));
+        $r = ($c >> 16) & 0xff; $g = ($c >> 8) & 0xff; $b = $c & 0xff;
+        if ($near && min($r, $g, $b) > 200) { $bg[0] += $r; $bg[1] += $g; $bg[2] += $b; $cnt++; } }
+    if ($cnt < 10) return 0.0;
+    $bg = [$bg[0] / $cnt, $bg[1] / $cnt, $bg[2] / $cnt];
+    $mark = str_repeat("\0", $n); $stack = [];
+    for ($x = 0; $x < $w; $x++) { $stack[] = $x; $stack[] = ($h - 1) * $w + $x; }
+    for ($y = 0; $y < $h; $y++) { $stack[] = $y * $w; $stack[] = $y * $w + $w - 1; }
+    for ($i = 0; $i < $n; $i++) if ((($px[$i] >> 24) & 0x7f) > 100) $stack[] = $i;
+    $removed = 0;
+    while ($stack) {
+        $i = array_pop($stack);
+        if ($mark[$i] !== "\0" || !$isBg($px[$i])) continue;
+        $mark[$i] = "\1"; $removed++;
+        $x = $i % $w;
+        if ($x > 0) $stack[] = $i - 1; if ($x < $w - 1) $stack[] = $i + 1;
+        if ($i >= $w) $stack[] = $i - $w; if ($i < $n - $w) $stack[] = $i + $w;
+    }
+    $clear = imagecolorallocatealpha($im, 0, 0, 0, 127);
+    for ($i = 0; $i < $n; $i++) {
+        $x = $i % $w; $y = intdiv($i, $w);
+        if ($mark[$i] === "\1") { imagesetpixel($im, $x, $y, $clear); continue; }
+        // Soft edge: pixels touching removed background become partly transparent when light.
+        $touch = ($x > 0 && $mark[$i - 1] === "\1") || ($x < $w - 1 && $mark[$i + 1] === "\1") || ($i >= $w && $mark[$i - $w] === "\1") || ($i < $n - $w && $mark[$i + $w] === "\1");
+        if ($touch) { $c = $px[$i]; $r = ($c >> 16) & 0xff; $g = ($c >> 8) & 0xff; $b = $c & 0xff; $a = ($c >> 24) & 0x7f;
+            $light = max(0, min(1, (min($r, $g, $b) - 150) / 90)); imagesetpixel($im, $x, $y, imagecolorallocatealpha($im, $r, $g, $b, max($a, (int)round(80 * $light)))); }
+    }
+    return $removed / $n;
+}
+
+/** Crop to visible content with a small margin. */
+function library_trim(GdImage $im, float $margin = 0.03): GdImage {
+    $w = imagesx($im); $h = imagesy($im); $minX = $w; $minY = $h; $maxX = -1; $maxY = -1;
+    for ($y = 0; $y < $h; $y += 2) for ($x = 0; $x < $w; $x += 2) if (((imagecolorat($im, $x, $y) >> 24) & 0x7f) < 100) { $minX = min($minX, $x); $maxX = max($maxX, $x); $minY = min($minY, $y); $maxY = max($maxY, $y); }
+    if ($maxX < 0) return $im;
+    $mx = (int)round(($maxX - $minX) * $margin) + 2; $my = (int)round(($maxY - $minY) * $margin) + 2;
+    $x0 = max(0, $minX - $mx); $y0 = max(0, $minY - $my); $x1 = min($w, $maxX + $mx); $y1 = min($h, $maxY + $my);
+    $out = imagecreatetruecolor($x1 - $x0, $y1 - $y0); imagealphablending($out, false); imagesavealpha($out, true);
+    imagecopy($out, $im, 0, 0, $x0, $y0, $x1 - $x0, $y1 - $y0);
+    return $out;
+}
+
+/**
+ * Derived images of an original, never replacing it:
+ *  - one clean cut-out when the "transparent" PNG carries a white box or the object sits on a plain background;
+ *  - one image per phase when a single picture contains several separable phases.
+ * Returns [['kind' => 'cutout'|'segment', 'index' => n, 'png' => bytes]].
+ */
+function library_derive_parts(string $path, array $visual, int $maxSide = 1200): array {
+    $src = library_decode($path, 'image/png');
+    if (!$src) return [];
+    $W = imagesx($src); $H = imagesy($src); $k = min(1, $maxSide / max($W, $H));
+    $im = imagecreatetruecolor(max(1, (int)round($W * $k)), max(1, (int)round($H * $k)));
+    imagealphablending($im, false); imagesavealpha($im, true); imagefill($im, 0, 0, imagecolorallocatealpha($im, 0, 0, 0, 127));
+    imagecopyresampled($im, $src, 0, 0, 0, 0, imagesx($im), imagesy($im), $W, $H); imagedestroy($src);
+    $out = []; $png = static function (GdImage $g): string { ob_start(); imagepng($g, null, 7); return (string)ob_get_clean(); };
+    $segments = $visual['segments'] ?? [];
+    if (count($segments) >= 2) {
+        foreach ($segments as $i => $sg) {
+            $w = imagesx($im); $h = imagesy($im); $pad = 0.02;
+            $x0 = (int)max(0, floor(($sg['x'] - $pad) * $w)); $y0 = (int)max(0, floor(($sg['y'] - $pad) * $h));
+            $x1 = (int)min($w, ceil(($sg['x'] + $sg['w'] + $pad) * $w)); $y1 = (int)min($h, ceil(($sg['y'] + $sg['h'] + $pad) * $h));
+            if ($x1 - $x0 < 64 || $y1 - $y0 < 64) continue;
+            $crop = imagecreatetruecolor($x1 - $x0, $y1 - $y0); imagealphablending($crop, false); imagesavealpha($crop, true);
+            imagecopy($crop, $im, 0, 0, $x0, $y0, $x1 - $x0, $y1 - $y0);
+            if (!empty($visual['matte']) || !($visual['cutout'] ?? false)) library_matte_remove($crop);
+            $t = library_trim($crop); $out[] = ['kind' => 'segment', 'index' => $i + 1, 'png' => $png($t)];
+            if ($t !== $crop) imagedestroy($t); imagedestroy($crop);
+        }
+    } elseif (!empty($visual['matte'])) {
+        $share = library_matte_remove($im);
+        if ($share > 0.03) { $t = library_trim($im); $out[] = ['kind' => 'cutout', 'index' => 0, 'png' => $png($t)]; if ($t !== $im) imagedestroy($t); }
+    }
+    imagedestroy($im);
+    return $out;
+}
 
 // ---------------------------------------------------------------- combined profile
 

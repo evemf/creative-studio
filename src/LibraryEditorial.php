@@ -65,14 +65,41 @@ function library_sequence_info(string $stem, array $rows): array {
 
 // ---------------------------------------------------------------- planning
 
+/** Derived images grouped by original: [source_id => ['cutout' => row|null, 'segments' => [rows]]]. */
+function library_derived_rows(PDO $db): array {
+    try { $rows = $db->query("SELECT * FROM starter_assets WHERE concept='library-derived' AND status='accepted' AND mime='image/png' ORDER BY variant, page, id")->fetchAll(PDO::FETCH_ASSOC); }
+    catch (PDOException) { return []; }
+    $out = [];
+    foreach ($rows as $r) {
+        if (!is_file(starter_library_path($r))) continue;
+        $src = (int)$r['variant'];
+        $out[$src] ??= ['cutout' => null, 'segments' => []];
+        if ($r['role'] === 'cutout') $out[$src]['cutout'] = $r; elseif ($r['role'] === 'segment') $out[$src]['segments'][(int)$r['page']] = $r;
+    }
+    foreach ($out as &$d) { ksort($d['segments']); $d['segments'] = array_values($d['segments']); }
+    return $out;
+}
+
+
 /**
  * Plans keyed by a stable id. Older resources claim content first, so adding
  * resources never reshuffles existing proposals; each content entry is used once.
  */
-function library_editorial_plans(array $rows): array {
+function library_editorial_plans(array $rows, array $derived = []): array {
     usort($rows, static fn($a, $b) => (int)$a['id'] <=> (int)$b['id']);
     $plans = []; $used = []; $bank = library_content_bank();
-    foreach (library_editorial_sequences($rows) as $stem => $stages) {
+    // Clean cut-outs replace their original in compositions; the original stays in the library.
+    $clean = static fn(array $r): array => $derived[(int)$r['id']]['cutout'] ?? $r;
+    $groups = array_map(static fn($stages) => array_map($clean, $stages), library_editorial_sequences($rows));
+    // One picture with several separable phases becomes its own sequence.
+    foreach ($rows as $r) {
+        $segments = $derived[(int)$r['id']]['segments'] ?? [];
+        if (count($segments) < 3 || count($segments) > 8) continue;
+        $p = json_decode((string)$r['provenance'], true) ?: [];
+        if (library_editorial_stage((string)($p['display_title'] ?? ''))) continue;
+        $groups[library_fold((string)($p['display_title'] ?? 'proceso')) ?: 'proceso'] = $segments;
+    }
+    foreach ($groups as $stem => $stages) {
         $info = library_sequence_info($stem, $stages);
         $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|sequence|'.implode('|', array_column($stages, 'sha256'))), 0, 32);
         $plans[$key] = ['kind' => 'carousel', 'layout' => 'sequence', 'format' => 'portrait', 'rows' => $stages, 'sequence' => $info, 'goal' => 'educativo', 'genre' => 'sequence',
@@ -89,6 +116,7 @@ function library_editorial_plans(array $rows): array {
         $concepts = array_keys($profile['concepts']);
         if (!$concepts) continue;
         $arch = $profile['archetype'];
+        if ($arch === 'cutout') $r = $clean($r);
         $cands = [];
         foreach ($bank as $e) {
             $fit = $e['fit'] ?? null;
@@ -152,7 +180,7 @@ function library_editorial_caption(array $p): string {
 
 function library_editorial_catalogue(PDO $db): array {
     $out = [];
-    foreach (library_editorial_plans(reusable_background_rows($db)) as $key => $p) {
+    foreach (library_editorial_plans(reusable_background_rows($db), library_derived_rows($db)) as $key => $p) {
         $e = $p['entry'] ?? [];
         $out[$key] = ['kind' => $p['kind'], 'platform' => 'instagram', 'title' => $p['title'], 'headline' => $p['title'], 'body' => library_editorial_caption($p), 'cta' => (string)($e['cta'] ?? ''),
             'goal' => $p['goal'], 'style' => match ($p['layout']) { 'sign' => 'mockup', 'cutout', 'sequence' => 'illustration', default => 'photo' }, 'piece' => $p['kind'] === 'carousel' ? 'educational' : 'post',
@@ -482,7 +510,7 @@ function library_editorial_document(array $p): array {
 function library_editorial_refresh(PDO $db, int $limit = 6): int {
     if (!$db->query("SELECT GET_LOCK('studio_library_editorial',0)")->fetchColumn()) return 0;
     try {
-        $plans = library_editorial_plans(reusable_background_rows($db));
+        $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db));
         // Retire deficient or superseded compositions from the active catalogue (files are kept).
         $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role='composite' AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
         $stale = array_values(array_diff($active, array_keys($plans)));

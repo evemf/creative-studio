@@ -128,6 +128,10 @@ function resource_tag_batch(PDO $db, array $cfg, int $limit = 2, ?callable $http
         // 2. Vision model, with back-off; a quota or provider stop ends the pass.
         foreach ($tables as $table => $where) {
             $shared = $table === 'starter_assets';
+            // The free vision quota is shared with image generation: the agent keeps to its own daily share.
+            $cap = max(0, (int)($cfg['library_vision_daily'] ?? 40));
+            try { $spent = (int)$db->query("SELECT COUNT(*) FROM library_agent_activity WHERE action='analyze' AND tenant_id".($shared ? '=0' : '<>0')." AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY")->fetchColumn(); } catch (PDOException) { $spent = 0; }
+            if ($spent >= $cap) { $out['skipped']++; continue; }
             $q = $db->query('SELECT * FROM '.$table.' WHERE '.$where." AND mime IN ('image/png','image/jpeg','video/mp4') AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.status')),'')<>'ready' OR CAST(COALESCE(JSON_EXTRACT(provenance,'$.semantic.version'),1) AS UNSIGNED)<".RESOURCE_TAGGER_VERSION.") AND (JSON_EXTRACT(provenance,'$.semantic.retry_at') IS NULL OR CAST(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.retry_at')) AS UNSIGNED)<=UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT ".max(1, min(10, $limit)));
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $p = json_decode((string)($r['provenance'] ?? ''), true) ?: [];
