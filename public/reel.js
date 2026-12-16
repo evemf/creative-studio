@@ -254,7 +254,7 @@ function draw() {
   const [W, H] = ASPECT[doc.aspect];
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const i = renderAt(ctx, W, H, t);
-  $('#clock').textContent = `${fmt(t)} / ${fmt(total())}`;
+  $('#clock').textContent = `${fmt(t)} / ${fmt(total())}`; $('#clock').dataset.duration = total().toFixed(3);
   $('#scrub').value = total() ? Math.round(t / total() * 1000) : 0;
   const cursor=$('#timeline-cursor');if(cursor)cursor.style.left=(total()?t/total()*100:0)+'%';
   if (playing && i !== sel) { sel = i; renderTimeline(); renderScenePanel(); }
@@ -605,11 +605,17 @@ async function save() {
 // ---------- export (real time, audio mixed with WebAudio)
 /** True when the recorded file decodes with a picture (MediaRecorder can silently drop the video track). */
 function blobHasPicture(blob){return new Promise(resolve=>{const v=document.createElement('video'),url=URL.createObjectURL(blob);let settled=false;const end=ok=>{if(settled)return;settled=true;clearTimeout(timer);URL.revokeObjectURL(url);v.removeAttribute('src');resolve(ok);};const timer=setTimeout(()=>end(true),8000);v.muted=true;v.preload='metadata';v.onloadedmetadata=()=>end(v.videoWidth>0&&v.videoHeight>0);v.onerror=()=>end(false);v.src=url;});}
+let exportNoPicture=false;
+/** Export once more, automatically, when the recorder returned a file without picture (busy machine). */
+async function exportVideoReliable(download=true){exportNoPicture=false;let ok=await exportVideo(download);if(!ok&&exportNoPicture){exportNoPicture=false;status('Reintentando la exportación…');ok=await exportVideo(download);}return ok;}
 async function exportVideo(download=true) {
   if (exporting) { exporting = false; return; }
-  const mime = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder?.isTypeSupported(m));
-  if (!mime || !canvas.captureStream) return status('Este navegador no permite exportar vídeo. Usa Chrome, Edge o Safari actualizados.');
+  let mime = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder?.isTypeSupported(m));
   if (total() > 180) return status('El vídeo no puede superar 3 minutos');
+  const [ew, eh] = ASPECT[doc.aspect], videoBitrate = Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000);
+  // Preferred path: frame-exact offline encoding (WebCodecs). MediaRecorder is the fallback and depends on real-time speed.
+  const encoderConfig = window.ReelEncoder ? await window.ReelEncoder.config(ew * 1.5, eh * 1.5, videoBitrate).catch(() => null) : null;
+  if (!encoderConfig && (!mime || !canvas.captureStream)) return status('Este navegador no permite exportar vídeo. Usa Chrome, Edge o Safari actualizados.');
   pause(); exporting = true; lastExport=null;exportSnapshot=null; const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button:not(#render)')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true); $('#render').textContent = 'Cancelar exportación';
   const [w, h] = ASPECT[doc.aspect], W = w * 1.5, H = h * 1.5; // 1080 px wide
   const out = el('canvas', { width: W, height: H }), oc = out.getContext('2d');
@@ -620,7 +626,6 @@ async function exportVideo(download=true) {
     await Promise.all(required.map(id => new Promise(ok => { const m = mediaFor(id); if (!m || ready(m)) return ok(); m.addEventListener(m.tagName === 'VIDEO' ? 'loadeddata' : 'load', ok, { once: true }); m.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); })));
     if(required.some(id=>!ready(mediaFor(id))))throw new Error("Hay recursos que no se han podido cargar. Revisa las escenas.");
     if(!exporting)return status("Exportación cancelada");
-    stream = out.captureStream(30);
     const tracks = [];
     for (const kind of ['narration', 'music']) {
       const url = audioUrl(kind); if (!url) continue;
@@ -641,18 +646,31 @@ async function exportVideo(download=true) {
       const buf=await ac.decodeAudioData(await response.arrayBuffer());
       tracks.push({kind:'clip',buf,effect:{start,offset:0,duration:scene.duration,volume:clip.volume,rate:clip.rate}});}
     }
+    const seekClips=()=>Promise.all([...media.values()].filter(m=>m.tagName==='VIDEO'&&m.seeking).map(m=>new Promise((resolve,reject)=>{let timer;const done=()=>{clearTimeout(timer);resolve();};m.addEventListener('seeked',done,{once:true});timer=setTimeout(()=>{m.removeEventListener('seeked',done);reject(new Error('No se pudo situar un clip de vídeo en el fotograma exportado.'));},5000);})));
+    const trackGain=(kind,effect)=>effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1);
+    if (encoderConfig) {
+      const len = total();
+      const blob = await window.ReelEncoder.encode({ config: encoderConfig, width: W, height: H, duration: len, fps: 30, canvas: out, cancelled: () => !exporting,
+        onProgress: r => { status(`Exportando… ${Math.round(r * 100)} %`); ctx.drawImage(out, 0, 0, canvas.width, canvas.height); },
+        renderFrame: async time => { syncVideos(time, false); await seekClips(); renderAt(oc, W, H, time); },
+        mixAudio: tracks.length ? async off => { for (const { kind, buf, effect } of tracks) { const src = off.createBufferSource(), g = off.createGain(); src.buffer = buf; src.playbackRate.value = effect?.rate || 1; src.loop = kind === 'music'; g.gain.value = trackGain(kind, effect); src.connect(g).connect(off.destination); if (effect) src.start(effect.start, effect.offset, Math.min(effect.duration * (effect.rate || 1), buf.duration - effect.offset, (len - effect.start) * (effect.rate || 1))); else src.start(0); } return true; } : null });
+      syncVideos(t, false);
+      if (!blob) return status('Exportación cancelada');
+      mime = 'video/mp4'; exportSnapshot=visualSnapshot(); lastExport = blob;
+    } else {
+    stream = out.captureStream(30);
     let sources = [];
     if (tracks.length) {
       const dest = ac.createMediaStreamDestination();
-      sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value=effect?.rate||1; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
+      sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value=effect?.rate||1; src.loop = kind === 'music'; g.gain.value = trackGain(kind,effect); src.connect(g).connect(dest); return {src,effect,buf}; });
       dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     }
     // Prime the capture with the first frame: the encoder drops the video track of short recordings that start on a blank canvas.
     renderAt(oc, W, H, 0); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000) });
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: videoBitrate });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     let recorderError=null;const done = new Promise(ok => {rec.onstop=ok;rec.onerror=e=>{recorderError=e.error||new Error('Error del grabador');exporting=false;ok();};});
-    syncVideos(0,false);await Promise.all([...media.values()].filter(m=>m.tagName==='VIDEO'&&m.seeking).map(m=>new Promise((resolve,reject)=>{let timer;const done=()=>{clearTimeout(timer);resolve();};m.addEventListener('seeked',done,{once:true});timer=setTimeout(()=>{m.removeEventListener('seeked',done);reject(new Error('No se pudo preparar el inicio de los clips.'));},5000);})));if(!exporting)throw new Error('Exportación cancelada');renderAt(oc, W, H, 0); rec.start(500);
+    syncVideos(0,false);await seekClips();if(!exporting)throw new Error('Exportación cancelada');renderAt(oc, W, H, 0); rec.start(500);
     // 300 ms pre-roll on the first frame so the encoder is running before the timeline and audio begin (under load it starts late).
     { const preroll = performance.now() + 300; while (exporting && performance.now() < preroll) { renderAt(oc, W, H, 0); await new Promise(r => requestAnimationFrame(r)); } }
     const audioStart=ac?.currentTime||0;sources.forEach(({src,effect,buf})=>{if(effect)src.start(audioStart+effect.start,effect.offset,Math.min(effect.duration*(effect.rate||1),buf.duration-effect.offset,(total()-effect.start)*(effect.rate||1)));else src.start(audioStart);});
@@ -673,8 +691,9 @@ async function exportVideo(download=true) {
     if (cancelled) return status('Exportación cancelada');
     exportSnapshot=visualSnapshot();
     lastExport = new Blob(chunks, { type: mime.split(';')[0] });
+    }
     if(!lastExport.size||lastExport.size>50*1024*1024){lastExport=null;throw new Error('El vídeo está vacío o supera 50 MB. Reduce la duración.');}
-    if(!await blobHasPicture(lastExport)){lastExport=null;throw new Error('El vídeo exportado no contiene imagen. Vuelve a exportar; si se repite, usa Chrome o Edge actualizados.');}
+    if(!await blobHasPicture(lastExport)){lastExport=null;exportSnapshot=null;exportNoPicture=true;throw new Error('El vídeo exportado no contiene imagen. Vuelve a exportar; si se repite, usa Chrome o Edge actualizados.');}
     if(download){const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);}
     $('#draft-export').disabled = !D.canEdit;
@@ -714,7 +733,7 @@ async function preparePublication(){
   if(saving)throw new Error('El guardado sigue ocupado. Vuelve a intentarlo.');
   if(dirty||rev===0)await save();
   if(dirty||rev===0)throw new Error('No se ha podido guardar el proyecto.');
-  if(!lastExport||exportSnapshot!==visualSnapshot()){const ok=await exportVideo(false);if(!ok)return;}
+  if(!lastExport||exportSnapshot!==visualSnapshot()){const ok=await exportVideoReliable(false);if(!ok)return;}
   // Freeze editing while uploading and validating the saved revision.
   const frozen=[...document.querySelectorAll('.video-app input,.video-app select,.video-app textarea,.video-app button')].filter(e=>!e.disabled);frozen.forEach(e=>e.disabled=true);
   try{const id=await draftExport();if(id)location.assign('publish-review.php?id='+encodeURIComponent(id));}finally{frozen.forEach(e=>e.disabled=false);}
@@ -814,7 +833,7 @@ $('#template').onchange = e => { applyTemplate(e.target.value); e.target.value =
 $('#undo').onclick = () => { if (!undo.length) return; redo.push(JSON.stringify(doc)); doc = JSON.parse(undo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
 $('#redo').onclick = () => { if (!redo.length) return; undo.push(JSON.stringify(doc)); doc = JSON.parse(redo.pop()); sel = Math.min(sel, doc.scenes.length - 1); dirty = true; scheduleSave(); loadAudio(); syncProject(); refresh(); };
 $('#save').onclick = save;
-$('#render').onclick = ()=>exportVideo(true);
+$('#render').onclick = ()=>exporting?exportVideo(true):exportVideoReliable(true);
 $('#go-publish').onclick=preparePublication;
 $('#draft-export').onclick=preparePublication;
 $('#title').onchange = () => { dirty = true; scheduleSave(); };

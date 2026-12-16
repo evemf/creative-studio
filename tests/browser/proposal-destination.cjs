@@ -23,7 +23,10 @@ const assert=require('node:assert/strict');
    const ssp=page.locator('dialog.ssp-dialog[open]');
    await page.locator('dialog.ssp-dialog[open] .ssp-phone[data-network=facebook], #proposal-mobile-dialog[open] .pm-phone[data-network=facebook]').first().waitFor();
    if(await ssp.count()){
-    await ssp.locator('select[aria-label="Red social"]').selectOption('instagram');
+    // Networks are buttons (the select stays as hidden state); fall back to the select if visible.
+    const netButton=ssp.locator('.ssp-networks button[data-network=instagram]');
+    if(await netButton.count())await netButton.click();else await ssp.locator('select[aria-label="Red social"]').selectOption('instagram');
+    assert.equal(await ssp.locator('.ssp-networks button[data-network=instagram]').getAttribute('aria-pressed'),'true','Instagram marked as the active network');
     await ssp.locator('.ssp-phone[data-network=instagram]').waitFor();
     await ssp.locator('select[aria-label="Dispositivo"]').selectOption('grid');
     assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),9,'profile grid shows nine cells');
