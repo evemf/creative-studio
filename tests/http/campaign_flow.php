@@ -26,7 +26,10 @@ $c->post('index.php', ['action' => 'job', 'formats' => ['reel'], 'language' => '
 $job = (int)$db->query("SELECT id FROM jobs WHERE tenant_id=$t")->fetchColumn();
 check($job > 0, 'campaña creada desde la interfaz');
 $list=$c->get('index.php')['body'];
-check(str_contains($list,'Crear una publicación')&&str_contains($list,'Automatizar contenido recurrente')&&str_contains($list,'Campañas puntuales'),'distinción de flujos');
+// Flows separated by origin tabs (since 240dee4): one-off campaigns vs recurring series batches.
+check(str_contains($list,'Mis campañas')&&str_contains($list,'Encargos recurrentes')&&str_contains($list,'index.php?origin=series'),'distinción de flujos');
+check(str_contains($list,'campaign.php?id='.$job),'la campaña aparece en Mis campañas');
+check(!str_contains($c->get('index.php?origin=series')['body'],'campaign.php?id='.$job),'la campaña puntual no aparece entre los encargos recurrentes');
 check(str_contains($list,'id="campaign-'.$job.'"'),'campaña puntual visible');
 check(!str_contains($c->get('index.php?origin=series')['body'],'id="campaign-'.$job.'"'),'campaña puntual separada de encargos recurrentes');
 
