@@ -43,7 +43,7 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
 function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image'):?array {
- $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(($p['category']??'')==='sequence'||!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',$p['tags']??[])];$rows[$id]=$r;}
+ $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(($p['category']??'')==='sequence'||!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',array_merge($p['tags']??[],$p['semantic']['tags']??[])).' '.($p['semantic']['description']??'')];$rows[$id]=$r;}
  $id=campaign_resource_match($piece,$pool);if(!$id)return null;
  $resource=starter_library_import($db,$tenant,$brand,$id,$actor);
  return ['resource'=>$resource,'source'=>'library','origin'=>'starter','review_required'=>true,'mime'=>$rows[$id]['mime']];

@@ -34,7 +34,8 @@ function shared_upload_metadata(string $path,string $name,string $category,array
  $words=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($title),-1,PREG_SPLIT_NO_EMPTY)?:[];
  $topics=['pelotas'=>['deporte','balones','competición'],'futbol'=>['deporte','fútbol'],'maquillaje'=>['belleza','cosmética'],'navidad'=>['fiestas','invierno'],'nadal'=>['navidad','tradiciones'],'castanyada'=>['otoño','castañada','tradiciones'],'planta'=>['botánica','crecimiento','naturaleza'],'embrion'=>['embrión','desarrollo','biología'],'construccion'=>['construcción','proceso'],'ducha'=>['higiene','agua','bienestar'],'cielo'=>['naturaleza','espiritualidad'],'infierno'=>['fuego','fantasía']];
  foreach($words as $word)foreach($topics[$word]??[] as $tag)$labels[]=$tag;
- $labels=array_slice(array_values(array_unique(array_filter(array_merge($labels,$words),static fn($w)=>is_string($w)&&mb_strlen($w)>2&&mb_strlen($w)<=60))),0,30);
+ $folderWords=[];foreach($parts as $part){if(in_array(mb_strtolower($part),['backgrounds','assets','images','imagenes'],true))continue;$folderWords=array_merge($folderWords,preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($part),-1,PREG_SPLIT_NO_EMPTY)?:[]);}
+ $labels=array_slice(array_values(array_unique(array_filter(array_merge($labels,$words,$folderWords),static fn($w)=>is_string($w)&&mb_strlen($w)>2&&mb_strlen($w)<=60))),0,30);
  $transparent=false;
  if($dim['mime']==='image/png'){
   $im=@imagecreatefrompng($path);if(!$im)throw new InvalidArgumentException('PNG ilegible.');

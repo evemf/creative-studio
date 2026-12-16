@@ -26,7 +26,7 @@ function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,str
  $pool=[];$byId=[];
  foreach($q->fetchAll() as $r){$id=(int)$r['id'];$origin=creative_resource_origin($r);if(in_array($id,$logos,true)||isset($used[$id])||!in_array($origin,$sources,true)||studio_license_resource($r+['source_author'=>'','source_url'=>''])['state']==='blocked'||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file(asset_root().'/'.$r['filename']))continue;
  $p=json_decode((string)($r['provenance']??''),true)?:[];if(!empty($p['transparent']))continue;if($strictFresh&&(in_array(resource_origin($r),['edited','starter'],true)||(!empty($p['composed_with']))))continue;$metadata=[];foreach(['need','subject','title','display_title','prompt','description','alt','tags'] as $k)if(is_string($p[$k]??null))$metadata[]=mb_substr($p[$k],0,300);elseif(is_array($p[$k]??null))$metadata[]=mb_substr(implode(' ',array_filter($p[$k],'is_string')),0,300);
- $pool[]=['id'=>$id,'original_name'=>$r['original_name'].' '.implode(' ',$metadata)];$byId[$id]=$r;
+ $metadata[]=implode(' ',(array)($p['semantic']['tags']??[]));$metadata[]=(string)($p['semantic']['description']??'');$pool[]=['id'=>$id,'original_name'=>$r['original_name'].' '.implode(' ',$metadata)];$byId[$id]=$r;
  }
  $id=campaign_resource_match($piece,$pool);if(!$id)return null;$r=$byId[$id];
  return ['resource'=>$id,'source'=>creative_resource_origin($r),'review_required'=>true,'mime'=>$r['mime'],'origin'=>resource_origin($r)];
