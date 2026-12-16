@@ -1,0 +1,16 @@
+/* Application controls only. Do not recolour client artwork or canvas layers. */
+:root{--studio-on-accent:#211b12}
+body .studio-sidebar #studio-navigation.studio-nav>a:not(.nav-create){color:#302a24!important;background-color:transparent!important}
+body .studio-sidebar #studio-navigation.studio-nav>a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){background:#fff3cc!important;color:#302a24!important}
+body .studio-sidebar #studio-navigation.studio-nav>a.nav-create{background:#29241e!important;color:#fff!important}
+body .studio-sidebar #studio-navigation.studio-nav>a.nav-create:is(:hover,:focus-visible){background:#40372b!important;color:#fff!important}
+body .studio-sidebar #studio-navigation.studio-nav>a svg,body .studio-sidebar #studio-navigation.studio-nav>a svg path{stroke:currentColor!important;fill:none!important}
+body .studio-sidebar #studio-navigation.studio-nav>a span{color:inherit!important}
+body .studio-sidebar #studio-navigation.studio-nav>a{filter:none!important;opacity:1!important}
+body main .library-heading a,body main .library-collections a,body main .hub-card,body main .tool-card,body main .platform-nav a,body main .platform-nav summary{color:#302a24!important}
+body main .library-heading a:is(:hover,:focus-visible),body main .library-collections a:is(:hover,:focus-visible),body main .hub-card:is(:hover,:focus-visible),body main .tool-card:is(:hover,:focus-visible),body main .platform-nav a:is(:hover,:focus-visible),body main .platform-nav summary:is(:hover,:focus-visible){background:#fff3cc!important;color:#302a24!important;filter:none!important}
+body main .library-page button:not(:disabled),body main.library-page button:not(:disabled),body main .resource-origin-tabs button:not(:disabled){background:#dd9c0e!important;color:#211b12!important}
+body main.library-page button:not(:disabled):is(:hover,:focus-visible),body main .resource-origin-tabs button:not(:disabled):is(:hover,:focus-visible){background:#c58a09!important;color:#211b12!important;filter:none!important}
+body main.library-page button[aria-pressed=true]:not(:disabled){background:#fff3cc!important;color:#302a24!important}
+body main.library-page button small{color:inherit!important}
+@media(forced-colors:active){body .studio-sidebar #studio-navigation.studio-nav>a,body main.library-page button{forced-color-adjust:auto}}

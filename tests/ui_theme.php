@@ -17,7 +17,11 @@ foreach(['studio-accent','studio-accent-hover'] as $fill)verify_theme(contrast($
 foreach(['ffffff','faf8f4',$colors['studio-accent-soft']] as $fill)verify_theme(contrast($fill,$colors['studio-accent-text'])>=4.5,'Accessible link text');
 foreach(['style.css','studio.css','identity.css','workspace-shell.css','creative-workspace-v3.css','brand-center.css','calendar.css','campaign-manager.css','login.css','proposals-page.css','platform-nav.css'] as $name){
  $s=file_get_contents($root.$name);
- verify_theme(str_contains($s,'theme.css?v=1'),'Shared theme missing: '.$name);
+ verify_theme((bool)preg_match('/theme\\.css\\?v=\\d+/',$s),'Shared theme missing: '.$name);
  verify_theme(!preg_match('/--(?:accent|cw-accent|studio-ui-accent|studio-nav-accent|brand-accent|cal-accent|cm-accent):\s*#[a-f0-9]{3,8}\b/i',$s),'Local accent override: '.$name);
 }
+$guard=file_get_contents($root.'ui-contrast.css');
+verify_theme(str_contains($guard,'background:#fff3cc!important;color:#302a24!important'),'Light hover pair');
+verify_theme(contrast('40372b','ffffff')>=4.5,'Dark navigation hover pair');
+verify_theme(contrast('c58a09','211b12')>=4.5,'Gold hover pair');
 echo "Central UI theme and WCAG contrast OK\n";

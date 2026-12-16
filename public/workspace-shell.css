@@ -1,4 +1,4 @@
-@import url("theme.css?v=5");
+@import url("theme.css?v=6");
 /* Shared shell only: keep artwork, timeline, canvas and specialized editor controls intact. */
 body.app-layout{--sidebar-width:208px;--studio-nav-ink:#302a24;--studio-nav-muted:#6c6257;--studio-nav-accent:var(--studio-accent)}
 body.app-layout .studio-sidebar{background:#fcfbf8;border-right:1px solid #e6dfd3;color:var(--studio-nav-ink);scrollbar-width:thin}
