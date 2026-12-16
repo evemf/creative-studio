@@ -41,10 +41,15 @@ def auth(header):
 def voice(voice_id):
     if voice_id not in _voices:
         from piper import PiperVoice
-        onnx, cfg, _ = models.voice_files(voice_id)
-        if not os.path.isfile(onnx):
-            raise HTTPException(503, f"voice {voice_id} not installed")
-        _voices[voice_id] = PiperVoice.load(onnx, config_path=cfg)
+        onnx, cfg, digest = models.voice_files(voice_id)
+        if not os.path.isfile(onnx) or not os.path.isfile(cfg):
+            raise HTTPException(503, "voice model missing")
+        if models.sha256(onnx) != digest:
+            raise HTTPException(503, "voice model integrity failure")
+        try:
+            _voices[voice_id] = PiperVoice.load(onnx, config_path=cfg)
+        except Exception:
+            raise HTTPException(503, "voice model load failure") from None
     return _voices[voice_id]
 
 
@@ -81,7 +86,7 @@ class TtsRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    missing = [v for v in models.VOICES if not os.path.isfile(models.voice_files(v)[0])]
+    missing = [v for v in models.VOICES if not all(os.path.isfile(p) for p in models.voice_files(v)[:2])]
     wdir = os.path.join(models.ROOT, "whisper-" + os.environ.get("WHISPER_MODEL", "small"))
     if missing or not os.path.isdir(wdir):
         raise HTTPException(503, {"missing_voices": missing, "whisper": os.path.isdir(wdir)})
@@ -112,6 +117,8 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
         pcm, segments, t = bytearray(), [], 0.0
         for sentence in sentences(text):
             chunk = b"".join(c.audio_int16_bytes for c in v.synthesize(sentence, syn_config=cfg))
+            if not chunk or not any(chunk):
+                raise HTTPException(502, "empty voice output")
             seconds = len(chunk) / 2 / rate
             segments.append({"text": sentence, "start": round(t, 3), "end": round(t + seconds, 3)})
             pcm += chunk + pause
@@ -147,7 +154,7 @@ def transcribe(file: UploadFile = File(...), language: str | None = Form(default
                     f.write(block)
             wav = os.path.join(tmp, "in.wav")
             try:
-                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", raw, "-t", "900", "-vn", "-ac", "1", "-ar", "16000", wav], check=True, timeout=300)
+                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-protocol_whitelist", "file,pipe", "-i", raw, "-t", "900", "-vn", "-ac", "1", "-ar", "16000", wav], check=True, timeout=300)
             except subprocess.CalledProcessError:
                 raise HTTPException(422, "no decodable audio")
             import numpy as np
