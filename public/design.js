@@ -426,7 +426,7 @@ canvas.addEventListener('pointermove', e => {
       const l=L(),b=pinch.base,g=touchGeometry(),o=pinch.geo;
       const scale=Math.max(.1,Math.min(10,g.d/o.d,4000/b.w,4000/b.h));
       l.w=Math.max(20,Math.round(b.w*scale));l.h=Math.max(20,Math.round(b.h*scale));
-      l.x=Math.round(b.x+b.w/2-l.w/2+g.x-o.x);l.y=Math.round(b.y+b.h/2-l.h/2+g.y-o.y);
+      l.x=Math.max(-5000,Math.min(5000,Math.round(b.x+b.w/2-l.w/2+g.x-o.x)));l.y=Math.max(-5000,Math.min(5000,Math.round(b.y+b.h/2-l.h/2+g.y-o.y)));
       l.rotation=Math.round(((b.rotation+(g.angle-o.angle)*180/Math.PI+540)%360)-180);
       if(l.type==='text')l.size=Math.max(8,Math.min(400,Math.round(b.size*scale)));
       pinch.moved=true;draw();return;
@@ -703,6 +703,10 @@ if(D.start)openPanel('templates');renderTemplates(); renderMedia(); renderBrand(
 if(window.StudioQuickEditor&&D.editable){
  const quickLibrary=(name,api)=>{openPanel(name);api.open('library');};
  const quickProperties=(api)=>{api.open('inspector');};
+ let snapshotBusy=false;
+ async function videoSnapshot(){if(snapshotBusy||!D.editable)return;if(!confirm('Crear una copia audiovisual de las páginas guardadas para añadir música, voz y efectos. El diseño original seguirá editable e intacto. ¿Continuar?'))return;
+  snapshotBusy=true;try{if(!await save())throw Error('Guarda el diseño antes de continuar.');const data=new FormData();data.set('csrf',D.csrf);data.set('action','video_snapshot');data.set('revision',String(rev));status('Preparando copia audiovisual…');const r=await fetch(location.pathname+'?id='+D.id,{method:'POST',body:data});const j=await r.json();if(!r.ok||!j.job)throw Error(j.error||'No se pudo crear el vídeo.');if(dirty){status('Copia creada con la versión guardada. Tus cambios posteriores siguen en el diseño.');return;}location.assign('reel.php?id='+encodeURIComponent(j.job)+'&tool=music');}catch(e){status(e.message);}finally{snapshotBusy=false;}
+ }
  const quickText=(api)=>{if(preview){$('preview-toggle').click();}if(!L()||L().type!=='text'||L().locked){const [W,H]=dims();add(make('text',{text:'Escribe aquí',x:Math.round(W*.12),y:Math.round(H*.4),w:Math.round(W*.76),h:Math.round(W*.18),size:Math.round(W*.075),align:'center',color:'#ffffff',shadow:true,weight:800}));}api.open('inspector');$('text')?.focus();$('text')?.select();};
  $('stickers').prepend(window.StudioQuickEditor.emojiGrid(emoji=>{if(!D.editable||preview)return;const [W,H]=dims();const size=Math.round(W*.13);add(make('text',{name:'Emoji '+emoji,text:emoji,x:Math.round(W*.4),y:Math.round(H*.42),w:Math.round(W*.2),h:Math.round(W*.2),size,align:'center',color:'#ffffff',shadow:false}));quick?.close();}));
  quick=window.StudioQuickEditor.mount({root:document.body,header:document.querySelector('.top'),stage:document.querySelector('.stage'),host:board,editable:D.editable,panels:[$('inspector'),document.querySelector('.library')],
@@ -710,6 +714,7 @@ if(window.StudioQuickEditor&&D.editable){
   onResize:fitPhone,
   tools:[
    {icon:'Aa',label:'Añadir o editar texto',short:'Texto',action:quickText},
+   {icon:'♫',label:'Crear versión con música y efectos',short:'Música',action:videoSnapshot},
    {icon:'☺',label:'Emojis y stickers',short:'Stickers',action:a=>quickLibrary('stickers',a)},
    {icon:'▧',label:'Imágenes y recursos',short:'Imagen',action:a=>quickLibrary('resources',a)},
    {icon:'✦',label:'Filtros y propiedades',short:'Efectos',action:a=>{if(!L()){const i=P().layers.findIndex(l=>l.type==='image'&&!l.hidden&&!l.locked);if(i>=0){sel=i;refresh();}}quickProperties(a);}},
