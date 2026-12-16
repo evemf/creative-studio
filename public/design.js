@@ -405,8 +405,8 @@ canvas.addEventListener('pointerdown', e => {
   if (preview || !D.editable) return;
   if(e.pointerType==='touch'){
     touchPoints.set(e.pointerId,point(e));canvas.setPointerCapture(e.pointerId);
-    if(touchPoints.size===2&&L()&&!L().locked){const l=L();pinch={base:clone(l),geo:touchGeometry(),before:drag?.before||JSON.stringify(doc),moved:!!drag?.moved};drag=null;guides=[];ignoreTouch=true;return;}
-    if(touchPoints.size>1||ignoreTouch)return;
+    if(touchPoints.size===2&&L()&&!L().locked&&!ignoreTouch){const l=L();pinch={base:clone(l),geo:touchGeometry(),before:drag?.before||JSON.stringify(doc),moved:!!drag?.moved};drag=null;guides=[];ignoreTouch=true;return;}
+    if(touchPoints.size>1){ignoreTouch=true;return;}if(ignoreTouch)return;
   }
   canvas.focus();
   const [x, y] = point(e), l = L(), tol = 26 * canvas.width / canvas.getBoundingClientRect().width;
@@ -459,7 +459,7 @@ function finishPointer(e){
  if(e.pointerType!=='touch'){endDrag();return;}
  touchPoints.delete(e.pointerId);
  if(pinch){if(pinch.moved){undo.push(pinch.before);if(undo.length>80)undo.shift();redo=[];markDirty();}pinch=null;drag=null;lastTap=null;refresh();}
- if(ignoreTouch){if(!touchPoints.size)ignoreTouch=false;return;}
+ if(ignoreTouch){if(!touchPoints.size){ignoreTouch=false;if(drag)endDrag();}return;}
  const tap=e.type==='pointerup'&&drag&&!drag.moved&&drag.mode==='move';
  endDrag();
  if(tap&&quick?.isQuick()&&L()?.type==='text'&&!L().locked){
@@ -468,7 +468,7 @@ function finishPointer(e){
    else lastTap={sel,time:now};
  }else lastTap=null;
 }
-canvas.addEventListener('pointerup',finishPointer);canvas.addEventListener('pointercancel',finishPointer);
+canvas.addEventListener('pointerup',finishPointer);canvas.addEventListener('pointercancel',finishPointer);canvas.addEventListener('lostpointercapture',e=>{if(touchPoints.has(e.pointerId))finishPointer(e);});
 canvas.addEventListener('dblclick', () => { if (L()?.type === 'text' && !preview && D.editable && !L().locked) { if(quick?.isQuick())quick.open('inspector');const t = $('text'); t?.focus(); t?.select(); } });
 canvas.addEventListener('dragover', e => { if (!preview && D.editable) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 canvas.addEventListener('drop', e => {
@@ -707,10 +707,14 @@ if(window.StudioQuickEditor&&D.editable){
  async function videoSnapshot(){if(snapshotBusy||!D.editable)return;if(!confirm('Crear una copia audiovisual de las páginas guardadas para añadir música, voz y efectos. El diseño original seguirá editable e intacto. ¿Continuar?'))return;
   snapshotBusy=true;try{if(!await save())throw Error('Guarda el diseño antes de continuar.');const data=new FormData();data.set('csrf',D.csrf);data.set('action','video_snapshot');data.set('revision',String(rev));status('Preparando copia audiovisual…');const r=await fetch(location.pathname+'?id='+D.id,{method:'POST',body:data});const j=await r.json();if(!r.ok||!j.job)throw Error(j.error||'No se pudo crear el vídeo.');if(dirty){status('Copia creada con la versión guardada. Tus cambios posteriores siguen en el diseño.');return;}location.assign('reel.php?id='+encodeURIComponent(j.job)+'&tool=music');}catch(e){status(e.message);}finally{snapshotBusy=false;}
  }
- const quickText=(api)=>{if(preview){$('preview-toggle').click();}if(!L()||L().type!=='text'||L().locked){const [W,H]=dims();add(make('text',{text:'Escribe aquí',x:Math.round(W*.12),y:Math.round(H*.4),w:Math.round(W*.76),h:Math.round(W*.18),size:Math.round(W*.075),align:'center',color:'#ffffff',shadow:true,weight:800}));}api.open('inspector');$('text')?.focus();$('text')?.select();};
+ const addQuickText=()=>{const [W,H]=dims();add(make('text',{text:'Escribe aquí',x:Math.round(W*.12),y:Math.round(H*.4),w:Math.round(W*.76),h:Math.round(W*.18),size:Math.round(W*.075),align:'center',color:'#ffffff',shadow:true,weight:800}));};
+ const quickText=(api)=>{if(preview){$('preview-toggle').click();}if(!L()||L().type!=='text'||L().locked){if(P().layers.length>=60)return status('Máximo 60 elementos por página');addQuickText();}api.open('inspector');$('text')?.focus();$('text')?.select();};
+ const moreText=h('button',{type:'button',textContent:'Añadir otro texto',className:'qe-extra tile'});moreText.onclick=()=>{if(P().layers.length>=60)return status('Máximo 60 elementos por página');addQuickText();$('text')?.focus();$('text')?.select();};
+ const ensureMore=()=>{if(!$('inspector').contains(moreText))$('inspector').append(moreText);};ensureMore();new MutationObserver(ensureMore).observe($('inspector'),{childList:true});
+ let previousView=null;
  $('stickers').prepend(window.StudioQuickEditor.emojiGrid(emoji=>{if(!D.editable||preview)return;const [W,H]=dims();const size=Math.round(W*.13);add(make('text',{name:'Emoji '+emoji,text:emoji,x:Math.round(W*.4),y:Math.round(H*.42),w:Math.round(W*.2),h:Math.round(W*.2),size,align:'center',color:'#ffffff',shadow:false}));quick?.close();}));
  quick=window.StudioQuickEditor.mount({root:document.body,header:document.querySelector('.top'),stage:document.querySelector('.stage'),host:board,editable:D.editable,panels:[$('inspector'),document.querySelector('.library')],
-  onMode:mode=>{if(mode){document.body.classList.remove('focus-canvas');$('focus-mode').setAttribute('aria-pressed','false');}fitPhone();},
+  onMode:mode=>{if(mode){previousView={phone,safe};phone=false;safe=false;preview=false;document.body.classList.remove('focus-canvas');$('focus-mode').setAttribute('aria-pressed','false');}else if(previousView){({phone,safe}=previousView);previousView=null;}$('phone-toggle').setAttribute('aria-pressed',String(phone));$('safe-toggle').setAttribute('aria-pressed',String(safe));$('preview-toggle').setAttribute('aria-pressed',String(preview));fitPhone();draw();},
   onResize:fitPhone,
   tools:[
    {icon:'Aa',label:'Añadir o editar texto',short:'Texto',action:quickText},
@@ -727,7 +731,7 @@ if(window.StudioQuickEditor&&D.editable){
   ],
   actions:[['Guardar',()=> $('save').click(),false],['Revisar y programar',()=> $('attach').click(),true]]
  });
- if(D.start&&quick?.isQuick())quick.open('library');
+
 }
 
 fontsReady.then(() => { draw(); renderThumbs(); });
