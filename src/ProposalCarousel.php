@@ -99,6 +99,9 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   if($p['slots'])continue;
   [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);
   if(!empty($quality['errors']))continue;
+  // Never persist an automatic still whose actual preview has no visible text.
+  // Leave the slot available for the existing neural fallback if no concept renders.
+  if(!design_preview_has_visible_text($doc,0,$resolve))continue;
   $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'client_photo_design':'graphic_design'];
   $db->beginTransaction();try{
    $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,json_encode($brief,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
