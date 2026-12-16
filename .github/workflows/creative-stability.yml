@@ -239,6 +239,8 @@ jobs:
           php tests/integration/intelligence_engine.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
+      - name: Office real operations and tenant isolation
+        run: php tests/integration/office_operations.php
       - name: Campaign orchestration
         run: php tests/integration/orchestrator.php
       - name: Personal voice and consent regression (local test transport)
