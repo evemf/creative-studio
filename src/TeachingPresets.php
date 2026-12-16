@@ -109,10 +109,10 @@ function teaching_photo_preview_data(string $style):string {
 }
 function teaching_template_entries(string $language='es'):array {
  $out=[];foreach(teaching_presets($language) as $id=>$p){
-  $out[]=['source'=>'teaching','content_language'=>$p['content_language']??'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id.'&language='.($p['content_language']??'es'),'mime'=>'image/svg+xml','pages'=>$p['kind']==='carousel'?count($p['steps']):1,'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id.'&language='.($p['content_language']??'es'),'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo','editorial_tags'=>$p['editorial_tags']??[]];
+  $out[]=['source'=>'teaching','content_language'=>$p['content_language']??'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Estudio formativo','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'teaching-preview.php?id='.$id.'&language='.($p['content_language']??'es'),'mime'=>'image/svg+xml','pages'=>in_array($p['kind'],['carousel','reel'],true)?count($p['steps']):1,'preview_pages'=>array_map(static fn($i)=>'teaching-preview.php?'.http_build_query(['id'=>$id,'language'=>$p['content_language']??'es','page'=>$i]),range(0,in_array($p['kind'],['carousel','reel'],true)?max(0,count($p['steps'])-1):0)),'pending'=>0,'publication'=>0,'edit'=>'teaching.php?preset='.$id.'&language='.($p['content_language']??'es'),'status'=>'Plantilla formativa editable','has_media'=>false,'style'=>'data','goal'=>'educativo','editorial_tags'=>$p['editorial_tags']??[]];
  }return $out;
 }
-function teaching_preset_svg(string $id,string $language='es'):string {
+function teaching_preset_svg(string $id,string $language='es',int $page=0):string {
  $p=teaching_presets($language)[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  $photo=teaching_photo_catalog()[$p['style']]??null;
  [$bg,$ink,$accent]=match($p['style']){'photo_chalk'=>['#184934','#f9f4e3','#e6ce84'],'paper'=>['#f5eddb','#392f26','#ad552f'],'digital'=>['#10263d','#f7f6f1','#76e4d4'],default=>['#eef2ee','#253d45','#267b73']};
@@ -131,7 +131,7 @@ function teaching_preset_svg(string $id,string $language='es'):string {
  $art.='<g font-family="Arial,sans-serif">'.$text([$p['tag']],$x,$top,29,38,$accent,700);
  $headline=$wrap($p['title'],$photo?20:19);$art.=$text($headline,$x,$top+85,$photo?60:78,$photo?68:88,$ink,700);
  $y=$top+85+count($headline)*($photo?68:88)+30;$art.='<path d="M'.$x.' '.$y.'H'.($w-$x).'" stroke="'.$accent.'" stroke-width="5"/>';
- $steps=$p['layout']==='single'?array_slice($p['steps'],0,1):$p['steps'];$y+=92;
+ $paged=in_array($p['kind'],['carousel','reel'],true);if($paged&&($page<0||$page>=count($p['steps'])))throw new InvalidArgumentException('Página no disponible');$steps=$paged?array_slice($p['steps'],$page,1,true):$p['steps'];$y+=92;
  foreach($steps as $i=>$step){$lines=$wrap($step,$photo?25:31);if($p['layout']==='cards')$art.='<rect x="106" y="'.($y-49).'" width="868" height="'.(count($lines)*54+44).'" rx="14" fill="'.$accent.'" opacity=".09"/>';
  $art.=$text([sprintf('%d',$i+1)],$x,$y,36,45,$accent,700).$text($lines,$x+($photo?65:102),$y,$photo?36:43,$photo?43:54,$ink,400);$y+=count($lines)*($photo?43:54)+65;}
  $foot=$photo?(int)($h*$photo['bottom']):$h-110;$art.=$text([$p['footer']],$x,$foot,31,40,$accent,700).'</g>';

@@ -26,8 +26,9 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  foreach($q->fetchAll(PDO::FETCH_COLUMN) as $raw){$spec=json_decode((string)$raw,true)?:[];if(empty($spec['auto_proposal']))continue;$ideas[]=['title'=>mb_substr((string)($spec['title']??''),0,100),'caption'=>mb_substr((string)($spec['social_caption']??''),0,400),'image_prompt'=>mb_substr((string)($spec['editorial_visual_concept']??''),0,1300)];}
  // Brand preference is durable; one translated post does not change it.
  $profile=brand_profile($db,$tenant,$brand);$language=content_language_resolve($profile);
+ $kit=brand_kit($db,$tenant,$brand);
  $interests=editorial_interests_normalize($profile['editorial_interests']??[]);
- return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'exclusions'=>editorial_interests_normalize($profile['editorial_exclusions']??[]),'language'=>$language,'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
+ return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'exclusions'=>editorial_interests_normalize($profile['editorial_exclusions']??[]),'language'=>$language,'identity'=>['palette'=>$kit['configured']?$kit['colors']:[],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'has_logo'=>!empty($kit['logo']),'handle'=>$kit['handle'],'slogans'=>$profile['slogans']??[],'creative_dna'=>$profile['creative_dna']??[],'accounts'=>$profile['accounts']??[]],'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */

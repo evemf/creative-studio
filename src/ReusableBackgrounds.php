@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/StarterLibrary.php';
 require_once __DIR__.'/LicenseRegistry.php';
 require_once __DIR__.'/Campaigns.php';
+require_once __DIR__.'/LibraryIntelligence.php';
 
 /** Only operator-curated, generic images enter the platform-wide collection. */
 function reusable_background_categories():array {
@@ -44,11 +45,39 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['width'=>$dim[0],'height'=>$dim[1],'duration_ms'=>$dim['duration_ms']??0,'engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'semantic_key'=>reusable_semantic_key($title,$category,$sha),'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
-function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image'):?array {
- $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(($p['category']??'')==='sequence'||!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',array_merge($p['tags']??[],$p['semantic']['tags']??[])).' '.($p['semantic']['description']??'')];$rows[$id]=$r;}
- $id=campaign_resource_match($piece,$pool);if(!$id)return null;
- $resource=starter_library_import($db,$tenant,$brand,$id,$actor);
- return ['resource'=>$resource,'source'=>'library','origin'=>'starter','review_required'=>true,'mime'=>$rows[$id]['mime']];
+/** Rank approved, format-compatible originals with multilingual concepts. */
+function reusable_background_rank(array $rows,array $piece,string $kind='image',array $excluded=[]):array {
+ $query=trim((string)($piece['title']??'').' '.(string)($piece['visuals']??''));
+ if($query==='')return [];
+ $profiles=[];$byId=[];
+ foreach($rows as $r){
+  $p=json_decode((string)($r['provenance']??''),true)?:[];$id=(int)$r['id'];
+  if(isset($excluded[$id])||($p['scope']??'')!=='shared-approved'||($p['category']??'')==='sequence'||!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;
+  $profile=library_profile($r);if(in_array($profile['archetype'],['cutout','sign'],true))continue;
+  $profiles[$id]=$profile;$byId[$id]=$r;
+ }
+ $out=[];foreach(library_search_scores($profiles,$query) as $id=>$score){if($score>=3.0)$out[]=$byId[$id];}
+ return $out;
+}
+function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image',array $used=[]):?array {
+ $excluded=[];
+ if($used){
+  $q=$db->prepare("SELECT id,source_ref FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='starter'");$q->execute([$tenant,$brand]);
+  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if(isset($used[(int)$r['id']])&&preg_match('/^starter:(\\d+)$/D',(string)$r['source_ref'],$match))$excluded[(int)$match[1]]=true;
+ }
+ foreach(reusable_background_rank(reusable_background_rows($db),$piece,$kind,$excluded) as $r){
+  try{$resource=starter_library_import($db,$tenant,$brand,(int)$r['id'],$actor);if(isset($used[$resource]))continue;
+   return ['resource'=>$resource,'source'=>'library','origin'=>'starter','global_asset'=>(int)$r['id'],'review_required'=>true,'mime'=>$r['mime']];
+  }catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;error_log('Global resource unavailable: '.(int)$r['id']);}
+ }
+ return null;
+}
+function reusable_background_manifest(PDO $db,string $query,int $limit=8):array {
+ $profiles=[];$byId=[];foreach(reusable_background_rows($db) as $r){$id=(int)$r['id'];$profiles[$id]=library_profile($r);$byId[$id]=$r;}
+ $out=[];foreach(library_search_scores($profiles,$query) as $id=>$score){if($score<3.0)continue;$p=$profiles[$id];$r=$byId[$id];
+  $out[]=['title'=>mb_substr($p['title'],0,160),'mime'=>$r['mime'],'category'=>$p['category'],'archetype'=>$p['archetype'],'concepts'=>array_keys($p['concepts']),'description'=>mb_substr((string)($p['semantic']['description']??''),0,300),'evidence'=>$p['analyzed']?'vision_metadata':'metadata_only'];
+  if(count($out)>=max(1,min(12,$limit)))break;
+ }return $out;
 }
 
 function reusable_semantic_key(string $title,string $category,string $sha):string {
