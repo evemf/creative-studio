@@ -23,6 +23,8 @@ function library_editorial_copy(array $p):array {
  if(preg_match('/caf[eé]|coffee|t[eé] |cena|gastronom|vino|restaurant/u',$text))return [['title'=>'Un momento para disfrutar','body'=>'¿Qué eliges para desconectar: una sobremesa larga o un café tranquilo?','goal'=>'entretenimiento','layout'=>'split']];
  if(preg_match('/verano|estiu|playa|summer/u',$text))return [['title'=>'Pequeños placeres del verano','body'=>'Una tarde sin prisas, una conversación y un lugar al aire libre. ¿Cuál es tu plan favorito?','goal'=>'branding','layout'=>'greeting']];
  if(preg_match('/otoño|tardor|casta[nñ]ada|castanyada|autumn/u',$text))return [['title'=>'Bienvenido, otoño','body'=>'Vuelven los colores cálidos y las tardes de manta. ¿Qué tradición no puede faltar en tu casa?','goal'=>'entretenimiento','layout'=>'greeting']];
+ if(preg_match('/zumba|baile|dansa|dance/u',$text))return [['title'=>'Muévete a tu ritmo','body'=>'Bailar es una manera de disfrutar del movimiento. ¿Qué canción no puede faltar en tu lista?','goal'=>'entretenimiento','layout'=>'split']];
+ if(preg_match('/pluja|lluvia|rain/u',$text))return [['title'=>'Que la lluvia no te quite las ganas','body'=>'A veces, los mejores recuerdos nacen de los planes improvisados.','goal'=>'branding','layout'=>'greeting']];
  if(preg_match('/romantic|amor|love|pareja/u',$text))return [['title'=>'Los detalles que cuentan','body'=>'A veces, el mejor regalo es compartir tiempo. ¿Qué pequeño gesto valoras más?','goal'=>'branding','layout'=>'greeting']];
  if(preg_match('/cielo|infierno|yin|yang|blanco|negro/u',$text))return [['title'=>'Dos maneras de ver el mundo','body'=>'¿Te quedas con la calma o con la intensidad?','goal'=>'entretenimiento','layout'=>'split']];
  return [];
@@ -39,7 +41,7 @@ function library_editorial_plans(array $rows):array {
   }
   if(!empty($p['transparent']))continue;
   foreach(library_editorial_copy($p) as $copyIndex=>$copy)foreach(['post','story'] as $kind){
-   $key='lib-'.substr(hash('sha256','v3|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
+   $key='lib-'.substr(hash('sha256','v4|'.$kind.'|'.$r['sha256'].'|'.$copyIndex),0,32);
    $plans[$key]=$copy+['kind'=>$kind,'rows'=>[$r],'tags'=>array_unique(array_merge($p['tags']??[],$p['semantic']['tags']??[]))];
   }
  }
@@ -60,8 +62,8 @@ function library_editorial_catalogue(PDO $db):array {
  }
  return $out;
 }
-function library_editorial_document(array $p):array {
- $f=cd_frame($p['kind']==='story'?'story':'portrait');$pages=[];$n=count($p['rows']);$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];
+function library_editorial_document(array $p,?string $format=null):array {
+ $f=cd_frame($format??($p['kind']==='story'?'story':'portrait'));$pages=[];$n=count($p['rows']);$m=$f['m'];$w=$f['W']-2*$m;$top=$f['top'];$bottom=$f['bottom'];
  foreach($p['rows'] as $i=>$r){
   if($n===1&&isset($p['body'])){
    $layout=$p['layout']??'greeting';$dark=$layout==='greeting';$bg=$dark?'#24392f':'#faf6ed';$ink=$dark?'#fff9e9':'#29251f';
@@ -69,7 +71,8 @@ function library_editorial_document(array $p):array {
    // Full-bleed original; compact contrast scrim and independently editable text.
    $panelY=$layout==='literary'?$top+50:$bottom-430;
    $panelH=$layout==='literary'?min(540,$bottom-$panelY):430;
-   $layers[]=cd_rect('contrast-scrim',$m,$panelY,$w,$panelH,$bg,['radius'=>16,'opacity'=>$layout==='literary'?.92:.84]);
+   $layers[]=cd_rect('contrast-scrim',0,$panelY-70,$f['W'],$panelH+70,$bg,['opacity'=>.94,'fade'=>'top']);
+   $layers[]=cd_rect('text-contrast',$m,$panelY,$w,$panelH,$bg,['radius'=>12,'opacity'=>.93]);
    $layers[]=cd_fit(cd_text('headline',$p['title'],$m+32,$panelY+24,$w-64,110,'editorial',800,$ink,['align'=>'center']),30,64);
    $layers[]=cd_fit(cd_text('message',$p['body'],$m+40,$panelY+145,$w-80,$panelH-225,'editorial',400,$ink,['align'=>'center']),26,48);
    if(!empty($p['credit']))$layers[]=cd_fit(cd_text('attribution',$p['credit'],$m+30,$panelY+$panelH-65,$w-60,48,'modern',600,$ink,['align'=>'center']),22,28);
