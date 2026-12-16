@@ -53,3 +53,15 @@
  .design-app.qe-mode[data-qe-panel=library] .library,.design-app.qe-mode[data-qe-panel=inspector] .inspector,.video-app.qe-mode[data-qe-panel=video] .video-panel{top:auto;bottom:0;width:100%;max-height:48%;border-radius:16px 16px 0 0;box-shadow:0 -8px 25px #0005}
  .qe-mode .qe-footer button{min-height:38px;padding:6px 12px}
 }
+
+/* Keep the existing dark Design Studio tool theme readable. */
+.design-app.qe-mode[data-qe-panel=library] .library,.design-app.qe-mode[data-qe-panel=inspector] .inspector{background:var(--panel,#292f39);color:var(--fg,#f2f4f7);color-scheme:dark}
+.design-app.qe-mode .qe-note{color:var(--dim,#b9c3d0)}
+.design-app.qe-mode .stage{height:100%;min-height:0}
+.qe-mode .qe-toolbar strong{font-weight:600;line-height:1}
+.qe-mode .qe-toolbar button:disabled{opacity:.5;cursor:default}
+.qe-mode .qe-close:focus-visible{outline:2px solid #d5ab59}
+.qe-mode .qe-footer button:disabled{opacity:.5}
+.qe-mode .qe-audio-preview{color-scheme:light}
+.qe-mode .qe-extra button{min-height:40px}
+@media(max-width:700px){.design-app.qe-mode .workspace{min-height:280px}.design-app.qe-mode .stage{height:100%;min-height:0}.video-app.qe-mode .video-stage{min-height:280px}}
