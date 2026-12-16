@@ -19,7 +19,7 @@ for name,value in (("text",a.text),("prompt_text",a.transcript)):
 parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="reference"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()+a.reference.read_bytes()+b"\r\n")
 parts.append(f"--{boundary}--\r\n".encode())
 req=urllib.request.Request(a.url+"/clone",data=b"".join(parts),headers={"Authorization":"Bearer "+token,"Content-Type":"multipart/form-data; boundary="+boundary})
-with urllib.request.urlopen(req,timeout=300) as r:
+with urllib.request.urlopen(req,timeout=600) as r:
     raw=r.read(30*1024*1024)
 result=json.loads(raw)
 audio=base64.b64decode(result["audio_b64"],validate=True)
