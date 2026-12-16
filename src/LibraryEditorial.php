@@ -117,7 +117,7 @@ function library_sequence_metaphor(string $stem,int $count,int $variant=0):array
  ['Mide y documenta','Compara el resultado con el objetivo y guarda lo que aprendiste.']],
  'closing'=>['¿Cuál es tu próximo paso?','Define una acción que puedas terminar esta semana.']]];
  $preferred=preg_match('/mariposa|papallona|butterfly|oruga/',$key)?'change':(preg_match('/semilla|girasol|planta|seed|flower/',$key)?'growth':(preg_match('/pastel|cake|cocin/',$key)?'process':'learning'));
- $order=array_values(array_unique(array_merge([$preferred],array_keys($families))));$name=$order[$variant%count($order)];$e=$families[$name];$stages=[];
+ $order=[$preferred];foreach(array_keys($families) as $family){if($family!==$preferred)$order[]=$family;}$name=$order[(($variant%count($order))+count($order))%count($order)];$e=$families[$name];$stages=[];
  // Keep every original stage, with a meaningful independent editorial step.
  if($count<=5){for($i=0;$i<$count;$i++)$stages[]=$e['steps'][(int)round($i*4/max(1,$count-1))];}
  else{$stages=$e['steps'];array_splice($stages,2,0,array_slice([['Busca apoyo','Pide una observación concreta a alguien de confianza.'],['Registra una señal','Compara el avance con tu punto de partida, no con el de otra persona.'],['Haz espacio','Reduce una exigencia secundaria para dedicar atención al cambio.']],0,$count-5));}

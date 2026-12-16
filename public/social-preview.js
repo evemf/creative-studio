@@ -4,7 +4,7 @@ function resolve(profiles,kind,platform){const choices=compatible(profiles,kind)
 const names={post:'Post',carousel:'Carrusel / multiimagen',story:'Story',reel:'Vídeo / reel'};
 function open(opts){
  const {profiles,kind}=opts;const opener=document.activeElement;let platform=resolve(profiles,kind,opts.platform);if(!platform)return;
- document.querySelector('.ssp-dialog[open]')?.close();
+ for(const prior of document.querySelectorAll('.ssp-dialog')){if(prior.open)prior.close();prior.remove();}
  const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
  const button=(label,fn)=>{const b=node('button','ssp-button',label);b.type='button';b.addEventListener('click',fn);return b;};
  const dlg=node('dialog','ssp-dialog');dlg.setAttribute('aria-label','Vista previa en redes sociales');
