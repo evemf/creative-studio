@@ -5,7 +5,7 @@ require_once __DIR__.'/../src/StarterProposals.php';
 require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();$db=db();$ctx=auth_context($db);if(!$ctx){header('Location: index.php');exit;}
 $id=is_string($_GET['id']??null)?$_GET['id']:'';
-try{$p=starter_proposal($id);}catch(InvalidArgumentException $e){http_response_code(404);exit;}
+try{$p=starter_proposal($id,$db);}catch(InvalidArgumentException $e){http_response_code(404);exit;}
 $tenant=(int)$ctx['tenant'];$editable=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
 $q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'");

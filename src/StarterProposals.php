@@ -24,10 +24,10 @@ function starter_proposals():array {
  '12'=>['kind'=>'reel','platform'=>'linkedin','title'=>'Una explicación visual de un proceso','caption'=>'Storyboard de vídeo profesional con una idea clara y subtítulos.','lines'=>['Una idea.','Un proceso.'],'tag'=>'VÍDEO PROFESIONAL','theme'=>'process','colors'=>['#e8e4d7','#273d43','#a5b997']],
  ];
 }
-function starter_proposal(string $id):array {
+function starter_proposal(string $id,?PDO $db=null):array {
  if(isset(starter_proposals()[$id]))return starter_proposals()[$id];
  require_once __DIR__.'/StarterLibrary.php';
- $c=starter_library_catalog()[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');
+ $c=starter_library_catalog($db)[$id]??throw new InvalidArgumentException('Propuesta inicial no disponible');
  return ['kind'=>$c['kind'],'platform'=>$c['platform'],'title'=>$c['title'],'caption'=>$c['body']??implode(' · ',$c['lines']??[]),'headline'=>$c['headline'],'cta'=>$c['cta']??'','offer'=>$c['offer']??'','points'=>$c['points']??($c['lines']??[]),'lines'=>$c['lines']??[],'goal'=>$c['goal'],'style'=>$c['style'],'piece'=>$c['piece'],'format'=>$c['format'],'library'=>true];
 }
 /** Library entries (real neural assets) when built; the vector catalogue is only the fallback of an empty install. */

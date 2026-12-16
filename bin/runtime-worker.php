@@ -10,8 +10,8 @@ if (function_exists('pcntl_async_signals')) {
     pcntl_async_signals(true);
     foreach ([SIGTERM, SIGINT] as $signal) pcntl_signal($signal, function () use (&$stop) { $stop = true; });
 }
-$jobs = ['publish'=>['publish.php'], 'worker'=>['worker.php','--seconds=10'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
-$interval = ['worker'=>60,'publish'=>60,'metrics'=>3600,'billing'=>86400];
+$jobs = ['publish'=>['publish.php'], 'worker'=>['worker.php','--seconds=10'],'library'=>['library-editorial.php'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
+$interval = ['worker'=>60,'library'=>120,'publish'=>60,'metrics'=>3600,'billing'=>86400];
 $next = array_fill_keys(array_keys($jobs), 0);
 while (!$stop) {
     if (getenv('STUDIO_WORKER_ENABLED') !== '1') { runtime_health_mark('worker','disabled'); error_log('Runtime: worker desactivado (STUDIO_WORKER_ENABLED=0)'); sleep(60); continue; }
@@ -21,7 +21,7 @@ while (!$stop) {
         if ($name==='publish' && empty($c['allow_publish'])) { runtime_health_mark('publisher','disabled'); $next[$name]=time()+$interval[$name]; continue; }
         if ( ($name==='metrics' && empty($c['allow_metrics'])) || ($name==='billing' && empty($c['runtime_billing_enabled']))) { $next[$name]=time()+$interval[$name]; continue; }
         // Do not admit a new batch under disk or memory pressure. Existing jobs are not deleted.
-        if ($name === 'worker') {
+        if (in_array($name,['worker','library'],true)) {
             $free = disk_free_space('/state');
             $current = @file_get_contents('/sys/fs/cgroup/memory.current');
             $limit = @file_get_contents('/sys/fs/cgroup/memory.max');

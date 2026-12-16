@@ -18,7 +18,7 @@ function catalogue_complete_pages(array $rows,string $kind):array {
 }
 function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):array {
  if($source==='starter'){
-  $catalogue=starter_library_catalog();
+  $catalogue=starter_library_catalog($db);
   if(isset($catalogue[$id])){
    $c=$catalogue[$id];$entry=null;
    foreach(starter_library_entries($db,$tenant) as $e)if($e['id']===$id){$entry=$e;break;}

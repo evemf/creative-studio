@@ -22,11 +22,11 @@ require_once __DIR__.'/BrandKit.php';
  */
 
 /** Editorial catalogue. Copy in Spanish (editable), prompts in English (image model). */
-function starter_library_catalog(): array {
+function starter_library_catalog(?PDO $db=null): array {
     $photo = ' Professional photograph, natural light, realistic textures, true-to-life colours, high detail, commercial quality. No text, no letters, no logos, no watermark.';
     $illu = ' Contemporary editorial illustration, clean confident shapes, subtle paper grain, limited harmonious palette, generous empty space at the top. No text, no letters, no logos, no watermark.';
     $mock = ' Product mockup photograph, front view straight on, completely blank unprinted surface, even soft studio light, seamless neutral backdrop. No text, no logos, no graphics on the product, no watermark.';
-    return [
+    $catalog = [
         // ---- Instagram
         'ig-cafe-ritual' => ['platform' => 'instagram', 'kind' => 'post', 'goal' => 'comercial', 'style' => 'photo', 'piece' => 'product', 'format' => 'portrait', 'colors' => ['#2b211b', '#c9915a', '#f3e9dc'],
             'title' => 'El ritual de cada mañana', 'headline' => 'El ritual de cada mañana', 'body' => 'Hecho con calma, servido con cariño.', 'cta' => 'Ven a probarlo', 'tags' => ['hostelería', 'cafetería', 'alimentación', 'producto'],
@@ -140,6 +140,7 @@ function starter_library_catalog(): array {
             'title'=>'¿Qué inventarías primero?','headline'=>'Elige una idea imposible','body'=>'Una biblioteca que cambia cada día o una máquina que traduce los sonidos de la naturaleza. ¿Qué elegirías para una historia de ficción?','cta'=>'Defiende tu elección','tags'=>['creatividad','ficción','comunidad'],
             'prompt'=>'Two contrasting whimsical fictional inventions in a clean split illustration, magical transforming library on one side and imaginary nature sound translator on the other, warm editorial composition.'.$illu],
     ];
+    if($db){require_once __DIR__.'/LibraryEditorial.php';$catalog+=library_editorial_catalogue($db);}return $catalog;
 }
 
 function starter_library_root(): string { return asset_root().'/starter-library'; }
@@ -459,7 +460,7 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
     } catch (PDOException) { return []; }
     $by = [];
     foreach ($rows as $r) $by[$r['concept']][(int)$r['variant']][$r['role']][] = $r;
-    $out = []; $cat = starter_library_catalog();
+    $out = []; $cat = starter_library_catalog($db);
     foreach ($by as $concept => $variants) {
         if (!isset($cat[$concept])) continue;
         $c = $cat[$concept];
@@ -473,7 +474,7 @@ function starter_library_entries(PDO $db, int $tenant = 0): array {
         $main = $variants[$v][$final][0];
         $poster = $c['kind'] === 'reel' ? ($variants[$v]['shot'][0]['id'] ?? null) : null;
         $out[] = ['source' => 'starter', 'content_language'=>'es', 'id' => $concept, 'kind' => $c['kind'], 'platform' => $c['platform'], 'title' => $c['title'], 'caption' => $c['body'] ?? ($c['lines'][0] ?? ''),
-            'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => '2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
+            'brand' => 'Biblioteca inicial', 'brand_id' => 0, 'updated' => str_starts_with($concept,'lib-')?gmdate('Y-m-d').' 00:00:00':'2000-01-02 00:00:00', 'preview' => 'starter-asset.php?id='.(int)$main['id'], 'poster' => $poster ? 'starter-asset.php?id='.(int)$poster : null,
             'mime' => $main['mime'], 'pages' => count($variants[$v][$final]), 'preview_pages'=>array_map(static fn($r)=>'starter-asset.php?id='.(int)$r['id'],$variants[$v][$final]), 'pending' => 0, 'publication' => 0, 'edit' => 'starter.php?id='.$concept,
             'has_media' => true, 'library' => true, 'status' => $c['kind'] === 'reel' ? (!empty(json_decode((string)($main['provenance']??''),true)['neural_motion'])?'Vídeo con animación IA':'Montaje · imágenes IA') : (['photo' => 'Fotografía IA', 'illustration' => 'Ilustración IA', 'mockup' => 'Mockup IA'][$c['style']]), 'goal' => $c['goal'], 'style' => $c['style'], 'art_concept'=>(json_decode((string)($main['quality']??''),true)['concept']??null), 'tags' => $c['tags']];
     }

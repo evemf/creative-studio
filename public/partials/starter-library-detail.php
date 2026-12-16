@@ -2,7 +2,7 @@
 // Detail of a shared library concept: real files, measured quality and provenance; adaptation reuses the same files.
 require_once __DIR__.'/../../src/StarterLibrary.php';
 require_once __DIR__.'/../../src/NetworkProfiles.php';
-$c=starter_library_catalog()[$id];$kind=studio_proposal_kind($c['kind'],$c['platform']);$networks=studio_proposal_networks($kind);$target=is_string($_GET['network']??null)&&in_array($_GET['network'],$networks,true)?$_GET['network']:$networks[0];
+$c=starter_library_catalog($db)[$id];$kind=studio_proposal_kind($c['kind'],$c['platform']);$networks=studio_proposal_networks($kind);$target=is_string($_GET['network']??null)&&in_array($_GET['network'],$networks,true)?$_GET['network']:$networks[0];
 $assets=[];foreach(starter_library_assets($db,$id) as $a)$assets[$a['role']][]=$a;
 $variant=null;$final=$c['kind']==='reel'?'video':'composite';
 if(!empty($assets[$final])){$vs=array_values(array_unique(array_map(fn($a)=>(int)$a['variant'],$assets[$final])));$variant=$vs[crc32($tenant.'|'.gmdate('o-W').'|'.$id)%count($vs)];}

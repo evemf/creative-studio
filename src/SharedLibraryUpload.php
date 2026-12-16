@@ -29,7 +29,7 @@ function shared_upload_zip(string $path,string $root):void {
 function shared_upload_metadata(string $path,string $name,string $category,array $labels):array {
  $dim=reusable_media_dimensions($path);$sha=hash_file('sha256',$path);
  $parts=explode('/',str_replace('\\','/',$name));$base=array_pop($parts);
- foreach($parts as $part)if(isset(reusable_background_categories()[$part]))$category=$part;
+ foreach($parts as $part){if(in_array(mb_strtolower($part),['sequencies-visuals','sequences','sequence','secuencias'],true))$category='sequence';elseif($category!=='sequence'&&isset(reusable_background_categories()[$part]))$category=$part;}
  $title=mb_substr(trim(str_replace(['_','-'],' ',pathinfo($base,PATHINFO_FILENAME))),0,160);
  $words=preg_split('/[^\p{L}\p{N}]+/u',mb_strtolower($title),-1,PREG_SPLIT_NO_EMPTY)?:[];
  $topics=['pelotas'=>['deporte','balones','competición'],'futbol'=>['deporte','fútbol'],'maquillaje'=>['belleza','cosmética'],'navidad'=>['fiestas','invierno'],'nadal'=>['navidad','tradiciones'],'castanyada'=>['otoño','castañada','tradiciones'],'planta'=>['botánica','crecimiento','naturaleza'],'embrion'=>['embrión','desarrollo','biología'],'construccion'=>['construcción','proceso'],'ducha'=>['higiene','agua','bienestar'],'cielo'=>['naturaleza','espiritualidad'],'infierno'=>['fuego','fantasía']];
@@ -41,7 +41,7 @@ function shared_upload_metadata(string $path,string $name,string $category,array
   try{if(imagecolortransparent($im)>=0)$transparent=true;else for($y=0;$y<$dim[1]&&!$transparent;$y++)for($x=0;$x<$dim[0];$x++)if((imagecolorsforindex($im,imagecolorat($im,$x,$y))['alpha']??0)>0){$transparent=true;break;}}finally{imagedestroy($im);}
  }
  $ext=match($dim['mime']){'image/png'=>'png','video/mp4'=>'mp4',default=>'jpg'};
- return ['path'=>'backgrounds/'.$sha.'.'.$ext,'sha256'=>$sha,'width'=>$dim[0],'height'=>$dim[1],'title'=>$title?:'Recurso','tags'=>$labels,'category'=>$dim['mime']==='video/mp4'?'video':($transparent?'no_bg':$category),'transparent'=>$transparent,'origin'=>'operator-upload','scope'=>'shared-candidate','role'=>'background'];
+ return ['path'=>'backgrounds/'.$sha.'.'.$ext,'sha256'=>$sha,'width'=>$dim[0],'height'=>$dim[1],'title'=>$title?:'Recurso','tags'=>$labels,'category'=>$dim['mime']==='video/mp4'?'video':($category==='sequence'?'sequence':($transparent?'no_bg':$category)),'transparent'=>$transparent,'origin'=>'operator-upload','scope'=>'shared-candidate','role'=>'background'];
 }
 function shared_upload_raw_zip(ZipArchive $z,string $root):void {
  mkdir($root.'/backgrounds',0700);$rows=[];$total=0;
