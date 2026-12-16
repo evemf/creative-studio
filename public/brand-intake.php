@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/Knowledge.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];
-header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
+header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');header('Cache-Control: no-store');
 try{
  if($_SERVER['REQUEST_METHOD']!=='POST'||!is_string($_POST['csrf']??null)||empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);throw new InvalidArgumentException('Sesión no válida. Recarga la página.');}
  $brand=filter_var($_POST['brand']??null,FILTER_VALIDATE_INT);$q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$q->execute([$brand,$tenant]);if(!$brand||!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
@@ -21,4 +21,4 @@ try{
  }else throw new InvalidArgumentException('Tipo de material no admitido.');
  $r=knowledge_add($db,$tenant,$brand,null,$kind,mb_substr($title,0,190),$body,$uid,$origin,$mime);
  echo json_encode(['ok'=>true,'id'=>$r['id'],'duplicate'=>$r['duplicate'],'message'=>$type==='link'?'Enlace guardado como referencia; contenido externo sin importar.':($r['duplicate']?'Ya estaba guardado.':'Fuente guardada para el equipo.')],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-}catch(Throwable $e){if(http_response_code()<400)http_response_code(422);error_log('Brand intake: '.$e->getMessage());echo json_encode(['ok'=>false,'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar la fuente. Comprueba la configuración de documentos.'],JSON_UNESCAPED_UNICODE);}
+}catch(Throwable $e){if(http_response_code()<400)http_response_code(422);error_log('Brand intake: '.$e->getMessage());echo json_encode(['ok'=>false,'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar la fuente. Comprueba la configuración de documentos.'],JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
