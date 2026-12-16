@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string)($_POST['action'] ?? 'create');
         if ($action === 'create') {
             $input=$_POST;$input['format']=studio_network_format((string)($input['platform']??'instagram'),(string)($input['format']??'portrait'));$id = design_brief_create($db, $config, $tenant, (int)($_POST['brand'] ?? 0), $uid, $input);
-            header('Location: graphic-create.php?brief='.$id); exit;
+            studio_local_redirect('graphic-create.php',['brief'=>(int)$id]);
         }
         if ($action === 'more') {
             $s = $db->prepare('SELECT brand_id, brief, variation FROM design_briefs WHERE id=? AND tenant_id=?');
@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $input = json_decode($b['brief'], true);
             $input['points'] = implode("\n", $input['points']);
             $id = design_brief_create($db, $config, $tenant, (int)$b['brand_id'], $uid, $input, (int)$b['variation'] + 1);
-            header('Location: graphic-create.php?brief='.$id); exit;
+            studio_local_redirect('graphic-create.php',['brief'=>(int)$id]);
         }
         $proposal = (int)($_POST['proposal'] ?? 0);
         if ($action === 'edit') { $pub = design_proposal_choose($db, $config, $tenant, $uid, $proposal); header('Location: design.php?id='.$pub); exit; }

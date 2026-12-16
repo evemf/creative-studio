@@ -50,7 +50,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    header('Location: assistant.php?order='.$id.'#order');exit;
   }
   // Internal format vertical_carousel is mapped only once at the network boundary.
-  $id=design_brief_create($db,$config,$tenant,$brand,$uid,$b+['reuse_only'=>$b['image_mode']!=='generate']);header('Location: graphic-create.php?brief='.$id);exit;
+  $id=design_brief_create($db,$config,$tenant,$brand,$uid,$b+['reuse_only'=>$b['image_mode']!=='generate']);studio_local_redirect('graphic-create.php',['brief'=>(int)$id]);
   }
  }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo crear el contenido. Comprueba el registro del servidor.';error_log('creative-packs: '.get_class($e));}
 }

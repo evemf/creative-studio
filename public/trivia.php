@@ -23,10 +23,10 @@ try{
    if(!$brand)throw new InvalidArgumentException('Crea una marca antes de diseñar.');
    $brief=trivia_design($db,$config,$tenant,$brand,$uid,(int)($_POST['item']??0));
    audit($db,$uid,$tenant,'trivia.design','brief:'.$brief,['item'=>(int)$_POST['item']]);
-   header('Location: graphic-create.php?brief='.$brief);exit;
+   studio_local_redirect('graphic-create.php',['brief'=>(int)$brief]);
   }
   if(!$root){http_response_code(403);throw new InvalidArgumentException('Solo Superadministración revisa el banco.');}
-  if($action==='review'){trivia_review($db,$uid,(int)($_POST['item']??0),($_POST['decision']??'')==='approve');audit($db,$uid,$tenant,'trivia.review','item:'.(int)$_POST['item'],['decision'=>$_POST['decision']??'']);header('Location: trivia.php?lang='.$lang.'&brand='.$brand.'#review');exit;}
+  if($action==='review'){trivia_review($db,$uid,(int)($_POST['item']??0),($_POST['decision']??'')==='approve');audit($db,$uid,$tenant,'trivia.review','item:'.(int)$_POST['item'],['decision'=>$_POST['decision']??'']);studio_local_redirect('trivia.php',['lang'=>$lang,'brand'=>(int)$brand],'review');}
   if($action==='discover'){
    $k=(string)($_POST['kind']??'');if(!in_array($k,TRIVIA_KINDS,true))throw new InvalidArgumentException('Tipo no válido.');
    if(time()-(int)($_SESSION['trivia_discover']??0)<30)throw new InvalidArgumentException('Espera unos segundos entre búsquedas.');$_SESSION['trivia_discover']=time();
