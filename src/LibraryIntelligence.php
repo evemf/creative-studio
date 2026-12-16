@@ -583,3 +583,14 @@ function library_send_thumbnail(string $path, string $sha, string $mime, int $si
     header('Content-Length: '.filesize($t[0])); readfile($t[0]);
     return true;
 }
+
+/** Search text for a private resource: its own analysis plus the concept terms in Catalan, Spanish and English. */
+function library_private_search_text(array $prov): string {
+    $sem = is_array($prov['semantic'] ?? null) ? $prov['semantic'] : [];
+    $parts = [(string)($sem['description'] ?? '')];
+    foreach (['tags', 'tags_ca', 'tags_en', 'objects', 'themes', 'mood', 'uses'] as $k) foreach ((array)($sem[$k] ?? []) as $t) if (is_string($t)) $parts[] = $t;
+    $lex = library_lexicon(); $concepts = array_filter((array)($sem['concepts'] ?? []), static fn($c) => is_string($c) && isset($lex[$c]));
+    foreach (library_concepts_in(implode(' ', $parts)) as $c) $concepts[] = $c;
+    foreach (array_unique($concepts) as $c) $parts[] = implode(' ', $lex[$c]);
+    return mb_substr(implode(' ', $parts), 0, 2000);
+}
