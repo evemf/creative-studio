@@ -28,14 +28,21 @@ function fictional_avatar_art_direction(array $direction):string {
  }
  return $parts?'. '.implode('. ',$parts).'. Keep the same identity and retain every unspecified visual element. Natural fabric drape, plausible anatomy, no beauty-filter smoothing.':'';
 }
-function fictional_avatar_enqueue(PDO $db,array $config,int $tenant,int $brand,int $actor,string $description,string $format,int $reference,bool $confirmed,array $direction=[]):int {
+function fictional_avatar_enqueue(PDO $db,array $config,int $tenant,int $brand,int $actor,string $description,string $format,int $reference,bool $confirmed,array $direction=[],int $priorScene=0):int {
  if(!$confirmed)throw new InvalidArgumentException('Confirma que se trata de un personaje ficticio adulto, sin imitar a una persona real.');
  if($reference){
   $q=$db->prepare("SELECT 1 FROM image_jobs WHERE tenant_id=? AND brand_id=? AND user_id=? AND slot='avatar-fiction' AND status='completed' AND result_resource_id=?");
   $q->execute([$tenant,$brand,$actor,$reference]);
   if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona uno de tus retratos ficticios generados en esta marca.');
  }
- return image_job_enqueue($db,$config,$tenant,$brand,$actor,fictional_avatar_request($description,$format,$reference,$direction));
+ $req=fictional_avatar_request($description,$format,$reference,$direction);
+ if($priorScene){
+  if(!$reference||$priorScene===$reference||fictional_avatar_root_id($db,$tenant,$brand,$actor,$priorScene)!==$reference)throw new InvalidArgumentException('La escena anterior debe pertenecer al mismo personaje.');
+  $req['references']=[$reference,$priorScene];
+  $req['prompt'].=' The first image defines identity; the second defines the existing scene, exact camera, background and lighting. Make only the requested change.';
+  if(mb_strlen($req['prompt'])>2000)throw new InvalidArgumentException('Reduce la descripción para reutilizar la escena.');
+ }
+ return image_job_enqueue($db,$config,$tenant,$brand,$actor,$req);
 }
 function fictional_avatar_jobs(PDO $db,int $tenant,int $brand,int $actor):array {
  $q=$db->prepare("SELECT id,slot,status,error,result_resource_id,prompt FROM image_jobs WHERE tenant_id=? AND brand_id=? AND user_id=? AND slot IN ('avatar-fiction','avatar-fiction-scene') ORDER BY id DESC LIMIT 40");
@@ -44,6 +51,22 @@ function fictional_avatar_jobs(PDO $db,int $tenant,int $brand,int $actor):array 
 function fictional_avatar_roots(PDO $db,int $tenant,int $brand,int $actor):array {
  $q=$db->prepare("SELECT j.id,j.result_resource_id FROM image_jobs j JOIN brand_resources r ON r.id=j.result_resource_id AND r.tenant_id=j.tenant_id AND r.brand_id=j.brand_id WHERE j.tenant_id=? AND j.brand_id=? AND j.user_id=? AND j.slot='avatar-fiction' AND j.status='completed' ORDER BY j.id DESC LIMIT 100");
  $q->execute([$tenant,$brand,$actor]);return $q->fetchAll();
+}
+
+/** Trace a generated scene to its original fictional identity using stored job references. */
+function fictional_avatar_root_id(PDO $db,int $tenant,int $brand,int $actor,int $resource):int {
+ fictional_avatar_reference($db,$tenant,$brand,$actor,$resource);
+ $q=$db->prepare("SELECT slot,params FROM image_jobs WHERE result_resource_id=? AND tenant_id=? AND brand_id=? AND user_id=? AND status='completed' AND slot IN ('avatar-fiction','avatar-fiction-scene') ORDER BY id DESC LIMIT 1");
+ $q->execute([$resource,$tenant,$brand,$actor]);$row=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$row)throw new InvalidArgumentException('Personaje no disponible.');
+ if($row['slot']==='avatar-fiction')return $resource;
+ $params=json_decode($row['params'],true,32,JSON_THROW_ON_ERROR);
+ $root=(int)($params['references'][0]??0);
+ if($root<1||$root===$resource)throw new InvalidArgumentException('No se puede verificar el personaje original.');
+ $q->execute([$root,$tenant,$brand,$actor]);$origin=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$origin||$origin['slot']!=='avatar-fiction')throw new InvalidArgumentException('No se puede verificar el personaje original.');
+ fictional_avatar_reference($db,$tenant,$brand,$actor,$root);
+ return $root;
 }
 
 /** A fictional identity must originate from the actor's completed fictional-image job. */
