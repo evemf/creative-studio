@@ -93,3 +93,5 @@
 .pm-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .pm-media{position:relative;overflow:hidden;height:auto;max-height:none}
 .pm-phone:is([data-aspect="9:16"],[data-aspect="4:5"],[data-aspect="1:1"]) .pm-media>:is(img,video){position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
 .creative-workspace [data-target-aspect] .landing-preview>:is(img,video){display:block;width:100%;height:100%;max-height:none;object-fit:contain}
+
+.creative-workspace .landing-preview .card-slide-nav{z-index:8}.creative-workspace .landing-preview .card-slide-nav button{touch-action:manipulation;cursor:pointer}.landing-card[aria-busy=true] .landing-preview>img{opacity:.82}
