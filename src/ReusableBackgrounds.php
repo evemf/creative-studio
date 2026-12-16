@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__.'/StarterLibrary.php';
 require_once __DIR__.'/LicenseRegistry.php';
 require_once __DIR__.'/Campaigns.php';
+require_once __DIR__.'/LibraryIntelligence.php';
+require_once __DIR__.'/BrandEditorialFit.php';
 
 /** Only operator-curated, generic images enter the platform-wide collection. */
 function reusable_background_categories():array {
@@ -44,11 +46,43 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['width'=>$dim[0],'height'=>$dim[1],'duration_ms'=>$dim['duration_ms']??0,'engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'semantic_key'=>reusable_semantic_key($title,$category,$sha),'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
-function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image'):?array {
- $pool=[];$rows=[];foreach(reusable_background_rows($db) as $r){$p=json_decode($r['provenance'],true);$id=(int)$r['id'];if(($p['category']??'')==='sequence'||!empty($p['transparent'])||($kind==='video')!==($r['mime']==='video/mp4'))continue;$pool[]=['id'=>$id,'original_name'=>$p['display_title'].' '.implode(' ',array_merge($p['tags']??[],$p['semantic']['tags']??[])).' '.($p['semantic']['description']??'')];$rows[$id]=$r;}
- $id=campaign_resource_match($piece,$pool);if(!$id)return null;
- $resource=starter_library_import($db,$tenant,$brand,$id,$actor);
- return ['resource'=>$resource,'source'=>'library','origin'=>'starter','review_required'=>true,'mime'=>$rows[$id]['mime']];
+/** Rank shared originals by subject, multilingual concepts, and crop fit. No external requests. */
+function reusable_background_rank(array $rows,array $piece,string $kind='image',int $w=1080,int $h=1350,array $excludedIds=[],array $brandExclusions=[]):array {
+ if(!in_array($kind,['image','video'],true)||min($w,$h)<1)return [];
+ $query=implode(' ',array_filter([$piece['title']??'', $piece['visuals']??'', $piece['topic']??''],'is_string'));
+ $noise=['editorial','cinematic','photography','realistic','natural','light','lighting','composition','vertical','portrait','frame','framing','shot','scene','style','color','colors','colour','text','background','subject','clear','focus','high','quality','image','photo','visual','camera','motion','contrast','details','detail','space','safe','focal','watermark','logo','logos','close','foreground','depth','bold','palette','intentional','design','material','materials','backgrounds','without','with','no','avoid','texture','textures','render'];
+ $words=array_values(array_diff(array_filter(explode(' ',library_fold($query)),static fn($v)=>!library_noise_word($v)),$noise));
+ $concepts=library_concepts_in(implode(' ',$words));$ranked=[];
+ foreach($rows as $r){
+  $id=(int)$r['id'];$p=json_decode((string)($r['provenance']??''),true)?:[];
+  if(isset($excludedIds[$id])||($r['status']??'')!=='accepted'||($p['scope']??'')!=='shared-approved'||studio_license_state($r['license']??null)==='blocked'||!empty($p['transparent'])||($p['category']??'')==='sequence'||($kind==='video')!==($r['mime']==='video/mp4'))continue;
+  if($kind==='image'&&!in_array($r['mime'],['image/png','image/jpeg'],true))continue;
+  $rw=(int)($r['width']??0);$rh=(int)($r['height']??0);if(min($rw,$rh)<480)continue;
+  $crop=min(($rw/$rh)/($w/$h),($w/$h)/($rw/$rh));if($crop<.48)continue;
+  $profile=library_profile($r);
+  if(in_array($profile['archetype'],['cutout','sign'],true))continue;
+  $matches=array_intersect($concepts,array_keys($profile['concepts']));
+  $literal=array_values(array_unique(array_intersect($words,explode(' ',library_fold($profile['index'])))));
+  if(!$matches&&count($literal)<2)continue;
+  if(brand_editorial_exclusions(['exclusions'=>$brandExclusions],['title'=>$profile['title'],'description'=>$profile['index']]))continue;
+  $ranked[]=['id'=>$id,'score'=>count($matches)*6+count($literal)*2+2*$crop+($profile['analyzed']?1:0),'row'=>$r,'concepts'=>array_values($matches)];
+ }
+ usort($ranked,static fn($a,$b)=>($b['score']<=>$a['score'])?:($a['id']<=>$b['id']));
+ return $ranked;
+}
+function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,array $piece,string $kind='image',int $w=1080,int $h=1350,array $used=[]):?array {
+ $excluded=[];if($used){
+  $q=$db->prepare("SELECT id,source_ref FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='starter'");
+  $q->execute([$tenant,$brand]);
+  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if(isset($used[(int)$r['id']])&&preg_match('/^starter:(\\d+)$/D',(string)$r['source_ref'],$match))$excluded[(int)$match[1]]=true;
+ }
+ $profile=brand_profile($db,$tenant,$brand);
+ foreach(array_slice(reusable_background_rank(reusable_background_rows($db),$piece,$kind,$w,$h,$excluded,$profile['editorial_exclusions']??[]),0,5) as $candidate){
+  try{$resource=starter_library_import($db,$tenant,$brand,$candidate['id'],$actor);if(isset($used[$resource]))continue;
+   return ['resource'=>$resource,'source'=>'library','origin'=>'starter','global_asset'=>$candidate['id'],'review_required'=>true,'mime'=>$candidate['row']['mime'],'match_score'=>$candidate['score']];
+  }catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;error_log('Shared original skipped: '.get_class($e));}
+ }
+ return null;
 }
 
 function reusable_semantic_key(string $title,string $category,string $sha):string {

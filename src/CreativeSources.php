@@ -4,7 +4,7 @@ require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/LicenseRegistry.php';
 require_once __DIR__.'/ResourceOrigin.php';
-const CREATIVE_SOURCE_LABELS=['brand'=>'Material propio de la marca','library'=>'Recursos ya disponibles en su biblioteca','stock'=>'Bancos gratuitos con licencia compatible','ai'=>'Generación con IA autorizada'];
+const CREATIVE_SOURCE_LABELS=['brand'=>'Material propio de la marca','library'=>'Biblioteca global y recursos reutilizables de la marca','stock'=>'Bancos gratuitos con licencia compatible','ai'=>'Generación con IA autorizada'];
 function creative_source_validate(array $sources):array {
  $out=[];foreach($sources as $v){if(!is_string($v)||!isset(CREATIVE_SOURCE_LABELS[$v]))throw new InvalidArgumentException('Fuente de recursos inválida');$out[]=$v;}
  $out=array_values(array_unique($out));if(!$out)throw new InvalidArgumentException('Selecciona al menos una fuente de recursos.');
@@ -36,7 +36,7 @@ function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $a
  if($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,$used,$strictFresh))return $local;
  // A relevant owned asset is reusable; do not make a campaign require one upload per piece.
  if(!$strictFresh&&$used&&($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,[])))return $local;
- if(in_array($kind,['image','video'],true)&&!$strictFresh&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece,$kind))return $shared;require_once __DIR__.'/BundledCreativeAssets.php';if($kind==='image'&&$bundled=bundled_creative_pick($db,$tenant,$brand,$piece))return $bundled;}
+ if(in_array($kind,['image','video'],true)&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece,$kind,$w,$h,$used))return $shared;require_once __DIR__.'/BundledCreativeAssets.php';if($kind==='image'&&$bundled=bundled_creative_pick($db,$tenant,$brand,$piece)){if(!isset($used[(int)$bundled['resource']]))return $bundled;}}
  if(!in_array('stock',$sources,true))return null;
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');

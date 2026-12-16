@@ -37,6 +37,11 @@ $b = imagecreatetruecolor(1080, 1350); for ($y = 0; $y < 1350; $y++) imageline($
 imagepng($b, "$dir/platja_estiu.png");
 $row = ['id' => 1, 'sha256' => hash_file('sha256', "$dir/platja_estiu.png"), 'mime' => 'image/png', 'width' => 1080, 'height' => 1350, 'status' => 'accepted',
     'provenance' => json_encode(['display_title' => 'platja estiu', 'category' => 'ambient', 'visual' => library_visual_analysis("$dir/platja_estiu.png", 'image/png')])];
+$rankRow=$row+['license'=>'cc0'];$pr=json_decode($rankRow['provenance'],true);$pr['scope']='shared-approved';$rankRow['provenance']=json_encode($pr);
+lib_verify(count(reusable_background_rank([$rankRow],['title'=>'Beach holiday','visuals'=>'ocean beach'],'image'))===1,'multilingual global selection');
+lib_verify(reusable_background_rank([$rankRow],['title'=>'Coding APIs','visuals'=>'cinematic realistic high quality lighting'],'image')===[],'unrelated global asset is not selected');
+lib_verify(reusable_background_rank([$rankRow],['title'=>'platja'],'image',1080,1350,[1=>true])===[],'recent original excluded');
+lib_verify(reusable_background_rank([$rankRow],['title'=>'platja'],'image',1080,1350,[],['platja'])===[],'brand exclusions respected');
 $plans = library_editorial_plans([$row]);
 lib_verify(count($plans) >= 1 && count($plans) <= LIBRARY_EDITORIAL_PER_RESOURCE, 'plans for one resource');
 $titles = array_map(static fn($p) => $p['entry']['title'], $plans); lib_verify(count(array_unique($titles)) === count($titles), 'no repeated headline');
