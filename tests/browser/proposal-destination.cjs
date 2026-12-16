@@ -19,10 +19,22 @@ const assert=require('node:assert/strict');
    assert.equal(await card.locator('[data-destination-name]').textContent(),'Facebook');
    assert.equal(await card.locator('[data-proposal-network]:checked').count(),1);
    await card.locator('[data-preview-open]').click();
-   await page.locator('#proposal-mobile-dialog[open] .pm-phone[data-network=facebook]').waitFor();
-   await page.locator('.pm-network-tabs').getByRole('button',{name:'Instagram',exact:true}).click();
-   await page.locator('.pm-phone[data-network=instagram]').waitFor();
-   await page.locator('[data-pm-close]').click();
+   // Shared social preview (mobile/desktop/grid, safe zones); the legacy mobile dialog remains as fallback.
+   const ssp=page.locator('dialog.ssp-dialog[open]');
+   await page.locator('dialog.ssp-dialog[open] .ssp-phone[data-network=facebook], #proposal-mobile-dialog[open] .pm-phone[data-network=facebook]').first().waitFor();
+   if(await ssp.count()){
+    await ssp.locator('select[aria-label="Red social"]').selectOption('instagram');
+    await ssp.locator('.ssp-phone[data-network=instagram]').waitFor();
+    await ssp.locator('select[aria-label="Dispositivo"]').selectOption('grid');
+    assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),9,'profile grid shows nine cells');
+    assert.equal(await ssp.locator('.ssp-cell-current img, .ssp-cell-current video').count(),1,'the piece is in the first grid cell');
+    await page.screenshot({path:(process.env.STUDIO_SHOTS||'/tmp')+'/social-grid-'+(viewport.width<500?'mobile':'desktop')+'.png'});
+    await ssp.getByRole('button',{name:'Cerrar'}).click();
+   }else{
+    await page.locator('.pm-network-tabs').getByRole('button',{name:'Instagram',exact:true}).click();
+    await page.locator('.pm-phone[data-network=instagram]').waitFor();
+    await page.locator('[data-pm-close]').click();
+   }
    assert.equal(await card.locator('[data-proposal-network]:checked').inputValue(),'instagram');
    assert.equal(await card.locator('[data-destination-name]').textContent(),'Instagram');
    assert.equal(await card.locator('select[name=network]').count(),0);

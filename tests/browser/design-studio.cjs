@@ -8,7 +8,8 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+  // 409 from the editor's own export call is the quality gate (the page asks, then forces); every other 4xx/5xx is an error.
+  page.on('response', r => { if (r.status() >= 400 && !(r.status() === 409 && r.request().method() === 'POST' && /\/design\.php\?id=\d+$/.test(r.url()))) errors.push(r.status() + ' ' + r.url()); });
   page.on('dialog', d => d.accept());
   await page.goto(B + '/index.php');
   await page.fill('input[name=email]', process.env.STUDIO_EMAIL); await page.fill('input[name=password]', process.env.STUDIO_PASS);
@@ -23,10 +24,14 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await page.click('label.format-option:has-text("Carrusel")'); ok(await page.isChecked('input[value=carousel]'), 'format card selects carousel');
   await Promise.all([page.waitForNavigation(), page.click('form.design-new button')]);
   ok(/design\.php\?id=\d+/.test(page.url()), 'new design created directly');
+  // The rest of this suite exercises the full editor (left rail panels): open it in advanced mode, as the 'Modo avanzado' button does.
+  await page.goto(page.url() + '&mode=advanced');
   ok(await page.locator('#page-thumbs button').count() === 5, 'carousel starts with 5 pages');
   ok(await page.locator('#template-grid .template').count() >= 10, 'templates rendered with brand colours');
 
   // Carousel kit + edit headline text via double click
+  // Simple mode (default): templates open from the right tool rail; advanced mode keeps the left rail.
+  if (!(await page.locator('#carousel-kit').isVisible())) { const rail = page.locator('button[aria-label="Plantillas"]'); if (await rail.isVisible()) await rail.click(); else await page.click('[data-panel="templates"]'); }
   await page.click('#carousel-kit');
   ok((await page.textContent('#page')) === '1 / 5', 'carousel kit applied');
   const art = page.locator('#art'); const box = await art.boundingBox();
@@ -77,8 +82,9 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   ok(downloads.length === 5, 'exported 5 pages: ' + downloads.join(', '));
   // Send pages to the draft
   // Success attaches the JPEGs and continues to the publication journey (a failure stays on the editor with a message).
-  await Promise.all([page.waitForURL(/journey\.php\?id=\d+/, { timeout: 20000 }), page.click('#attach')]);
-  ok(/journey\.php/.test(page.url()), 'pages attached to draft and journey opened');
+  // Pages are prepared server-side and the review step opens (publish-review.php replaced journey.php); nothing is published.
+  await Promise.all([page.waitForURL(/(publish-review|journey)\.php\?id=\d+/, { timeout: 30000 }), page.click('#attach')]);
+  ok(/publish-review\.php|journey\.php/.test(page.url()), 'pages prepared and review step opened');
   ok(errors.length === 0, 'no JS/HTTP errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
 })();

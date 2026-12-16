@@ -20,6 +20,8 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await page.fill('input[name=title]', 'Reel de prueba automática');
   await Promise.all([page.waitForNavigation(), page.click('form.reel-new button')]);
   ok(/reel\.php\?id=\d+/.test(page.url()), 'standalone reel created');
+  // Scene templates and timeline controls belong to the full editor: open it as the 'Modo avanzado' button does.
+  await page.goto(page.url() + '&mode=advanced');
   ok(await page.locator('.scene-card').count() === 3, 'starts with 3 scenes');
 
   // Template + edit text

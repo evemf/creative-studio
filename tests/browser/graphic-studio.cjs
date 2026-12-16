@@ -13,7 +13,7 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-    page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+    page.on('response', r => { if (r.status() >= 400 && !(r.status() === 409 && r.request().method() === 'POST' && /\/design\.php\?id=\d+$/.test(r.url()))) errors.push(r.status() + ' ' + r.url()); });
     page.on('dialog', d => d.accept());
     await page.goto(B + '/index.php');
     await page.fill('input[name=email]', process.env.STUDIO_EMAIL); await page.fill('input[name=password]', process.env.STUDIO_PASS);
@@ -41,22 +41,25 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
     await Promise.all([page.waitForNavigation(), page.locator('.gx-card').first().locator('button[value=edit]').click()]);
     ok(/design\.php\?id=\d+/.test(page.url()), `${label}: proposal opens in Design Studio`);
     if (!mobile) {
+      // Review panels belong to the full editor: open it as the 'Modo avanzado' button does.
+      await page.goto(page.url() + '&mode=advanced');
       await page.click('[data-panel=ai-image]');
       await page.click('#server-review');
       await page.waitForFunction(() => /\/100/.test(document.querySelector('#server-review-out').textContent));
       ok(/\d+\/100/.test(await page.textContent('#server-review-out')), 'server review shown in the editor');
       await page.click('#server-autofix');
       await page.waitForTimeout(800);
-      await page.click('#server-export');
-      await page.waitForFunction(() => /Revisar texto y programar/.test(document.querySelector('#server-export-out').textContent), null, { timeout: 30000 });
-      ok((await page.textContent('#server-export-out')).includes('✓'), 'exported from the editor to the Instagram draft');
       await page.screenshot({ path: `${SHOTS}/grafico-editor.png` });
+      // Export prepares the pages server-side and opens the review step (nothing is published).
+      await Promise.all([page.waitForURL(/publish-review\.php\?id=\d+/, { timeout: 30000 }), page.click('#server-export')]);
+      ok(/publish-review\.php/.test(page.url()), 'exported from the editor and review step opened');
     }
     // Publish directly from the proposals page
     await page.goto(briefUrl);
     {
       await Promise.all([page.waitForNavigation(), page.locator('.gx-card').nth(1).locator('button[value=publish]').click()]);
-      ok((await page.textContent('body')).includes('lista para Instagram'), `${label}: publication ready for Instagram`);
+      // The chosen design is exported and the review/scheduling step opens; nothing is published automatically.
+      ok(/publish-review\.php\?id=\d+/.test(page.url()) && (await page.textContent('h1')).includes('Revisar y programar'), `${label}: publication prepared and review step opened`);
     }
     await page.goto(B + '/image-studio.php');
     ok((await page.textContent('#lab-route')).length > 10, `${label}: image lab explains which engine runs each operation`);

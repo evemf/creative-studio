@@ -18,32 +18,21 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await form.locator('input[type=color]').nth(1).fill('#f2b134');
   await form.locator('select[name=heading_font]').selectOption('classic');
   await form.locator('select[name=logo]').selectOption({ index: 1 });
+  const signature = form.locator('details.brand-signature-help'); if (await signature.count() && !(await signature.evaluate(d => d.open))) await signature.locator('summary').click();
   await form.locator('input[name=handle]').fill('eveliax');
-  await Promise.all([page.waitForNavigation(), form.locator('button').click()]);
-  ok((await page.textContent('.notice')).includes('guardado'), 'brand kit saved');
-  await page.goto(B + '/design.php?id=2');
+  await Promise.all([page.waitForNavigation(), form.getByRole('button', { name: 'Guardar identidad', exact: true }).click()]);
+  { const notice = await page.textContent('.notice'); ok(/guardad[ao]/.test(notice), 'brand kit saved: ' + notice); }
+  await page.goto(B + '/design.php?id=2&mode=advanced');
   await page.click('[data-panel=brand]');
   ok(await page.locator('#brand-colors .swatch[title="#7a1f3d"]').count() === 1, 'brand colour available in Design Studio');
   ok(await page.locator('#brand-logo img').count() === 1, 'brand logo available in Design Studio');
-  // Guided Catalan recording
+  // Guided Catalan recording lives in the private studio "La meva veu en català" (catalan-voice.php), reserved to the
+  // voice owner (here: the only platform admin) and covered end to end by tests/http/catalan_voice_studio.php.
   await page.goto(B + '/voice.php?section=guided');
-  await page.check('#guided-consent');
-  for (const i of [0, 1]) {
-    await page.click(`[data-guided="${i}"]`); await page.waitForTimeout(1200); await page.click(`[data-guided="${i}"]`);
-    // The take must be listened to and saved explicitly (Voice Studio requirement): nothing persists before that.
-    const li = page.locator(`li[data-prompt="${i}"]`);
-    await li.locator('.guided-preview audio').waitFor({ timeout: 8000 });
-    ok(!(await li.getAttribute('class') || '').includes('done'), `take ${i} not stored before "Guardar toma"`);
-    await li.locator('button', { hasText: 'Guardar toma' }).click();
-    await page.waitForFunction(n => document.querySelector(`li[data-prompt="${n}"]`).classList.contains('done'), i, { timeout: 8000 });
-  }
-  ok((await page.textContent('#guided-progress')).startsWith('2 /'), 'two Catalan sentences recorded with transcript');
-  await page.click('[data-guided="0"]'); await page.waitForTimeout(800); await page.click('[data-guided="0"]');
-  await page.locator('li[data-prompt="0"] button', { hasText: 'Guardar toma' }).click();
-  await page.waitForTimeout(1500);
-  ok((await page.textContent('#guided-progress')).startsWith('2 /'), 're-recording replaces the take (still 2)');
-  await page.reload();
-  ok(await page.locator('.guided-list li.done').count() === 2, 'progress persisted');
+  const studioLink = page.locator('#guided a[href*="catalan-voice.php"]');
+  ok(await studioLink.count() === 1, 'guided section leads the voice owner to the Catalan voice studio');
+  await Promise.all([page.waitForURL(/catalan-voice\.php/, { waitUntil: 'domcontentloaded' }), studioLink.click()]);
+  ok(await page.locator('#ca-mic').count() === 1, 'Catalan voice studio renders its recorder for the owner');
   ok(errors.length === 0, 'no errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
 })();

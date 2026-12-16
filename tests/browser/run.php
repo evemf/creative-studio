@@ -12,7 +12,7 @@ $db = test_db_fresh();
 $llmPort = 19000 + random_int(0, 900);
 $llm = proc_open([PHP_BINARY, '-S', '127.0.0.1:'.$llmPort, TEST_ROOT.'/tests/http/fake_llm.php'], [1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $p);
 for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $llmPort); $i++) usleep(100000);
-$env = new HttpEnv($db, ['allow_api' => true, 'ollama_url' => 'http://127.0.0.1:'.$llmPort, 'allow_media_conversion' => is_executable('/usr/local/bin/ffmpeg') || is_executable('/usr/bin/ffmpeg'),
+$env = new HttpEnv($db, ['allow_api' => true, 'ollama_owned_hardware_confirmed' => true, 'ollama_url' => 'http://127.0.0.1:'.$llmPort, 'allow_media_conversion' => is_executable('/usr/local/bin/ffmpeg') || is_executable('/usr/bin/ffmpeg'),
     'ffmpeg_binary' => is_executable('/usr/local/bin/ffmpeg') ? '/usr/local/bin/ffmpeg' : '/usr/bin/ffmpeg']);
 $db->exec("INSERT INTO ai_models(provider,model,label,cost_class,enabled,kind,capability) VALUES('ollama','simulado','LLM simulado de pruebas','self_hosted',1,'llm','text')");
 $t = test_tenant($db, 'Estudio de pruebas');
