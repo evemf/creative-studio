@@ -6,6 +6,8 @@ Qwen3.5:2b and :0.8b are official Apache-2.0 variants. Download on the existing 
 ## ZipVoice
 Do not silently substitute the voice or send a private reference to an external provider. The current service is CPU-bound. On the existing host with adequate CPU/memory, benchmark an explicit profile of ZIPVOICE_CPUS=4, ZIPVOICE_THREADS=4, ZIPVOICE_STEPS=16, ZIPVOICE_TIMEOUT_SECONDS=255, preserving .env, model volume and personal checkpoints. Recreate only zipvoice with docker compose up -d --build --no-deps zipvoice from the deployed compose project. If the reduced steps degrade quality, use 25 and measure again; do not lower WER thresholds. Retain the single slot, 5 GiB hard memory cap and 90% guard. The PHP deadline stays 300 s. Do not mark the service ready until the same reference passes real synthesis, intelligibility and owner listening review.
 
+A separate alternative under evaluation is BSC-LT/F5-CaTTS Small (158M), Open RAIL-M: https://huggingface.co/BSC-LT/F5-CaTTS. It is not a deployed fallback. Review use restrictions, checkpoint/vocabulary availability, the Catalan-specific no-pinyin inference path, vocoder license, and identity before integrating. Do not select generic F5-TTS weights with non-commercial terms.
+
 ## GPU capability release plan
 | Capability | Branch | Runtime/build |
 |---|---|---|

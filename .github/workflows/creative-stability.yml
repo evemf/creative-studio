@@ -106,6 +106,8 @@ jobs:
       - name: Owned text compute and provider regression
         run: |
           php tests/owned_text_compute.php
+          php tests/ollama_lightweight_recovery.php
+          bash -n bin/prepare-local-language.sh bin/gpu-release.sh
           php tests/providers.php
       - name: GPU readiness and cancellation contracts
         run: php tests/gpu_readiness.php
