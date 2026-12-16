@@ -10,5 +10,5 @@ try{
  if(!isset($doc['pages'][$page]))throw new InvalidArgumentException('Página no disponible');
  $resolve=starter_library_resolver($db);
  $r=new DesignRenderer($resolve);$jpg=$r->encode($r->page($doc,$page,540,1),'jpeg',88);
- header('Content-Type: image/jpeg');header('Cache-Control: private, max-age=300');header('X-Content-Type-Options: nosniff');echo $jpg;
+ header('Content-Type: image/jpeg');header('Cache-Control: private, max-age=300');header('X-Content-Type-Options: nosniff');studio_raster_response($jpg,'image/jpeg');
 }catch(Throwable $e){http_response_code(422);error_log('Library editorial preview: '.$e->getMessage());}

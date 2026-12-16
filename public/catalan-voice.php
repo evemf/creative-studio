@@ -21,7 +21,7 @@ $q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
 $brand = (int)($_POST['brand'] ?? $_GET['brand'] ?? ($brands[0]['id'] ?? 0));
 if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) $brand = 0;
 $flash = ''; $ok = '';
-if(isset($_GET['preview_status'])){header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');header('Cache-Control: no-store');echo json_encode(['requests'=>voice_preview_list($db,$tenant,$brand,$actor)],JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
+if(isset($_GET['preview_status'])){header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');header('Cache-Control: no-store');studio_json_response(['requests'=>voice_preview_list($db,$tenant,$brand,$actor)],JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
 $svc = catalan_voice_service(); $configured = $svc !== null;
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 header('Cache-Control: no-store');
@@ -37,14 +37,14 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='continuo
   $token=$_POST['token']??'';if(!is_string($token)||!preg_match('/^[a-f0-9]{32}$/D',$token))throw new InvalidArgumentException('Identificador no vàlid.');
   $key=$tenant.':'.$brand.':'.$actor.':'.$token;
   $prior=$_SESSION['ca_continuous_receipts'][$key]??null;
-  if($prior){$q=$db->prepare("SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language='ca'");$q->execute([$prior['id'],$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Aquesta presa ja no existeix.');echo json_encode($prior,JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
+  if($prior){$q=$db->prepare("SELECT id FROM voice_samples WHERE id=? AND tenant_id=? AND brand_id=? AND language='ca'");$q->execute([$prior['id'],$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Aquesta presa ja no existeix.');studio_json_response($prior,JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
   $r=catalan_sample_save($db,$tenant,$brand,$_FILES['sample']??[],(string)($_POST['transcript']??''),(string)($_POST['register']??'conversa'),null,null,$actor);
   $receipt=['id'=>$r['id'],'duration'=>$r['metrics']['normalized']['duration'],'warnings'=>$r['metrics']['warnings']];
   $_SESSION['ca_continuous_receipts'][$key]=$receipt;
   $_SESSION['ca_continuous_receipts']=array_slice($_SESSION['ca_continuous_receipts'],-200,null,true);
-  echo json_encode($receipt,JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
- }catch(InvalidArgumentException $e){if(http_response_code()!==403)http_response_code(422);echo json_encode(['error'=>$e->getMessage()],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
- catch(Throwable $e){error_log('Continuous Catalan voice: '.get_class($e));http_response_code(500);echo json_encode(['error'=>'No s’ha pogut desar el fragment.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
+  studio_json_response($receipt,JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+ }catch(InvalidArgumentException $e){if(http_response_code()!==403)http_response_code(422);studio_json_response(['error'=>$e->getMessage()],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
+ catch(Throwable $e){error_log('Continuous Catalan voice: '.get_class($e));http_response_code(500);studio_json_response(['error'=>'No s’ha pogut desar el fragment.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
  exit;
 }
 

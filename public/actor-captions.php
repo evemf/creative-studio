@@ -12,5 +12,5 @@ try{
  $cues=actor_caption_cues($segments,$a['duration'],$mode);
  header('Content-Type: '.($format==='vtt'?'text/vtt':'application/x-subrip').'; charset=utf-8');
  if($format==='srt')header('Content-Disposition: attachment; filename="subtitulos-'.$id.'.srt"');
- echo actor_caption_render($cues,$format);
+ studio_caption_response(actor_caption_render($cues,$format),$format);
 }catch(Throwable $e){http_response_code(404);header('Content-Type: text/plain; charset=utf-8');echo 'Subtítulos no disponibles.';}
