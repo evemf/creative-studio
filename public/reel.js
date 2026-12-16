@@ -603,6 +603,8 @@ async function save() {
 }
 
 // ---------- export (real time, audio mixed with WebAudio)
+/** True when the recorded file decodes with a picture (MediaRecorder can silently drop the video track). */
+function blobHasPicture(blob){return new Promise(resolve=>{const v=document.createElement('video'),url=URL.createObjectURL(blob);let settled=false;const end=ok=>{if(settled)return;settled=true;clearTimeout(timer);URL.revokeObjectURL(url);v.removeAttribute('src');resolve(ok);};const timer=setTimeout(()=>end(true),8000);v.muted=true;v.preload='metadata';v.onloadedmetadata=()=>end(v.videoWidth>0&&v.videoHeight>0);v.onerror=()=>end(false);v.src=url;});}
 async function exportVideo(download=true) {
   if (exporting) { exporting = false; return; }
   const mime = ['video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder?.isTypeSupported(m));
@@ -645,6 +647,8 @@ async function exportVideo(download=true) {
       sources = tracks.map(({ kind, buf,effect }) => { const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value=effect?.rate||1; src.loop = kind === 'music'; g.gain.value = effect?effect.volume:kind === 'music' ? doc.musicVolume : (doc.narrationVolume??1); src.connect(g).connect(dest); return {src,effect,buf}; });
       dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
     }
+    // Prime the capture with the first frame: the encoder drops the video track of short recordings that start on a blank canvas.
+    renderAt(oc, W, H, 0); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(6_000_000,Math.floor(43*1024*1024*8/total())-192000) });
     const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     let recorderError=null;const done = new Promise(ok => {rec.onstop=ok;rec.onerror=e=>{recorderError=e.error||new Error('Error del grabador');exporting=false;ok();};});
@@ -658,6 +662,8 @@ async function exportVideo(download=true) {
       await new Promise(r => requestAnimationFrame(r));
     }
     const cancelled = !exporting;
+    // Hold the last frame briefly so the encoder flushes it before the recorder stops (short reels otherwise lose the image track).
+    if (!cancelled) { const holdUntil = performance.now() + 400; while (performance.now() < holdUntil) { renderAt(oc, W, H, Math.max(0, len - 0.001)); await new Promise(r => requestAnimationFrame(r)); } }
     sources.forEach(({src}) => { try { src.stop(); } catch {} });
     if(rec.state!=='inactive')rec.stop(); await done; stream.getTracks().forEach(tr => tr.stop());if(recorderError)throw recorderError;
     syncVideos(t, false);
@@ -665,6 +671,7 @@ async function exportVideo(download=true) {
     exportSnapshot=visualSnapshot();
     lastExport = new Blob(chunks, { type: mime.split(';')[0] });
     if(!lastExport.size||lastExport.size>50*1024*1024){lastExport=null;throw new Error('El vídeo está vacío o supera 50 MB. Reduce la duración.');}
+    if(!await blobHasPicture(lastExport)){lastExport=null;throw new Error('El vídeo exportado no contiene imagen. Vuelve a exportar; si se repite, usa Chrome o Edge actualizados.');}
     if(download){const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);}
     $('#draft-export').disabled = !D.canEdit;

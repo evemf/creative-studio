@@ -69,9 +69,16 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   ok((await page.textContent('#narration-current')).includes('✓'), 'narration persisted');
   await page.screenshot({ path: '/tmp/video-studio.png' });
   // Export with audio
+  const totalText = (await page.textContent('#clock')).split('/').pop().trim(); const expected = totalText.split(':').reduce((m, x) => m * 60 + Number(x), 0);
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#render')]);
   const path = await dl.path(); const size = require('fs').statSync(path).size;
-  ok(size > 20000, `exported ${dl.suggestedFilename()} (${size} bytes)`);
+  // Real-time canvas capture: byte size depends on machine load, so verify the content itself when ffprobe exists.
+  let probe = null;
+  try { probe = JSON.parse(require('child_process').execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], { encoding: 'utf8' })); } catch {}
+  if (probe) {
+    const kinds = probe.streams.map(x => x.codec_type), seconds = Number(probe.format.duration) || Number(probe.streams.find(x => x.codec_type === 'video')?.duration) || 0;
+    ok(kinds.includes('video') && kinds.includes('audio') && Math.abs(seconds - expected) <= 1.5 && size > 8000, `exported ${dl.suggestedFilename()}: ${kinds.join('+')}, ${seconds.toFixed(1)} s for a ${totalText} timeline, ${size} bytes`);
+  } else ok(size > 20000, `exported ${dl.suggestedFilename()} (${size} bytes)`);
   require('fs').copyFileSync(path, '/tmp/export-' + dl.suggestedFilename());
   ok(errors.length === 0, 'no JS errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close();
