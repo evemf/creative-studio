@@ -6,6 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  browser-social:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test dependency
+        run: npm install --prefix "$RUNNER_TEMP/studio-browser" --no-save --ignore-scripts playwright-core@1.51.1
+      - name: Real browser carousel and social preview matrix
+        run: |
+          NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/social_browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: social-preview-matrix
+          path: test-results/social-visual
+          if-no-files-found: warn
   offline:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
