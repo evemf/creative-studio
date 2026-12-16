@@ -84,10 +84,10 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $row=design_brand_row($db,$tenant,$brand);$kit=brand_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);
  $caption=trim((string)($item['social_caption']??''));$cta=mb_substr(trim((string)($item['editorial_cta']??'')),0,40);
  $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=trim($s);if(mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
- // Alternate own photographs and pure graphic design so neither dominates.
+ // Select subject-relevant brand or global photos, never unrelated uploads.
  $photos=[];$selectedSource=null;
  $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
- if($sources){try{$selectedSource=creative_pick_resource($db,[],$tenant,$brand,$actor,['title'=>$item['title']??'','visuals'=>$item['editorial_visual_concept']??$item['image_prompt']??''],'image',1080,($item['kind']??'')==='story_image'?1920:1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Auto design library: '.get_class($e));}}
+ if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title']??'','visuals'=>$item['editorial_visual_concept']??$item['image_prompt']??''],'image',1080,($item['kind']??'')==='story_image'?1920:1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Auto design library: '.get_class($e));}}
  $piece=count($points)>=3?'infographic':(count($points)===2?'educational':'post');
  $headline=mb_substr(trim((string)($item['title']??'')),0,120);if(mb_strlen($headline)<2)return false;
  // Idempotent across batch retries: one design per batch and slot.

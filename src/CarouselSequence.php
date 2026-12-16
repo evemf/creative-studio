@@ -20,7 +20,7 @@ function carousel_sequence_select(array $rows,array $brief,int $count):array {
   $hits=0;foreach($words as $word)if(mb_strlen($word)>3&&str_contains($need,$word))$hits+=3;
   $progress=preg_match('/crecim|creixement|evoluci|transform|metamorf|desarroll|desenvolup|proceso|procés|growth|change|development/u',$need);
   $butterfly=preg_match('/mariposa|papallona|butterfly|metamorf/u',$key);
-  if($progress&&$butterfly)$hits+=2;
+  if($progress&&$butterfly&&preg_match('/mariposa|papallona|butterfly|metamorf/u',$need))$hits+=2;
   if($hits>$score){$score=$hits;$best=array_map(static fn($v)=>$v[0],array_values($stages));}
  }
  return $best;
