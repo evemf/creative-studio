@@ -133,11 +133,11 @@
  const slideRequests=new WeakMap();
  function showCardPage(card,index){
   const pages=cardPages(card),nav=card.querySelector('[data-card-slides]'),img=card.querySelector('.landing-preview>img');if(!img||!pages.length)return;
-  const next=Math.max(0,Math.min(pages.length-1,index)),old=Number(card.dataset.slide)||0,request=(slideRequests.get(card)||0)+1;slideRequests.set(card,request);
+  const next=Math.max(0,Math.min(pages.length-1,index)),old=Number(card.dataset.loadedSlide)||0,request=(slideRequests.get(card)||0)+1;slideRequests.set(card,request);
   let url;try{url=targetPreviewUrl(pages[next],selected(card)?.dataset.aspect);}catch{cardFeedback(card,'Página no disponible.');return;}
   if(nav){nav.hidden=pages.length<2;nav.querySelector('[data-card-step="-1"]').disabled=next===0;nav.querySelector('[data-card-step="1"]').disabled=next===pages.length-1;nav.querySelector('[data-card-position]').textContent=(next+1)+' / '+pages.length;}
   card.dataset.slide=String(next);for(const thumb of card.querySelectorAll('[data-card-page]'))thumb.setAttribute('aria-pressed',String(Number(thumb.dataset.cardPage)===next));
-  const finish=(src)=>{if(slideRequests.get(card)!==request)return;img.removeAttribute('srcset');img.removeAttribute('sizes');img.src=src;img.alt='Página '+(next+1)+' de '+pages.length;card.removeAttribute('aria-busy');};
+  const finish=(src)=>{if(slideRequests.get(card)!==request)return;img.removeAttribute('srcset');img.removeAttribute('sizes');img.src=src;card.dataset.loadedSlide=String(next);img.alt='Página '+(next+1)+' de '+pages.length;card.removeAttribute('aria-busy');};
   const restore=()=>{if(slideRequests.get(card)!==request)return;card.dataset.slide=String(old);if(nav){nav.querySelector('[data-card-position]').textContent=(old+1)+' / '+pages.length;nav.querySelector('[data-card-step="-1"]').disabled=old===0;nav.querySelector('[data-card-step="1"]').disabled=old===pages.length-1;}for(const thumb of card.querySelectorAll('[data-card-page]'))thumb.setAttribute('aria-pressed',String(Number(thumb.dataset.cardPage)===old));card.removeAttribute('aria-busy');cardFeedback(card,'No se pudo cargar esta página. El original se conserva.');};
   const load=(src,fallback)=>{const probe=new Image();probe.onload=()=>finish(src);probe.onerror=()=>{if(fallback&&fallback!==src)load(fallback,null);else restore();};probe.src=src;};
   let fallback=null;try{const data=JSON.parse(card.querySelector('[data-preview-info]').dataset.previewInfo);fallback=targetPreviewUrl(data.pages[next],null).href;}catch{}
