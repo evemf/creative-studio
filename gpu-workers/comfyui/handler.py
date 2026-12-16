@@ -21,8 +21,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
-COMFY = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
-COMFY_DIR = os.environ.get("COMFY_DIR", "/comfyui")
+COMFY = "http://127.0.0.1:8188"
+COMFY_DIR = "/comfyui"
 MAX_NODES = 60
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_OUTPUT_BYTES = int(os.environ.get("MAX_OUTPUT_BYTES", str(18 * 1024 * 1024)))
@@ -56,10 +56,10 @@ def start_comfy():
     global _server
     if _server is not None and _server.poll() is None:
         return
-    args = [sys.executable, os.path.join(COMFY_DIR, "main.py"), "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-metadata"]
+    args = ["/opt/comfy/bin/python", "/comfyui/main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-metadata"]
     if os.path.isdir("/runpod-volume/models"):
         args += ["--extra-model-paths-config", os.path.join(os.path.dirname(__file__), "extra_model_paths.yaml")]
-    _server = subprocess.Popen(args, stdout=sys.stdout, stderr=sys.stderr)
+    _server = subprocess.Popen(args, stdout=sys.stdout, stderr=sys.stderr, shell=False, cwd="/comfyui")
     deadline = time.time() + 300
     while time.time() < deadline:
         try:
@@ -80,9 +80,9 @@ def validate(data):
         if not isinstance(node, dict) or node.get("class_type") not in ALLOWED_NODES or not isinstance(node.get("inputs"), dict):
             raise ValueError("node not allowed: " + str(node.get("class_type") if isinstance(node, dict) else nid)[:60])
         for key, value in node["inputs"].items():
-            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.match(value)):
+            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
-            if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.match(value)):
+            if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.fullmatch(value)):
                 raise ValueError("invalid input image name")
             if key == "filename_prefix" and (not isinstance(value, str) or not re.fullmatch(r"[a-z0-9_/-]{1,40}", value) or value.startswith("/") or ".." in value):
                 raise ValueError("invalid output prefix")
