@@ -19,7 +19,7 @@ function mount(cfg){
  function updateHeight(){root.style.setProperty('--qe-header',Math.ceil(header.getBoundingClientRect().height)+'px');cfg.onResize?.();}
  for(const item of cfg.tools){const b=button('',()=>{if(mode)item.action({open:n=>panel(n,b),close,button:b});});b.title=item.label;b.setAttribute('aria-label',item.label);b.setAttribute('aria-expanded','false');const ico=document.createElement('strong');ico.textContent=item.icon;const text=document.createElement('span');text.textContent=item.short||item.label; b.append(ico,text);toolbar.append(b);}
  for(const [label,action,primary] of cfg.actions)footer.append(button(label,action,primary?'qe-primary':''));
- for(const p of cfg.panels||[]){const b=button('Cerrar herramientas ×',()=>close(),'qe-close');p.prepend(b);}
+ for(const p of cfg.panels||[]){const b=button('Cerrar herramientas ×',()=>close(),'qe-close');const ensure=()=>{if(!p.contains(b))p.prepend(b);};ensure();new MutationObserver(ensure).observe(p,{childList:true});}
  host.append(toolbar);stage.append(footer);
  document.addEventListener('keydown',e=>{if(mode&&active&&e.key==='Escape'){e.preventDefault();close();}});
  new ResizeObserver(updateHeight).observe(header);
