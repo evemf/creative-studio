@@ -19,7 +19,7 @@ import io
 import json
 import sys
 import urllib.parse
-import urllib.request
+import http.client
 from pathlib import Path
 
 from fontTools import subset
@@ -49,8 +49,18 @@ UNICODES = list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + list(range(0x201
 
 
 def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=60) as r:
-        return r.read()
+    parsed=urllib.parse.urlsplit(url)
+    if parsed.scheme!="https" or parsed.netloc!="raw.githubusercontent.com" or not parsed.path.startswith("/google/fonts/main/ofl/") or parsed.query or parsed.fragment:
+        raise ValueError("unapproved font source")
+    conn=http.client.HTTPSConnection("raw.githubusercontent.com",timeout=60)
+    try:
+        conn.request("GET",parsed.path)
+        response=conn.getresponse()
+        if response.status!=200:raise RuntimeError("font source unavailable")
+        data=response.read(32*1024*1024+1)
+        if len(data)>32*1024*1024:raise RuntimeError("font download too large")
+        return data
+    finally:conn.close()
 
 
 def main() -> int:

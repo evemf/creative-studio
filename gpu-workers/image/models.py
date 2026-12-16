@@ -9,7 +9,8 @@ rebuilt with onnx.helper. Every download is verified against a pinned SHA-256.
 import hashlib
 import os
 import pickletools
-import urllib.request
+import http.client
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -50,7 +51,39 @@ def fetch(name: str) -> Path:
     if path.exists() and sha256(path) == digest:
         return path
     tmp = path.with_suffix(".part")
-    urllib.request.urlretrieve(url, tmp)
+    # All origins and redirects must be HTTPS and explicitly permitted.
+    # A model is committed only after its pinned SHA-256 matches.
+    allowed={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","huggingface.co","cdn-lfs.huggingface.co","cdn-lfs-us-1.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cas-bridge.xethub.hf.co"}
+    if tmp.is_symlink():raise RuntimeError("unsafe model temporary path")
+    try:
+        for _ in range(6):
+            p=urllib.parse.urlsplit(url)
+            if p.scheme!="https" or p.hostname not in allowed or p.username or p.password or p.port not in (None,443) or p.fragment:
+                raise RuntimeError("unapproved model source")
+            conn=http.client.HTTPSConnection(p.hostname,timeout=120)
+            try:
+                conn.request("GET",urllib.parse.urlunsplit(("", "",p.path or "/",p.query,"")))
+                response=conn.getresponse()
+                if response.status in (301,302,303,307,308):
+                    location=response.getheader("Location")
+                    if not location:raise RuntimeError("invalid model redirect")
+                    url=urllib.parse.urljoin(url,location)
+                    continue
+                if response.status!=200:raise RuntimeError("model download failed")
+                count=0
+                with tmp.open("xb") as out:
+                    while True:
+                        chunk=response.read(1024*1024)
+                        if not chunk:break
+                        count+=len(chunk)
+                        if count>512*1024*1024:raise RuntimeError("model exceeds limit")
+                        out.write(chunk)
+                break
+            finally:conn.close()
+        else:raise RuntimeError("too many model redirects")
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     got = sha256(tmp)
     if got != digest:
         tmp.unlink(missing_ok=True)

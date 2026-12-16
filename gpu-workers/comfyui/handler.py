@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
+import http.client
 import uuid
 
 COMFY = "http://127.0.0.1:8188"
@@ -39,15 +39,31 @@ _server = None
 _job_lock = threading.Lock()
 
 
+def local_request(method, path, data=None, headers=None, timeout=30, limit=4 * 1024 * 1024):
+    # The worker may talk only to its own loopback ComfyUI. No proxies or redirects.
+    origin = urllib.parse.urlsplit(COMFY)
+    if origin.scheme != "http" or origin.hostname != "127.0.0.1" or origin.username or origin.password or origin.path or origin.query or origin.fragment:
+        raise ValueError("invalid local service")
+    target = urllib.parse.urlsplit(path)
+    if method not in ("GET", "POST") or target.scheme or target.netloc or target.fragment or not path.startswith("/") or path.startswith("//") or any(ord(c)<32 for c in path):
+        raise ValueError("invalid local request")
+    conn = http.client.HTTPConnection("127.0.0.1", origin.port or 8188, timeout=timeout)
+    try:
+        conn.request(method, path, body=data, headers=headers or {})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError("local service response " + str(response.status))
+        payload = response.read(limit + 1)
+        if len(payload) > limit:
+            raise RuntimeError("local response exceeds limit")
+        return payload
+    finally:
+        conn.close()
+
 def http(method, path, body=None, timeout=30, raw=False):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
-    req = urllib.request.Request(COMFY + path, data=data, method=method)
-    if body is not None and not isinstance(body, bytes):
-        req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        payload = r.read(MAX_OUTPUT_BYTES + 1 if raw else 4 * 1024 * 1024 + 1)
-        if len(payload) > (MAX_OUTPUT_BYTES if raw else 4 * 1024 * 1024):
-            raise RuntimeError('output too large' if raw else 'response too large')
+    headers = {"Content-Type": "application/json"} if body is not None and not isinstance(body, bytes) else {}
+    payload = local_request(method,path,data,headers,timeout,MAX_OUTPUT_BYTES if raw else 4*1024*1024)
     return payload if raw else json.loads(payload or b"{}")
 
 
@@ -133,11 +149,7 @@ def upload(name, raw):
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode() + raw \
         + f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(COMFY + "/upload/image", data=body, method="POST")
-    req.add_header("Content-Type", "multipart/form-data; boundary=" + boundary)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        if r.status != 200:
-            raise RuntimeError("upload failed")
+    local_request("POST","/upload/image",body,{"Content-Type":"multipart/form-data; boundary="+boundary},60)
 
 
 def collect(history, token):
