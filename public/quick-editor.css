@@ -65,3 +65,5 @@
 .qe-mode .qe-audio-preview{color-scheme:light}
 .qe-mode .qe-extra button{min-height:40px}
 @media(max-width:700px){.design-app.qe-mode .workspace{min-height:280px}.design-app.qe-mode .stage{height:100%;min-height:0}.video-app.qe-mode .video-stage{min-height:280px}}
+
+.design-app.qe-mode .direct-text{display:grid;gap:4px;margin:0 0 9px}.design-app.qe-mode .direct-text textarea,.design-app.qe-mode .direct-caption textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:44px}.design-app.qe-mode .direct-caption{display:grid;gap:5px;margin-top:12px}.design-app.qe-mode #quick-caption-status{font-size:11px;color:var(--dim,#b9c3d0)}

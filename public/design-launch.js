@@ -1,0 +1,1 @@
+(()=>{const form=document.querySelector('#design-new-form');if(!form)return;form.addEventListener('submit',()=>{const status=form.querySelector('.design-launch-status');status.hidden=false;status.textContent='Abriendo el editor…';form.querySelector('button[type=submit],button:not([type])').disabled=true;});if(form.dataset.directPreset==='1'){form.requestSubmit();}})();

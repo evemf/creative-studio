@@ -31,6 +31,28 @@
 .ssp-phone .ssp-content img{object-fit:contain}
 .ssp-phone .pm-media-error{padding:12px;color:#fff;text-align:center}
 .ssp-desktop .ssp-phone:not([data-immersive=true]){width:min(630px,100%)}
+
+/* Scoped reset: global form/button rules must not expand the preview toolbar. */
+body dialog.ssp-dialog{width:min(1040px,96vw);max-width:96vw;max-height:94dvh;padding:0;box-sizing:border-box}
+body dialog.ssp-dialog .ssp-toolbar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:6px;padding:8px 12px;background:#fffdf9;color:#302a24}
+body dialog.ssp-dialog .ssp-toolbar strong{width:auto;margin:0 6px 0 0;font-size:13px}
+body dialog.ssp-dialog .ssp-toolbar select,body dialog.ssp-dialog .ssp-button{width:auto!important;min-width:0;max-width:100%;margin:0!important;padding:6px 9px!important;min-height:32px;font-size:12px!important;background:#fff!important;color:#302a24!important;border:1px solid #d5cfc4!important;box-shadow:none!important;border-radius:6px}
+body dialog.ssp-dialog .ssp-toolbar [hidden]{display:none!important}
+.ssp-networks{display:flex;gap:3px;flex-wrap:wrap}
+body dialog.ssp-dialog .ssp-button[aria-pressed=true],body dialog.ssp-dialog .ssp-primary{background:#fff0c4!important;border-color:#bc850b!important;color:#302a24!important}
+body dialog.ssp-dialog .ssp-button:hover{background:#f1ede4!important;color:#302a24!important}
+.ssp-workspace{display:flex;align-items:stretch;min-width:0}
+.ssp-workspace .ssp-stage{flex:1;min-width:0;align-items:flex-start;padding:12px;overflow:auto;max-height:calc(94dvh - 100px)}
+.ssp-personalize{width:280px;flex:none;padding:14px;display:grid;align-content:start;gap:9px;border-left:1px solid #ddd6c9;background:#fffdf9;color:#302a24;box-sizing:border-box}
+.ssp-personalize label{display:grid;gap:4px;font-size:12px}
+body dialog.ssp-dialog .ssp-personalize :is(select,textarea){width:100%;margin:0;box-sizing:border-box;font-size:13px;padding:7px;min-height:32px}
+body dialog.ssp-dialog .ssp-personalize .ssp-button{width:100%!important}
+body dialog.ssp-dialog .ssp-note{padding:7px 12px;font-size:11px}
+body dialog.ssp-dialog .ssp-close{margin-left:auto!important}
+.ssp-phone:not([data-immersive=true]) .ssp-media{margin:0}
+.ssp-phone[data-immersive=true] .ssp-content video{object-fit:contain}
+.ssp-media-error{color:#fff;padding:12px}
+@media(max-width:700px){.ssp-workspace{display:block}.ssp-personalize{width:100%;border-left:0;border-top:1px solid #ddd6c9}.ssp-workspace .ssp-stage{max-height:none}body dialog.ssp-dialog .ssp-toolbar strong{width:100%}}
 /* Profile grid view (Instagram/TikTok crop feed pieces to 3:4). Page-only overlay: never part of an export. */
 .ssp-grid{display:none}
 .ssp-stage.ssp-grid-mode .ssp-phone{display:none}
