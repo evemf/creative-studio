@@ -11,6 +11,7 @@ require_once __DIR__.'/LibraryEditorial.php';
 
 /** Which originals deserve derived images: sequences and cut-outs only, never photographs. */
 function library_derive_eligible(array $r, array $p, array $v): bool {
+    if (($r['mime'] ?? '') === 'video/mp4') return true; // poster frame for layout and quality checks
     if (($r['mime'] ?? '') !== 'image/png' && ($r['mime'] ?? '') !== 'image/jpeg') return false;
     $sequence = ($p['category'] ?? '') === 'sequence' || in_array('growth', library_concepts_in((string)($p['display_title'] ?? '')), true);
     if (count($v['segments'] ?? []) >= 2 && $sequence) return true;
@@ -32,16 +33,17 @@ function library_derive_batch(PDO $db, int $limit = 3): int {
                 $done++;
                 try {
                     $title = (string)($p['display_title'] ?? 'Recurso');
-                    foreach (library_derive_parts(starter_library_path($r), $v) as $part) {
+                    $parts = $r['mime'] === 'video/mp4' ? library_video_poster(starter_library_path($r)) : library_derive_parts(starter_library_path($r), $v);
+                    foreach ($parts as $part) {
                         $tmp = tempnam(sys_get_temp_dir(), 'lib-derived-'); file_put_contents($tmp, $part['png']);
-                        try { $visual = library_visual_analysis($tmp, 'image/png'); } finally { @unlink($tmp); }
+                        try { $visual = library_visual_analysis($tmp, $part['kind'] === 'poster' ? 'image/jpeg' : 'image/png'); } finally { @unlink($tmp); }
                         $id = starter_library_store($db, 'library-derived', $part['kind'], (int)$r['id'], $part['png'], ['page' => $part['index'], 'engine' => 'Studio · agente de biblioteca', 'model' => 'GD (recorte y segmentación)',
                             'license' => (string)$r['license'], 'ai_generated' => (bool)($p['ai_generated'] ?? false),
                             'provenance' => ['derived_from' => (int)$r['id'], 'source_sha256' => $r['sha256'], 'kind' => $part['kind'], 'index' => $part['index'], 'origin' => $p['origin'] ?? 'operator-upload', 'scope' => 'shared-approved',
-                                'display_title' => $title.($part['kind'] === 'segment' ? ' · fase '.$part['index'] : ' · recorte limpio'), 'category' => $p['category'] ?? 'other', 'transparent' => true, 'tags' => $p['tags'] ?? [], 'visual' => $visual, 'rights_review_required' => true]]);
-                        if ($part['kind'] === 'cutout') $mark['cutout'] = $id; else $mark['segments'][] = $id;
+                                'display_title' => $title.match ($part['kind']) { 'segment' => ' · fase '.$part['index'], 'poster' => ' · fotograma', default => ' · recorte limpio' }, 'category' => $p['category'] ?? 'other', 'transparent' => $part['kind'] !== 'poster', 'semantic' => $part['kind'] === 'poster' ? ($p['semantic'] ?? null) : null, 'tags' => $p['tags'] ?? [], 'visual' => $visual, 'rights_review_required' => true]]);
+                        if ($part['kind'] === 'cutout') $mark['cutout'] = $id; elseif ($part['kind'] === 'poster') $mark['poster'] = $id; else $mark['segments'][] = $id;
                     }
-                    library_agent_log($db, 0, 'derive', 'shared:'.$r['id'], 'done', $title.': '.($mark['segments'] ? count($mark['segments']).' fases separadas' : ($mark['cutout'] ? 'fondo blanco eliminado' : 'sin cambios necesarios')), 'GD');
+                    library_agent_log($db, 0, 'derive', 'shared:'.$r['id'], 'done', $title.': '.(!empty($mark['poster']) ? 'fotograma de referencia para el reel' : ($mark['segments'] ? count($mark['segments']).' fases separadas' : ($mark['cutout'] ? 'fondo blanco eliminado' : 'sin cambios necesarios'))), 'GD');
                 } catch (Throwable $e) {
                     error_log('Library derive '.$r['id'].': '.get_class($e));
                     library_agent_log($db, 0, 'derive', 'shared:'.$r['id'], 'failed', (string)($p['display_title'] ?? '').': no se pudo derivar');

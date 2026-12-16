@@ -54,6 +54,30 @@ final class DesignRenderer
         return $out;
     }
 
+    /**
+     * Render only the selected layers of a page on a transparent canvas (for animated overlays on video).
+     * Same geometry and fonts as page(), so the overlay matches the checked composition exactly.
+     */
+    public function overlay(array $doc, int $index, callable $keep, int $supersample = 2): GdImage
+    {
+        [$W, $H] = DESIGN_FORMATS[$doc['format']];
+        $page = $doc['pages'][$index] ?? throw new InvalidArgumentException('Página inexistente');
+        $this->s = max(1, min(2, $supersample));
+        $cw = (int)round($W * $this->s); $ch = (int)round($H * $this->s);
+        $im = imagecreatetruecolor($cw, $ch);
+        imagealphablending($im, false); imagesavealpha($im, true);
+        imagefilledrectangle($im, 0, 0, $cw, $ch, imagecolorallocatealpha($im, 0, 0, 0, 127));
+        imagealphablending($im, true);
+        foreach ($page['layers'] as $l) if (empty($l['hidden']) && $keep($l)) $this->layer($im, $l);
+        if ($cw === $W) return $im;
+        $out = imagecreatetruecolor($W, $H);
+        imagealphablending($out, false); imagesavealpha($out, true);
+        imagefilledrectangle($out, 0, 0, $W, $H, imagecolorallocatealpha($out, 0, 0, 0, 127));
+        imagecopyresampled($out, $im, 0, 0, 0, 0, $W, $H, $cw, $ch);
+        imagedestroy($im);
+        return $out;
+    }
+
     public function encode(GdImage $im, string $type = 'png', int $quality = 92): string
     {
         if (!in_array($type, ['png', 'jpeg'], true)) throw new InvalidArgumentException('Formato de exportación no válido');

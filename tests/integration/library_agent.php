@@ -22,17 +22,18 @@ copy("$work/src/ambient/bosc_tardor.png", "$work/src/ambient/sub/copia.png");
 $m = imagecreatetruecolor(800, 800); imagesavealpha($m, true); imagealphablending($m, false); imagefill($m, 0, 0, imagecolorallocatealpha($m, 0, 0, 0, 127));
 imagefilledrectangle($m, 100, 100, 700, 700, imagecolorallocate($m, 252, 252, 252)); imagealphablending($m, true); imagefilledellipse($m, 400, 400, 300, 300, imagecolorallocate($m, 200, 60, 40));
 imagepng($m, "$work/src/no_bg/pilota.png");
+mkdir("$work/src/video"); exec('ffmpeg -nostdin -loglevel error -y -f lavfi -i "gradients=s=540x960:d=4:speed=0.02" -pix_fmt yuv420p -c:v libx264 '.escapeshellarg("$work/src/video/fons_calma.mp4"));
 $zip = new ZipArchive(); $zip->open("$work/pack.zip", ZipArchive::CREATE);
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$work/src", FilesystemIterator::SKIP_DOTS)) as $f) $zip->addFile((string)$f, 'Mis fondos/'.substr((string)$f, strlen("$work/src") + 1));
 $zip->addFromString('__MACOSX/._x.png', 'junk'); $zip->close();
 mkdir("$work/import"); shared_upload_zip("$work/pack.zip", "$work/import"); $ids = reusable_background_import_pack($db, "$work/import"); shared_upload_cleanup("$work/import");
-check(count(array_unique($ids)) === 3, 'raw ZIP with nested folders: 3 originals, the duplicate copy and macOS junk skipped');
+check(count(array_unique($ids)) === 4, 'raw ZIP with nested folders: 4 originals (one video), the duplicate copy and macOS junk skipped');
 $rows = reusable_background_rows($db);
 $byTitle = []; foreach ($rows as $r) $byTitle[json_decode($r['provenance'], true)['display_title']] = $r;
 check(isset($byTitle['platja estiu'], $byTitle['pilota']), 'titles from file names (complementary evidence only)');
 check((json_decode($byTitle['pilota']['provenance'], true)['transparent'] ?? false) === true, 'transparent PNG detected');
 $again = reusable_background_import_pack($db, (function () use ($work) { mkdir("$work/again"); shared_upload_zip("$work/pack.zip", "$work/again"); return "$work/again"; })());
-check(count(reusable_background_rows($db)) === 3, 're-import does not duplicate');
+check(count(reusable_background_rows($db)) === 4, 're-import does not duplicate');
 
 // Two clients with private resources.
 $t1 = test_tenant($db, 'Cliente uno'); $t2 = test_tenant($db, 'Cliente dos');
@@ -64,18 +65,30 @@ check(is_array($shared['visual'] ?? null), 'shared resource keeps its pixel anal
 
 // Derived clean cut-out; the original is untouched.
 $origSha = hash_file('sha256', starter_library_path($byTitle['pilota']));
-library_derive_batch($db, 5);
+library_derive_batch($db, 5); library_derive_batch($db, 5);
 $derived = library_derived_rows($db);
 check(isset($derived[(int)$byTitle['pilota']['id']]['cutout']), 'white matte removed into a derived cut-out');
 check(hash_file('sha256', starter_library_path($byTitle['pilota'])) === $origSha, 'original kept byte for byte');
-check(count(reusable_background_rows($db)) === 3, 'derived images are not listed as new originals');
+check(count(reusable_background_rows($db)) === 4, 'derived images are not listed as new originals');
+$videoRow = array_values(array_filter(reusable_background_rows($db), static fn($r) => $r['mime'] === 'video/mp4'))[0];
+check(isset($derived[(int)$videoRow['id']]['poster']), 'video gets a reference frame');
 
 // Editorial refresh: complete compositions in the catalogue, editable in a draft.
-$made = library_editorial_refresh($db, 6);
+$made = library_editorial_refresh($db, 20);
 check($made >= 2, "editorial proposals rendered ($made)");
 $catalogue = library_editorial_catalogue($db);
 check(count($catalogue) >= 2, 'proposals listed in the catalogue');
-$key = array_key_first($catalogue);
+$reels = array_keys(array_filter($catalogue, static fn($c) => $c['kind'] === 'reel'));
+check(count($reels) >= 1, 'neutral video planned as a reel');
+$reelEntry = array_values(array_filter(starter_library_entries($db, $t1), static fn($e) => $e['id'] === $reels[0]))[0] ?? null;
+check($reelEntry && $reelEntry['mime'] === 'video/mp4' && $reelEntry['poster'], 'reel in the catalogue with MP4 and poster');
+$vrow = $db->query("SELECT * FROM starter_assets WHERE concept=".$db->quote($reels[0])." AND role='video' AND status='accepted'")->fetch();
+exec('ffmpeg -nostdin -hide_banner -i '.escapeshellarg(starter_library_path($vrow)).' 2>&1', $probe);
+check((bool)preg_grep('/Video: h264.*1080x1920/', $probe) && (int)$vrow['duration_ms'] >= 7000, 'reel is 1080×1920 H.264 of at least 7 s');
+$reelDraft = catalogue_prepare_draft($db, $t1, $brands[$t1], 0, 'starter', $reels[0], 'instagram');
+$q = $db->prepare('SELECT mime FROM publication_assets WHERE publication_id=? AND tenant_id=?'); $q->execute([$reelDraft, $t1]);
+check($q->fetchColumn() === 'video/mp4', 'reel draft carries the video');
+$key = array_key_first(array_filter($catalogue, static fn($c) => $c['kind'] !== 'reel'));
 $entries = array_values(array_filter(starter_library_entries($db, $t1), static fn($e) => $e['id'] === $key));
 check(count($entries) === 1, 'proposal visible to client one');
 $entries2 = array_values(array_filter(starter_library_entries($db, $t2), static fn($e) => $e['id'] === $key));
@@ -91,6 +104,22 @@ $q = $db->prepare('SELECT document FROM studio_documents WHERE publication_id=? 
 $draftDoc = json_decode((string)$q->fetchColumn(), true);
 check(is_array($draftDoc) && count(array_filter(array_merge(...array_map(static fn($p) => $p['layers'], $draftDoc['pages'])), static fn($l) => $l['type'] === 'text')) >= 2, 'client draft keeps the layered document');
 $q->execute([$pub, $t2]); check($q->fetchColumn() === false, 'draft invisible to the other client');
+// Brand identity: client one has a kit (logo, accent, fonts); its copy is adapted, client two keeps the generic one.
+$logo = imagecreatetruecolor(400, 400); imagesavealpha($logo, true); imagealphablending($logo, false); imagefill($logo, 0, 0, imagecolorallocatealpha($logo, 0, 0, 0, 127)); imagealphablending($logo, true);
+imagefilledellipse($logo, 200, 200, 360, 360, imagecolorallocate($logo, 214, 40, 90)); $lname = bin2hex(random_bytes(24)); imagepng($logo, asset_root().'/'.$lname);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,'{}')")->execute([$t1, $brands[$t1], $lname, 'logo.png', 'image/png', filesize(asset_root().'/'.$lname)]);
+$logoId = (int)$db->lastInsertId();
+$db->prepare('INSERT INTO brand_kits(tenant_id,brand_id,colors,heading_font,body_font,logo_resource_id,handle) VALUES(?,?,?,?,?,?,?)')->execute([$t1, $brands[$t1], json_encode(['#1b1b1b', '#d6285a', '#ffffff']), 'classic', 'rounded', $logoId, '@marca']);
+$pubB = catalogue_prepare_draft($db, $t1, $brands[$t1], 0, 'starter', $key, 'facebook');
+$q = $db->prepare('SELECT document FROM studio_documents WHERE publication_id=? AND tenant_id=?'); $q->execute([$pubB, $t1]);
+$bdoc = json_decode((string)$q->fetchColumn(), true); $blayers = array_merge(...array_map(static fn($p) => $p['layers'], $bdoc['pages']));
+$logoLayers = array_filter($blayers, static fn($l) => ($l['name'] ?? '') === 'logo-marca' && (int)$l['resource'] === $logoId);
+$branded = $logoLayers || array_filter($blayers, static fn($l) => in_array($l['font'] ?? '', ['classic', 'rounded'], true)) || array_filter($blayers, static fn($l) => strtolower($l['color'] ?? '') === '#d6285a');
+check((bool)$branded, 'brand identity applied to the client copy (logo, fonts or accent)');
+check(design_quality($bdoc, design_media_resolver($db, $t1, $brands[$t1]))['errors'] === 0, 'branded copy keeps quality');
+$pubC = catalogue_prepare_draft($db, $t2, $brands[$t2], 0, 'starter', $key, 'facebook');
+$q->execute([$pubC, $t2]); $cdoc = json_decode((string)$q->fetchColumn(), true);
+check(!array_filter(array_merge(...array_map(static fn($p) => $p['layers'], $cdoc['pages'])), static fn($l) => ($l['name'] ?? '') === 'logo-marca'), 'other client never receives that logo');
 $titles = array_map(static fn($c) => $c['title'], $catalogue);
 check(!preg_grep('/\.png|_|IMG/i', $titles), 'no file names in proposal titles');
 
@@ -104,7 +133,7 @@ check(is_file(starter_library_path($byTitle['platja estiu'])), 'retired original
 
 // Shared view: counters, multilingual search, filters.
 $view = library_shared_view($db, ['q' => 'pilota']);
-check($view['stats']['total'] === 2 && $view['filtered'] >= 1, 'shared view counts available originals and finds by name');
+check($view['stats']['total'] === 3 && $view['filtered'] >= 1, 'shared view counts available originals and finds by name');
 $view = library_shared_view($db, ['type' => 'transparent']);
 check($view['filtered'] === 1, 'type filter');
 library_shared_update($db, (int)$byTitle['pilota']['id'], ['add_tags' => 'deporte, fútbol', 'category' => 'no_bg'], 1);
