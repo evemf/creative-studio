@@ -36,7 +36,7 @@ function library_shared_view(PDO $db, array $f): array {
     // Which originals already feed rendered proposals.
     $usage = [];
     try {
-        $live = array_flip($db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role='composite' AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN));
+        $live = array_flip($db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role IN ('composite','video') AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN));
         $sourceOf = [];
         foreach ($derived as $src => $d) { if ($d['cutout']) $sourceOf[(int)$d['cutout']['id']] = $src; foreach ($d['segments'] as $s) $sourceOf[(int)$s['id']] = $src; }
         foreach (library_editorial_plans($rows, $derived) as $key => $plan) {

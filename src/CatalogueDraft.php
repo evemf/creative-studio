@@ -61,13 +61,16 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
  // Import only approved shared originals, before the draft transaction.
  $editable=$p['editable_document']??null;
  $destinationDoc=null;
- if($source==='starter'&&str_starts_with($id,'lib-')){require_once __DIR__.'/LibraryEditorial.php';$destinationDoc=library_editorial_destination($db,$id,$network);$editable=$destinationDoc;}
+ if($source==='starter'&&str_starts_with($id,'lib-')&&$p['kind']!=='reel'){require_once __DIR__.'/LibraryEditorial.php';$destinationDoc=library_editorial_destination($db,$id,$network);$editable=$destinationDoc;}
  if(is_array($editable)){
   $editable=studio_document($editable);$map=[];
   foreach($editable['pages'] as &$page)foreach($page['layers'] as &$layer){if($layer['type']!=='image')continue;$original=(int)$layer['resource'];
    $check=$db->prepare("SELECT id FROM starter_assets WHERE id=? AND status='accepted' AND ((concept='chatgpt-background' AND role='background') OR (concept='library-derived' AND role IN ('cutout','segment')))");$check->execute([$original]);if(!$check->fetchColumn())throw new InvalidArgumentException('Original compartido no disponible.');
    $map[$original]??=starter_library_import($db,$tenant,$brand,$original,$actor);$layer['resource']=$map[$original];$layer['asset']=0;
   }unset($page,$layer);
+  // Brand identity on the client's own copy: colours, fonts and logo, kept only if quality holds.
+  $brandResolve=null;
+  if($destinationDoc!==null){require_once __DIR__.'/BrandKit.php';$brandResolve=design_media_resolver($db,$tenant,$brand);$branded=library_editorial_brand($editable,brand_kit($db,$tenant,$brand),$brandResolve);if($branded!==null){$editable=$branded;$destinationDoc=$branded;}else{$destinationDoc=$editable;}}
  }
  $db->beginTransaction();
  try{
@@ -81,7 +84,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
    $from=$f['path'];if(!is_file($from)||!is_string($f['hash'])||!hash_equals($f['hash'],hash_file('sha256',$from))||asset_type($from)!==$f['mime'])throw new InvalidArgumentException('No se pudo verificar el archivo original.');
    $size=filesize($from);if(!$size||$size>50*1024*1024)throw new InvalidArgumentException('El archivo supera el límite.');
    asset_require_space($size);$name=bin2hex(random_bytes(24));$to=asset_root().'/'.$name;$written[]=$to;
-   if($destinationDoc!==null){$renderer=new DesignRenderer(starter_library_resolver($db));$bytes=$renderer->encode($renderer->page($destinationDoc,$i,null,2),'jpeg',90);if(file_put_contents($to,$bytes)!==strlen($bytes))throw new RuntimeException('No se pudo exportar la composición de destino.');$adapted=true;}else{$adapted=delivery_copy_asset($from,$to,$f['mime'],$network,$p['kind']);}$size=filesize($to);
+   if($destinationDoc!==null){$renderer=new DesignRenderer($brandResolve);$bytes=$renderer->encode($renderer->page($destinationDoc,$i,null,2),'jpeg',90);if(file_put_contents($to,$bytes)!==strlen($bytes))throw new RuntimeException('No se pudo exportar la composición de destino.');$adapted=true;}else{$adapted=delivery_copy_asset($from,$to,$f['mime'],$network,$p['kind']);}$size=filesize($to);
    if(!$size||$size>50*1024*1024||asset_type($to)!==$f['mime']||!chmod($to,0600))throw new RuntimeException('No se pudo preparar el archivo.');
    $prov=$f['provenance']+['catalogue_source'=>$source,'catalogue_id'=>$id,'original_sha256'=>$f['hash'],'reframed'=>$adapted];
    foreach(['source_rights','sources'] as $k){$rights=$prov[$k]??[];if(isset($rights['id']))$rights=[$rights];foreach($rights as $right)if(is_array($right)&&isset($right['id'],$right['name'],$right['license'],$right['state']))$originalSources[(int)$right['id']]=$right;}studio_license_assert_sources($originalSources);

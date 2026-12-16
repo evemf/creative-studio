@@ -67,14 +67,14 @@ function library_sequence_info(string $stem, array $rows): array {
 
 /** Derived images grouped by original: [source_id => ['cutout' => row|null, 'segments' => [rows]]]. */
 function library_derived_rows(PDO $db): array {
-    try { $rows = $db->query("SELECT * FROM starter_assets WHERE concept='library-derived' AND status='accepted' AND mime='image/png' ORDER BY variant, page, id")->fetchAll(PDO::FETCH_ASSOC); }
+    try { $rows = $db->query("SELECT * FROM starter_assets WHERE concept='library-derived' AND status='accepted' AND mime IN ('image/png','image/jpeg') ORDER BY variant, page, id")->fetchAll(PDO::FETCH_ASSOC); }
     catch (PDOException) { return []; }
     $out = [];
     foreach ($rows as $r) {
         if (!is_file(starter_library_path($r))) continue;
         $src = (int)$r['variant'];
-        $out[$src] ??= ['cutout' => null, 'segments' => []];
-        if ($r['role'] === 'cutout') $out[$src]['cutout'] = $r; elseif ($r['role'] === 'segment') $out[$src]['segments'][(int)$r['page']] = $r;
+        $out[$src] ??= ['cutout' => null, 'segments' => [], 'poster' => null];
+        if ($r['role'] === 'cutout') $out[$src]['cutout'] = $r; elseif ($r['role'] === 'segment') $out[$src]['segments'][(int)$r['page']] = $r; elseif ($r['role'] === 'poster') $out[$src]['poster'] = $r;
     }
     foreach ($out as &$d) { ksort($d['segments']); $d['segments'] = array_values($d['segments']); }
     return $out;
@@ -137,6 +137,22 @@ function library_editorial_plans(array $rows, array $derived = []): array {
         usort($cands, static fn($a, $b) => $b[0] <=> $a[0]);
         if ($cands) $resources[] = ['row' => $r, 'arch' => $arch, 'concepts' => $concepts, 'cands' => $cands, 'genres' => [], 'taken' => 0];
     }
+    // Neutral videos become reels/stories with animated text; the derived poster frame drives layout and contrast.
+    foreach ($rows as $r) {
+        if ($r['mime'] !== 'video/mp4' || !($poster = $derived[(int)$r['id']]['poster'] ?? null)) continue;
+        $profile = library_profile($r); $concepts = array_keys($profile['concepts']); $cands = [];
+        foreach ($bank as $e) {
+            if (!in_array($e['genre'], ['quote', 'fact', 'question', 'reflection', 'greeting', 'challenge'], true) || (($e['fit'] ?? null) !== null && !in_array('photo', $e['fit'], true))) continue;
+            $overlap = array_intersect($e['concepts'], $concepts);
+            // A neutral video (no recognisable theme) still carries a reflection, a question or a quote.
+            if (!$overlap && !in_array($e['genre'], ['quote', 'reflection', 'question'], true)) continue;
+            $cands[] = [count($overlap) * 10 + crc32($e['id'].$r['sha256']) % 5, $e];
+        }
+        foreach ($profile['ideas'] as $i => $idea) $cands[] = [9 - $i, ['id' => 'idea-'.substr($r['sha256'], 0, 16).'-'.$i, 'genre' => $idea['genre'] === 'tip' ? 'reflection' : $idea['genre'], 'goal' => 'entretenimiento',
+            'kicker' => ['question' => 'Pregunta del día', 'greeting' => 'Para ti', 'reflection' => 'Para pensar', 'challenge' => 'Reto de la semana'][$idea['genre']] ?? 'Para ti', 'title' => $idea['title'], 'body' => $idea['body'], 'agent_idea' => true, 'concepts' => $concepts]];
+        usort($cands, static fn($a, $b) => $b[0] <=> $a[0]);
+        if ($cands) $resources[] = ['row' => $poster, 'video' => $r, 'arch' => 'video', 'concepts' => $concepts, 'cands' => $cands, 'genres' => [], 'taken' => 0];
+    }
     $n = 0;
     for ($round = 0; $round < LIBRARY_EDITORIAL_PER_RESOURCE; $round++) {
         foreach ($resources as &$res) {
@@ -144,9 +160,9 @@ function library_editorial_plans(array $rows, array $derived = []): array {
                 if (isset($used[$e['id']]) || isset($res['genres'][$e['genre']])) continue;
                 $used[$e['id']] = true; $res['genres'][$e['genre']] = true; $res['taken']++; $n++;
                 $r = $res['row']; $arch = $res['arch'];
-                $kind = $e['genre'] === 'quiz' ? 'carousel' : (in_array($arch, ['sign', 'surface'], true) ? 'post' : (($n + (int)$r['id']) % 2 ? 'story' : 'post'));
-                $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|'.$kind.'|'.$e['id'].'|'.$r['sha256']), 0, 32);
-                $plans[$key] = ['kind' => $kind, 'layout' => $arch, 'format' => $kind === 'story' ? 'story' : 'portrait', 'rows' => [$r], 'entry' => $e, 'genre' => $e['genre'], 'goal' => $e['goal'] ?? 'entretenimiento',
+                $kind = $arch === 'video' ? 'reel' : ($e['genre'] === 'quiz' ? 'carousel' : (in_array($arch, ['sign', 'surface'], true) ? 'post' : (($n + (int)$r['id']) % 2 ? 'story' : 'post')));
+                $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|'.$kind.'|'.$e['id'].'|'.($res['video']['sha256'] ?? $r['sha256'])), 0, 32);
+                $plans[$key] = ['kind' => $kind, 'layout' => $arch, 'format' => in_array($kind, ['story', 'reel'], true) ? 'story' : 'portrait', 'rows' => [$r], 'entry' => $e, 'video' => $res['video'] ?? null, 'genre' => $e['genre'], 'goal' => $e['goal'] ?? 'entretenimiento',
                     'title' => $e['title'], 'tags' => array_values(array_unique(array_merge(array_map(static fn($c) => library_concept_labels()[$c] ?? $c, array_values(array_intersect($e['concepts'] ?? [], $res['concepts']))), [$e['genre'] === 'quiz' ? 'trivial' : $e['genre']])))];
                 break;
             }
@@ -184,7 +200,7 @@ function library_editorial_catalogue(PDO $db): array {
         $e = $p['entry'] ?? [];
         $out[$key] = ['kind' => $p['kind'], 'platform' => 'instagram', 'title' => $p['title'], 'headline' => $p['title'], 'body' => library_editorial_caption($p), 'cta' => (string)($e['cta'] ?? ''),
             'goal' => $p['goal'], 'style' => match ($p['layout']) { 'sign' => 'mockup', 'cutout', 'sequence' => 'illustration', default => 'photo' }, 'piece' => $p['kind'] === 'carousel' ? 'educational' : 'post',
-            'format' => $p['kind'] === 'story' ? 'story' : ($p['kind'] === 'carousel' ? 'carousel' : 'portrait'), 'colors' => ['#29251f', '#b98b37', '#faf6ed'], 'tags' => $p['tags'],
+            'format' => in_array($p['kind'], ['story', 'reel'], true) ? 'story' : ($p['kind'] === 'carousel' ? 'carousel' : 'portrait'), 'colors' => ['#29251f', '#b98b37', '#faf6ed'], 'tags' => $p['tags'],
             'points' => $p['layout'] === 'sequence' ? array_map(static fn($s) => $s[0], array_slice($p['sequence']['stages'], 0, count($p['rows']))) : ($e['points'] ?? []),
             'language' => $e['lang'] ?? 'es', 'genre' => $p['genre'], 'agent_idea' => !empty($e['agent_idea'])];
     }
@@ -486,7 +502,8 @@ function library_sequence_pages(array $p, array $f): array {
  * then the photographic fallback. Returns [document, quality] or null.
  */
 function library_editorial_compose(array $p, callable $resolve): ?array {
-    $attempts = $p['layout'] === 'sequence' ? [[0.0, false]] : [[0.0, false], [0.12, false], [0.0, true], [0.14, true]];
+    // Video frames change over time: start with a firmer veil behind the text.
+    $attempts = match ($p['layout']) { 'sequence' => [[0.0, false]], 'video' => [[0.12, false], [0.22, false]], default => [[0.0, false], [0.12, false], [0.0, true], [0.14, true]] };
     $best = null;
     foreach ($attempts as [$strength, $fallback]) {
         try { $doc = studio_document(['format' => $p['format'], 'pages' => library_editorial_pages($p, $strength, $fallback)]); }
@@ -528,14 +545,14 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
     try {
         $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db));
         // Retire deficient or superseded compositions from the active catalogue (files are kept).
-        $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role='composite' AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
+        $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role IN ('composite','video') AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
         $stale = array_values(array_diff($active, array_keys($plans)));
         if ($stale) {
-            $q = $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND role='composite' AND status='accepted'");
+            $q = $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND role IN ('composite','video','shot') AND status='accepted'");
             foreach ($stale as $c) $q->execute([$c]);
             library_agent_log($db, 0, 'retire', 'catalogue', 'done', count($stale).' composiciones antiguas retiradas del catálogo activo; originales y borradores intactos.');
         }
-        $done = 0; $q = $db->prepare("SELECT COUNT(*) FROM starter_assets WHERE concept=? AND role='composite' AND status='accepted'");
+        $done = 0; $q = $db->prepare("SELECT COUNT(*) FROM starter_assets WHERE concept=? AND role IN ('composite','video') AND status='accepted'");
         $failed = $db->prepare("SELECT COUNT(*) FROM library_agent_activity WHERE action='compose' AND target=? AND status='failed' AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY");
         $resolve = starter_library_resolver($db);
         foreach ($plans as $key => $p) {
@@ -549,6 +566,12 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
                 if (!$composed) { library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': ninguna composición superó la revisión de calidad.'); continue; }
                 [$doc, $quality] = $composed;
                 $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout']];
+                if ($p['kind'] === 'reel') {
+                    $seconds = library_editorial_render_reel($db, $key, $p, $doc, $quality);
+                    $done++;
+                    library_agent_log($db, 0, 'compose', $key, 'done', $p['title'].' · reel de '.round($seconds).' s con texto animado · calidad '.$quality['score'], 'DesignRenderer + FFmpeg');
+                    continue;
+                }
                 starter_library_render($db, $key, 1, $doc, $quality, (int)$p['rows'][0]['id']);
                 $done++;
                 library_agent_log($db, 0, 'compose', $key, 'done', $p['title'].' · '.count($doc['pages']).' página(s) · calidad '.$quality['score'], 'DesignRenderer');
@@ -556,4 +579,96 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
         }
         return $done;
     } finally { $db->query("SELECT RELEASE_LOCK('studio_library_editorial')"); }
+}
+
+/**
+ * Reel/story from a neutral library video: the checked composition becomes two transparent overlays
+ * (headline group, then body group) that fade and rise in over the video, 1080×1920 H.264, no audio.
+ * Stores the MP4 (role video) and a poster (role shot); previous versions are retired, never deleted.
+ */
+function library_editorial_render_reel(PDO $db, string $key, array $p, array $doc, array $quality): float {
+    $src = starter_library_path($p['video']);
+    $d = library_video_duration($src); $len = max(7.0, min(15.0, $d > 0 ? $d : 8.0));
+    $r = new DesignRenderer(starter_library_resolver($db));
+    $dir = sys_get_temp_dir().'/lib-reel-'.bin2hex(random_bytes(5)); mkdir($dir, 0700);
+    try {
+        $first = static fn(array $l) => $l['type'] !== 'image' && ($l['type'] !== 'text' || in_array($l['name'] ?? '', ['kicker', 'headline'], true));
+        $second = static fn(array $l) => $l['type'] === 'text' && !in_array($l['name'] ?? '', ['kicker', 'headline'], true);
+        foreach (['a' => $first, 'b' => $second] as $n => $keep) { $im = $r->overlay($doc, 0, $keep); imagepng($im, "$dir/$n.png", 6); imagedestroy($im); }
+        $filter = '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p[v];'
+            .'[1:v]format=rgba,fade=t=in:st=0.4:d=0.8:alpha=1[a];[2:v]format=rgba,fade=t=in:st=1.5:d=0.8:alpha=1[b];'
+            ."[v][a]overlay=x=0:y='max(0,(1.2-t)*50)':shortest=1[va];[va][b]overlay=x=0:y='max(0,(2.3-t)*50)':shortest=1,format=yuv420p[out]";
+        $cmd = [library_ffmpeg(), '-nostdin', '-loglevel', 'error', '-y', '-stream_loop', '-1', '-i', $src, '-loop', '1', '-framerate', '30', '-i', "$dir/a.png", '-loop', '1', '-framerate', '30', '-i', "$dir/b.png",
+            '-filter_complex', $filter, '-map', '[out]', '-t', sprintf('%.2F', $len), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', "$dir/out.mp4"];
+        $t0 = hrtime(true) / 1e9;
+        exec(implode(' ', array_map('escapeshellarg', $cmd)).' 2>&1', $o, $code);
+        if ($code !== 0 || !is_file("$dir/out.mp4") || filesize("$dir/out.mp4") < 10000) throw new RuntimeException('FFmpeg no pudo montar el reel: '.mb_substr(implode(' ', $o), 0, 200));
+        $video = (string)file_get_contents("$dir/out.mp4");
+        $poster = $r->encode($r->page($doc, 0, null, 2), 'jpeg', 88);
+        $meta = static fn(int $ms) => ['page' => 0, 'status' => 'pending', 'engine' => 'Studio · director de arte, renderizador propio y FFmpeg', 'model' => 'DesignRenderer (GD) + FFmpeg (H.264)', 'width' => 1080, 'height' => 1920,
+            'duration_ms' => (int)round($len * 1000), 'license' => 'Composición propia de Studio sobre recurso de la biblioteca', 'units' => 0, 'elapsed_ms' => $ms, 'quality' => $quality, 'ai_generated' => false,
+            'provenance' => ['source_asset' => (int)$p['video']['id'], 'overlay_document' => $doc]];
+        $ms = (int)round((hrtime(true) / 1e9 - $t0) * 1000);
+        $db->beginTransaction();
+        try {
+            $lock = $db->prepare("SELECT id FROM starter_assets WHERE concept=? AND variant=1 AND role IN ('video','shot') FOR UPDATE"); $lock->execute([$key]); $lock->fetchAll();
+            $vid = starter_library_store($db, $key, 'video', 1, $video, $meta($ms));
+            $shot = starter_library_store($db, $key, 'shot', 1, $poster, $meta(0));
+            $db->prepare("UPDATE starter_assets SET status='retired' WHERE concept=? AND variant=1 AND role IN ('video','shot') AND status='accepted' AND id NOT IN (?,?)")->execute([$key, $vid, $shot]);
+            $db->prepare("UPDATE starter_assets SET status='accepted' WHERE id IN (?,?) AND concept=?")->execute([$vid, $shot, $key]);
+            $db->commit();
+        } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+        return $len;
+    } finally { array_map('unlink', glob("$dir/*") ?: []); @rmdir($dir); }
+}
+
+/**
+ * Brand adaptation of an editable library composition (at draft time, per brand): accent colour,
+ * heading and body fonts and the logo as its own layer, placed where it touches no text.
+ * Every change is verified with the quality check; anything that lowers readability is dropped,
+ * so the result is never worse than the generic proposal. Returns null when nothing applies.
+ */
+function library_editorial_brand(array $doc, array $kit, callable $resolve): ?array {
+    if (empty($kit['configured'])) return null;
+    $base = design_quality($doc, $resolve);
+    $accept = static fn(array $q) => empty($q['errors']) && $q['warnings'] <= $base['warnings'] && $q['score'] >= $base['score'] - 4;
+    $colors = array_values(array_filter((array)($kit['colors'] ?? []), static fn($c) => is_string($c) && preg_match('/^#[0-9a-f]{6}$/i', $c)));
+    // Accent: the most saturated brand colour (not black or white).
+    $accent = null; $best = 0.0;
+    foreach ($colors as $c) { [$r, $g, $b] = sscanf($c, '#%02x%02x%02x'); $sat = (max($r, $g, $b) - min($r, $g, $b)) / 255; if ($sat > $best) { $best = $sat; $accent = $c; } }
+    $steps = [];
+    if ($accent && $best > 0.18) $steps[] = static function (array $d) use ($accent) { foreach ($d['pages'] as &$p) foreach ($p['layers'] as &$l) if ($l['type'] === 'text' && in_array($l['name'] ?? '', ['kicker', 'cta'], true)) $l['color'] = $accent; unset($p, $l); return $d; };
+    $heading = (string)($kit['heading_font'] ?? ''); $body = (string)($kit['body_font'] ?? '');
+    if (isset(STUDIO_FONTS[$heading]) || isset(STUDIO_FONTS[$body])) $steps[] = static function (array $d) use ($heading, $body) {
+        foreach ($d['pages'] as &$p) foreach ($p['layers'] as &$l) {
+            if ($l['type'] !== 'text') continue;
+            $n = $l['name'] ?? '';
+            $font = $n === 'headline' ? $heading : (in_array($n, ['body', 'points', 'meta'], true) ? $body : '');
+            if (!isset(STUDIO_FONTS[$font]) || $font === $l['font']) continue;
+            // Same box, new face: refit so the text never overflows its layer.
+            $l['font'] = $font; $l = cd_fit($l, (int)max(22, floor($l['size'] * 0.7)), (int)$l['size']);
+        }
+        unset($p, $l);
+        return $d;
+    };
+    if (!empty($kit['logo']) && $resolve(['type' => 'image', 'resource' => (int)$kit['logo'], 'asset' => 0])) $steps[] = static function (array $d) use ($kit) {
+        [$W, $H] = DESIGN_FORMATS[$d['format']]; [$top, $bottom] = DQ_SAFE[$d['format']]; $m = 70; $s = $d['format'] === 'story' ? 170 : 140;
+        foreach ($d['pages'] as &$p) {
+            $boxes = array_map(static fn($l) => [$l['x'], $l['y'], $l['x'] + $l['w'], $l['y'] + $l['h']], array_filter($p['layers'], static fn($l) => in_array($l['type'], ['text', 'sticker'], true)));
+            foreach ([[$W - $m - $s, $bottom - $s], [$W - $m - $s, $top], [$m, $bottom - $s], [$m, $top]] as [$x, $y]) {
+                $free = true; foreach ($boxes as [$x1, $y1, $x2, $y2]) if ($x < $x2 + 24 && $x + $s > $x1 - 24 && $y < $y2 + 24 && $y + $s > $y1 - 24) { $free = false; break; }
+                if (!$free) continue;
+                $p['layers'][] = ['type' => 'image', 'name' => 'logo-marca', 'x' => $x, 'y' => $y, 'w' => $s, 'h' => $s, 'resource' => (int)$kit['logo'], 'asset' => 0, 'fit' => 'contain', 'opacity' => 1.0];
+                break;
+            }
+        }
+        unset($p);
+        return $d;
+    };
+    $out = $doc; $changed = false;
+    foreach ($steps as $step) {
+        try { $next = studio_document($step($out)); } catch (Throwable) { continue; }
+        if ($accept(design_quality($next, $resolve))) { $out = $next; $changed = true; }
+    }
+    return $changed ? $out : null;
 }
