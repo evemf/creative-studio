@@ -210,3 +210,11 @@ body.app-layout main.office>.office-head h1,.office>.office-head h1{font-size:21
 body main.office #team-floor.scene-map.open-office:not(.arranging){width:var(--scene-width,100%)!important;height:var(--scene-height,auto)!important;aspect-ratio:var(--scene-ratio,1.3333333333);min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;flex:0 0 auto!important;align-self:center;box-sizing:border-box;background-size:contain!important;background-position:center;background-repeat:no-repeat;zoom:1!important;transform:none!important}
 body main.office .office-workspace.office-full-map .office-viewport:has(#team-floor.scene-map){aspect-ratio:var(--scene-ratio,1.3333333333);overflow:auto}
 body main.office .office-viewport:has(#team-floor.scene-map){align-items:safe center;justify-content:safe center}
+
+/* Real operation status, readable at a glance and independent of animation. */
+.office #team-floor.scene-map .scene-task-state{position:absolute;left:50%;top:100%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#222;border:1px solid #ddd6c9;border-radius:4px;padding:1px 3px;font-size:clamp(7px,1cqw,12px);z-index:6;pointer-events:none}
+.office #team-floor.scene-map .scene-person[data-state="Esperando equipo"] .scene-state-dot,.office #team-floor.scene-map .scene-person[data-state="Reintento programado"] .scene-state-dot{background:#bd840e}
+.office #team-floor.scene-map .scene-person[data-state="Revisión"] .scene-state-dot{background:#7354ad}
+.office #team-floor.scene-map .scene-person[data-state="Sin especialista IA"] .scene-state-dot{background:#929292}
+.office #office-pages{align-items:center;gap:4px}
+.office #office-pages button{min-width:28px;padding:4px 8px}
