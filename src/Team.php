@@ -20,8 +20,13 @@ function team_avatar_allocate(array $rows):array{
 }
 function team_avatar_reconcile(PDO $db,int $tenant):void{
  $rows=team_list($db,$tenant);$assigned=team_avatar_allocate($rows);
- $q=$db->prepare('UPDATE office_workers SET avatar=? WHERE tenant_id=? AND id=? AND active=1');
- foreach($rows as $w){$n=$assigned[(int)$w['id']];if((int)($w['avatar']??0)!==$n)$q->execute([$n,$tenant,$w['id']]);}
+ $q=$db->prepare('UPDATE office_workers SET avatar=?,name=? WHERE tenant_id=? AND id=? AND active=1');
+ $roles=team_roles();$names=team_avatar_names();
+ foreach($rows as $w){$n=$assigned[(int)$w['id']];
+  // Persist the initial cast name; changing the avatar later must not rename a professional.
+  $name=$w['name']===$roles[$w['role']][0]?($names[$n]??$w['name']):$w['name'];
+  if((int)($w['avatar']??0)!==$n||$name!==$w['name'])$q->execute([$n,$name,$tenant,$w['id']]);
+ }
 }
 function team_init(PDO $db,int $tenant):void{
  $db->beginTransaction();try{$q=$db->prepare('SELECT id FROM tenants WHERE id=? FOR UPDATE');$q->execute([$tenant]);$q=$db->prepare('SELECT slot,seed_key,active FROM office_workers WHERE tenant_id=?');$q->execute([$tenant]);$used=[];$seed=[];foreach($q->fetchAll() as $r){if($r['active'])$used[(int)$r['slot']]=true;if($r['seed_key']!==null)$seed[$r['seed_key']]=true;}$s=$db->prepare('INSERT IGNORE INTO office_workers(tenant_id,role,name,slot,seed_key) VALUES(?,?,?,?,?)');foreach(team_roles() as $role=>$info){if(isset($seed[$role]))continue;$i=0;while(isset($used[$i]))$i++;if($i>=40)break;$s->execute([$tenant,$role,$info[0],$i,$role]);$used[$i]=true;}team_avatar_reconcile($db,$tenant);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}
