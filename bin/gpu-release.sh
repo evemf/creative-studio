@@ -10,12 +10,24 @@ case "$worker" in
   voice) paths=(gpu-workers/voice/Dockerfile gpu-workers/voice/requirements.txt gpu-workers/voice/handler.py gpu-workers/voice/warmup.py) ;;
   video) paths=(gpu-workers/comfyui/Dockerfile gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml gpu-workers/comfyui/models.txt gpu-workers/comfyui/fetch_models.sh) ;;
   music|sfx) paths=("gpu-workers/audio/Dockerfile.$worker" gpu-workers/audio/handler.py gpu-workers/audio/warmup.py) ;;
-  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx [--publish]" >&2; exit 2 ;;
+  avatar) paths=(gpu-workers/avatar-speech) ;;
+  lipsync) paths=(gpu-workers/musetalk) ;;
+  video-av) paths=(gpu-workers/kandinsky) ;;
+  voice-finetune) paths=(gpu-workers/zipvoice-finetune) ;;
+  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx|avatar|lipsync|video-av|voice-finetune [--publish]" >&2; exit 2 ;;
 esac
-paths+=(.dockerignore)
+paths+=(.dockerignore gpu-workers/gateway)
 branch="gpu-$worker"
-git fetch origin develop "$branch"
-source="$(git rev-parse refs/remotes/origin/develop)"
+git fetch origin production --prune
+source="$(git rev-parse refs/remotes/origin/production)"
+if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+  echo "$branch: no deployment branch exists."
+  if [[ "$mode" != --publish ]]; then exit 0; fi
+  git push origin "$source:refs/heads/$branch"
+  echo "Branch created; no endpoint or inference has been provisioned."
+  exit 0
+fi
+git fetch origin "$branch"
 target="$(git rev-parse "refs/remotes/origin/$branch")"
 if git diff --quiet "$target" "$source" -- "${paths[@]}"; then
   echo "$branch: runtime unchanged; no release or rebuild needed."

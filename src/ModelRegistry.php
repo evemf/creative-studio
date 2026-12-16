@@ -51,6 +51,8 @@ const MODEL_REGISTRY = [
     'qwen3-embedding-4b' => ['task' => 'embedding', 'label' => 'Qwen3-Embedding 4B', 'repo' => 'Qwen/Qwen3-Embedding-4B', 'revision' => '5cf2132abc99', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Más calidad y más lento; cambiarlo exige reindexar (embedding_model).'],
     'qwen35-9b' => ['task' => 'language', 'label' => 'Qwen3.5 9B', 'repo' => 'Qwen/Qwen3.5-9B', 'revision' => 'c20223623576', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Modelo de lenguaje principal y base de modelos personalizados.'],
     'qwen35-4b' => ['task' => 'language', 'label' => 'Qwen3.5 4B', 'repo' => 'Qwen/Qwen3.5-4B', 'revision' => '851bf6e806ef', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama CPU propio', 'status' => 'integrated', 'notes' => 'Alternativa ligera.'],
+    'qwen35-2b' => ['task'=>'language','label'=>'Qwen3.5 2B','repo'=>'Qwen/Qwen3.5-2B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'Ollama CPU propio','status'=>'integrated','notes'=>'Alternativa ligera local; requiere descarga y aceptación real antes de usar.'],
+    'qwen35-08b' => ['task'=>'language','label'=>'Qwen3.5 0.8B','repo'=>'Qwen/Qwen3.5-0.8B','revision'=>null,'weights'=>'Apache-2.0','runtime'=>'Ollama CPU propio','status'=>'integrated','notes'=>'Último recurso local de baja capacidad; validación de salida obligatoria.'],
     'qwen25-vl-7b' => ['task' => 'vision', 'label' => 'Qwen2.5-VL 7B', 'repo' => 'Qwen/Qwen2.5-VL-7B-Instruct', 'revision' => 'cc594898137f', 'weights' => 'Apache-2.0', 'runtime' => 'Ollama / GPU', 'status' => 'candidate', 'notes' => 'Lectura de imágenes y PDF escaneados para expertos.'],
 ];
 
