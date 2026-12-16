@@ -23,7 +23,7 @@ function quick_design_video(PDO $db,int $tenant,int $actor,int $publication,int 
   $allowedResources=[];if($resources){$q=$db->prepare("SELECT * FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/png','image/jpeg','image/webp') AND id IN (".implode(',',array_fill(0,count($resources),'?')).")");$q->execute([$tenant,$brand,...$resources]);foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$allowedResources[(int)$r['id']]=$r['filename'];}
   if(array_diff($assets,array_keys($allowedAssets))||array_diff($resources,array_keys($allowedResources)))throw new InvalidArgumentException('Una imagen ya no está disponible para esta marca.');
   $sources=studio_publication_sources($db,$tenant,$publication);studio_license_assert_sources($sources);
-  $sourceIds=array_values(array_unique(array_filter(array_map(static fn($s)=>(int)($s['id']??0),$sources))));
+  $sourceIds=array_values(array_unique(array_filter(array_merge($resources,array_map(static fn($s)=>(int)($s['id']??0),$sources)))));
   if(count($sourceIds)>200)throw new InvalidArgumentException('Demasiadas referencias de derechos.');
   $root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible.');
   $resolve=static function(array $l)use($allowedAssets,$allowedResources,$root):?string{
