@@ -320,6 +320,8 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
   if(!$row&&auto_proposal_refill($db,$cfg))$row=$db->query($select." AND a.shared=0 ORDER BY a.id LIMIT 1")->fetch();
   if(!$row)return 0;
   $id=(int)$row['id'];$t=(int)$row['tenant_id'];$b=(int)$row['brand_id'];$u=(int)$row['user_id'];
+  $activityLock='studio_proposal_batch_'.$id;
+  $activity=$db->prepare('SELECT GET_LOCK(?,0)');$activity->execute([$activityLock]);if(!(int)$activity->fetchColumn())return 0;
   try{
    $q=$db->prepare("SELECT id FROM production_orders WHERE tenant_id=? AND brand_id=? AND JSON_UNQUOTE(JSON_EXTRACT(plan,'$.auto_batch_id'))=? ORDER BY id LIMIT 1");$q->execute([$t,$b,(string)$id]);$order=(int)$q->fetchColumn();
    if(!$order){
@@ -358,6 +360,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
    }
    $db->prepare("UPDATE auto_proposal_batches SET status='dispatched',order_id=?,error=NULL WHERE id=?")->execute([$order,$id]);
   }catch(Throwable $e){$db->prepare("UPDATE auto_proposal_batches SET status='failed',error=? WHERE id=?")->execute([mb_substr($e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Error interno de propuestas',0,300),$id]);}
+  finally{$release=$db->prepare('SELECT RELEASE_LOCK(?)');$release->execute([$activityLock]);}
   return 1;
  }finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
 }
