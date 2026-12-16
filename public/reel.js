@@ -866,5 +866,6 @@ if(window.StudioQuickEditor&&D.canEdit){
  ],
  actions:[['Guardar',()=>$('#save').click(),false],['Revisar y programar',()=>$('#go-publish').click(),true]]
  });
+ if(quick?.isQuick()&&new URL(location.href).searchParams.get('tool')==='music'){const b=document.querySelector('.qe-toolbar button[aria-label="Música de biblioteca"]');b?.click();const u=new URL(location.href);u.searchParams.delete('tool');history.replaceState(null,'',u);}
 }
 })();
