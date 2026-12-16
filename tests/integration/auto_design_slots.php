@@ -63,6 +63,16 @@ check(str_contains((string)$withPhoto,'"resource"'),'client photograph reference
 require_once TEST_ROOT.'/src/DesignRender.php';
 $img=(new DesignRenderer(design_media_resolver($db,$A,$brand)))->page(json_decode($designs[0]['document'],true),0,540);
 if($out=getenv('STUDIO_TEST_RENDER_OUT'))imagepng($img,$out);check($img!==false&&imagesx($img)===540,'renders to a real raster preview');
-$colours=[];for($x=10;$x<540;$x+=53)for($y=10;$y<imagesy($img);$y+=67)$colours[imagecolorat($img,$x,$y)]=true;check(count($colours)>3,'preview is not a blank canvas');
+$previewDoc=json_decode($designs[0]['document'],true,512,JSON_THROW_ON_ERROR);
+$resolve=design_media_resolver($db,$A,$brand);
+check(design_preview_has_visible_text($previewDoc,0,$resolve),'preview visibly renders its editable text');
+$hidden=$previewDoc;
+foreach($hidden['pages'][0]['layers'] as &$layer)if($layer['type']==='text')$layer['hidden']=true;
+unset($layer);
+check(!design_preview_has_visible_text($hidden,0,$resolve),'decorations and photos without visible text cannot pass');
+$blank=studio_document(['format'=>'portrait','pages'=>[['background'=>'#ffffff','background2'=>'#eeeeee','layers'=>[]]]]);
+check(!design_preview_has_visible_text($blank,0,$resolve),'a blank gradient cannot pass the preview gate');
+$thin=studio_document(['format'=>'portrait','pages'=>[['background'=>'#ffffff','layers'=>[['type'=>'text','x'=>90,'y'=>90,'w'=>900,'h'=>100,'size'=>42,'text'=>'Texto editable de prueba','color'=>'#111111']]]]]);
+check(design_preview_has_visible_text($thin,0,$resolve),'a minimal typographic composition is not incorrectly rejected');
 if($dir=getenv('STUDIO_TEST_RENDER_DIR'))foreach($db->query('SELECT p.id,p.concept,p.document FROM design_proposals p') as $r)imagepng((new DesignRenderer(design_media_resolver($db,$A,$brand)))->page(json_decode($r['document'],true),0,400),$dir.'/design-'.$r['id'].'-'.$r['concept'].'.png');
 echo "Automatic batches mix self-made designs with neural production OK (".test_checks()." checks)\n";
