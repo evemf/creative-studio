@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../src/TeachingPresets.php';
-try{$svg=teaching_preset_svg(is_string($_GET['id']??null)?$_GET['id']:'',is_string($_GET['language']??null)?$_GET['language']:'es');}
+try{$page=filter_var($_GET['page']??0,FILTER_VALIDATE_INT);if($page===false)throw new InvalidArgumentException('Página no disponible');$svg=teaching_preset_svg(is_string($_GET['id']??null)?$_GET['id']:'',is_string($_GET['language']??null)?$_GET['language']:'es',$page);}
 catch(InvalidArgumentException $e){http_response_code(404);exit;}
 header('Content-Type: image/svg+xml; charset=utf-8');
 header("Content-Security-Policy: default-src 'none'; img-src data:; sandbox");
