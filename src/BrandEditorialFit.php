@@ -8,7 +8,7 @@ function brand_editorial_profile(PDO $db,int $tenant,int $brand):array {
  $q=$db->prepare('SELECT name,context FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);$r=$q->fetch(PDO::FETCH_ASSOC);
  if(!$r)throw new InvalidArgumentException('Marca no disponible.');
  $p=brand_profile($db,$tenant,$brand);
- $out=['name'=>$r['name'],'description'=>mb_substr((string)$r['context'],0,1800),'interests'=>editorial_interests_normalize($p['editorial_interests']??[]),'exclusions'=>editorial_interests_normalize($p['editorial_exclusions']??[])];
+ $out=['name'=>$r['name'],'description'=>mb_substr((string)$r['context'],0,1800),'interests'=>editorial_interests_normalize($p['editorial_interests']??[]),'preferred_hashtags'=>editorial_hashtags_normalize($p['editorial_hashtags']??[]),'exclusions'=>editorial_interests_normalize($p['editorial_exclusions']??[])];
  // Optional historical signals, independently bounded. Missing metrics must not prevent use of the catalogue.
  try{$q=$db->prepare('SELECT title,caption,kind,network FROM saved_proposals WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 8');$q->execute([$tenant,$brand]);$out['favorites']=$q->fetchAll(PDO::FETCH_ASSOC);}catch(PDOException){$out['favorites']=[];}
  try{$out['performance_evidence']=creative_evidence_brand($db,$tenant,$brand);}catch(PDOException){$out['performance_evidence']=[];}
@@ -50,7 +50,7 @@ function brand_editorial_expand(string $text):array {
  $text=brand_editorial_normalized($text);$out=[];foreach($dictionary as $key=>$terms)foreach($terms as $term)if(str_contains($text,$term)){$out[]=$key;break;}return $out;
 }
 function brand_editorial_entry_text(array $entry):string {
- return implode(' ',array_filter([$entry['title']??'', $entry['caption']??$entry['social_caption']??'', $entry['description']??'', $entry['objective']??'', $entry['topic']??'', $entry['angle']??'',implode(' ',(array)($entry['editorial_tags']??[]))],'is_string'));
+ return implode(' ',array_filter([$entry['title']??'', $entry['caption']??$entry['social_caption']??'', $entry['description']??'', $entry['objective']??'', $entry['topic']??'', $entry['angle']??'',implode(' ',(array)($entry['editorial_tags']??$entry['tags']??[]))],'is_string'));
 }
 function brand_editorial_exclusions(array $profile,array $entry):array {
  $text=brand_editorial_entry_text($entry);

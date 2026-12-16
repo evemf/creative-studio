@@ -52,6 +52,7 @@ function brand_save_business(PDO $db,int $tenant,int $brand,array $input,int $ac
    $language=content_language_validate($input['content_language']);if($language==='')unset($profile['content_language']);else $profile['content_language']=$language;
   }
   foreach(['editorial_interests','editorial_exclusions'] as $field)if(array_key_exists($field,$input))$profile[$field]=editorial_interests_normalize($input[$field]);
+  if(array_key_exists('editorial_hashtags',$input))$profile['editorial_hashtags']=editorial_hashtags_normalize($input['editorial_hashtags']);
   if(array_key_exists('brand_scene_preference',$input))$profile['brand_scene_logo']=($input['brand_scene_logo']??'')==='1';
   $db->prepare('UPDATE brands SET name=?,context=? WHERE id=? AND tenant_id=?')->execute([$name,$context,$brand,$tenant]);
   $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($profile,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
