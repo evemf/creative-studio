@@ -8,6 +8,7 @@
 const D = JSON.parse(document.getElementById('project-data').textContent);
 const $ = s => document.querySelector(s);
 const canvas = $('#reel'), ctx = canvas.getContext('2d');
+let quick=null;
 const FONTS = D.fonts, KIT = D.kit;
 const ASPECT = { '9:16': [720, 1280], '4:5': [720, 900], '1:1': [720, 720], '16:9': [1280, 720] };
 const TRANSITION = 0.5; // legacy default
@@ -373,7 +374,7 @@ function renderOverlays(pane,s){
  const remove=el('button',{type:'button',className:'secondary',textContent:'Quitar capa'});remove.onclick=()=>{if(!D.canEdit||exporting)return;commit();layers.splice(layerSelection,1);layerSelection=Math.max(0,layerSelection-1);editEnd=false;refresh();};actions.append(remove);pane.append(actions);
  pane.append(el('p',{className:'hint wide',textContent:'Puedes arrastrar la capa activa sobre la vista previa. Los valores del inicio y final se interpolan durante la escena.'}));
 }
-canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.button!==0||document.querySelector('[data-pane=scene]').hidden)return;const s=doc.scenes[sel],layer=s?.overlays?.[layerSelection];if(!layer)return;const [i]=sceneAt(t);if(i!==sel)return;const pose=editEnd&&layer.end?layer.end:layer;const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*100,y=(e.clientY-rect.top)/rect.height*100;const image=mediaFor(layer.asset);if(!ready(image))return;const hh=pose.scale*(image.videoHeight||image.naturalHeight)/(image.videoWidth||image.naturalWidth)*canvas.width/canvas.height;if(Math.abs(x-pose.x)>pose.scale/2||Math.abs(y-pose.y)>hh/2)return;e.preventDefault();layerDrag={pose,x,y,ox:pose.x,oy:pose.y,snapshot:JSON.stringify(doc),id:e.pointerId};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointerdown',e=>{if(!D.canEdit||exporting||playing||e.button!==0||document.querySelector('[data-pane=scene]').hidden&&!quick?.isQuick())return;const s=doc.scenes[sel],layer=s?.overlays?.[layerSelection];if(!layer)return;const [i]=sceneAt(t);if(i!==sel)return;const pose=editEnd&&layer.end?layer.end:layer;const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*100,y=(e.clientY-rect.top)/rect.height*100;const image=mediaFor(layer.asset);if(!ready(image))return;const hh=pose.scale*(image.videoHeight||image.naturalHeight)/(image.videoWidth||image.naturalWidth)*canvas.width/canvas.height;if(Math.abs(x-pose.x)>pose.scale/2||Math.abs(y-pose.y)>hh/2)return;e.preventDefault();layerDrag={pose,x,y,ox:pose.x,oy:pose.y,snapshot:JSON.stringify(doc),id:e.pointerId};canvas.setPointerCapture(e.pointerId);});
 canvas.addEventListener('pointermove',e=>{if(!layerDrag||e.pointerId!==layerDrag.id)return;const r=canvas.getBoundingClientRect();layerDrag.pose.x=Math.max(0,Math.min(100,layerDrag.ox+(e.clientX-r.left)/r.width*100-layerDrag.x));layerDrag.pose.y=Math.max(0,Math.min(100,layerDrag.oy+(e.clientY-r.top)/r.height*100-layerDrag.y));draw();});
 function endLayerDrag(e){if(!layerDrag||e.pointerId!==layerDrag.id)return;const old=layerDrag.snapshot;layerDrag=null;if(old!==JSON.stringify(doc))commit('',old);refresh();}
 canvas.addEventListener('pointerup',endLayerDrag);canvas.addEventListener('pointercancel',endLayerDrag);
@@ -411,12 +412,13 @@ function renderScenePanel() {
   const s = doc.scenes[sel]; if (!s) return;
   updateSceneVideoSource();
   pane.append(el('h3', { textContent: `Escena ${sel + 1} de ${doc.scenes.length}` }));
-  const text = el('textarea', { rows: 4, maxLength: 2000, value: s.text, placeholder: 'Texto en pantalla o subtítulo' });
+  const text = el('textarea', { id:'qe-scene-text',rows: 4, maxLength: 2000, value: s.text, placeholder: 'Texto en pantalla o subtítulo' });
   let before = null;
   text.onfocus = () => { before = JSON.stringify(doc); };
   text.oninput = () => { s.text = text.value; draw(); };
   text.onchange = () => { commit('', before); before = JSON.stringify(doc); refresh(false); };
   pane.append(field('Texto en pantalla', text, 'wide'));
+  if(window.StudioQuickEditor&&D.canEdit)pane.append(window.StudioQuickEditor.emojiGrid(emoji=>{if(exporting||!D.canEdit)return;pause();commit();s.text=(s.text+' '+emoji).trim().slice(0,2000);if(s.textStyle==='none')s.textStyle='title';doc.subtitles=true;syncProject();refresh();}));
   pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
   pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
   pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde'],['lesson_editorial','Microformación · editorial arena'],['lesson_culture','Curiosidades · estudio verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
@@ -478,7 +480,7 @@ function renderScenePanel() {
   
   pane.append(field('Color de fondo', swatches(s.color, c => update('color', c, true)), 'wide'));
   pane.append(field('Encaje', select([['cover', 'Rellenar'], ['contain', 'Completo']], s.fit, v => update('fit', v))));
-  const presetColors={Original:[100,100,100],Calido:[105,105,115],Cine:[95,125,80],Monocromo:[100,115,0],Suave:[110,85,80],Vibrante:[105,115,150]};const looks=select(Object.keys(presetColors).map(k=>[k,k]),'',v=>{const p=presetColors[v];if(!p)return;commit();[s.brightness,s.contrast,s.saturation]=p;refresh();});pane.append(field('Estilo de color',looks));
+  const presetColors={Original:[100,100,100],Calido:[105,105,115],Cine:[95,125,80],Monocromo:[100,115,0],Suave:[110,85,80],Vibrante:[105,115,150]};const looks=select(Object.keys(presetColors).map(k=>[k,k]),'',v=>{const p=presetColors[v];if(!p)return;commit();[s.brightness,s.contrast,s.saturation]=p;refresh();});looks.dataset.qeLook='true';pane.append(field('Estilo de color',looks));
   for(const [key,label,min,max] of [['brightness','Luminosidad',50,150],['contrast','Contraste',50,150],['saturation','Saturación',0,200]]) { const slider=el('input',{type:'range',min,max,step:5,value:s[key]??100});slider.onchange=()=>update(key,+slider.value);pane.append(field(label,slider)); }
   pane.append(field('Movimiento', select([['none', 'Sin movimiento'], ['zoom-in', 'Acercar'], ['zoom-out', 'Alejar'], ['pan-left', 'Desplazar ←'], ['pan-right', 'Desplazar →']], s.motion, v => update('motion', v))));
   pane.append(field('Entrada', select([['cut', 'Corte'], ['fade', 'Fundido'], ['slide', 'Deslizar'], ['zoom', 'Zoom']], s.transition, v => update('transition', v,true))));
@@ -833,7 +835,7 @@ $('#export-platform').onchange=e=>{if(!D.canEdit)return;commit();doc.platform=e.
 $('#export-caption').onchange=e=>{if(!D.canEdit)return;commit();doc.caption=e.target.value;};
 document.addEventListener('keydown', e => {
   if (exporting || document.querySelector('.ssp-dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  if (e.code === 'Space') { e.preventDefault(); play(); }
+  if (e.code === 'Space'&&!e.target.closest?.('button,a,[contenteditable=true]')) { e.preventDefault(); play(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? '#redo' : '#undo').click(); }
   if(e.key.toLowerCase()==='s'&&!e.ctrlKey&&!e.metaKey&&D.canEdit) $('#split-scene').click();
@@ -844,4 +846,26 @@ if (!D.canEdit) { document.querySelectorAll('.video-panel input,.video-panel sel
 $('#narration-volume').value=doc.narrationVolume??1; $('#narration-volume').disabled=!D.canEdit; $('#narration-volume').onchange=e=>{commit();doc.narrationVolume=+e.target.value;audio.narration.volume=doc.narrationVolume;};
 for(const a of Object.values(audio))a.addEventListener('loadedmetadata',()=>{if(!exporting)renderTimeline();});
 syncProject(); loadAudio(); refresh();
+if(window.StudioQuickEditor&&D.canEdit){
+ const pane=(tab,api,selector)=>{if(exporting)return;pause();document.querySelector('[data-tab='+tab+']')?.click();api.open('video');if(selector){const target=document.querySelector(selector);target?.scrollIntoView({block:'start'});if(target?.tagName==='TEXTAREA')target.focus();}};
+ const textTool=api=>{if(exporting)return;pause();const s=doc.scenes[sel];if(s.textStyle==='none'||!doc.subtitles){commit();if(s.textStyle==='none')s.textStyle='title';doc.subtitles=true;syncProject();refresh();}pane('scene',api,'#qe-scene-text');};
+ window.StudioQuickEditor.audioPreview($('#library-music'));window.StudioQuickEditor.audioPreview($('#effect-resource'));
+ quick=window.StudioQuickEditor.mount({root:document.querySelector('.video-app'),header:document.querySelector('.video-top'),stage:document.querySelector('.video-stage'),host:canvas.parentElement,editable:D.canEdit,panels:[document.querySelector('.video-panel')],
+ tools:[
+  {icon:'Aa',label:'Texto y subtítulos',short:'Texto',action:textTool},
+  {icon:'☺',label:'Emojis y capas visuales',short:'Stickers',action:a=>pane('scene',a,'.qe-emoji-grid')},
+  {icon:'♫',label:'Música de biblioteca',short:'Música',action:a=>pane('audio',a,'#library-music')},
+  {icon:'✦',label:'Efectos sonoros',short:'Sonidos',action:a=>pane('audio',a,'.reel-effects')},
+  {icon:'▧',label:'Imágenes, vídeos y capas',short:'Medios',action:a=>pane('scene',a,'.reel-asset-filters')},
+  {icon:'◐',label:'Filtros, movimiento y transiciones',short:'Efectos',action:a=>pane('scene',a,'[data-qe-look]')},
+  {icon:'●',label:'Voz y narración',short:'Voz',action:a=>pane('audio',a,'#mic')},
+  {icon:'✧',label:'Animar mediante IA',short:'IA',action:a=>pane('generation',a)},
+  {icon:'＋',label:'Añadir escena',short:'Escena',action:()=>$('#add-scene').click()},
+  {icon:'◉',label:'Vista en redes',short:'Vista',action:()=>$('#reel-social-preview').click()},
+  {icon:'⚙',label:'Formato y descripción',short:'Formato',action:a=>pane('project',a)}
+ ],
+ actions:[['Guardar',()=>$('#save').click(),false],['Revisar y programar',()=>$('#go-publish').click(),true]]
+ });
+ if(quick?.isQuick()&&new URL(location.href).searchParams.get('tool')==='music'){const b=document.querySelector('.qe-toolbar button[aria-label="Música de biblioteca"]');b?.click();const u=new URL(location.href);u.searchParams.delete('tool');history.replaceState(null,'',u);}
+}
 })();
