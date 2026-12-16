@@ -62,3 +62,45 @@ function studio_existing_file(string $root,string $name,string $pattern):string 
  if($base===false||is_link($file)||!is_file($file)||($path=realpath($file))===false||dirname($path)!==$base)throw new InvalidArgumentException('Archivo no disponible');
  return $path;
 }
+
+/** Bind a verified file to its opened descriptor; reject links and replaced files. */
+function studio_open_regular(string $root,string $name,string $pattern) {
+ $path=studio_existing_file($root,$name,$pattern);
+ clearstatcache(true,$path);$before=lstat($path);
+ if(!$before||($before['mode']&0170000)!==0100000||$before['nlink']!==1)throw new InvalidArgumentException('Archivo no regular');
+ $handle=fopen($path,'rb');if(!$handle)throw new InvalidArgumentException('Archivo no disponible');
+ $after=fstat($handle);
+ if(!$after||$before['ino']!==$after['ino']||$before['dev']!==$after['dev']||($after['mode']&0170000)!==0100000){fclose($handle);throw new InvalidArgumentException('Archivo sustituido');}
+ return $handle;
+}
+function studio_regular_bytes(string $root,string $name,string $pattern,int $limit):string {
+ $handle=studio_open_regular($root,$name,$pattern);
+ try{$stat=fstat($handle);if(!$stat||$stat['size']<1||$stat['size']>$limit)throw new InvalidArgumentException('Tamaño no válido');$bytes=stream_get_contents($handle,$limit+1);if($bytes===false||strlen($bytes)!==$stat['size'])throw new RuntimeException('Lectura incompleta');return $bytes;}finally{fclose($handle);}
+}
+function studio_verified_digest(string $root,string $name,string $pattern,string $expected):string {
+ if(!preg_match('/^[a-f0-9]{64}$/D',$expected))throw new InvalidArgumentException('Hash no válido');
+ $handle=studio_open_regular($root,$name,$pattern);
+ try{$hash=hash_init('sha256');hash_update_stream($hash,$handle);if(!hash_equals($expected,hash_final($hash)))throw new InvalidArgumentException('Integridad inválida');}finally{fclose($handle);}
+ return studio_existing_file($root,$name,$pattern);
+}
+function studio_send_corpus(int $version):void {
+ if($version<1)throw new InvalidArgumentException('Versión no válida');
+ $f=studio_open_regular(voice_finetune_dir(),'v'.$version.'.tar.gz','/^v[1-9][0-9]*\.tar\.gz$/D');
+ try{$stat=fstat($f);if(!$stat||$stat['size']<1||$stat['size']>3*1024*1024*1024)throw new InvalidArgumentException('Tamaño no válido');
+ $hash=hash_init('sha256');hash_update_stream($hash,$f);rewind($f);
+ header('Content-Type: application/gzip');header('Content-Length: '.$stat['size']);header('X-Content-SHA256: '.hash_final($hash));
+ fpassthru($f);
+ }finally{fclose($f);}
+}
+function studio_cached_png(string $key,callable $render):string {
+ if(!preg_match('/^[a-f0-9]{64}\.png$/D',$key))throw new InvalidArgumentException('Clave inválida');
+ $root=asset_root().'/previews';
+ if(is_link($root)||(!is_dir($root)&&!mkdir($root,0700,true)&&!is_dir($root)))throw new RuntimeException('Cache no disponible');
+ try{return studio_regular_bytes($root,$key,'/^[a-f0-9]{64}\.png$/D',32*1024*1024);}catch(InvalidArgumentException $e){}
+ $path=$root.'/'.$key;if(is_link($path))throw new InvalidArgumentException('Cache no disponible');
+ $bytes=$render();$info=@getimagesizefromstring($bytes);
+ if(!$info||$info['mime']!=='image/png'||strlen($bytes)>32*1024*1024)throw new RuntimeException('Imagen de cache inválida');
+ $tmp=tempnam($root,'preview-');if(!$tmp)throw new RuntimeException('Temporal no disponible');
+ try{chmod($tmp,0600);if(file_put_contents($tmp,$bytes)!==strlen($bytes)||!rename($tmp,$path))throw new RuntimeException('Cache no disponible');}finally{if(is_file($tmp))unlink($tmp);}
+ return $bytes;
+}

@@ -22,26 +22,14 @@ try {
     $adapt = $target !== null && cd_frame($target)['format'] !== ($doc['format'] ?? '');
     $requested=(int)($_GET['w']??540);
     $w=match($requested){180=>180,360=>360,1080=>1080,default=>540};
-    $dir = asset_root().'/previews';
-    if(is_link($dir)||(!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir)))throw new RuntimeException('Cache no disponible');
-    $key = hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
-    $file=$dir.'/'.$key;
-    if (is_link($file)) throw new RuntimeException('Vista previa no disponible');
-    if (!is_file($file)) {
-        if ($adapt) {
-            $doc = design_adapt($db, studio_config(), $tenant, $p, $target);
-            if (!isset($doc['pages'][$page])) throw new InvalidArgumentException('Página inexistente en el formato de destino');
-        }
-        $r = new DesignRenderer(design_media_resolver($db, $tenant, (int)$p['brand_id']));
-        $im = $r->page($doc, $page, $w, 2);
-        $tmp=tempnam($dir,'preview-');if(!$tmp)throw new RuntimeException('Vista previa no disponible');
-        try{if(file_put_contents($tmp,$r->encode($im,'png'))===false||!rename($tmp,$file))throw new RuntimeException('Vista previa no disponible');}finally{if(is_file($tmp))unlink($tmp);}
-    }
-    header('Content-Type: image/png');
-    header('Cache-Control: private, max-age=86400');
-    header('X-Content-Type-Options: nosniff');
-    $resolved=studio_existing_file($dir,$key,'/^[a-f0-9]{64}\.png$/D');
-    $bytes=file_get_contents($resolved,false,null,0,32*1024*1024+1);if($bytes===false)throw new RuntimeException('Vista previa no disponible');studio_raster_response($bytes,'image/png');
+    $key=hash('sha256',$tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
+    $bytes=studio_cached_png($key,static function()use($db,$tenant,$p,$doc,$page,$w,$adapt,$target){
+        if($adapt){$doc=design_adapt($db,studio_config(),$tenant,$p,$target);if(!isset($doc['pages'][$page]))throw new InvalidArgumentException('Página inexistente en el formato de destino');}
+        $r=new DesignRenderer(design_media_resolver($db,$tenant,(int)$p['brand_id']));
+        $im=$r->page($doc,$page,$w,2);
+        try{return $r->encode($im,'png');}finally{imagedestroy($im);}
+    });
+    header('Cache-Control: private, max-age=86400');studio_raster_response($bytes,'image/png');
 } catch (Throwable $e) {
     http_response_code(404);
 }

@@ -14,9 +14,7 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         $version = voice_finetune_token_check($config, $token, 'get');
         $q=$db->prepare("SELECT id FROM voice_models WHERE id=? AND kind='finetune' AND status IN ('training','uncertain') AND spend_operation_id IS NOT NULL");$q->execute([$version]);if(!$q->fetchColumn())throw new InvalidArgumentException('Versió no autoritzada');
-        try{$file=studio_existing_file(voice_finetune_dir(),'v'.(int)$version.'.tar.gz','/^v[1-9][0-9]*\.tar\.gz$/D');}catch(InvalidArgumentException $e){http_response_code(404);exit;}
-        header('Content-Type: application/gzip'); header('Content-Length: '.filesize($file)); header('X-Content-SHA256: '.hash_file('sha256', $file));
-        readfile($file); exit;
+        try{studio_send_corpus((int)$version);}catch(InvalidArgumentException $e){http_response_code(404);}exit;
     }
     if ($_SERVER['REQUEST_METHOD'] === 'PUT') {
         $version=voice_finetune_token_check($config,$token,'put');
