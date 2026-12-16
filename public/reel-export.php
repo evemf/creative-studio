@@ -30,6 +30,7 @@ $root=asset_root();$path=null;$out=null;$lock=null;try{
  if(!empty($doc['logo'])){ $defaultLogo=(int)(brand_kit($db,(int)$job['tenant_id'],(int)$job['brand_id'])['logo']??0);foreach($doc['scenes']??[] as $scene)if(($scene['logoPlacement']??'default')!=='hidden')$sourceIds[]=(int)(($scene['logoResource']??0)?:$defaultLogo); }
  foreach($doc['effects']??[] as $effect)$sourceIds[]=(int)$effect['id'];
  foreach($doc['scenes']??[] as $scene)foreach($scene['overlays']??[] as $layer)$sourceIds[]=(int)$layer['asset'];
+ $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND target=? AND action='design.video_snapshot' ORDER BY id DESC LIMIT 1");$q->execute([$job['tenant_id'],'job:'.$job['id']]);$snapshotOrigin=json_decode((string)$q->fetchColumn(),true)?:[];if(is_array($snapshotOrigin['source_ids']??null))$sourceIds=array_merge($sourceIds,array_map('intval',$snapshotOrigin['source_ids']));
  $sourceIds=array_values(array_unique(array_filter($sourceIds)));$sources=[];
  if($sourceIds){$s=$db->prepare('SELECT id,original_name,source_provider,source_license,source_author,source_url,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id IN ('.implode(',',array_fill(0,count($sourceIds),'?')).')');$s->execute([$job['tenant_id'],$job['brand_id'],...$sourceIds]);foreach($s as $source)$sources[]=studio_license_resource($source);if(count($sources)!==count($sourceIds))throw new RuntimeException('Falta un recurso original');}
  studio_license_assert_sources($sources);
