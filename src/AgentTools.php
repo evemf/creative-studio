@@ -32,6 +32,9 @@ function agent_tools(): array {
         'recent_publications' => ['label' => 'Leer publicaciones aprobadas', 'risk' => 'read',
             'description' => 'Devuelve los textos de las últimas publicaciones publicadas o programadas de la marca.',
             'input' => ['limit' => ['int', false, 10]], 'handler' => 'agent_tool_recent_publications'],
+        'brand_performance' => ['label'=>'Consultar rendimiento observado','risk'=>'read',
+            'description'=>'Evidencia comparativa a siete días de las publicaciones de esta marca, por canal, formato y métrica. Sin inferencia causal ni datos de otras marcas; vacío si no hay muestra suficiente.',
+            'input'=>[], 'handler'=>'agent_tool_brand_performance'],
         'create_image' => ['label' => 'Generar una imagen', 'risk' => 'cost',
             'description' => 'Encola la generación de una imagen con el motor autorizado de la plataforma. Devuelve el identificador del trabajo.',
             'input' => ['prompt' => ['string', true, 1500], 'format' => ['enum', false, ['square', 'portrait', 'story', 'wide']]], 'handler' => 'agent_tool_create_image'],
@@ -164,6 +167,13 @@ function agent_tool_recent_publications(array $ctx, array $in): array {
     $s->execute([$ctx['tenant'], $ctx['brand']]);
     $rows = array_map(fn($r) => ['platform' => $r['platform'], 'format' => $r['format'], 'status' => $r['status'], 'caption' => mb_substr($r['caption'], 0, 600)], $s->fetchAll());
     return ['result' => ['publications' => $rows], 'untrusted' => (bool)$rows, 'suspicious' => (bool)array_filter($rows, fn($r) => knowledge_is_suspicious($r['caption']))];
+}
+
+function agent_tool_brand_performance(array $ctx,array $in):array{
+    if(!$ctx['brand'])throw new InvalidArgumentException('El encargo no tiene marca');
+    require_once __DIR__.'/CreativeEvidence.php';
+    $rows=creative_evidence_brand($ctx['db'],(int)$ctx['tenant'],(int)$ctx['brand']);
+    return ['result'=>['observations'=>$rows,'note'=>'Evidencia descriptiva; no demuestra causalidad. Si está vacía, no hay comparaciones suficientes.'],'untrusted'=>(bool)$rows,'suspicious'=>(bool)array_filter($rows,static fn($r)=>knowledge_is_suspicious((string)($r['caption']??'')))];
 }
 
 function agent_tool_create_image(array $ctx, array $in): array {
