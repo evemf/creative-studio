@@ -138,11 +138,11 @@ function library_editorial_plans(array $rows, array $derived = []): array {
         $groups[library_fold((string)($p['display_title'] ?? 'proceso')) ?: 'proceso'] = $segments;
     }
     foreach ($groups as $stem => $stages) {
-        // Keep the existing catalogue ID for the main proposal, preserving saved links.
+        // A new composition revision prevents old literal renders being reused.
         // Add a distinct editorial angle using the same ordered visual assets.
         for($variant=0;$variant<2;$variant++){
             $info=library_sequence_metaphor($stem,count($stages),$variant);
-            $key='lib-'.substr(hash('sha256',LIBRARY_EDITORIAL_VERSION.'|sequence|'.implode('|',array_column($stages,'sha256')).($variant?'|metaphor-'.$variant:'')),0,32);
+            $key='lib-'.substr(hash('sha256',LIBRARY_EDITORIAL_VERSION.'|sequence-editorial-v2|'.implode('|',array_column($stages,'sha256')).($variant?'|metaphor-'.$variant:'')),0,32);
             $plans[$key]=['kind'=>'carousel','layout'=>'sequence','format'=>'portrait','rows'=>$stages,'sequence'=>$info,'goal'=>'educativo','genre'=>'sequence','title'=>$info['title'],'tags'=>['evolución','cambio','aprendizaje','progreso','carrusel']];
         }
     }
