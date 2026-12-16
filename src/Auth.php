@@ -97,7 +97,7 @@ function auth_banner(PDO $db): string {
     $role=$ctx['user']['role'];
     $label=$mode==='client'?$tr('workspace.role.'.(isset(ROLES[$role])?$role:'viewer')):$tr('workspace.mode.'.$mode);
     $links=$mode==='client'?'<a href="account.php">'.$tr('workspace.account').'</a>':'<a href="workspaces.php">'.$tr('workspace.switch').'</a> · <a href="admin.php">'.$tr('workspace.admin').'</a>';
-    return '<link rel="stylesheet" href="ui-contrast.css?v=2"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span><span>'.$links.'</span></div>';
+    return '<link rel="stylesheet" href="ui-contrast.css?v=3"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span> <span class="studio-context-actions">'.$links.'</span></div>';
 }
 
 // ---------- login throttling (persistent, independent of the browser session)

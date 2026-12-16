@@ -16,3 +16,15 @@ body main.library-page button small{color:inherit!important}
 @media(forced-colors:active){body .studio-sidebar #studio-navigation.studio-nav>a,body main.library-page button{forced-color-adjust:auto}}
 
 body.app-layout #studio-navigation.studio-nav>a:not(.nav-create){-webkit-text-fill-color:#302a24!important;text-shadow:none!important}body.app-layout #studio-navigation.studio-nav>a.nav-create{-webkit-text-fill-color:#fff!important}body.app-layout #studio-navigation.studio-nav>a:not(.nav-create) svg,body.app-layout #studio-navigation.studio-nav>a:not(.nav-create) path{stroke:#302a24!important}
+
+/* Shared context bar also works on pages without the JavaScript workspace shell. */
+body main .admin-acting.studio-workspace-context{display:flex!important;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;box-sizing:border-box;width:100%;margin:0 0 8px;padding:5px 10px;min-height:30px;font:12px/1.45 system-ui,sans-serif;background:#f2ecdf;color:#302a24;border:1px solid #e3d7be;border-radius:6px}
+body main .studio-workspace-context>span{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 5px;min-width:0}
+body main .studio-workspace-context>.studio-context-actions{margin-left:auto;justify-content:flex-end;column-gap:8px}
+body main .studio-workspace-context a{color:inherit!important;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+body main .studio-workspace-context[data-workspace-mode=delegated]{background:#292520;color:#fff4db;border-color:#292520}
+body main nav.platform-nav{margin:6px 0 10px}
+body main .platform-nav-bar{padding:3px;gap:3px}
+body main .platform-nav summary.platform-nav-title{min-height:32px;padding:5px 10px}
+body main .platform-nav-location{padding:4px 2px 0;gap:5px}
+@media(max-width:600px){body main .studio-workspace-context>.studio-context-actions{margin-left:0;justify-content:flex-start}body main .platform-nav summary.platform-nav-title{min-height:40px}}
