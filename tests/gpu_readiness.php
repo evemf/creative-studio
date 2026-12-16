@@ -60,7 +60,9 @@ gpu_check(model_evidence_state([array_replace($pass,['created_at'=>gmdate('Y-m-d
 gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$fail]])['state']==='configured');
 gpu_check(model_evidence_summary(['a'=>'A','b'=>'B'],['a'=>[$pass],'b'=>[$pass]])['state']==='verified');
 require_once __DIR__.'/../src/OllamaAcceptance.php';
-gpu_check(count(ollama_acceptance_targets())===4);
+gpu_check(ollama_acceptance_targets()===['qwen3.5:9b','qwen3.5:4b','qwen3.5:2b','qwen3.5:0.8b','qwen3-embedding:0.6b','qwen3-embedding:4b']);
+gpu_check(!ollama_model_allowed('qwen3.5:2b',[],true));
+gpu_check(!ollama_model_allowed('qwen3.5:0.8b',[],true));
 echo "Per-model inference evidence and Ollama acceptance contracts OK\n";
 
 // A historical failure cannot be re-admitted merely because 24 hours elapsed.
