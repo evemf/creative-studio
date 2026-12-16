@@ -66,8 +66,9 @@ $board=array_values(array_filter($proposals,fn($p)=>$p['concept']==='chalkboard'
 $ok($board!==null&&count($board['document']['pages'])===5,'chalkboard has five pages');
 foreach($board['document']['pages'] as $pg){$ok(in_array('headline',array_column($pg['layers'],'name'),true),'editable lesson text');}
 $collage=cd_proposals(cd_brief(['piece'=>'post','headline'=>'Un día en nuestro taller','photos'=>[1,2],'image_mode'=>'brand']),['kit'=>$kits[0],'brand'=>['name'=>'Marca','context'=>''],'engine'=>false,'variation'=>0]);
-$photoConcept=array_values(array_filter($collage,fn($p)=>$p['concept']==='photo_collage'))[0]??null;
-$ok($photoConcept!==null,'collage selected for two photos');
+// Any two-photo concept (photo_collage, magazine_mosaic…) may win; it must still use both photos.
+$photoConcept=array_values(array_filter($collage,fn($p)=>(cd_concepts()[$p['concept']]['needs']??'')==='photos'))[0]??null;
+$ok($photoConcept!==null,'two-photo concept selected for two photos');
 $used=array_column(array_filter($photoConcept['document']['pages'][0]['layers'],fn($l)=>$l['type']==='image'),'resource');
 $ok(in_array(1,$used,true)&&in_array(2,$used,true),'collage uses both authorized photos');
 @unlink($photo);

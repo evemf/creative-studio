@@ -49,6 +49,7 @@ def run(data):
         tmp=Path(tmp);ref=None
         if image is not None:ref=tmp/"reference.png";image.save(ref)
         raw=tmp/"generated.mp4";out=tmp/"result.mp4"
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- argument list without a shell; the prompt is a single argv item after "--", device is allow-listed and paths are generated here.
         subprocess.run(command(exe,device,prompt,seed,raw,ref),cwd=root,env=env,check=True,timeout=780,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if not raw.is_file() or raw.stat().st_size==0:raise RuntimeError("No generated video")
         subprocess.run(["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",str(raw),"-map","0:v:0","-map","0:a:0","-c:v","libx264","-pix_fmt","yuv420p","-r","24","-c:a","aac","-b:a","160k","-movflags","+faststart",str(out)],check=True,timeout=90,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

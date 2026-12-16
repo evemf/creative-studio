@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string)($_POST['action'] ?? 'create');
         if ($action === 'create') {
             $input=$_POST;$input['format']=studio_network_format((string)($input['platform']??'instagram'),(string)($input['format']??'portrait'));$id = design_brief_create($db, $config, $tenant, (int)($_POST['brand'] ?? 0), $uid, $input);
+// nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- not SQL: a Location redirect to a fixed internal page with an integer id returned by the server.
             header('Location: graphic-create.php?brief='.$id); exit;
         }
         if ($action === 'more') {

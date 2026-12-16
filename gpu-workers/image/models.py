@@ -51,6 +51,9 @@ def fetch(name: str) -> Path:
     if path.exists() and sha256(path) == digest:
         return path
     tmp = path.with_suffix(".part")
+    if not url.startswith("https://"):
+        raise RuntimeError(f"Model URL must be HTTPS: {name}")
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL comes from the pinned MODELS table (not job input), HTTPS only, and the file is rejected unless its SHA-256 matches.
     urllib.request.urlretrieve(url, tmp)
     got = sha256(tmp)
     if got != digest:
@@ -81,6 +84,7 @@ class _Unpickler(pickle.Unpickler):
             return collections.OrderedDict
         if module == "torch" and name in self.DTYPES:
             return name
+        # nosemgrep: python.lang.security.deserialization.pickle.avoid-pickle -- this IS the mitigation: a restricted Unpickler that only allows the tensor-rebuild globals of a plain state_dict.
         raise pickle.UnpicklingError(f"Global no permitido: {module}.{name}")
 
     def persistent_load(self, pid):

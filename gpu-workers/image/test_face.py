@@ -26,6 +26,7 @@ def identity(url, token, candidate, references):
     body = b"".join(parts) + f"--{boundary}--\r\n".encode()
     req = urllib.request.Request(url.rstrip("/") + "/v1/face-identity", data=body, method="POST",
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "multipart/form-data; boundary=" + boundary})
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- manual acceptance script run by an operator against a worker URL they pass in; not deployed code.
     with urllib.request.urlopen(req, timeout=300) as r:
         return json.loads(r.read())
 

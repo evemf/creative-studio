@@ -5,7 +5,7 @@ Nothing is kept on the worker: the working directory is deleted at the end.
 Stages follow egs/zipvoice/run_finetune.sh of the pinned ZipVoice-CA commit,
 starting from the ZipVoice-CA checkpoint instead of the multilingual base.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.request
+import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.parse, urllib.request
 import runpod
 from huggingface_hub import hf_hub_download
 
@@ -18,6 +18,39 @@ def sha256(path):
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
     return h.hexdigest()
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a signed transfer URL never redirects; following one could reach internal hosts
+
+
+# Only HTTPS, no redirects, no file:// or ftp:// handlers: job input cannot point the worker elsewhere.
+_OPENER = urllib.request.OpenerDirector()
+for _handler in (urllib.request.HTTPSHandler(), _NoRedirect(), urllib.request.HTTPErrorProcessor(), urllib.request.UnknownHandler()):
+    _OPENER.add_handler(_handler)
+_ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("STUDIO_TRANSFER_HOSTS", "").split(",") if h.strip()}
+MAX_CORPUS_BYTES = 3 * 1024**3
+
+
+def transfer_url(url):
+    """Signed Studio transfer endpoint only: https, the fine-tune I/O script, optional host allow-list."""
+    u = urllib.parse.urlsplit(str(url))
+    if u.scheme != "https" or not u.hostname or u.username or u.password or not u.path.endswith("/voice-finetune-io.php") or not u.query.startswith("t="):
+        raise RuntimeError("transfer URL rejected")
+    if _ALLOWED_HOSTS and u.hostname.lower() not in _ALLOWED_HOSTS:
+        raise RuntimeError("transfer host not allowed")
+    return urllib.parse.urlunsplit(u)
+
+
+def download(url, dest):
+    req = urllib.request.Request(transfer_url(url), method="GET")
+    with _OPENER.open(req, timeout=600) as r, open(dest, "wb") as f:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- URL validated by transfer_url(): https only, Studio endpoint, no redirects, no file/ftp handlers.
+        total = 0
+        for chunk in iter(lambda: r.read(1 << 20), b""):
+            total += len(chunk)
+            if total > MAX_CORPUS_BYTES: raise RuntimeError("corpus too large")
+            f.write(chunk)
+
 
 def run(args, log):
     t = time.time()
@@ -32,7 +65,7 @@ def handler(job):
     (work / "data").mkdir()
     try:
         pkg = work / "corpus.tar.gz"
-        urllib.request.urlretrieve(inp["corpus_url"], pkg)
+        download(inp["corpus_url"], pkg)
         if sha256(pkg) != inp["corpus_sha256"]: raise RuntimeError("corpus hash mismatch")
         with tarfile.open(pkg) as t:
             members = t.getmembers()
@@ -71,8 +104,9 @@ def handler(job):
         weights = exp / f"iter-{params['num_iters']}-avg-{params['avg']}.pt"
         if not weights.is_file(): raise RuntimeError("averaged checkpoint missing")
         digest = sha256(weights)
-        req = urllib.request.Request(inp["upload_url"], data=open(weights, "rb"), method="PUT", headers={"X-Content-SHA256": digest, "Content-Length": str(weights.stat().st_size), "Content-Type": "application/octet-stream"})
-        with urllib.request.urlopen(req, timeout=1800) as r: uploaded = json.loads(r.read())
+        with open(weights, "rb") as body:
+            req = urllib.request.Request(transfer_url(inp["upload_url"]), data=body, method="PUT", headers={"X-Content-SHA256": digest, "Content-Length": str(weights.stat().st_size), "Content-Type": "application/octet-stream"})
+            with _OPENER.open(req, timeout=1800) as r: uploaded = json.loads(r.read(1 << 20))  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- validated Studio transfer URL, HTTPS-only opener without redirects.
         return {"ok": True, "sha256": digest, "bytes": weights.stat().st_size, "uploaded": uploaded, "losses": losses, "stages": log, "train_module": TRAIN,
                 "model_json_sha256": sha256(model_json), "tokens_sha256": sha256(tokens)}
     except Exception as e:

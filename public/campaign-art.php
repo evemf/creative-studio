@@ -12,7 +12,7 @@ header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; for
 header('Cache-Control: no-store');
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['status'])){
  header('Content-Type: application/json; charset=utf-8');
- echo json_encode(campaign_art_image_state($p),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
+ studio_json(campaign_art_image_state($p));exit;
 }
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);exit('Sesión inválida');}

@@ -21,4 +21,4 @@ if (!empty($_GET['advance'])) {
 }
 $view = production_order_view($db, $tenant, $order);
 if (!$view) { http_response_code(404); echo '{}'; exit; }
-echo json_encode(['status' => $view['status'], 'items' => array_map(fn($i) => ['id' => $i['id'], 'status' => $i['status'], 'error' => $i['error'], 'resource' => $i['resource']], $view['items'])], JSON_UNESCAPED_UNICODE);
+studio_json(['status' => $view['status'], 'items' => array_map(fn($i) => ['id' => $i['id'], 'status' => $i['status'], 'error' => $i['error'], 'resource' => $i['resource']], $view['items'])]);

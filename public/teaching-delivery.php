@@ -12,6 +12,7 @@ try{
  $platform=(string)($_POST['platform']??'');studio_network($platform);
  $input=['title'=>(string)($_POST['title']??''),'steps'=>array_values(array_filter(array_map('trim',preg_split('/\R/u',trim((string)($_POST['steps']??'')))?:[]),fn($s)=>$s!=='')),'format'=>(string)($_POST['format']??''),'style'=>(string)($_POST['style']??''),'design'=>is_array($_POST['board']??null)?$_POST['board']:[]];teaching_board($input);
  $caption=teaching_delivery_caption($input,$platform);$aspect=match($input['format']){'story'=>'9:16','portrait'=>'4:5','square'=>'1:1','wide'=>'16:9',default=>throw new InvalidArgumentException('Formato no disponible')};
+// nosemgrep: php.lang.security.injection.tainted-callable.tainted-callable -- array_map over a fixed list of field names with an int cast; the callable is a literal closure.
  $ids=array_map(fn($k)=>(int)($_POST[$k]??0),['voice_id','music_id','effect_id']);$external=($_POST['external_audio']??'')==='1';$expected=($_POST['audio_expected']??'')==='1';
  if((array_filter($ids)||$external||$expected)&&($_POST['audio_rights']??'')!=='1')throw new InvalidArgumentException('Confirma los derechos de audio.');
  $sources=teaching_delivery_sources($db,$tenant,$brand,$ids);

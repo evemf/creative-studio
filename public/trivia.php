@@ -23,6 +23,7 @@ try{
    if(!$brand)throw new InvalidArgumentException('Crea una marca antes de diseñar.');
    $brief=trivia_design($db,$config,$tenant,$brand,$uid,(int)($_POST['item']??0));
    audit($db,$uid,$tenant,'trivia.design','brief:'.$brief,['item'=>(int)$_POST['item']]);
+// nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- not SQL: a Location redirect to a fixed internal page with an integer id returned by the server.
    header('Location: graphic-create.php?brief='.$brief);exit;
   }
   if(!$root){http_response_code(403);throw new InvalidArgumentException('Solo Superadministración revisa el banco.');}

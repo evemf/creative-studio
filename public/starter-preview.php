@@ -7,4 +7,5 @@ header('Content-Type: image/svg+xml; charset=utf-8');
 header("Content-Security-Policy: default-src 'none'; sandbox");
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-cache');
+// nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- SVG built by starter_svg(), all text escaped with htmlspecialchars(ENT_XML1); CSP sandbox + nosniff.
 echo $svg;

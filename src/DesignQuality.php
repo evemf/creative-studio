@@ -137,9 +137,13 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
     [$W, $H] = DESIGN_FORMATS[$doc['format']];
     [$safeTop, $safeBottom] = DQ_SAFE[$doc['format']];
     $changes = [];
+    // Pages whose photographs cannot be read here: contrast was measured on the flat background,
+    // not on the picture, so recolouring would hide white text on a dark photo. Leave colour alone.
+    $blindPages = design_autofix_blind_pages($doc, $resolve);
     for ($round = 0; $round < 3; $round++) {
+        $roundStart = $doc; $changesBefore = $changes;
         $q = design_quality($doc, $resolve);
-        $missingPages=array_column(array_filter($q['issues'],fn($i)=>$i['code']==='missing_image'),'page');
+        $missingPages=array_merge($blindPages,array_column(array_filter($q['issues'],fn($i)=>$i['code']==='missing_image'),'page'));
         $todo = array_filter($q['issues'], fn($i) => in_array($i['code'], ['overflow', 'word_too_long', 'too_small', 'contrast', 'contrast_uneven', 'safe_zone', 'overlap', 'off_canvas'], true)&&!(in_array($i['page'],$missingPages,true)&&in_array($i['code'],['contrast','contrast_uneven'],true)));
         if (!$todo) break;
         foreach ($todo as $issue) {
@@ -228,8 +232,51 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
             unset($l, $layers);
         }
         $doc = studio_document($doc);
+        // A correction may never lose content: if this round dropped, hid or pushed a layer off the page, undo it.
+        $lost = design_autofix_losses($roundStart, $doc);
+        if ($lost) { error_log('design_autofix reverted: '.implode('; ', $lost)); $doc = $roundStart; $changes = $changesBefore; break; }
     }
     return [$doc, array_values(array_unique($changes))];
+}
+
+/** Pages with a visible image layer that the resolver cannot read (or no resolver at all). */
+function design_autofix_blind_pages(array $doc, ?callable $resolve): array {
+    $blind = [];
+    foreach ($doc['pages'] as $pi => $p) foreach ($p['layers'] as $l) {
+        if ($l['type'] !== 'image' || !empty($l['hidden'])) continue;
+        $ok = false;
+        if ($resolve) { try { $path = $resolve($l); $ok = is_string($path) && $path !== '' && is_file($path); } catch (Throwable) { $ok = false; } }
+        if (!$ok) { $blind[] = $pi; break; }
+    }
+    return $blind;
+}
+
+/**
+ * Invariants of a safe correction, page by page: every layer of the original is still there with its
+ * type and content, still visible, at least partly on the canvas, and text keeps its colour distinct from its own label.
+ */
+function design_autofix_losses(array $before, array $after): array {
+    [$W, $H] = DESIGN_FORMATS[$after['format']];
+    $lost = [];
+    if (count($before['pages']) !== count($after['pages'])) return ['page count changed'];
+    $key = static fn(array $l): string => $l['type'].'|'.($l['name'] ?? '').'|'.md5((string)($l['text'] ?? '').'|'.(string)($l['resource'] ?? '').'|'.(string)($l['asset'] ?? '').'|'.(string)($l['src'] ?? '').'|'.(string)($l['sticker'] ?? ''));
+    foreach ($before['pages'] as $pi => $page) {
+        $now = [];
+        foreach ($after['pages'][$pi]['layers'] as $l) $now[$key($l)][] = $l;
+        foreach ($page['layers'] as $l) {
+            $k = $key($l);
+            if (empty($now[$k])) { $lost[] = "page $pi: layer «".($l['name'] ?: $l['type'])."» removed"; continue; }
+            $n = array_shift($now[$k]);
+            $name = $n['name'] ?: $n['type'];
+            if (empty($l['hidden']) && !empty($n['hidden'])) $lost[] = "page $pi: «{$name}» hidden";
+            if ((float)$l['opacity'] > 0.05 && (float)$n['opacity'] <= 0.05) $lost[] = "page $pi: «{$name}» made transparent";
+            $onBefore = $l['x'] < $W && $l['y'] < $H && $l['x'] + $l['w'] > 0 && $l['y'] + $l['h'] > 0;
+            $onAfter = $n['x'] < $W && $n['y'] < $H && $n['x'] + $n['w'] > 0 && $n['y'] + $n['h'] > 0;
+            if ($onBefore && !$onAfter) $lost[] = "page $pi: «{$name}» moved off the canvas";
+            if ($n['type'] === 'text' && ($n['bg'] ?? '') !== '' && strtolower((string)$n['bg']) === strtolower((string)$n['color'])) $lost[] = "page $pi: «{$name}» same colour as its label";
+        }
+    }
+    return $lost;
 }
 
 /** 0–100: how different the proposals are (visual family, colour strategy, layout). */

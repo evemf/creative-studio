@@ -23,6 +23,25 @@ function studio_setting(string $k, mixed $d=null): mixed { try{return studio_con
 /** One PDO connection per process/request. */
 function db(): PDO { static $pdo=null; if($pdo instanceof PDO)return $pdo; $c=studio_config(); return $pdo=new PDO($c['dsn'],$c['user'],$c['password'],[PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]); }
 function h(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+/** Baseline response headers for every web request: no MIME sniffing, no full-URL referrers to third parties. */
+function studio_security_headers(): void { if (PHP_SAPI === 'cli' || headers_sent()) return; header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: strict-origin-when-cross-origin'); }
+studio_security_headers();
+/** Execute a prepared statement whose trailing two placeholders are LIMIT and OFFSET, bound as integers. */
+function studio_execute_paged(PDOStatement $s, array $args, int $limit, int $offset): PDOStatement {
+    $i = 1; foreach (array_values($args) as $v) $s->bindValue($i++, $v, is_int($v) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    $s->bindValue($i++, max(0, $limit), PDO::PARAM_INT); $s->bindValue($i, max(0, $offset), PDO::PARAM_INT);
+    $s->execute(); return $s;
+}
+/**
+ * Single JSON response path: correct type, no caching, no sniffing and <, >, &, ' and " escaped as \u
+ * sequences, so a JSON body can never be interpreted as markup even if mislabelled downstream.
+ */
+function studio_json(mixed $data, ?int $status = null): never {
+    if (!headers_sent()) { if ($status !== null) http_response_code($status); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); header('X-Content-Type-Options: nosniff'); }
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON body with HEX_TAG/AMP/APOS/QUOT escaping and an application/json + nosniff response; never parsed as HTML.
+    echo json_encode($data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    exit;
+}
 function agent(string $stage,array $context,array $c):array {
  if($stage==='research') return research_agent($context,null,$c);
  if($stage==='media') return media_agent($context);

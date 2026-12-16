@@ -49,6 +49,9 @@ UNICODES = list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + list(range(0x201
 
 
 def fetch(url: str) -> bytes:
+    if not url.startswith(BASE):
+        raise ValueError("fonts are only fetched from the pinned upstream repository")
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator build script; URL is always under the constant HTTPS BASE (checked above).
     with urllib.request.urlopen(url, timeout=60) as r:
         return r.read()
 

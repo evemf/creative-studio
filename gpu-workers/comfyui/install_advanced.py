@@ -27,6 +27,7 @@ def digest(path):
     return h.hexdigest()
 def metadata(repo,revision):
     url=f"https://huggingface.co/api/models/{repo}/revision/{revision}?blobs=true"
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- build-time call to the fixed https://huggingface.co API for pinned repositories and revisions.
     with urllib.request.urlopen(url,timeout=30) as r: data=json.load(r)
     if data.get("sha")!=revision: raise RuntimeError("Revision mismatch")
     return {x["rfilename"]:x for x in data["siblings"]}

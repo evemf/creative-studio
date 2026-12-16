@@ -25,6 +25,7 @@ try {
     $dir = asset_root().'/previews';
     if (!is_dir($dir)) mkdir($dir, 0700, true);
     $file = $dir.'/'.hash('sha256', $tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
+// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- cache file name is a SHA-256 of tenant-scoped document data inside asset_root(); no request text reaches the path.
     if (!is_file($file)) {
         if ($adapt) {
             $doc = design_adapt($db, studio_config(), $tenant, $p, $target);
@@ -38,6 +39,7 @@ try {
     header('Content-Type: image/png');
     header('Cache-Control: private, max-age=86400');
     header('X-Content-Type-Options: nosniff');
+// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- cache file name is a SHA-256 of tenant-scoped document data inside asset_root(); no request text reaches the path.
     readfile($file);
 } catch (Throwable $e) {
     http_response_code(404);

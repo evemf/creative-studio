@@ -22,6 +22,8 @@ import urllib.request
 import uuid
 
 COMFY = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
+if urllib.parse.urlsplit(COMFY).scheme != "http" or urllib.parse.urlsplit(COMFY).hostname not in ("127.0.0.1", "localhost"):
+    raise RuntimeError("COMFY_URL must point to the local ComfyUI server")
 COMFY_DIR = os.environ.get("COMFY_DIR", "/comfyui")
 MAX_NODES = 60
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -44,6 +46,7 @@ def http(method, path, body=None, timeout=30, raw=False):
     req = urllib.request.Request(COMFY + path, data=data, method=method)
     if body is not None and not isinstance(body, bytes):
         req.add_header("Content-Type", "application/json")
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- COMFY is the fixed loopback ComfyUI server started by this worker; path is chosen by the handler, never by job input.
     with urllib.request.urlopen(req, timeout=timeout) as r:
         payload = r.read(MAX_OUTPUT_BYTES + 1 if raw else 4 * 1024 * 1024 + 1)
         if len(payload) > (MAX_OUTPUT_BYTES if raw else 4 * 1024 * 1024):
@@ -59,6 +62,7 @@ def start_comfy():
     args = [sys.executable, os.path.join(COMFY_DIR, "main.py"), "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-metadata"]
     if os.path.isdir("/runpod-volume/models"):
         args += ["--extra-model-paths-config", os.path.join(os.path.dirname(__file__), "extra_model_paths.yaml")]
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- fixed ComfyUI launch arguments from constants and the image layout; no job input reaches them.
     _server = subprocess.Popen(args, stdout=sys.stdout, stderr=sys.stderr)
     deadline = time.time() + 300
     while time.time() < deadline:
@@ -135,6 +139,7 @@ def upload(name, raw):
         + f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
     req = urllib.request.Request(COMFY + "/upload/image", data=body, method="POST")
     req.add_header("Content-Type", "multipart/form-data; boundary=" + boundary)
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- fixed loopback ComfyUI upload endpoint.
     with urllib.request.urlopen(req, timeout=60) as r:
         if r.status != 200:
             raise RuntimeError("upload failed")
