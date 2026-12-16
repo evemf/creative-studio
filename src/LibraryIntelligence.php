@@ -228,6 +228,23 @@ function library_visual_analysis(string $path, string $mime): array {
     if ($panel) {
         [$px, $py, $pw, $ph] = $panel; $sum = [0, 0, 0]; $l = 0.0; $m = 0;
         for ($y = $py; $y < $py + $ph; $y++) for ($x = $px; $x < $px + $pw; $x++) { $c = $rgb[$y * $w + $x]; $sum[0] += $c[0]; $sum[1] += $c[1]; $sum[2] += $c[2]; $l += $lum[$y * $w + $x]; $m++; }
+        $mean = [$sum[0] / $m, $sum[1] / $m, $sum[2] / $m];
+        // Grow over connected pixels of the same surface (texture, soft light), then inset slightly.
+        $queue = [($py + intdiv($ph, 2)) * $w + $px + intdiv($pw, 2)]; $seen = [$queue[0] => true]; $gx0 = $px; $gy0 = $py; $gx1 = $px + $pw - 1; $gy1 = $py + $ph - 1;
+        while ($queue) {
+            $j = array_pop($queue); $x = $j % $w; $y = intdiv($j, $w);
+            $gx0 = min($gx0, $x); $gx1 = max($gx1, $x); $gy0 = min($gy0, $y); $gy1 = max($gy1, $y);
+            foreach ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [$dx, $dy]) {
+                $nx = $x + $dx; $ny = $y + $dy; if ($nx < 0 || $ny < 0 || $nx >= $w || $ny >= $h) continue;
+                $k = $ny * $w + $nx; if (isset($seen[$k])) continue; $seen[$k] = true;
+                if ($alpha[$k] <= 60 && library_color_distance_rgb($rgb[$k], $mean) < 42) $queue[] = $k;
+            }
+        }
+        $filled = count($seen);
+        if (($gx1 - $gx0 + 1) * ($gy1 - $gy0 + 1) < $total * 0.7 && $filled < $total * 0.7) {
+            $ix = (int)round(($gx1 - $gx0 + 1) * 0.04); $iy = (int)round(($gy1 - $gy0 + 1) * 0.05);
+            [$px, $py, $pw, $ph] = [$gx0 + $ix, $gy0 + $iy, max(1, $gx1 - $gx0 + 1 - 2 * $ix), max(1, $gy1 - $gy0 + 1 - 2 * $iy)];
+        }
         $area = ($pw * $ph) / $total;
         $panel = $area >= 0.06 && $pw >= $w * 0.22 && $ph >= $h * 0.12 ? ['x' => round($px / $w, 3), 'y' => round($py / $h, 3), 'w' => round($pw / $w, 3), 'h' => round($ph / $h, 3), 'area' => round($area, 3),
             'color' => sprintf('#%02x%02x%02x', (int)round($sum[0] / $m), (int)round($sum[1] / $m), (int)round($sum[2] / $m)), 'luminance' => (int)round($l / $m)] : null;
