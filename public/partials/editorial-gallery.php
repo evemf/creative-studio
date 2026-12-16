@@ -26,7 +26,8 @@ $galleryGoal=is_string($_GET['goal']??null)&&isset($galleryGoals[$_GET['goal']])
 $galleryArt=['all'=>'Todas las composiciones']+array_map(fn($v)=>$v['name'],cd_concepts());
 $galleryDirection=is_string($_GET['art']??null)&&isset($galleryArt[$_GET['art']])?$_GET['art']:'all';
 $gallerySearch=is_string($_GET['q']??null)?mb_substr(trim($_GET['q']),0,80):'';
-$galleryOrigin=is_string($_GET['origin']??null)&&in_array($_GET['origin'],['all','mine','shared'],true)?$_GET['origin']:($galleryFull?($galleryBrand?'mine':'shared'):'all');
+// Ideas and templates are their own collection (every owner): only proposals default to the exclusive brand/global scope.
+$galleryOrigin=is_string($_GET['origin']??null)&&in_array($_GET['origin'],['all','mine','shared'],true)?$_GET['origin']:(($_GET['templates']??'')==='1'?'all':($galleryFull?($galleryBrand?'mine':'shared'):'all'));
 // Full catalogue uses mutually exclusive collections; legacy mixed links resolve to the current scope.
 if($galleryFull&&$galleryOrigin==='all'&&($_GET['templates']??'')!=='1')$galleryOrigin=$galleryBrand?'mine':'shared';
 if($galleryFull&&$galleryOrigin==='shared')$galleryBrand=0;
