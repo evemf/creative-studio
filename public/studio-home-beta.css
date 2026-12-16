@@ -42,3 +42,18 @@ body.creative-workspace.app-layout .customer-home .studio-brief-bottom .cw-prima
 .customer-home .cw-owned-meta{display:flex;align-items:center;gap:7px;font-size:11px}
 .customer-home .cw-owned-meta>small{margin-left:auto;color:var(--studio-accent-text)}
 @media(max-width:850px){.customer-home .cw-owned-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Six creation destinations: fill the actual workspace, not the viewport.
+   Use divisible column counts so no empty final track or orphaned row. */
+body.creative-workspace main.customer-home .cw-create{container:creation-tiles / inline-size;min-width:0;width:100%;box-sizing:border-box}
+body.creative-workspace main.customer-home .cw-create .cw-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;width:100%;max-width:none;box-sizing:border-box;align-items:stretch;margin:0;padding:0}
+body.creative-workspace main.customer-home .cw-create .cw-tile{width:100%;min-width:0;max-width:none;margin:0;box-sizing:border-box;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;align-self:stretch}
+body.creative-workspace main.customer-home .cw-create .cw-tile-art{width:100%;height:auto;max-height:none;aspect-ratio:2/1}
+body.creative-workspace main.customer-home .cw-create .home-tile-copy{align-content:start;padding:9px 10px 11px;gap:4px}
+body.creative-workspace main.customer-home .cw-create .cw-tile strong{padding:0}
+body.creative-workspace main.customer-home .cw-create .cw-tile:is(:hover,:focus-visible){transform:none;background:#fffdf9;color:#382d22}
+body.creative-workspace main.customer-home .cw-create .cw-tile:is(:hover,:focus-visible) strong{color:#382d22!important}
+body.creative-workspace main.customer-home .cw-create .cw-tile:is(:hover,:focus-visible) small{color:#6d6255!important}
+@container creation-tiles (max-width:899px){body.creative-workspace main.customer-home .cw-create .cw-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container creation-tiles (max-width:449px){body.creative-workspace main.customer-home .cw-create .cw-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@supports not (container-type:inline-size){@media(max-width:1150px){body.creative-workspace main.customer-home .cw-create .cw-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:520px){body.creative-workspace main.customer-home .cw-create .cw-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}}
