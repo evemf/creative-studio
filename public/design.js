@@ -562,7 +562,7 @@ async function exportPages(all, png) {
 async function attach() {
   if (!D.editable) return;
   if (doc.pages.length > 10) return status('La publicación admite hasta 10 imágenes: reduce el número de páginas.');
-  return prepareDesign();
+  await saveCaption();return prepareDesign();
 }
 
 // ---------- phone frame & view toggles
@@ -708,7 +708,7 @@ if(window.StudioQuickEditor&&D.editable){
   snapshotBusy=true;try{if(!await save())throw Error('Guarda el diseño antes de continuar.');const data=new FormData();data.set('csrf',D.csrf);data.set('action','video_snapshot');data.set('revision',String(rev));status('Preparando copia audiovisual…');const r=await fetch(location.pathname+'?id='+D.id,{method:'POST',body:data});const j=await r.json();if(!r.ok||!j.job)throw Error(j.error||'No se pudo crear el vídeo.');if(dirty){status('Copia creada con la versión guardada. Tus cambios posteriores siguen en el diseño.');return;}location.assign('reel.php?id='+encodeURIComponent(j.job)+'&tool=music');}catch(e){status(e.message);}finally{snapshotBusy=false;}
  }
  const addQuickText=()=>{const [W,H]=dims();add(make('text',{text:'Escribe aquí',x:Math.round(W*.12),y:Math.round(H*.4),w:Math.round(W*.76),h:Math.round(W*.18),size:Math.round(W*.075),align:'center',color:'#ffffff',shadow:true,weight:800}));};
- const quickText=(api)=>{if(preview){$('preview-toggle').click();}if(!L()||L().type!=='text'||L().locked){if(P().layers.length>=60)return status('Máximo 60 elementos por página');addQuickText();}api.open('inspector');$('text')?.focus();$('text')?.select();};
+ const quickText=(api)=>{if(preview){$('preview-toggle').click();}openPanel('quick-edit');api.open('library');$('quick-texts')?.querySelector('textarea:not(:disabled)')?.focus();};
  const moreText=h('button',{type:'button',textContent:'Añadir otro texto',className:'qe-extra tile'});moreText.onclick=()=>{if(P().layers.length>=60)return status('Máximo 60 elementos por página');addQuickText();$('text')?.focus();$('text')?.select();};
  const ensureMore=()=>{if(!$('inspector').contains(moreText))$('inspector').append(moreText);};ensureMore();new MutationObserver(ensureMore).observe($('inspector'),{childList:true});
  let previousView=null;
@@ -734,6 +734,9 @@ if(window.StudioQuickEditor&&D.editable){
 
 }
 
-fontsReady.then(() => { draw(); renderThumbs(); });
+const captionField=$('quick-caption');let captionTimer=null,captionPending=Promise.resolve();
+ function saveCaption(){clearTimeout(captionTimer);if(!captionField||!D.editable)return Promise.resolve();const value=captionField.value;captionPending=captionPending.catch(()=>{}).then(async()=>{const f=new FormData();f.set('csrf',D.csrf);f.set('action','caption');f.set('caption',value);const r=await fetch(location.pathname+'?id='+D.id,{method:'POST',body:f});const data=await r.json();if(!r.ok)throw Error(data.error||'No se pudo guardar el texto');D.caption=value;$('quick-caption-status').textContent='Texto guardado';}).catch(e=>{$('quick-caption-status').textContent=e.message;});return captionPending;}
+ if(captionField&&D.editable){captionField.addEventListener('input',()=>{clearTimeout(captionTimer);$('quick-caption-status').textContent='Cambios sin guardar';captionTimer=setTimeout(saveCaption,650);});captionField.addEventListener('change',saveCaption);}
+ fontsReady.then(() => { draw(); renderThumbs(); });
 if (D.start) status('Empieza eligiendo una plantilla o añade un texto');
 })();
