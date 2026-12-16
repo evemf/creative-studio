@@ -308,7 +308,7 @@ function library_page_photo(array $r, array $e, array $f, int $salt, float $stre
     $zl = (int)($zone['luminance'] ?? 90); $calm = (float)($zone['calm'] ?? 40);
     // Light and calm areas keep dark ink over a light veil; everything else a dark grad filter.
     $light = $zl > 175 && $calm > 55 && $strength < 0.1;
-    $darkest = $v['palette'] ? array_reduce($v['palette'], static fn($c, $p) => $c === null || cd_lum($p['hex']) < cd_lum($c) ? $p['hex'] : $c) : '#111111';
+    $darkest = !empty($v['palette']) ? array_reduce($v['palette'], static fn($c, $p) => $c === null || cd_lum($p['hex']) < cd_lum($c) ? $p['hex'] : $c) : '#111111';
     $veil = $light ? cd_mix('#fbf8f2', $v['palette'][0]['hex'] ?? '#ffffff', 0.08) : cd_mix('#0c0b0a', $darkest, 0.25);
     $ink = $light ? '#1d1a16' : '#fffaf0';
     $accent = library_accent($v, $light ? '#fbf8f2' : '#151311', $light ? '#6b4a12' : '#f3d28c');
@@ -525,6 +525,8 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
         foreach ($plans as $key => $p) {
             if ($done >= $limit) break;
             $q->execute([$key]); if ((int)$q->fetchColumn() > 0) continue;
+            // Compose only once the pixels have been analysed (a fast local step that never blocks for long).
+            foreach ($p['rows'] as $row) if (!is_array((json_decode((string)$row['provenance'], true) ?: [])['visual'] ?? null)) continue 2;
             try { $failed->execute([$key]); if ((int)$failed->fetchColumn() >= 2) continue; } catch (PDOException) {}
             try {
                 $composed = library_editorial_compose($p, $resolve);

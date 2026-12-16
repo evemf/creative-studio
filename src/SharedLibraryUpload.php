@@ -39,7 +39,8 @@ function shared_upload_metadata(string $path,string $name,string $category,array
  $transparent=false;
  if($dim['mime']==='image/png'){
   $im=@imagecreatefrompng($path);if(!$im)throw new InvalidArgumentException('PNG ilegible.');
-  try{if(imagecolortransparent($im)>=0)$transparent=true;else for($y=0;$y<$dim[1]&&!$transparent;$y++)for($x=0;$x<$dim[0];$x++)if((imagecolorsforindex($im,imagecolorat($im,$x,$y))['alpha']??0)>0){$transparent=true;break;}}finally{imagedestroy($im);}
+  // Alpha on a 256 px copy: same answer for real cut-outs, two orders of magnitude faster than every pixel.
+  try{if(imagecolortransparent($im)>=0)$transparent=true;else{$k=min(1,256/max($dim[0],$dim[1]));$sw=max(1,(int)round($dim[0]*$k));$sh=max(1,(int)round($dim[1]*$k));$sm=imagecreatetruecolor($sw,$sh);imagealphablending($sm,false);imagesavealpha($sm,true);imagecopyresampled($sm,$im,0,0,0,0,$sw,$sh,$dim[0],$dim[1]);$clear=0;for($y=0;$y<$sh;$y++)for($x=0;$x<$sw;$x++)if(((imagecolorat($sm,$x,$y)>>24)&0x7f)>8)$clear++;imagedestroy($sm);$transparent=$clear>=max(4,(int)($sw*$sh*0.002));}}finally{imagedestroy($im);}
  }
  $ext=match($dim['mime']){'image/png'=>'png','video/mp4'=>'mp4',default=>'jpg'};
  return ['path'=>'backgrounds/'.$sha.'.'.$ext,'sha256'=>$sha,'width'=>$dim[0],'height'=>$dim[1],'title'=>$title?:'Recurso','tags'=>$labels,'category'=>$dim['mime']==='video/mp4'?'video':($category==='sequence'?'sequence':($transparent?'no_bg':$category)),'transparent'=>$transparent,'origin'=>'operator-upload','scope'=>'shared-candidate','role'=>'background'];

@@ -26,8 +26,19 @@ function resource_tag_normalize(array $tags): array {
     return array_slice(array_values($out), 0, 60);
 }
 
+/** JPEG for the vision model; transparency is flattened on light grey so cut-outs are not seen "on black". */
+function resource_tag_still(string $path, int $max = 640): string {
+    $src = @imagecreatefromstring((string)file_get_contents($path));
+    if (!$src) throw new InvalidArgumentException('Imagen ilegible');
+    $w = imagesx($src); $h = imagesy($src); $s = min(1, $max / max($w, $h));
+    $t = imagecreatetruecolor(max(1, (int)round($w * $s)), max(1, (int)round($h * $s)));
+    imagefill($t, 0, 0, imagecolorallocate($t, 236, 236, 232)); imagealphablending($t, true);
+    imagecopyresampled($t, $src, 0, 0, 0, 0, imagesx($t), imagesy($t), $w, $h);
+    ob_start(); imagejpeg($t, null, 82); imagedestroy($t); imagedestroy($src); return (string)ob_get_clean();
+}
+
 function resource_tag_frames(string $path, string $mime): array {
-    if ($mime !== 'video/mp4') return [vision_thumb($path, 640)];
+    if ($mime !== 'video/mp4') return [resource_tag_still($path, 640)];
     $dim = reusable_media_dimensions($path); $frames = []; $temp = tempnam(sys_get_temp_dir(), 'tag-frame-');
     if ($temp === false) throw new RuntimeException('No se pudo preparar fotograma.');
     try {
@@ -97,7 +108,7 @@ function resource_tag_path(array $r, bool $shared): string {
 
 /** Atomic JSON patch: preserves concurrent provenance edits and tenant scope. */
 function resource_tag_patch(PDO $db, string $table, array $r, string $key, array $value): void {
-    $sql = 'UPDATE '.$table.' SET provenance=JSON_SET(COALESCE(provenance,JSON_OBJECT()),?,CAST(? AS JSON)) WHERE id=?';
+    $sql = 'UPDATE '.$table.' SET provenance=JSON_SET(COALESCE(provenance,JSON_OBJECT()),?,JSON_EXTRACT(?,\'$\')) WHERE id=?';
     $args = ['$.'.$key, json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), (int)$r['id']];
     if ($table === 'brand_resources') { $sql .= ' AND tenant_id=? AND brand_id=?'; $args[] = (int)$r['tenant_id']; $args[] = (int)$r['brand_id']; }
     $db->prepare($sql)->execute($args);

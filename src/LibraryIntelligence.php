@@ -544,3 +544,42 @@ function library_stats(array $rows): array {
     }
     return $out;
 }
+
+// ---------------------------------------------------------------- thumbnails
+
+/**
+ * Cached thumbnail (WebP keeps transparency; videos get a poster frame).
+ * Returns [path, mime] or null when it cannot be produced (callers fall back to the original).
+ */
+function library_thumbnail(string $path, string $sha, string $mime, int $size): ?array {
+    $size = in_array($size, [240, 360, 480, 720], true) ? $size : 480;
+    if (!preg_match('/^[a-f0-9]{64}$/D', $sha) || !is_file($path)) return null;
+    $dir = asset_root().'/thumbs';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return null;
+    $webp = function_exists('imagewebp');
+    $out = $dir.'/'.$sha.'-'.$size.($webp ? '.webp' : '.jpg');
+    if (is_file($out) && filesize($out) > 0) return [$out, $webp ? 'image/webp' : 'image/jpeg'];
+    $src = library_decode($path, $mime);
+    if (!$src) return null;
+    $w = imagesx($src); $h = imagesy($src); $k = min(1, $size / max($w, $h));
+    $t = imagecreatetruecolor(max(1, (int)round($w * $k)), max(1, (int)round($h * $k)));
+    imagealphablending($t, false); imagesavealpha($t, true); imagefill($t, 0, 0, imagecolorallocatealpha($t, 0, 0, 0, 127));
+    imagecopyresampled($t, $src, 0, 0, 0, 0, imagesx($t), imagesy($t), $w, $h);
+    $tmp = $out.'.tmp'.bin2hex(random_bytes(3));
+    $ok = $webp ? imagewebp($t, $tmp, 78) : imagejpeg($t, $tmp, 80);
+    imagedestroy($t); imagedestroy($src);
+    if (!$ok || !@rename($tmp, $out)) { @unlink($tmp); return null; }
+    @chmod($out, 0600);
+    return [$out, $webp ? 'image/webp' : 'image/jpeg'];
+}
+
+/** Send a cached thumbnail with long private caching. Returns false if not possible. */
+function library_send_thumbnail(string $path, string $sha, string $mime, int $size): bool {
+    $t = library_thumbnail($path, $sha, $mime, $size);
+    if (!$t) return false;
+    $etag = '"'.$sha.'-'.$size.'"';
+    header('Content-Type: '.$t[1]); header('X-Content-Type-Options: nosniff'); header('Cache-Control: private, max-age=604800, immutable'); header('ETag: '.$etag);
+    if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) { http_response_code(304); return true; }
+    header('Content-Length: '.filesize($t[0])); readfile($t[0]);
+    return true;
+}
