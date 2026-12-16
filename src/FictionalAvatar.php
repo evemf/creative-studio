@@ -11,6 +11,7 @@ function fictional_avatar_request(string $description,string $format,int $refere
  $direction=fictional_avatar_art_direction($direction);
  $prompt=$reference?'Photorealistic commercial photograph of the same original fictional adult shown in the supplied synthetic portrait. Preserve facial geometry, body proportions, age, hair, eye color and distinctive features. Change only requested elements; preserve unchanged camera perspective, lighting, background geometry and clothing.':'Create an original fictional adult human character, not based on a real or recognizable person. Photorealistic portrait, natural skin texture, plausible anatomy, distinct coherent facial features, natural expression, professional lighting, realistic skin pores, plausible hands and clothing texture.';
  $req=['operation'=>$reference?'reference':'generate','prompt'=>$prompt.' No text, logo or watermark. Art direction: '.$description.$direction,'width'=>$w,'height'=>$h,'slot'=>$reference?'avatar-fiction-scene':'avatar-fiction'];
+ if(mb_strlen($req['prompt'])>2000)throw new InvalidArgumentException('Reduce la descripción o la dirección artística para no superar los 2000 caracteres del motor.');
  if($reference)$req['references']=[$reference];
  return $req;
 }
