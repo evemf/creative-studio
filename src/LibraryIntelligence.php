@@ -594,3 +594,25 @@ function library_private_search_text(array $prov): string {
     foreach (array_unique($concepts) as $c) $parts[] = implode(' ', $lex[$c]);
     return mb_substr(implode(' ', $parts), 0, 2000);
 }
+
+// ---------------------------------------------------------------- video
+
+function library_ffmpeg(): string { return function_exists('studio_setting') ? (string)studio_setting('ffmpeg_binary', '/usr/bin/ffmpeg') : '/usr/bin/ffmpeg'; }
+
+/** Duration in seconds (0 when unknown), read from ffmpeg's own probe output. */
+function library_video_duration(string $path): float {
+    exec(escapeshellarg(library_ffmpeg()).' -nostdin -hide_banner -i '.escapeshellarg($path).' 2>&1', $o);
+    foreach ($o as $line) if (preg_match('/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/', $line, $m)) return $m[1] * 3600 + $m[2] * 60 + (float)$m[3];
+    return 0.0;
+}
+
+/** Reference frame of a video (JPEG, at most 1080 wide) for layout and contrast checks. */
+function library_video_poster(string $path): array {
+    $d = library_video_duration($path); $at = $d > 0 ? min(1.0, $d * 0.3) : 0.0;
+    $tmp = tempnam(sys_get_temp_dir(), 'lib-poster-');
+    try {
+        exec(escapeshellarg(library_ffmpeg()).' -nostdin -loglevel error -y -ss '.sprintf('%.2F', $at).' -i '.escapeshellarg($path).' -frames:v 1 -vf "scale=\'min(1080,iw)\':-2" -q:v 3 -f image2 -vcodec mjpeg '.escapeshellarg($tmp), $o, $code);
+        $bytes = $code === 0 ? (string)@file_get_contents($tmp) : '';
+        return strlen($bytes) > 1000 ? [['kind' => 'poster', 'index' => 0, 'png' => $bytes]] : [];
+    } finally { @unlink($tmp); }
+}
