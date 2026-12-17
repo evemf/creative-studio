@@ -87,6 +87,7 @@ jobs:
       - name: Creative brief regression
         run: |
           php tests/creative_brief.php
+          php tests/creative_discovery.php
           php tests/cultural_editorial.php
           php tests/cultural_discovery.php
 
