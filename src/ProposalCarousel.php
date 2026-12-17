@@ -108,6 +108,13 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   $vector=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'geo_illustration','strategy'=>$strategies[($id+$index)%count($strategies)]]]);
   $candidates=array_merge($vector,$candidates);
  }
+ if(!empty($batch['search_brief'])){
+  // Rotate genuinely different visual systems; keep all regular options as QA fallbacks.
+  $directions=$photos?['editorial_cover','visual_column','split_block','swiss_grid','type_poster']:['swiss_grid','geo_illustration','type_poster','statement_card','quote_mark'];
+  $preferred=$directions[($id+$index)%count($directions)];$strategies=cd_concepts()[$preferred]['strategies'];
+  $forced=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>$preferred,'strategy'=>$strategies[($id+$index)%count($strategies)]]]);
+  $candidates=array_merge($forced,$candidates);
+ }
  foreach($candidates as $p){
   if($p['slots'])continue;
   [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);
