@@ -10,3 +10,12 @@ if(!str_contains($svg,'<rect')||!str_contains($svg,'&lt;script&gt;')||str_contai
 $doc['pages'][0]['layers'][0]['type']='image';
 if(design_svg_supported($doc))throw new RuntimeException('Mixed document must retain raster export');
 echo "Native SVG security and geometry checks OK\n";
+
+require_once __DIR__.'/../src/EditorialPresets.php';
+foreach(['vector-moon','vector-growth','vector-code','vector-reading'] as $id){
+ $doc=editorial_preset_document($id);
+ if(!design_svg_supported($doc))throw new RuntimeException('Vector preset is not native: '.$id);
+ $art=array_filter($doc['pages'][0]['layers'],static fn($l)=>$l['name']==='vector-art');
+ if(count($art)<5||!str_contains(design_svg_page($doc,0),'<svg'))throw new RuntimeException('Missing themed vector art: '.$id);
+}
+echo "Thematic vector presets OK\n";

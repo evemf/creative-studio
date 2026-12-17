@@ -917,7 +917,7 @@ function cd_geometric(array $c, float $x, float $y, float $w, float $h): array {
     if(preg_match('/lluna|luna|moon|espai|espacio|space|astronom/iu',$topic))return [
         $circle(.08,.08,.84,$ink),$circle(.29,.26,.45,$a),$circle(.42,.19,.45,$ink),
         $circle(.19,.62,.045,$soft),$circle(.70,.56,.035,$soft),$circle(.30,.17,.03,$soft),$circle(.66,.34,.025,$soft)];
-    if(preg_match('/planta|llavor|semilla|creixement|crecimiento|growth|natura|evoluci/iu',$topic))return [
+    if(preg_match('/planta|llavor|semilla|creixement|crecimiento|crecer|créixer|cultiv|growth|natura|evoluci/iu',$topic))return [
         $rect(.43,.64,.20,.27,$ink,['radius'=>.04*$u]),$rect(.48,.22,.045,.45,$a),
         $circle(.22,.29,.26,$a),$circle(.50,.12,.27,$a),$circle(.25,.10,.21,$soft),
         $rect(.21,.89,.58,.035,$soft)];

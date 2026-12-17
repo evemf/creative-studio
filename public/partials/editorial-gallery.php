@@ -90,7 +90,7 @@ $galleryEditorialProfile=[];if($galleryBrand){$gallery=array_values(array_filter
 foreach($gallery as &$entry){$entry['kind']=studio_proposal_kind($entry['kind'],(string)($entry['platform']??''),(string)($entry['mime']??''));$entry['networks']=studio_proposal_networks($entry['kind']);}unset($entry);
 if($galleryPlatform!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>in_array($galleryPlatform,$e['networks'],true)));
 foreach($gallery as &$entry){$entry['style']=$entry['kind']==='reel'?'video':($entry['style']??'other');$entry['goal']=$entry['goal']??'other';}unset($entry);
-if($galleryStyle!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>$galleryStyle==='vector'?(!empty($e['vector'])||($e['mime']??'')==='image/svg+xml'):$e['style']===$galleryStyle));
+if($galleryStyle!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>$galleryStyle==='vector'?!empty($e['vector']):$e['style']===$galleryStyle));
 if($galleryGoal!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>$e['goal']===$galleryGoal));
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
 if($galleryOrigin!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>$galleryOrigin==='mine'?(int)$e['brand_id']>0:(int)$e['brand_id']===0));
