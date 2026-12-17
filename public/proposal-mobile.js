@@ -156,12 +156,13 @@
  }
  document.addEventListener('click',e=>{const b=e.target.closest('[data-card-page],[data-card-step]');if(!b)return;const card=b.closest('[data-proposal-card]');if(!card)return;e.preventDefault();e.stopPropagation();if(b.hasAttribute('data-card-page'))showCardPage(card,Number(b.dataset.cardPage));else showCardPage(card,(Number(card.dataset.slide)||0)+Number(b.dataset.cardStep));},true);
  document.addEventListener('keydown',e=>{if(!e.target.closest('[data-card-slides],[data-card-page]')||!['ArrowLeft','ArrowRight'].includes(e.key))return;const card=e.target.closest('[data-proposal-card]');if(card){e.preventDefault();showCardPage(card,(Number(card.dataset.slide)||0)+(e.key==='ArrowLeft'?-1:1));}});
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-card-play]');if(!b)return;const card=b.closest('[data-proposal-card]');if(!card)return;if(card._sceneTimer){clearInterval(card._sceneTimer);card._sceneTimer=null;b.textContent='▶';return;}const pages=cardPages(card);if(pages.length<2)return;let seconds=5;try{seconds=Math.max(2,Math.min(15,Number(JSON.parse(card.querySelector('[data-preview-info]').dataset.previewInfo).sceneSeconds)||5));}catch{}let i=0;showCardPage(card,i);b.textContent='Ⅱ';card._sceneTimer=setInterval(()=>{if(!card.isConnected||++i>=pages.length){clearInterval(card._sceneTimer);card._sceneTimer=null;b.textContent='▶';return;}showCardPage(card,i);},seconds*1000);});
  document.addEventListener('play',e=>{if(!e.target.matches?.('.landing-preview video'))return;for(const v of document.querySelectorAll('.landing-preview video'))if(v!==e.target)v.pause();},true);
  function updateCard(card){
-  syncHeart(card);const n=selected(card);if(!n)return;const bid=brandId(card),name=names[n.value];if(!name)return;
+  syncHeart(card);const bid=brandId(card);let n=selected(card);if(!n)return;const radios=[...card.querySelectorAll('[data-proposal-network]')];const available=radios.filter(r=>connections?.[bid]?.[r.value]);if(available.length&&!available.includes(n)){available[0].checked=true;n=available[0];}const name=names[n.value];if(!name)return;
   card.querySelector('[data-destination-name]').textContent=name;
   card.querySelector('[data-destination-route]').textContent=n.dataset.route||'';
-  const format=card.querySelector('[data-target-format]');if(format)format.textContent=n.dataset.formatLabel||'';
+  const format=card.querySelector('[data-target-format]');if(format)format.textContent=card.dataset.format==='reel'&&!card.querySelector('.landing-preview video')?'Guion de reel':n.dataset.formatLabel||'';
   const editor=card.querySelector('[data-caption-edit]');if(editor&&editor.dataset.network!==n.value){editor._variants??={};if(editor.dataset.network)editor._variants[editor.dataset.network]=editor.value;editor.value=editor._variants[n.value]??n.dataset.captionSuggestion??editor.value;editor.dataset.network=n.value;editor.maxLength=n.value==='linkedin'?3000:2200;}
   card.dataset.targetAspect=n.dataset.aspect||'original';card.dataset.targetSurface=n.dataset.surface||'feed';
   showCardPage(card,Number(card.dataset.slide)||0);

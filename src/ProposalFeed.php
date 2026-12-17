@@ -33,10 +33,18 @@ function proposal_feed_inventory(PDO $db,int $tenant,int $brand,string $mode,str
 }
 
 /** Connected or declared social channels steer automatic work; all compatible channels remain usable manually. */
-function proposal_feed_channels(array $preferred,string $kind):array {
+function proposal_feed_channels(array $preferred,string $kind,bool $strict=false):array {
  $allowed=$kind==='story'?['instagram','facebook']:['instagram','facebook','tiktok','linkedin'];
  $matched=array_values(array_intersect($allowed,$preferred));
- return $matched?:$allowed;
+ return $matched?:($strict?[]:$allowed);
+}
+
+/** Locally authorized accounts first, otherwise explicitly declared profiles. */
+function proposal_brand_channels(PDO $db,array $cfg,int $tenant,int $brand):array {
+ require_once __DIR__.'/BrandOnboarding.php';$states=brand_network_statuses($db,$cfg,$tenant,$brand);
+ $connected=[];foreach($states as $n=>$s)if(($s['state']??'')==='stored'&&in_array($n,['instagram','facebook','tiktok','linkedin'],true))$connected[]=$n;
+ if($connected)return $connected;
+ return array_values(array_intersect(['instagram','facebook','tiktok','linkedin'],array_column(brand_profile($db,$tenant,$brand)['accounts']??[],'platform')));
 }
 
 /** A balanced reserve: stories are short-lived and need more editorial variety. */

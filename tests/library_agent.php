@@ -58,3 +58,12 @@ foreach ($plans as $key => $p) {
 }
 array_map('unlink', glob("$dir/*")); rmdir($dir);
 echo "Library agent checks passed\n";
+
+require_once __DIR__.'/../src/ReusableBackgrounds.php';
+$rankRows=[
+ ['id'=>71,'mime'=>'image/png','provenance'=>json_encode(['scope'=>'shared-approved','display_title'=>'Platja i estiu','tags'=>['platja','estiu']])],
+ ['id'=>72,'mime'=>'image/png','provenance'=>json_encode(['scope'=>'private','display_title'=>'Beach'])],
+ ['id'=>73,'mime'=>'video/mp4','provenance'=>json_encode(['scope'=>'shared-approved','display_title'=>'Beach'])],
+];
+lib_verify(array_column(reusable_background_rank($rankRows,['title'=>'Beach in summer']),'id')===[71],'global selection matches languages and excludes private or wrong media');
+lib_verify(reusable_background_rank($rankRows,['title'=>'Beach in summer'],'image',[71=>true])===[],'recent global original not selected again');

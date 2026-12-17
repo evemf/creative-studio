@@ -84,6 +84,13 @@ function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,arra
  }
  return null;
 }
+function reusable_background_manifest(PDO $db,string $query,int $limit=8):array {
+ $profiles=[];$byId=[];foreach(reusable_background_rows($db) as $r){$id=(int)$r['id'];$profiles[$id]=library_profile($r);$byId[$id]=$r;}
+ $out=[];foreach(library_search_scores($profiles,$query) as $id=>$score){if($score<3.0)continue;$p=$profiles[$id];$r=$byId[$id];
+  $out[]=['title'=>mb_substr($p['title'],0,160),'mime'=>$r['mime'],'category'=>$p['category'],'archetype'=>$p['archetype'],'concepts'=>array_keys($p['concepts']),'description'=>mb_substr((string)($p['semantic']['description']??''),0,300),'evidence'=>$p['analyzed']?'vision_metadata':'metadata_only'];
+  if(count($out)>=max(1,min(12,$limit)))break;
+ }return $out;
+}
 
 function reusable_semantic_key(string $title,string $category,string $sha):string {
  $slug=trim(preg_replace('/[^a-z0-9]+/','-',strtolower(iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$title)?:''))??'','-');

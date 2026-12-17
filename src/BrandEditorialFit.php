@@ -50,7 +50,7 @@ function brand_editorial_expand(string $text):array {
  $text=brand_editorial_normalized($text);$out=[];foreach($dictionary as $key=>$terms)foreach($terms as $term)if(str_contains($text,$term)){$out[]=$key;break;}return $out;
 }
 function brand_editorial_entry_text(array $entry):string {
- return implode(' ',array_filter([$entry['title']??'', $entry['caption']??$entry['social_caption']??'', $entry['description']??'', $entry['objective']??'', $entry['topic']??'', $entry['angle']??'',implode(' ',(array)($entry['editorial_tags']??$entry['tags']??[]))],'is_string'));
+ return implode(' ',array_filter([$entry['title']??'', $entry['caption']??$entry['social_caption']??'', $entry['description']??'', $entry['objective']??'', $entry['topic']??'', $entry['angle']??'',implode(' ',array_merge((array)($entry['editorial_tags']??[]),(array)($entry['tags']??[])))],'is_string'));
 }
 function brand_editorial_exclusions(array $profile,array $entry):array {
  $text=brand_editorial_entry_text($entry);
