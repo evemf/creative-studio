@@ -19,7 +19,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   if(count($points)<2)continue;
   $style=['whiteboard','promo_series','airport_board','newspaper'][$index%4];
   $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$style==='promo_series'?'promo':'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'image_mode'=>'none','pack_style'=>$style]);
-  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
+  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
   foreach($ps as $p){
@@ -50,7 +50,7 @@ function proposal_design_slots(array $batch,array $plan):array {
  if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return [];
  $stills=[];foreach($plan['items'] as $i=>$item)if(in_array($item['kind']??'',['post','story_image'],true))$stills[]=$i;
  if(!$stills)return [];
- $n=max(1,intdiv(count($stills),3));$offset=(int)$batch['id']%count($stills);$out=[];
+ $n=!empty($batch['search_brief'])?min(2,count($stills)):max(1,intdiv(count($stills),3));$offset=(int)$batch['id']%count($stills);$out=[];
  for($k=0;$k<$n;$k++)$out[]=$stills[($offset+$k*3)%count($stills)];
  return array_values(array_unique($out));
 }
@@ -98,7 +98,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
  $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
- $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
+ $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
  // Reserve a vector-first option for part of the automatic graphic slots; keep
@@ -107,6 +107,13 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   $strategies=cd_concepts()['geo_illustration']['strategies'];
   $vector=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'geo_illustration','strategy'=>$strategies[($id+$index)%count($strategies)]]]);
   $candidates=array_merge($vector,$candidates);
+ }
+ if(!empty($batch['search_brief'])){
+  // Rotate genuinely different visual systems; keep all regular options as QA fallbacks.
+  $directions=$photos?['editorial_cover','visual_column','split_block','swiss_grid','type_poster']:['swiss_grid','geo_illustration','type_poster','statement_card','quote_mark'];
+  $preferred=$directions[($id+$index)%count($directions)];$strategies=cd_concepts()[$preferred]['strategies'];
+  $forced=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>$preferred,'strategy'=>$strategies[($id+$index)%count($strategies)]]]);
+  $candidates=array_merge($forced,$candidates);
  }
  foreach($candidates as $p){
   if($p['slots'])continue;
