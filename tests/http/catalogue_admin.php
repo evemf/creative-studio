@@ -22,7 +22,8 @@ check($client->get('starter-preview.php?id=11&page=9')['status']===404,'out-of-r
 // Since 32c6fb0 the raw global library is operator-only; clients reuse it through global proposals.
 $library=$client->get('resources.php?view=shared&brand='.$brand);check($library['status']===403,'client cannot browse the raw global library');
 check($admin->get('resources.php?view=shared')['status']===200,'superadmin browses the global library');
-check($client->get('shared-library-media.php?id=999999&part=image')['status']===404,'unknown shared resource rejected');
+check($client->get('shared-library-media.php?id=999999&part=image')['status']!==200,'client cannot read global library media');
+check($admin->get('shared-library-media.php?id=999999&part=image')['status']===404,'unknown shared resource rejected');
 check($client->get('catalogue-admin.php')['status']>=300,'client cannot open catalogue administration');
 $before=(int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn();
 $client->post('catalogue-admin.php',['action'=>'catalogue']);
@@ -55,11 +56,12 @@ $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_n
 $db->prepare("INSERT INTO production_items(order_id,tenant_id,brand_id,position,kind,spec,status,result_resource_id,result_sha256,qa) VALUES(?,?,?,1,'post_image',?,'review',?,?,?)")->execute([$order,$p,$internal,json_encode(['title'=>'Shared media fixture']),$resource,$sha,json_encode(['catalogue_admission'=>['state'=>'accepted']])]);$item=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?)')->execute([$item,$batch['id'],$operator,$sha]);
 $url='shared-library-media.php?id='.$item.'&part=composition';
-$actual=$client->get($url);check($actual['status']===200&&hash('sha256',$actual['body'])===$sha,'shared file endpoint delivers verified JPEG bytes');
-check(str_contains($client->get('resources.php?view=shared&brand='.$brand)['body'],'Shared media fixture'),'available shared media listed');
+$actual=$admin->get($url);check($actual['status']===200&&hash('sha256',$actual['body'])===$sha,'shared file endpoint delivers verified JPEG bytes');
+check($client->get($url)['status']!==200,'client cannot fetch the operator media file');
+check(str_contains($admin->get('resources.php?view=shared')['body'],'Shared media fixture'),'available shared media listed');
 unlink($path);
-check($client->get($url)['status']===404,'missing shared file rejected');
-check(!str_contains($client->get('resources.php?view=shared&brand='.$brand)['body'],'Shared media fixture'),'missing composition not listed');
+check($admin->get($url)['status']===404,'missing shared file rejected');
+check(!str_contains($admin->get('resources.php?view=shared')['body'],'Shared media fixture'),'missing composition not listed');
 check((int)$db->query('SELECT COUNT(*) FROM shared_proposal_media WHERE item_id='.(int)$item)->fetchColumn()===1,'missing file does not delete database record');
 $anon=new HttpClient($env);
 check($anon->get($url)['status']===403,'anonymous media access rejected');$v=$anon->get('version.php');$j=json_decode($v['body'],true);
