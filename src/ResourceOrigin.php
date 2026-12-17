@@ -24,3 +24,10 @@ function resource_origin_detail(array $r):string {
  if($origin==='unknown')return 'No se puede determinar por el nombre del archivo';
  return 'Archivo aportado al espacio de la marca';
 }
+
+/** A saved collection is independent of origin; working files remain accessible. */
+function resource_library_kept(array $r):bool {
+ if(resource_origin($r)==='brand')return true;
+ $p=json_decode((string)($r['provenance']??''),true);
+ return is_array($p)&&($p['library_keep']??false)===true;
+}
