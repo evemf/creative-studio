@@ -24,3 +24,19 @@ function resource_origin_detail(array $r):string {
  if($origin==='unknown')return 'No se puede determinar por el nombre del archivo';
  return 'Archivo aportado al espacio de la marca';
 }
+
+/** A saved collection is independent of origin; working files remain accessible. */
+function resource_library_kept(array $r):bool {
+ if(resource_origin($r)==='brand')return true;
+ $p=json_decode((string)($r['provenance']??''),true);
+ return is_array($p)&&($p['library_keep']??false)===true;
+}
+
+/** Explicit user import: mark the copied resource as curated, never its global original. */
+function resource_library_save_import(PDO $db,int $tenant,int $brand,int $id):void {
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? FOR UPDATE');$q->execute([$tenant,$brand,$id]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)throw new InvalidArgumentException('Recurso no disponible.');
+  $p=json_decode((string)($row['provenance']??''),true);if(!is_array($p))$p=[];$p['library_keep']=true;
+  $db->prepare('UPDATE brand_resources SET provenance=? WHERE tenant_id=? AND brand_id=? AND id=?')->execute([json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant,$brand,$id]);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}

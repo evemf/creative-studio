@@ -37,3 +37,11 @@ nav_assert(auth_can_browse_global_library($ctx));
 nav_assert(auth_can_view_starter_asset($ctx,['concept'=>'chatgpt-background','role'=>'background']));
 nav_assert(!auth_can_view_starter_asset(['user'=>['platform_admin'=>0]],['concept'=>'unknown','role'=>'original']));
 echo "Global library and proposal media authorization OK\n";
+
+require_once __DIR__.'/../src/ResourceOrigin.php';
+nav_assert(resource_library_kept(['provenance'=>'{"origin":"manual_upload"}']));
+nav_assert(!resource_library_kept(['provenance'=>'{"origin":"production_item:5","generated":true}']));
+nav_assert(!resource_library_kept(['source_provider'=>'starter','provenance'=>'{}']));
+nav_assert(resource_library_kept(['source_provider'=>'starter','provenance'=>'{"library_keep":true}']));
+nav_assert(!resource_library_kept(['source_provider'=>'starter','provenance'=>'{"library_keep":false}']));
+echo "Saved brand material is separate from working files\n";
