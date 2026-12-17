@@ -12,7 +12,8 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await page.fill('input[name=email]', process.env.STUDIO_EMAIL); await page.fill('input[name=password]', process.env.STUDIO_PASS);
   await Promise.all([page.waitForURL(u => !u.pathname.endsWith('/index.php')), page.press('input[name=password]', 'Enter')]);
   // Brand kit
-  await page.goto(B + '/brand.php');
+  // The brand center opens on the business section; colours, fonts and logo live in the visual section.
+  await page.goto(B + '/brand.php?section=visual');
   const form = page.locator('article form').last();
   await form.locator('input[type=color]').nth(0).fill('#7a1f3d');
   await form.locator('input[type=color]').nth(1).fill('#f2b134');
