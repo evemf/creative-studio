@@ -63,7 +63,13 @@ def local_request(method, path, data=None, headers=None, timeout=30, limit=4 * 1
 def http(method, path, body=None, timeout=30, raw=False):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     headers = {"Content-Type": "application/json"} if body is not None and not isinstance(body, bytes) else {}
-    payload = local_request(method,path,data,headers,timeout,MAX_OUTPUT_BYTES if raw else 4*1024*1024)
+    try:
+        payload = local_request(method,path,data,headers,timeout,MAX_OUTPUT_BYTES if raw else 4*1024*1024)
+    except RuntimeError as e:
+        # A single oversized output file is reported like an oversized job, so callers see one clear cause.
+        if raw and str(e) == "local response exceeds limit":
+            raise RuntimeError("output too large") from e
+        raise
     return payload if raw else json.loads(payload or b"{}")
 
 
