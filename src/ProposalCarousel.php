@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/DesignProposals.php';
 require_once __DIR__.'/CarouselSequence.php';
+require_once __DIR__.'/CreativeSources.php';
 /** Build real, editable, multipage documents with the existing graphic engine. */
 function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
@@ -83,8 +84,10 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $row=design_brand_row($db,$tenant,$brand);$kit=brand_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);
  $caption=trim((string)($item['social_caption']??''));$cta=mb_substr(trim((string)($item['editorial_cta']??'')),0,40);
  $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=trim($s);if(mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
- // Alternate own photographs and pure graphic design so neither dominates.
- $photos=($id+$index)%2===0?proposal_design_client_photos($db,$tenant,$brand,$id+$index):[];
+ // Select subject-relevant brand or global photos, never unrelated uploads.
+ $photos=[];$selectedSource=null;
+ $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+ if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title']??'','visuals'=>$item['editorial_visual_concept']??$item['image_prompt']??''],'image',1080,($item['kind']??'')==='story_image'?1920:1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Auto design library: '.get_class($e));}}
  $piece=count($points)>=3?'infographic':(count($points)===2?'educational':'post');
  $headline=mb_substr(trim((string)($item['title']??'')),0,120);if(mb_strlen($headline)<2)return false;
  // Idempotent across batch retries: one design per batch and slot.
@@ -102,7 +105,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   // Never persist an automatic still whose actual preview has no visible text.
   // Leave the slot available for the existing neural fallback if no concept renders.
   if(!design_preview_has_visible_text($doc,0,$resolve))continue;
-  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'client_photo_design':'graphic_design'];
+  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'resource_photo_design':'graphic_design','selected_source'=>$selectedSource];
   $db->beginTransaction();try{
    $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,json_encode($brief,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
    $bid=(int)$db->lastInsertId();

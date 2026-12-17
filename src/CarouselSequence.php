@@ -20,7 +20,7 @@ function carousel_sequence_select(array $rows,array $brief,int $count):array {
   $hits=0;foreach($words as $word)if(mb_strlen($word)>3&&str_contains($need,$word))$hits+=3;
   $progress=preg_match('/crecim|creixement|evoluci|transform|metamorf|desarroll|desenvolup|proceso|procés|growth|change|development|cambi|canvi|aprendiz|aprenent|hábito|hàbit|progreso|progrés|millora|mejora/u',$need);
   $butterfly=preg_match('/mariposa|papallona|butterfly|metamorf/u',$key);
-  if($progress){$hits+=1;if($butterfly&&preg_match('/cambi|canvi|transform|metamorf/u',$need))$hits+=3;if(preg_match('/semilla|girasol|planta|seed|flower/u',$key)&&preg_match('/crecim|creixement|hábito|hàbit|progreso|progrés/u',$need))$hits+=3;}
+  if($progress){$hits+=1;if($butterfly&&preg_match('/cambi|canvi|transform|metamorf|mariposa|papallona|butterfly/u',$need))$hits+=3;if(preg_match('/semilla|girasol|planta|seed|flower/u',$key)&&preg_match('/crecim|creixement|hábito|hàbit|progreso|progrés/u',$need))$hits+=3;}
   if($hits>$score){$score=$hits;$best=array_map(static fn($v)=>$v[0],array_values($stages));}
  }
  return $best;

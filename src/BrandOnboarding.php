@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/EditorialInterests.php';
 require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/TikTok.php';
 require_once __DIR__.'/SocialConnections.php';
@@ -37,6 +39,27 @@ function brand_setup_steps(array $brand,array $kit,array $profile,array $statuse
  ];
 }
 function brand_setup_next(array $steps):?string {foreach($steps as $key=>$step)if(!$step['done'])return $key;return null;}
+/** Persist the entire business tab atomically; retain visual, social and knowledge settings. */
+function brand_save_business(PDO $db,int $tenant,int $brand,array $input,int $actor):void {
+ $name=$input['business_name']??null;$context=$input['business_context']??null;
+ if(!is_string($name)||!is_string($context)||!preg_match('//u',$name)||!preg_match('//u',$context)||trim($name)===''||mb_strlen($name)>150||mb_strlen($context)>20000)throw new InvalidArgumentException('Revisa el nombre y la información del negocio.');
+ $name=trim($name);$context=trim($context);
+ if(workspace_is_catalogue(['name'=>$name,'context'=>$context]))throw new InvalidArgumentException('Nombre o contexto reservado al catálogo interno.');
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? AND '.workspace_public_brand_sql().' FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+  $profile=brand_profile($db,$tenant,$brand);
+  if(array_key_exists('content_language',$input)){
+   $language=content_language_validate($input['content_language']);if($language==='')unset($profile['content_language']);else $profile['content_language']=$language;
+  }
+  foreach(['editorial_interests','editorial_exclusions'] as $field)if(array_key_exists($field,$input))$profile[$field]=editorial_interests_normalize($input[$field]);
+  if(array_key_exists('editorial_hashtags',$input))$profile['editorial_hashtags']=editorial_hashtags_normalize($input['editorial_hashtags']);
+  if(array_key_exists('brand_scene_preference',$input))$profile['brand_scene_logo']=($input['brand_scene_logo']??'')==='1';
+  $db->prepare('UPDATE brands SET name=?,context=? WHERE id=? AND tenant_id=?')->execute([$name,$context,$brand,$tenant]);
+  $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($profile,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+  audit($db,$actor,$tenant,'brand.business_saved','brand:'.$brand);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
 /** Update one profile group without deleting accounts/logos saved in another section. */
 function brand_profile_update_group(PDO $db,int $tenant,int $brand,string $group,array $input,int $actor):void {
  if(!in_array($group,['accounts','identity','sources','language','interests'],true))throw new InvalidArgumentException('Sección inválida');

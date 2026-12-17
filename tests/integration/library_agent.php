@@ -63,6 +63,12 @@ $shared = json_decode((string)$db->query("SELECT provenance FROM starter_assets 
 check(($shared['semantic']['engine'] ?? '') === 'Ollama (servidor propio)', 'shared media without the free Cloudflare quota falls back to the platform Ollama, never a paid route');
 check(is_array($shared['visual'] ?? null), 'shared resource keeps its pixel analysis');
 
+// A shared original can be selected independently by both brands without moving the original.
+$original=(int)$byTitle['platja estiu']['id'];
+$copy1=starter_library_import($db,$t1,$brands[$t1],$original,0);$copy2=starter_library_import($db,$t2,$brands[$t2],$original,0);
+check($copy1!==$copy2&&starter_library_import($db,$t1,$brands[$t1],$original,0)===$copy1,'global resource has independent idempotent private copies');
+$q=$db->prepare('SELECT tenant_id,brand_id,provenance FROM brand_resources WHERE id=?');$q->execute([$copy2]);$copyRow=$q->fetch();check((int)$copyRow['tenant_id']===$t2&&(int)$copyRow['brand_id']===$brands[$t2]&&json_decode($copyRow['provenance'],true)['scope']==='private-copy','private copy retains correct scope');
+expect(InvalidArgumentException::class,fn()=>starter_library_import($db,$t1,$brands[$t2],$original,0),'cannot import into another tenant brand');
 // Derived clean cut-out; the original is untouched.
 $origSha = hash_file('sha256', starter_library_path($byTitle['pilota']));
 library_derive_batch($db, 5); library_derive_batch($db, 5);

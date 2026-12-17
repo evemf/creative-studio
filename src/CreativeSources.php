@@ -4,7 +4,7 @@ require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/Assets.php';
 require_once __DIR__.'/LicenseRegistry.php';
 require_once __DIR__.'/ResourceOrigin.php';
-const CREATIVE_SOURCE_LABELS=['brand'=>'Material propio de la marca','library'=>'Recursos ya disponibles en su biblioteca','stock'=>'Bancos gratuitos con licencia compatible','ai'=>'Generación con IA autorizada'];
+const CREATIVE_SOURCE_LABELS=['brand'=>'Material propio de la marca','library'=>'Biblioteca global y recursos reutilizables de la marca','stock'=>'Bancos gratuitos con licencia compatible','ai'=>'Generación con IA autorizada'];
 function creative_source_validate(array $sources):array {
  $out=[];foreach($sources as $v){if(!is_string($v)||!isset(CREATIVE_SOURCE_LABELS[$v]))throw new InvalidArgumentException('Fuente de recursos inválida');$out[]=$v;}
  $out=array_values(array_unique($out));if(!$out)throw new InvalidArgumentException('Selecciona al menos una fuente de recursos.');
@@ -25,7 +25,7 @@ function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,str
  $kit=brand_kit($db,$tenant,$brand);$profile=brand_profile($db,$tenant,$brand);$logos=array_merge([(int)($kit['logo']??0)],array_map('intval',array_column($profile['logos']??[],'id')));
  $pool=[];$byId=[];
  foreach($q->fetchAll() as $r){$id=(int)$r['id'];$origin=creative_resource_origin($r);if(in_array($id,$logos,true)||isset($used[$id])||!in_array($origin,$sources,true)||studio_license_resource($r+['source_author'=>'','source_url'=>''])['state']==='blocked'||!preg_match('/^[a-f0-9]{48}$/D',$r['filename'])||!is_file(asset_root().'/'.$r['filename']))continue;
- $p=json_decode((string)($r['provenance']??''),true)?:[];if(!empty($p['transparent']))continue;if($strictFresh&&(in_array(resource_origin($r),['edited','starter'],true)||(!empty($p['composed_with']))))continue;$metadata=[];foreach(['need','subject','title','display_title','prompt','description','alt','tags'] as $k)if(is_string($p[$k]??null))$metadata[]=mb_substr($p[$k],0,300);elseif(is_array($p[$k]??null))$metadata[]=mb_substr(implode(' ',array_filter($p[$k],'is_string')),0,300);
+ $p=json_decode((string)($r['provenance']??''),true)?:[];if(!empty($p['transparent'])||($strictFresh&&resource_origin($r)==='shared'&&!in_array($p['shared_part']??'',['image','video'],true)))continue;if($strictFresh&&(in_array(resource_origin($r),['edited','starter'],true)||(!empty($p['composed_with']))))continue;$metadata=[];foreach(['need','subject','title','display_title','prompt','description','alt','tags'] as $k)if(is_string($p[$k]??null))$metadata[]=mb_substr($p[$k],0,300);elseif(is_array($p[$k]??null))$metadata[]=mb_substr(implode(' ',array_filter($p[$k],'is_string')),0,300);
  $metadata[]=implode(' ',(array)($p['semantic']['tags']??[]));$metadata[]=(string)($p['semantic']['description']??'');$pool[]=['id'=>$id,'original_name'=>$r['original_name'].' '.implode(' ',$metadata)];$byId[$id]=$r;
  }
  $id=campaign_resource_match($piece,$pool);if(!$id)return null;$r=$byId[$id];
@@ -34,9 +34,9 @@ function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,str
 /** Same source selection for campaigns and direct production. No model or paid request for stock ranking. */
 function creative_pick_resource(PDO $db,array $cfg,int $tenant,int $brand,int $actor,array $piece,string $kind,int $w,int $h,array $sources,array $used=[],bool $strictFresh=false):?array {
  if($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,$used,$strictFresh))return $local;
- // A relevant owned asset is reusable; do not make a campaign require one upload per piece.
+ if(in_array($kind,['image','video'],true)&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece,$kind,$w,$h,$used))return $shared;require_once __DIR__.'/SharedLibrary.php';if($shared=shared_library_pick_original($db,$cfg,$tenant,$brand,$actor,$piece,$kind,$w,$h,$used))return $shared;require_once __DIR__.'/BundledCreativeAssets.php';if($kind==='image'&&$bundled=bundled_creative_pick($db,$tenant,$brand,$piece)){if(!isset($used[(int)$bundled['resource']]))return $bundled;}}
+ // A relevant owned asset is reusable, after checking unused global originals.
  if(!$strictFresh&&$used&&($local=creative_local_resource($db,$tenant,$brand,$piece,$kind,$sources,[])))return $local;
- if(in_array($kind,['image','video'],true)&&!$strictFresh&&in_array('library',$sources,true)&&!creative_identity_requested($piece)&&empty($piece['meme'])){require_once __DIR__.'/ReusableBackgrounds.php';if($shared=reusable_background_pick($db,$tenant,$brand,$actor,$piece,$kind))return $shared;require_once __DIR__.'/BundledCreativeAssets.php';if($kind==='image'&&$bundled=bundled_creative_pick($db,$tenant,$brand,$piece))return $bundled;}
  if(!in_array('stock',$sources,true))return null;
  require_once __DIR__.'/StockSelection.php';
  $need=(string)($piece['title']??'').' '.(string)($piece['visuals']??'');

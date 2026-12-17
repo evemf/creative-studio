@@ -155,7 +155,7 @@ function library_editorial_plans(array $rows, array $derived = []): array {
         if (($p['category'] ?? '') === 'sequence') continue;
         $profile = library_profile($r);
         $concepts = array_keys($profile['concepts']);
-        if (!$concepts) continue;
+        if (!$concepts && !$profile['ideas']) continue;
         $arch = $profile['archetype'];
         if ($arch === 'cutout') $r = $clean($r);
         $cands = [];

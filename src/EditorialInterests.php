@@ -21,6 +21,13 @@ function editorial_interests_normalize(mixed $raw):array {
  return $out;
 }
 
+/** Brand-preferred hashtags are separate from themes; preserve spelling, dedupe case. */
+function editorial_hashtags_normalize(mixed $raw):array {
+ if(is_string($raw)){if(!preg_match('//u',$raw)||mb_strlen($raw)>1000)throw new InvalidArgumentException('Revisa los hashtags.');$raw=preg_split('/[\s,;]+/u',trim($raw),-1,PREG_SPLIT_NO_EMPTY);}
+ if(!is_array($raw))throw new InvalidArgumentException('Hashtags no válidos.');
+ $out=[];foreach($raw as $tag){if(!is_string($tag))throw new InvalidArgumentException('Hashtag no válido.');$tag=ltrim(trim($tag),'#');if($tag==='')continue;if(!preg_match('/^[\p{L}\p{N}_]{1,60}$/uD',$tag))throw new InvalidArgumentException('Cada hashtag debe ser una palabra, sin espacios ni signos.');$out[mb_strtolower($tag)]??='#'.$tag;if(count($out)>20)throw new InvalidArgumentException('Máximo 20 hashtags preferidos.');}return array_values($out);
+}
+
 /** Rotate storytelling structures independently of a brand's industry, not a sector classifier. */
 function editorial_interest_angles(int $seed,int $count=4,bool $hasEvidence=false):array {
  $pool=['unexpected visual reveal','myth as a question, not an unsupported correction','audience quiz with answer only when grounded','original poetic microstory or metaphor','values-led relatable dilemma','sensory or behind-the-scenes process','unexpected comparison without invented numbers','useful discovery worth saving','visual transformation with a meaningful payoff','human story without invented testimony'];

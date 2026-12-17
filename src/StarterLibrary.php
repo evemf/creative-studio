@@ -7,6 +7,7 @@ require_once __DIR__.'/DesignRender.php';
 require_once __DIR__.'/DesignQuality.php';
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/LicenseRegistry.php';
 
 /**
  * Shared starter library: real neural photographs, illustrations, mockups,
@@ -506,9 +507,13 @@ function starter_library_import(PDO $db, int $tenant, int $brand, int $assetId, 
     if (!$q->fetchColumn()) throw new InvalidArgumentException('Marca no disponible');
     $q = $db->prepare("SELECT * FROM starter_assets WHERE id=? AND status='accepted' AND mime IN ('image/jpeg','image/png','video/mp4')"); $q->execute([$assetId]);
     $a = $q->fetch() ?: throw new InvalidArgumentException('Recurso de biblioteca no disponible');
+    if(studio_license_state($a['license']??null)==='blocked')throw new InvalidArgumentException('Licencia del recurso restringida.');
     $ref = 'starter:'.$a['id'];
-    $d = $db->prepare("SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='starter' AND source_ref=?"); $d->execute([$tenant, $brand, $ref]);
-    if ($id = $d->fetchColumn()) return (int)$id;
+    $d = $db->prepare("SELECT id,filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='starter' AND source_ref=?"); $d->execute([$tenant, $brand, $ref]);
+    if ($old=$d->fetch(PDO::FETCH_ASSOC)) {
+        $file=asset_root().'/'.$old['filename'];if(!preg_match('/^[a-f0-9]{48}$/D',$old['filename'])||!is_file($file)||!hash_equals($a['sha256'],hash_file('sha256',$file)))throw new RuntimeException('Copia de biblioteca ausente o dañada.');
+        return (int)$old['id'];
+    }
     $bytes = (string)file_get_contents(starter_library_path($a));
     if (hash('sha256', $bytes) !== $a['sha256']) throw new RuntimeException('Integridad del recurso no verificada');
     asset_require_space(strlen($bytes));
@@ -519,7 +524,7 @@ function starter_library_import(PDO $db, int $tenant, int $brand, int $assetId, 
     try {
         $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_ref,source_url,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')
             ->execute([$tenant, $brand, $name, mb_substr($prov['display_title'] ?? starter_library_catalog()[$a['concept']]['title'] ?? 'Biblioteca inicial', 0, 170).(match($a['mime']){'video/mp4'=>'.mp4','image/png'=>'.png',default=>'.jpg'}), $a['mime'], strlen($bytes),
-                json_encode(['engine' => $a['engine'], 'model' => $a['model'], 'license' => $a['license'], 'prompt' => $a['prompt'], 'seed' => $a['seed'], 'starter_asset' => (int)$a['id'], 'ai_generated' => (bool)($prov['ai_generated'] ?? true), 'print_area' => $prov['print_area'] ?? null,'display_title'=>$prov['display_title']??null,'tags'=>$prov['tags']??[],'category'=>$prov['category']??null,'transparent'=>!empty($prov['transparent']),'usage'=>$prov['usage']??[],'rights_review_required'=>!empty($prov['rights_review_required']),'original_sha256'=>$a['sha256']], JSON_UNESCAPED_UNICODE),
+                json_encode(['engine' => $a['engine'], 'model' => $a['model'], 'license' => $a['license'], 'prompt' => $a['prompt'], 'seed' => $a['seed'], 'starter_asset' => (int)$a['id'], 'ai_generated' => (bool)($prov['ai_generated'] ?? true), 'print_area' => $prov['print_area'] ?? null,'display_title'=>$prov['display_title']??null,'tags'=>$prov['tags']??[],'description'=>$prov['description']??null,'semantic'=>$prov['semantic']??null,'visual'=>$prov['visual']??null,'scope'=>'private-copy','category'=>$prov['category']??null,'transparent'=>!empty($prov['transparent']),'usage'=>$prov['usage']??[],'rights_review_required'=>!empty($prov['rights_review_required']),'original_sha256'=>$a['sha256']], JSON_UNESCAPED_UNICODE),
                 'starter', $ref, null, 'Eveliax Studio (biblioteca inicial)', $a['license']]);
         $id = (int)$db->lastInsertId();
     } catch (Throwable $e) { @unlink($path); throw $e; }

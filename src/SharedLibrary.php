@@ -62,7 +62,7 @@ function shared_library_import(PDO $db,array $cfg,int $tenant,int $brand,int $ac
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
   $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? AND '.workspace_public_brand_sql().' FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   $q=$db->prepare("SELECT id,filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='studio_shared' AND source_ref=? LIMIT 1");$q->execute([$tenant,$brand,$ref]);$old=$q->fetch();
-  if($old&&preg_match('/^[a-f0-9]{48}$/D',$old['filename'])&&is_file(asset_root().'/'.$old['filename'])){$db->commit();return (int)$old['id'];}
+  if($old&&preg_match('/^[a-f0-9]{48}$/D',$old['filename'])&&is_file(asset_root().'/'.$old['filename'])&&hash_equals($a['sha'],hash_file('sha256',asset_root().'/'.$old['filename']))){$db->commit();return (int)$old['id'];}
   if($old)throw new RuntimeException('La copia anterior no está disponible.');
   $size=filesize($a['path']);if(!$size||$size>50*1024*1024)throw new InvalidArgumentException('El recurso supera el límite.');
   asset_require_space($size);$name=bin2hex(random_bytes(24));$written=asset_root().'/'.$name;
@@ -72,4 +72,35 @@ function shared_library_import(PDO $db,array $cfg,int $tenant,int $brand,int $ac
   $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_ref,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,'studio_shared',?,'Eveliax Studio',?,UTC_TIMESTAMP())")->execute([$tenant,$brand,$name,mb_substr($a['title'],0,150).$ext,$a['mime'],$size,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$ref,$a['license']]);
   $id=(int)$db->lastInsertId();audit($db,$actor,$tenant,'resource.shared_import','resource:'.$id,['item'=>$item,'part'=>$part]);$db->commit();return $id;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();if($written!==null)@unlink($written);throw $e;}
+}
+
+/** Reuse only raw image/clip parts of accepted generic catalogue compositions.
+ * All lookup and import rights checks still go through shared_library_resolve. */
+function shared_library_pick_original(PDO $db,array $cfg,int $tenant,int $brand,int $actor,array $piece,string $kind,int $w,int $h,array $used=[]):?array {
+ require_once __DIR__.'/ReusableBackgrounds.php';
+ if(!in_array($kind,['image','video'],true))return null;
+ $part=$kind==='video'?'video':'image';$rows=[];$original=[];
+ $profile=brand_profile($db,$tenant,$brand);
+ $q=$db->prepare("SELECT id,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='studio_shared'");
+ $q->execute([$tenant,$brand]);$excluded=[];
+ foreach($q->fetchAll(PDO::FETCH_ASSOC) as $copy){if(!isset($used[(int)$copy['id']]))continue;$p=json_decode((string)$copy['provenance'],true)?:[];if(($p['shared_part']??'')===$part)$excluded[(int)($p['shared_item']??0)]=true;}
+ // Bounded scan; compositions themselves are never treated as blank backgrounds.
+ for($page=1;$page<=3;$page++){
+  $batch=shared_library_rows($db,$page);foreach(array_slice($batch,0,24) as $r){
+   $id=(int)$r['id'];if(isset($excluded[$id])||!isset(shared_library_parts($r)[$part]))continue;
+   $s=json_decode((string)$r['spec'],true)?:[];
+   $title=shared_library_title($r);$desc=mb_substr((string)($s['editorial_visual_concept']??$s['subject']??''),0,1000);
+   $rows[]=['id'=>$id,'status'=>'accepted','mime'=>$kind==='video'?'video/mp4':'image/jpeg','width'=>(int)($s['width']??1080),'height'=>(int)($s['height']??1350),'license'=>$r['source_license']??null,'provenance'=>json_encode(['scope'=>'shared-approved','display_title'=>$title,'description'=>$desc],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+   $original[$id]=$r;
+  }if(count($batch)<=24)break;
+ }
+ foreach(array_slice(reusable_background_rank($rows,$piece,$kind,$w,$h,[],$profile['editorial_exclusions']??[]),0,5) as $candidate){
+  try{
+   $a=shared_library_resolve_row($db,$cfg,$original[$candidate['id']],$part);$dim=reusable_media_dimensions($a['path']);
+   $ratio=($dim[0]/$dim[1])/($w/$h);if(min($dim[0],$dim[1])<480||min($ratio,1/$ratio)<.48)continue;
+   $resource=shared_library_import($db,$cfg,$tenant,$brand,$actor,$candidate['id'],$part);if(isset($used[$resource]))continue;
+   return ['resource'=>$resource,'source'=>'library','origin'=>'shared','shared_item'=>$candidate['id'],'shared_part'=>$part,'mime'=>$a['mime'],'review_required'=>true,'match_score'=>$candidate['score']];
+  }catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;error_log('Shared catalogue original skipped: '.get_class($e));}
+ }
+ return null;
 }
