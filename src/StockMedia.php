@@ -88,18 +88,18 @@ function stock_results(string $provider,string $kind,array $data,string $query):
    $preview=(string)($r['image']??'');$media='';$best=0;
    foreach((array)($r['video_files']??[]) as $f){$edge=max((int)($f['width']??0),(int)($f['height']??0));$link=(string)($f['link']??'');if(($f['file_type']??'')==='video/mp4'&&$edge>=480&&$edge<=1920&&$edge>$best&&stock_url($provider,$link,'media')){$best=$edge;$media=$link;}}
   }else{
-   $f=$r['videos']['medium']??$r['videos']['small']??[];$media=(string)($f['url']??'');$preview=(string)($f['thumbnail']??'');
+   $f=[];foreach(['medium','small','large','tiny'] as $quality){$v=$r['videos'][$quality]??null;if(!is_array($v))continue;$edge=max((int)($v['width']??0),(int)($v['height']??0));$size=(int)($v['size']??0);if($edge<480||$edge>1920||$size<1||$size>STOCK_MAX_BYTES||!stock_url($provider,(string)($v['url']??''),'media'))continue;$f=$v;break;}$media=(string)($f['url']??'');$preview=(string)($f['thumbnail']??'');
   }
   if(!stock_url($provider,$src,'source')||!stock_url($provider,$media,'media'))continue;
   if(!stock_url($provider,$preview,'media'))$preview='';
-  $out[]=['id'=>(string)$r['id'],'kind'=>$kind,'title'=>mb_substr(trim($name)?:$query,0,180),'author'=>mb_substr(trim($author),0,150),'source'=>$src,'media'=>$media,'preview'=>$preview];
+  $out[]=['id'=>(string)$r['id'],'kind'=>$kind,'title'=>mb_substr(trim($name)?:$query,0,180),'author'=>mb_substr(trim($author),0,150),'source'=>$src,'media'=>$media,'preview'=>$preview,'duration'=>$kind==='video'?max(0,(int)($r['duration']??0)):0];
  }
  return $out;
 }
 /** Cache public search responses for 24h, including empty results. */
 function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $query,int $page=1,?callable $http=null):array {
  if(!isset(STOCK_PROVIDERS[$provider])||!in_array($kind,['image','video'],true))throw new InvalidArgumentException('Proveedor o formato inválido');
- $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v5',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
+ $query=stock_query($query);$page=max(1,min(10,$page));$hash=hash('sha256',json_encode(['v6',$provider,$kind,mb_strtolower($query),$page],JSON_THROW_ON_ERROR));
  if($provider==='openverse'&&$kind!=='image')throw new InvalidArgumentException('Openverse CC0 admite imágenes en esta integración');
  $key=in_array($provider,['commons','openverse'],true)?'':service_key($db,$cfg,$provider);if(!in_array($provider,['commons','openverse'],true)&&$key==='')throw new InvalidArgumentException('El administrador debe configurar la API de '.STOCK_PROVIDERS[$provider].'.');
  $q=$db->prepare('SELECT document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$hash]);$cached=$q->fetchColumn();
@@ -111,11 +111,19 @@ function stock_search(PDO $db,array $cfg,string $provider,string $kind,string $q
  $raw=($http??'stock_http')($provider,$url,$headers,'api',2*1024*1024);$data=json_decode($raw,true,512,JSON_THROW_ON_ERROR);if(!is_array($data)||isset($data['error'])||isset($data['detail']))throw new RuntimeException('Respuesta de búsqueda no válida');
  $items=stock_results($provider,$kind,$data,$query);
  $db->prepare("INSERT INTO stock_search_cache(cache_key,provider,document,expires_at) VALUES(?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR)) ON DUPLICATE KEY UPDATE document=VALUES(document),expires_at=VALUES(expires_at)")->execute([$hash,$provider,json_encode($items,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
- if(!$items)$db->prepare('UPDATE stock_search_cache SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE) WHERE cache_key=?')->execute([$hash]);
+ if(!$items&&$provider!=='pixabay')$db->prepare('UPDATE stock_search_cache SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE) WHERE cache_key=?')->execute([$hash]);
  $db->exec("DELETE FROM stock_search_cache WHERE expires_at<UTC_TIMESTAMP() LIMIT 100");
  return ['cache'=>$hash,'items'=>$items];
 }
-function stock_import(PDO $db,int $tenant,int $brand,int $actor,string $cache,string $id):int {
+/** Validate explicit user-selected clip ranges; full asset remains the default. */
+function stock_clip_range(mixed $start,mixed $duration):?array {
+ if($start===''&&$duration==='')return null;
+ if(!is_string($start)||!is_string($duration)||!preg_match('/^[0-9]{1,4}$/D',$start)||!preg_match('/^[0-9]{1,2}$/D',$duration))throw new InvalidArgumentException('Indica segundos enteros para el inicio y la duración.');
+ $s=(int)$start;$d=(int)$duration;
+ if($s>3600||$d<1||$d>30)throw new InvalidArgumentException('Inicio entre 0 y 3600 s; duración entre 1 y 30 s.');
+ return ['start'=>$s,'duration'=>$d];
+}
+function stock_import(PDO $db,int $tenant,int $brand,int $actor,string $cache,string $id,?array $clip=null):int {
  if(!preg_match('/^[a-f0-9]{64}$/D',$cache)||!preg_match('/^(?:[0-9]{1,20}|[a-f0-9-]{36})$/D',$id))throw new InvalidArgumentException('Selección no válida');
  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
  $q=$db->prepare('SELECT provider,document FROM stock_search_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()');$q->execute([$cache]);$row=$q->fetch();if(!$row)throw new InvalidArgumentException('La búsqueda ha caducado. Vuelve a buscar.');
@@ -128,22 +136,28 @@ function stock_import(PDO $db,int $tenant,int $brand,int $actor,string $cache,st
   $licenseUrl=match($item['license']??''){'cc0'=>STOCK_LICENSES['commons'],'pd'=>'https://creativecommons.org/publicdomain/mark/1.0/',default=>throw new InvalidArgumentException('Licencia de Commons no admitida')};
   if(($item['license_url']??'')!==$licenseUrl)throw new InvalidArgumentException('La licencia del recurso no está confirmada');
  }
- $ref=$item['kind'].':'.$id;$args=[$tenant,$brand,$provider,$ref];$dedup->execute($args);if($existing=$dedup->fetchColumn())return (int)$existing;
+ if($clip!==null){
+  if($item['kind']!=='video'||!is_int($clip['start']??null)||!is_int($clip['duration']??null))throw new InvalidArgumentException('Solo se pueden recortar vídeos.');
+  $clip=stock_clip_range((string)$clip['start'],(string)$clip['duration']);
+  if(!empty($item['duration'])&&$clip['start']>=(int)$item['duration'])throw new InvalidArgumentException('El inicio supera la duración del vídeo.');
+ }
+ $ref=$item['kind'].':'.$id.($clip===null?'':':'.$clip['start'].':'.$clip['duration']);$args=[$tenant,$brand,$provider,$ref];$dedup->execute($args);if($existing=$dedup->fetchColumn())return (int)$existing;
  asset_require_space(STOCK_MAX_BYTES);$root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible');
  $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$keep=false;
  $f=fopen($path,'xb');if(!$f)throw new RuntimeException('No se pudo crear archivo');
  try{
   try{if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger archivo');stock_http($provider,$item['media'],[],'media',STOCK_MAX_BYTES,$f);}finally{fclose($f);}
-  if($item['kind']==='video'&&$provider==='commons'){
+  if($item['kind']==='video'&&($provider==='commons'||$clip!==null)){
    require_once __DIR__.'/StockSelection.php';
-   $converted=stock_normalize_video($path,60);
+   $converted=stock_normalize_video($path,$clip['duration']??60,$clip['start']??0);
    try{if(!rename($converted,$path))throw new RuntimeException('No se pudo guardar el clip convertido');chmod($path,0600);}finally{if(is_file($converted))@unlink($converted);}
   }
   clearstatcache(true,$path);$mime=asset_type($path);$bytes=filesize($path);if(!$bytes||$bytes>STOCK_MAX_BYTES||($item['kind']==='video'?$mime!=='video/mp4':!str_starts_with($mime,'image/')))throw new InvalidArgumentException('El archivo no coincide con el tipo seleccionado');
   $db->beginTransaction();$q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
   $dedup->execute($args);if($existing=$dedup->fetchColumn()){$db->commit();return (int)$existing;}
   $ext=match($mime){'video/mp4'=>'.mp4','image/png'=>'.png',default=>'.jpg'};
-  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,source_provider,source_ref,source_url,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([$tenant,$brand,$name,mb_substr($item['title'],0,180).$ext,$mime,$bytes,$provider,$ref,$item['source'],$item['author'],$licenseUrl]);
+  $prov=['origin'=>'stock','library_keep'=>true,'rights_review_required'=>true,'display_title'=>mb_substr($item['title'],0,180),'description'=>mb_substr($item['title'],0,180),'tags'=>array_values(array_filter(array_map('trim',explode(',',mb_substr($item['title'],0,180))))),'source_original_id'=>$id,'clip'=>$clip,'acquired'=>gmdate('c')];
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_ref,source_url,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([$tenant,$brand,$name,mb_substr($item['title'],0,180).($clip===null?'':' · '.$clip['start'].'s-'.$clip['duration'].'s').$ext,$mime,$bytes,json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$provider,$ref,$item['source'],$item['author'],$licenseUrl]);
   $resource=(int)$db->lastInsertId();audit($db,$actor,$tenant,'stock.imported','resource:'.$resource,['provider'=>$provider,'ref'=>$ref]);$db->commit();$keep=true;return $resource;
  }finally{if($db->inTransaction())$db->rollBack();if(!$keep&&is_file($path))unlink($path);}
 }
