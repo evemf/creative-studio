@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/Mailer.php';
 function client_password_valid(string $password):bool {
  return preg_match('//u',$password)===1 && mb_strlen($password)>=8 && strlen($password)<=72 && preg_match('/\p{Lu}/u',$password)===1 && preg_match('/[0-9]/',$password)===1 && preg_match('/[^\p{L}\p{N}\s\p{C}]/u',$password)===1 && !preg_match('/[\p{C}]/u',$password);
 }
@@ -25,7 +26,7 @@ function client_welcome_send(array $cfg,string $brand,string $email,string $pass
  $boundary='studio_'.bin2hex(random_bytes(18));
  $headers=['From'=>'Eveliax Studio <'.$from.'>','MIME-Version'=>'1.0','Content-Type'=>'multipart/alternative; boundary="'.$boundary.'"'];
  $body='--'.$boundary."\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['plain'])).'--'.$boundary."\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['html'])).'--'.$boundary."--\r\n";
- try{return (bool)($transport??static fn($to,$subject,$message,$header)=>@mail($to,$subject,$message,$header))($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
+ try{return (bool)($transport??studio_mail_transport($cfg))($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
 }
 
 /** One-use activation link backed by the existing password-reset table.
@@ -48,6 +49,6 @@ function client_activation_send(array $cfg,string $workspace,string $email,strin
   $raw=substr($url,-64);if(!hash_equals(client_activation_url($cfg,$raw),$url))return false;
   $plain="Bienvenido/a a Eveliax Creative Studio\n\nTu espacio de trabajo: ".$workspace."\nTu usuario: ".$email."\n\nConfigura tu contraseña con este enlace de un solo uso, válido durante 48 horas:\n".$url."\n\nDespués podrás acceder al estudio, completar tu marca y empezar a crear contenido. No compartas el enlace. Si no esperabas este mensaje, ignóralo.";
   $headers=['From'=>'Eveliax Studio <'.$from.'>','MIME-Version'=>'1.0','Content-Type'=>'text/plain; charset=UTF-8','Content-Transfer-Encoding'=>'base64'];
-  return (bool)($transport??static fn($to,$subject,$message,$header)=>@mail($to,$subject,$message,$header))($email,'Activa tu acceso a Eveliax Creative Studio',chunk_split(base64_encode($plain)),$headers);
+  return (bool)($transport??studio_mail_transport($cfg))($email,'Activa tu acceso a Eveliax Creative Studio',chunk_split(base64_encode($plain)),$headers);
  }catch(Throwable){return false;}
 }
