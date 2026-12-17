@@ -29,7 +29,7 @@ function proposal_motion_scenes(array $spec,string $brand,array $kit):array {
  $texts=[$title,$copy,$cta!==''&&mb_strlen($cta)<=100?$cta:mb_strimwidth($brand,0,70,'…')];
  $scenes=[];foreach($texts as $i=>$text){
   $bg=$i===1?$roles['light']:$roles['dark'];$ink=cd_ensure_contrast($i===1?$roles['dark']:$roles['light'],$bg,7.0);
-  $scenes[]=['asset'=>0,'duration'=>[3,4,2.5][$i],'text'=>$text,'color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textPos'=>'middle','textStyle'=>'title','textSize'=>$i===1?52:72,'font'=>$font,'textAnimation'=>'fade','motion'=>'none','transition'=>'cut','logoPlacement'=>'hidden','fit'=>'contain','clipVolume'=>0,'boardAccent'=>$roles['accent']];
+  $scenes[]=['asset'=>0,'duration'=>[3,4,2.5][$i],'text'=>$text,'color'=>$bg,'textColor'=>$ink,'textBg'=>$bg,'textPos'=>'middle','textStyle'=>'title','textSize'=>$i===1?52:72,'font'=>$font,'textAnimation'=>['pop','fade','pop'][$i],'motion'=>'none','transition'=>'cut','logoPlacement'=>'hidden','fit'=>'contain','clipVolume'=>0,'boardAccent'=>$roles['accent']];
  }
  return $scenes;
 }
@@ -52,8 +52,14 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    foreach([$bg,$ink,$accent] as $hex)if(!preg_match('/^[0-9a-f]{6}$/iD',$hex))throw new InvalidArgumentException('Paleta no válida.');
    $args=array_merge($args,['-f','lavfi','-i',"color=c=0x$bg:s={$w}x{$h}:r=30:d=$duration"]);
    $x=(int)round($w*.1);$y=(int)round($h*.32);$rule=(int)round($w*.12);$thick=max(3,(int)round($w*.005));$spacing=(int)round($fit['size']*.2);
-   $exit=$duration-.25;
-   $filter="[$i:v]drawbox=x=$x:y=$y:w=$rule:h=$thick:color=0x$accent:t=fill,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x=$x:y=(h-text_h)/2+24*max(0\,1-t/0.35):alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',setsar=1,format=yuv420p[v$i]";
+   // Three distinct editorial compositions: opening rule, framed explanation, closing band.
+   $decoration=match($i){
+    0=>"drawbox=x=$x:y=$y:w=$rule:h=$thick:color=0x$accent:t=fill",
+    1=>"drawbox=x=$x:y=".((int)round($h*.28)).":w=".((int)round($w*.8)).":h=".((int)round($h*.44)).":color=0x$accent:t=$thick",
+    default=>"drawbox=x=$x:y=".((int)round($h*.67)).":w=".((int)round($w*.8)).":h=$thick:color=0x$accent:t=fill"
+   };
+   $offset=($s['textAnimation']??'fade')==='pop'?'48*max(0\,1-t/0.4)':'0';
+   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x=$x:y=(h-text_h)/2+$offset:alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',setsar=1,format=yuv420p[v$i]";
    $filters[]=$filter;$labels[]="[v$i]";
   }
   $filters[]=implode('',$labels).'concat=n=3:v=1:a=0[v]';

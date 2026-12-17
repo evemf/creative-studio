@@ -5,6 +5,7 @@ $cfg=['ffmpeg_binary'=>'/usr/bin/ffmpeg','ffprobe_binary'=>'/usr/bin/ffprobe'];
 $spec=['title'=>'Diseño que resuelve problemas','social_caption'=>'Una composición clara ayuda a explicar una idea de manera visual.','contextual_auto'=>true];
 $scenes=proposal_motion_scenes($spec,'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7'],'heading_font'=>'modern']);
 if(count($scenes)!==3)throw new RuntimeException('Missing original motion scenes');
+if(count(array_unique(array_column($scenes,'textAnimation')))<2)throw new RuntimeException('Motion entrances must vary');
 $doc=creative_project_test($scenes);
 function creative_project_test(array $scenes):array{require_once __DIR__.'/../src/CreativeProject.php';return creative_project(['scenes'=>$scenes,'aspect'=>'9:16'],[]);}
 if(count($doc['scenes'])!==3)throw new RuntimeException('Not editable');
