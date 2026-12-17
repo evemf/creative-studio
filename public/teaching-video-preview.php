@@ -10,6 +10,6 @@ $presets=teaching_presets($lang);$p=$presets[$id]??null;
 if(!$p||$p['kind']!=='reel'||$p['format']!=='story'){http_response_code(404);exit;}
 try{
  $bytes=teaching_preview_cached($id,$lang);
- header('Content-Type: video/mp4');header('X-Content-Type-Options: nosniff');header('Cache-Control: private, max-age=3600');header('Content-Length: '.strlen($bytes));
+ header('Content-Type: video/mp4');header('X-Content-Type-Options: nosniff');header('Cache-Control: private, max-age=3600');
  studio_mp4_preview_response($bytes);
-}catch(Throwable $e){error_log('Teaching video preview: '.get_class($e));http_response_code(503);header('Retry-After: 5');}
+}catch(Throwable $e){error_log('Teaching video preview: '.get_class($e));http_response_code(503);header('Cache-Control: no-store');header('Retry-After: 5');}
