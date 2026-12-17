@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/TikTok.php';
+require_once __DIR__.'/WorkspaceScope.php';
 
 /** Global provider settings never belong to a tenant. No secret values in the returned catalogue. */
 function social_provider_catalog(array $c):array {
@@ -55,7 +56,7 @@ function social_save_connections(PDO $db,array $c,int $tenant,int $brand,int $ui
  if(!$db->query("SELECT GET_LOCK('creative_studio_publish',0)")->fetchColumn())throw new InvalidArgumentException('Hay un publicador activo. Vuelve a iniciar la conexión después.');
  try{
   $db->beginTransaction();
-  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);
+  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? AND '.workspace_public_brand_sql('b').' FOR UPDATE');$q->execute([$tenant,$brand]);
   if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   foreach($accounts as $network=>$a){
    $q=$db->prepare("SELECT COUNT(*) FROM publications WHERE tenant_id=? AND brand_id=? AND platform=? AND status IN ('sending','processing','uncertain')");$q->execute([$tenant,$brand,$network]);
