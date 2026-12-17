@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/TeachingPresets.php';
 require_once __DIR__.'/MediaTools.php';
+require_once __DIR__.'/MediaStream.php';
 
 /** Render only a bundled, fixed preset. No customer data, network inputs or paid inference. */
 function teaching_preview_render(string $id,string $language,string $output,string $work):void {
@@ -49,5 +50,11 @@ function teaching_preview_cached(string $id,string $lang):string {
 }
 function studio_mp4_preview_response(string $bytes):void {
  if(strlen($bytes)<12||strlen($bytes)>8*1024*1024||substr($bytes,4,4)!=='ftyp')throw new InvalidArgumentException('Vídeo no válido');
- header('Content-Type: video/mp4');header('X-Content-Type-Options: nosniff');echo $bytes;
+ $size=strlen($bytes);$range=$_SERVER['HTTP_RANGE']??null;$bounds=media_byte_range($size,$range);
+ header('Content-Type: video/mp4');header('X-Content-Type-Options: nosniff');header('Accept-Ranges: bytes');
+ if($bounds===null){http_response_code(416);header('Content-Range: bytes */'.$size);header('Content-Length: 0');return;}
+ [$start,$end]=$bounds;$length=$end-$start+1;
+ if($range!==null){http_response_code(206);header('Content-Range: bytes '.$start.'-'.$end.'/'.$size);}
+ header('Content-Length: '.$length);
+ if(($_SERVER['REQUEST_METHOD']??'GET')!=='HEAD')echo substr($bytes,$start,$length);
 }
