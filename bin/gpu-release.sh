@@ -11,11 +11,23 @@ case "$worker" in
   voice) dockerfile=gpu-workers/voice/Dockerfile ;;
   video) dockerfile=gpu-workers/comfyui/Dockerfile ;;
   music|sfx) dockerfile="gpu-workers/audio/Dockerfile.$worker" ;;
-  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx [--check|--publish] [production|develop|<commit>]" >&2; exit 2 ;;
+  avatar) dockerfile=gpu-workers/avatar-speech/Dockerfile ;;
+  lipsync) dockerfile=gpu-workers/musetalk/Dockerfile ;;
+  voice-finetune) dockerfile=gpu-workers/zipvoice-finetune/Dockerfile ;;
+  *) echo "Use: bash bin/gpu-release.sh voice|video|music|sfx|avatar|lipsync|voice-finetune [--check|--publish] [production|develop|<commit>]" >&2; exit 2 ;;
 esac
 [[ "$from" =~ ^[A-Za-z0-9._/-]{1,80}$ ]] || { echo "Invalid source ref" >&2; exit 2; }
 branch="gpu-$worker"
-git fetch origin develop production "$branch"
+git fetch origin develop production
+if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+  echo "$branch: no deployment branch exists (nothing to compare)."
+  [[ "$mode" == --publish ]] || exit 0
+  src_ref="$(git rev-parse -q --verify "refs/remotes/origin/$from^{commit}" || git rev-parse --verify "$from^{commit}")"
+  git push origin "$src_ref:refs/heads/$branch"
+  echo "Branch created from $from; no RunPod endpoint or inference has been provisioned."
+  exit 0
+fi
+git fetch origin "$branch"
 if git rev-parse -q --verify "refs/remotes/origin/$from^{commit}" >/dev/null; then source="$(git rev-parse "refs/remotes/origin/$from")"
 else source="$(git rev-parse --verify "$from^{commit}")"; fi
 # Runtime inputs = the Dockerfile plus every repository file it COPY/ADDs, read from the source commit

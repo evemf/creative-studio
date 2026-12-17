@@ -65,9 +65,9 @@ final class IntelligenceEngine {
         }
         // Real acceptance is mandatory for managed models on deployed instances.
         $strict = !empty($this->config['ollama_require_acceptance']);
-        $evidence = $strict ? ollama_latest_evidence($this->db) : [];
+        $evidence = $strict || array_filter($rows,static fn($m)=>$m['provider']==='ollama' && in_array($m['model'],['qwen3.5:2b','qwen3.5:0.8b'],true)) ? ollama_latest_evidence($this->db) : [];
         foreach ($rows as $m) {
-            if ($strict && $m['provider'] === 'ollama' && !ollama_model_allowed($m['model'], $evidence, true)) continue;
+            if ($m['provider'] === 'ollama' && ($strict || in_array($m['model'],['qwen3.5:2b','qwen3.5:0.8b'],true)) && !ollama_model_allowed($m['model'], $evidence, true)) continue;
             if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
             $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
             if ($only === null && $stages && !in_array($stage, $stages, true)) continue;

@@ -5,6 +5,8 @@ declare(strict_types=1);
 const OLLAMA_MODEL_KEYS=[
     'qwen3.5:9b'=>'qwen35-9b',
     'qwen3.5:4b'=>'qwen35-4b',
+    'qwen3.5:2b'=>'qwen35-2b',
+    'qwen3.5:0.8b'=>'qwen35-08b',
     'qwen3-embedding:0.6b'=>'qwen3-embedding-0.6b',
     'qwen3-embedding:4b'=>'qwen3-embedding-4b',
 ];
