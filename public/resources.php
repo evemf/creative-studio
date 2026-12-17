@@ -9,17 +9,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){ $written=[];try{$globalAdminAction=in_a
  require_once __DIR__.'/../src/SharedLibrary.php';
  $ctx=auth_require_role($db,'editor');$part=$_POST['part']??'';
  if(!is_string($part))throw new InvalidArgumentException('Recurso no válido.');
- $id=shared_library_import($db,studio_config(),$tenant,$brand,(int)$ctx['user']['id'],(int)($_POST['item']??0),$part);
+ $id=shared_library_import($db,studio_config(),$tenant,$brand,(int)$ctx['user']['id'],(int)($_POST['item']??0),$part);resource_library_save_import($db,$tenant,$brand,$id);
  header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='import_reusable_background'){
  require_once __DIR__.'/../src/ReusableBackgrounds.php';$ctx=auth_require_role($db,'editor');$asset=(int)($_POST['asset']??0);
  if(!in_array($asset,array_map('intval',array_column(reusable_background_rows($db),'id')),true))throw new InvalidArgumentException('Fondo no disponible.');
- $id=starter_library_import($db,$tenant,$brand,$asset,(int)$ctx['user']['id']);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
+ $id=starter_library_import($db,$tenant,$brand,$asset,(int)$ctx['user']['id']);resource_library_save_import($db,$tenant,$brand,$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(in_array($_POST['action']??'',['import_reusable_bulk','library_edit','library_bulk_edit','library_bulk_reanalyze','library_bulk_retire'],true)){
  require_once __DIR__.'/../src/LibraryCatalog.php';$action=$_POST['action'];$back=is_string($_POST['return']??null)&&str_starts_with($_POST['return'],'resources.php?view=shared')?$_POST['return']:'resources.php?view=shared&brand='.$brand.'#originales';
  $ids=array_values(array_unique(array_map('intval',array_filter(is_array($_POST['assets']??null)?$_POST['assets']:[],'is_numeric'))));if($action==='library_edit')$ids=[(int)($_POST['asset']??0)];
  if(!$ids||count($ids)>100)throw new InvalidArgumentException('Selecciona entre 1 y 100 recursos.');
- if($action==='import_reusable_bulk'){$ctx=auth_require_role($db,'editor');$valid=array_flip(array_map('intval',array_column(reusable_background_rows($db),'id')));$last=0;foreach($ids as $asset){if(!isset($valid[$asset]))continue;$last=starter_library_import($db,$tenant,$brand,$asset,(int)$ctx['user']['id']);}if(!$last)throw new InvalidArgumentException('Recursos no disponibles.');header('Location: resources.php?brand='.$brand.'#resource-'.$last);exit;}
+ if($action==='import_reusable_bulk'){$ctx=auth_require_role($db,'editor');$valid=array_flip(array_map('intval',array_column(reusable_background_rows($db),'id')));$last=0;foreach($ids as $asset){if(!isset($valid[$asset]))continue;$last=starter_library_import($db,$tenant,$brand,$asset,(int)$ctx['user']['id']);resource_library_save_import($db,$tenant,$brand,$last);}if(!$last)throw new InvalidArgumentException('Recursos no disponibles.');header('Location: resources.php?brand='.$brand.'#resource-'.$last);exit;}
  $ctx=auth_context($db);if(empty($ctx['user']['platform_admin'])){http_response_code(403);exit;}$actor=(int)$ctx['user']['id'];
  if($action==='library_edit')library_shared_update($db,$ids[0],['title'=>$_POST['title']??'','category'=>$_POST['category']??'','tags'=>(string)($_POST['tags']??''),'description'=>$_POST['description']??''],$actor);
  elseif($action==='library_bulk_edit'){$ch=[];if(is_string($_POST['bulk_category']??null)&&$_POST['bulk_category']!=='')$ch['category']=$_POST['bulk_category'];if(is_string($_POST['add_tags']??null)&&trim($_POST['add_tags'])!=='')$ch['add_tags']=$_POST['add_tags'];if(!$ch)throw new InvalidArgumentException('Indica una categoría o etiquetas.');foreach($ids as $id)library_shared_update($db,$id,$ch,$actor);}
@@ -28,20 +28,20 @@ if($_SERVER['REQUEST_METHOD']==='POST'){ $written=[];try{$globalAdminAction=in_a
  audit($db,$actor,$tenant,'shared_library.'.$action,'starter_assets:'.implode(',',array_slice($ids,0,20)),['count'=>count($ids)]);header('Location: '.$back);exit;
  }if(($_POST['action']??'')==='import_bundled_creative'){
  require_once __DIR__.'/../src/BundledCreativeAssets.php';$ctx=auth_require_role($db,'editor');$key=$_POST['background']??'';if(!is_string($key))throw new InvalidArgumentException('Recurso no válido.');
- $id=bundled_creative_import($db,$tenant,$brand,$key);audit($db,(int)$ctx['user']['id'],$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
+ $id=bundled_creative_import($db,$tenant,$brand,$key);resource_library_save_import($db,$tenant,$brand,$id);audit($db,(int)$ctx['user']['id'],$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='import_teaching_background'){
- require_once __DIR__.'/../src/TeachingBoard.php';$ctx=auth_require_role($db,'editor');$style=$_POST['background']??'';if(!is_string($style)||!isset(teaching_photo_catalog()[$style]))throw new InvalidArgumentException('Fondo no válido.');$id=teaching_photo_resource($db,(int)$tenant,$brand,$style);audit($db,(int)$ctx['user']['id'],(int)$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
+ require_once __DIR__.'/../src/TeachingBoard.php';$ctx=auth_require_role($db,'editor');$style=$_POST['background']??'';if(!is_string($style)||!isset(teaching_photo_catalog()[$style]))throw new InvalidArgumentException('Fondo no válido.');$id=teaching_photo_resource($db,(int)$tenant,$brand,$style);resource_library_save_import($db,$tenant,$brand,$id);audit($db,(int)$ctx['user']['id'],(int)$tenant,'resource.import_template','resource:'.$id);header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='import_airport_board'){
  require_once __DIR__.'/../src/CreativePacks.php';
  $ctx=auth_require_role($db,'editor');$db->beginTransaction();
  $lock=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$lock->execute([$brand,$tenant]);if(!$lock->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
  $check=$db->prepare("SELECT id,filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND original_name='studio-pizarra-verde-terminal.png' ORDER BY id DESC LIMIT 1");$check->execute([$tenant,$brand]);$existing=$check->fetch();
- if($existing&&is_file(asset_root().'/'.$existing['filename'])){$db->commit();header('Location: resources.php?brand='.$brand.'#resource-'.(int)$existing['id']);exit;}
+ if($existing&&is_file(asset_root().'/'.$existing['filename'])){$db->commit();resource_library_save_import($db,$tenant,$brand,(int)$existing['id']);header('Location: resources.php?brand='.$brand.'#resource-'.(int)$existing['id']);exit;}
  $renderer=new DesignRenderer(static fn()=>null);$im=$renderer->page(creative_pack_board_background(),0,1080,1);$bytes=$renderer->encode($im,'png');imagedestroy($im);
  $size=strlen($bytes);asset_require_space($size);if(!is_dir(asset_root())&&!mkdir(asset_root(),0700,true))throw new RuntimeException('Almacenamiento no disponible');
  $name=bin2hex(random_bytes(24));$path=asset_root().'/'.$name;$written[]=$path;
  if(file_put_contents($path,$bytes,LOCK_EX)!==$size||!chmod($path,0600))throw new RuntimeException('No se pudo guardar el fondo');
- $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'studio-pizarra-verde-terminal.png','image/png',$size,json_encode(['origin'=>'studio_edit','composed_with'=>'airport_board','display_title'=>'Pizarra verde · Terminal','description'=>'Fondo original de Studio sin texto, 1080 × 1920.','rights_review_required'=>false],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+ $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'studio-pizarra-verde-terminal.png','image/png',$size,json_encode(['origin'=>'studio_edit','composed_with'=>'airport_board','library_keep'=>true,'display_title'=>'Pizarra verde · Terminal','description'=>'Fondo original de Studio sin texto, 1080 × 1920.','rights_review_required'=>false],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
  $id=(int)$db->lastInsertId();audit($db,(int)$ctx['user']['id'],$tenant,'resource.import_template','resource:'.$id);$db->commit();header('Location: resources.php?brand='.$brand.'#resource-'.$id);exit;
  }if(($_POST['action']??'')==='library_keep'){
  $ctx=auth_require_role($db,'editor');$id=(int)($_POST['resource']??0);
