@@ -49,7 +49,7 @@ $favoriteIndex=[];$favoritesAvailable=true;
 try{foreach(saved_proposal_rows($db,$tenant) as $saved)$favoriteIndex[$saved['brand_id']][$saved['source'].':'.$saved['source_id']]=(int)$saved['id'];}
 catch(PDOException){$favoritesAvailable=false;}
 
-try{
+if($galleryOrigin!=='shared')try{
  $s=$db->prepare("SELECT p.id,p.brief_id,p.revision,p.concept,JSON_LENGTH(p.document,'$.pages') page_count,JSON_SEARCH(p.document,'one','slot:%',NULL,'$.pages[*].layers[*].name') pending_slot,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.name')) design_name,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.native_svg')) native_svg,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.score')) quality_score,JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.quality.errors')) quality_errors,p.updated_at,p.publication_id,JSON_SEARCH(p.document,'one','image:%',NULL,'$.pages[*].layers[*].name') media_layer,pub.platform pub_platform,d.brand_id,d.brief,b.name brand_name,pub.status pub_status,pub.caption pub_caption,pub.content_language pub_language FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id JOIN brands b ON b.id=d.brand_id AND b.tenant_id=d.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND ".workspace_public_brand_sql('b')." AND (?=0 OR d.brand_id=?) AND (p.publication_id IS NULL OR pub.status='draft') ORDER BY p.updated_at DESC,p.id DESC");
  $s->execute([$tenant,$galleryBrand,$galleryBrand]);
  foreach($s->fetchAll() as $r){
@@ -65,12 +65,12 @@ try{
 }catch(PDOException $e){error_log('Assistant gallery unavailable');$galleryError=true;}
 
 // Initial ideas are available even if no brand exists; never schedule them as finished content.
-try{$shared=shared_proposal_entries($db);}catch(PDOException $e){$shared=[];}
+$shared=[];if(!$galleryTemplates&&$galleryOrigin!=='mine')try{$shared=shared_proposal_entries($db);}catch(PDOException $e){}
 // Shared starter library = real generated files (photos, illustrations, mockups, reels); the vector catalogue is only a template fallback.
-$starter=starter_entries($db,$tenant);
+$starter=!$galleryTemplates&&$galleryOrigin!=='mine'?starter_entries($db,$tenant):[];
 $starterReal=assistant_gallery_ideas(array_values(array_filter($starter,static fn($e)=>!empty($e['library']))),'all',PHP_INT_MAX);
 // Bundled typographic reels remain templates, even if a rendered MP4 preview exists.
-$starterTpl=starter_template_entries();
+$starterTpl=$galleryTemplates?starter_template_entries():[];
 // Bundled demo videos are editable templates, not finished commercial proposals.
 if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.php';$q=$db->prepare('SELECT context FROM brands WHERE id=? AND tenant_id=?');$q->execute([$galleryBrand,$tenant]);$starterReal=starter_library_rank_for_brand($starterReal,(string)$q->fetchColumn());}
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
@@ -80,7 +80,7 @@ $designReady=static fn($e)=>!empty($e['has_media'])||(empty($e['pending'])&&(int
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']!=='design'||$designReady($e)));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&!$designReady($e)));
 $actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
-$concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries($galleryEffectiveLanguage==='all'?$galleryDefaultLanguage:$galleryEffectiveLanguage),editorial_template_entries(),$starterTpl);
+$concepts=$galleryTemplates?array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries($galleryEffectiveLanguage==='all'?$galleryDefaultLanguage:$galleryEffectiveLanguage),editorial_template_entries(),$starterTpl):[];
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
 $gallery=$galleryTemplates?$concepts:$actual;
 if(!$galleryTemplates)usort($gallery,static fn($a,$b)=>((int)($b['brand_id']>0)<=>(int)($a['brand_id']>0))?:strcmp((string)($b['idea_updated']??$b['updated']??''),(string)($a['idea_updated']??$a['updated']??'')));
