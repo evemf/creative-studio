@@ -68,6 +68,18 @@ function auth_require_role(PDO $db, string $minimum): array {
     return $ctx;
 }
 
+/** The global library is an operator-only catalogue, even for client administrators. */
+function auth_can_browse_global_library(?array $ctx): bool {
+    return !empty($ctx['user']['platform_admin']);
+}
+/** Client proposal previews are distinct from raw, operator-curated reusable assets. */
+function auth_can_view_starter_asset(?array $ctx, array $asset): bool {
+    if (!$ctx) return false;
+    if (auth_can_browse_global_library($ctx)) return true;
+    return !in_array($asset['concept'] ?? '', ['chatgpt-background','library-derived'], true)
+        && in_array($asset['role'] ?? '', ['composite','video','hero','shot'], true);
+}
+
 function auth_require_platform_admin(PDO $db): array {
     $ctx = auth_context($db);
     if (!$ctx || !$ctx['user']['platform_admin']) { http_response_code(403); exit('Solo superadministración'); }
