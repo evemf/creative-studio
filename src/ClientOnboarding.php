@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/Mailer.php';
 function client_password_valid(string $password):bool {
  return preg_match('//u',$password)===1 && mb_strlen($password)>=8 && strlen($password)<=72 && preg_match('/\p{Lu}/u',$password)===1 && preg_match('/[0-9]/',$password)===1 && preg_match('/[^\p{L}\p{N}\s\p{C}]/u',$password)===1 && !preg_match('/[\p{C}]/u',$password);
 }
@@ -25,5 +26,29 @@ function client_welcome_send(array $cfg,string $brand,string $email,string $pass
  $boundary='studio_'.bin2hex(random_bytes(18));
  $headers=['From'=>'Eveliax Studio <'.$from.'>','MIME-Version'=>'1.0','Content-Type'=>'multipart/alternative; boundary="'.$boundary.'"'];
  $body='--'.$boundary."\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['plain'])).'--'.$boundary."\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($m['html'])).'--'.$boundary."--\r\n";
- try{return (bool)($transport??static fn($to,$subject,$message,$header)=>@mail($to,$subject,$message,$header))($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
+ try{return (bool)($transport??studio_mail_transport($cfg))($email,$m['subject'],$body,$headers);}catch(Throwable){return false;}
+}
+
+/** One-use activation link backed by the existing password-reset table.
+ * Only the token digest is stored; the initial random password is never mailed. */
+function client_activation_url(array $cfg,string $raw):string {
+ $base=rtrim((string)($cfg['public_url']??''),'/');
+ if(!preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9_/-]*)?$~D',$base)||!preg_match('/^[a-f0-9]{64}$/D',$raw))throw new InvalidArgumentException('Configura primero la URL HTTPS pública del estudio.');
+ return $base.'/recover.php?token='.$raw;
+}
+function client_activation_issue(PDO $db,array $cfg,int $id):string {
+ if(!$db->inTransaction())throw new LogicException('La invitación requiere una transacción.');
+ $raw=bin2hex(random_bytes(32));$url=client_activation_url($cfg,$raw);
+ $db->prepare('INSERT INTO password_resets(user_id,token_hash,expires_at,requested_at) VALUES(?,?,UTC_TIMESTAMP()+INTERVAL 48 HOUR,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expires_at=VALUES(expires_at),requested_at=VALUES(requested_at)')->execute([$id,hash('sha256',$raw)]);
+ return $url;
+}
+function client_activation_send(array $cfg,string $workspace,string $email,string $url,?callable $transport=null):bool {
+ $from=($cfg['welcome_mail_from']??'')?:($cfg['password_reset_from']??'');
+ if(!is_string($from)||!filter_var($from,FILTER_VALIDATE_EMAIL)||!filter_var($email,FILTER_VALIDATE_EMAIL))return false;
+ try{
+  $raw=substr($url,-64);if(!hash_equals(client_activation_url($cfg,$raw),$url))return false;
+  $plain="Bienvenido/a a Eveliax Creative Studio\n\nTu espacio de trabajo: ".$workspace."\nTu usuario: ".$email."\n\nConfigura tu contraseña con este enlace de un solo uso, válido durante 48 horas:\n".$url."\n\nDespués podrás acceder al estudio, completar tu marca y empezar a crear contenido. No compartas el enlace. Si no esperabas este mensaje, ignóralo.";
+  $headers=['From'=>'Eveliax Studio <'.$from.'>','MIME-Version'=>'1.0','Content-Type'=>'text/plain; charset=UTF-8','Content-Transfer-Encoding'=>'base64'];
+  return (bool)($transport??studio_mail_transport($cfg))($email,'Activa tu acceso a Eveliax Creative Studio',chunk_split(base64_encode($plain)),$headers);
+ }catch(Throwable){return false;}
 }

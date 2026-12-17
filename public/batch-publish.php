@@ -12,7 +12,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo programar el lote. No se ha programado ninguna pieza del lote.';}
 }
 $notice=(int)($_SESSION['batch_schedule_notice']??0);unset($_SESSION['batch_schedule_notice']);
-$brand=max(0,(int)($_GET['brand']??0));$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
+$brand=max(0,(int)($_GET['brand']??0));$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 if($brand&&!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $page=max(1,min(1000,(int)($_GET['page']??1)));$offset=($page-1)*20;
 $q=$db->prepare("SELECT p.*,b.name brand FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status='draft' AND (?=0 OR p.brand_id=?) ORDER BY p.id DESC LIMIT 21 OFFSET ?");$q->bindValue(1,$tenant,PDO::PARAM_INT);$q->bindValue(2,$brand,PDO::PARAM_INT);$q->bindValue(3,$brand,PDO::PARAM_INT);$q->bindValue(4,$offset,PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();$more=count($rows)>20;$rows=array_slice($rows,0,20);

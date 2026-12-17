@@ -17,7 +17,7 @@ if (!$ctx) { header('Location: index.php'); exit; }
 $tenant = (int)$ctx['tenant']; $actor = (int)$ctx['user']['id'];
 if (!catalan_voice_can_manage($db, $ctx)) { http_response_code(403); exit('Estudi privat de la titular de la veu.'); }
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $q->execute([$tenant]); $brands = $q->fetchAll();
+$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $q->execute([$tenant]); $brands = $q->fetchAll();
 $brand = (int)($_POST['brand'] ?? $_GET['brand'] ?? ($brands[0]['id'] ?? 0));
 if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) $brand = 0;
 $flash = ''; $ok = '';

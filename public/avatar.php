@@ -11,7 +11,7 @@ require_once __DIR__.'/../src/AvatarSpeech.php';
 require_once __DIR__.'/../src/AvatarPresenter.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 header("Content-Security-Policy: default-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'");header('Cache-Control: no-store');
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 $brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $id=(int)($_POST['avatar']??$_GET['avatar']??0);$flash='';
 if(isset($_GET['reference'])){

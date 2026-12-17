@@ -13,7 +13,8 @@ try{
   $result=auto_catalogue_generate($db,(int)$ctx['user']['id'],$kind,'mixed',content_language_validate($_POST['language']??'')?:STUDIO_CONTENT_DEFAULT_LOCALE);
   studio_json_response($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;
  }
- $batchIds=is_string($_POST['batches']??null)&&strlen($_POST['batches'])<=100?explode(',',$_POST['batches']):[];
+ // The first request of a collection sends an empty list: explode('') would yield [''] and wrongly route it to progress tracking.
+ $batchIds=is_string($_POST['batches']??null)&&strlen($_POST['batches'])<=100?array_values(array_filter(explode(',',$_POST['batches']),static fn($v)=>trim($v)!=='')):[];
  $result=$batchIds?auto_proposal_collection_progress($db,$tenant,$brand,$batchIds):($batch?auto_proposal_progress($db,$tenant,$brand,$batch):auto_proposal_more($db,$tenant,$brand,(int)$ctx['user']['id'],$network,is_string($_POST['mode']??null)?$_POST['mode']:'auto',is_string($_POST['kind']??null)?$_POST['kind']:'all',($_POST['automatic']??'')==='1',($_POST['collection']??'')==='1',content_language_validate($_POST['language']??'')));
  studio_json_response($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
 }catch(Throwable $e){http_response_code(422);studio_json_response(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar otro lote. Revisa las migraciones y el worker.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}

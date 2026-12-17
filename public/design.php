@@ -25,7 +25,7 @@ function design_json(int $status, array $body): never { http_response_code($stat
 
 // ---------- list + create without needing an existing draft
 if (!$id) {
-    $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
+    $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
     $error = '';
     $templateId=$_POST['template']??$_GET['template']??'';if(!is_string($templateId))$templateId='';$preset=editorial_presets()[$templateId]??null;$targetBrand=(int)($_GET['brand']??$_POST['brand']??0);$targetNetwork=$_GET['network']??$_POST['platform']??'instagram';if(!is_string($targetNetwork))$targetNetwork='instagram';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {

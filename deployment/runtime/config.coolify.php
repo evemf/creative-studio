@@ -60,6 +60,10 @@ return array_replace(require '/app/config.example.php', [
     'campaign_auto_images'=>getenv('STUDIO_CAMPAIGN_AUTO_IMAGES') === '1',
     'welcome_mail_from'=>(string)getenv('STUDIO_WELCOME_MAIL_FROM'),
     'password_reset_from'=>(string)getenv('STUDIO_PASSWORD_RESET_FROM'),
+    // Outgoing mail through our existing mailbox (CDMON): TLS 465 or STARTTLS 587, authenticated.
+    'smtp_host'=>(string)getenv('STUDIO_SMTP_HOST'), 'smtp_port'=>(int)(getenv('STUDIO_SMTP_PORT')?:0),
+    'smtp_security'=>(string)getenv('STUDIO_SMTP_SECURITY'), 'smtp_user'=>(string)getenv('STUDIO_SMTP_USER'),
+    'smtp_password'=>(string)getenv('STUDIO_SMTP_PASSWORD'),
     'runpod_api_key'=>(string)getenv('STUDIO_RUNPOD_API_KEY'),
     'voice_finetune_runtime_confirmed'=>getenv('STUDIO_VOICE_FINETUNE_RUNTIME_CONFIRMED')==='1',
     'avatar_speech_commercial_approved'=>getenv('STUDIO_AVATAR_SPEECH_COMMERCIAL_APPROVED')==='1',

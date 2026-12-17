@@ -10,7 +10,7 @@ $db = db(); $ctx = auth_context($db);
 if (!catalan_voice_can_use($db, $ctx)) { http_response_code(403); exit('Veu no autoritzada per a aquest espai.'); }
 $tenant = (int)$ctx['tenant']; $user = (int)$ctx['user']['id'];
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $q->execute([$tenant]); $brands = $q->fetchAll();
+$q = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $q->execute([$tenant]); $brands = $q->fetchAll();
 $brand = (int)($_POST['brand'] ?? $_GET['brand'] ?? ($brands[0]['id'] ?? 0));
 if (!in_array($brand, array_map('intval', array_column($brands, 'id')), true)) $brand = 0;
 $status = personal_voice_status($db, $tenant, $user);

@@ -15,7 +15,7 @@ require_once __DIR__.'/../src/RuntimeHealth.php';
 $workerHealth=runtime_health_status('worker');$publisherHealth=runtime_health_status('publisher');
 $c=studio_config();$admin=!empty($u['platform_admin'])||(ROLES[$u['role']]??0)>=ROLES['admin'];
 $q=$db->prepare('SELECT name FROM tenants WHERE id=?');$q->execute([$tenant]);$workspace=(string)$q->fetchColumn();
-$q=$db->prepare('SELECT id,name,context FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
+$q=$db->prepare('SELECT id,name,context FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 $q=$db->prepare('SELECT brand_id,platform,credential FROM social_connections WHERE tenant_id=?');$q->execute([$tenant]);$connections=[];foreach($q->fetchAll() as $row)$connections[(int)$row['brand_id']][$row['platform']]=$row['credential'];
 $networks=['instagram'=>'Instagram','facebook'=>'Facebook','tiktok'=>'TikTok','linkedin'=>'LinkedIn'];
 function account_network_state(array $c,array $connections,int $tenant,int $brand,string $network):string {

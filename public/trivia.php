@@ -7,7 +7,7 @@ session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$uid=(int)$ctx['user']['id'];$root=!empty($ctx['user']['platform_admin']);
 $config=studio_config();$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 $brand=(int)($_GET['brand']??$_POST['brand']??($brands[0]['id']??0));if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=(int)($brands[0]['id']??0);
 $lang=(string)($_GET['lang']??$_POST['lang']??'es');if(!isset(TRIVIA_LANGS[$lang]))$lang='es';
 $kind=(string)($_GET['kind']??'');$kind=in_array($kind,TRIVIA_KINDS,true)?$kind:null;

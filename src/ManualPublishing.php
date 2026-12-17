@@ -18,6 +18,13 @@ function manual_publication_record(PDO $db,int $tenant,int $id,int $actor,string
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+/** Publications (of $ids) with a manual publication record, in one query: [id => true]. */
+function manual_publication_evidence_ids(PDO $db,int $tenant,array $ids):array {
+ $targets=array_map(static fn($id)=>'publication:'.(int)$id,array_values(array_unique(array_filter(array_map('intval',$ids),static fn($v)=>$v>0))));if(!$targets)return [];
+ $q=$db->prepare("SELECT a.target,a.detail FROM audit_log a JOIN (SELECT target,MAX(id) id FROM audit_log WHERE tenant_id=? AND action='publication.manual_record' AND target IN (".implode(',',array_fill(0,count($targets),'?')).") GROUP BY target) m ON m.id=a.id");$q->execute(array_merge([$tenant],$targets));
+ // Same rule as manual_publication_evidence(): the latest record counts only when its detail is valid.
+ $out=[];foreach($q->fetchAll() as $r)if(is_array(json_decode((string)$r['detail'],true)))$out[(int)substr((string)$r['target'],12)]=true;return $out;
+}
 function manual_publication_evidence(PDO $db,int $tenant,int $id):?array {
  $q=$db->prepare("SELECT detail FROM audit_log WHERE tenant_id=? AND action='publication.manual_record' AND target=? ORDER BY id DESC LIMIT 1");$q->execute([$tenant,'publication:'.$id]);$r=json_decode((string)$q->fetchColumn(),true);return is_array($r)?$r:null;
 }

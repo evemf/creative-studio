@@ -19,7 +19,7 @@ $category=$_GET['category']??'all';if(!is_string($category)||($category!=='all'&
 $state=$_GET['state']??'all';$labels=['idea'=>'Propuesta por preparar','draft'=>'Borrador por validar','scheduled'=>'Programada','published'=>'Publicada','sending'=>'Enviando','incident'=>'Incidencia','holiday'=>'Festividad / tradición','observance'=>'Efeméride','custom'=>'Evento propio','share_task'=>'Republicación manual pendiente','share_done'=>'Republicación confirmada manualmente'];
 if(!is_string($state)||($state!=='all'&&!isset($labels[$state])))$state='all';
 $network=$_GET['network']??'all';if(!in_array($network,['all','instagram','facebook','linkedin','tiktok'],true))$network='all';
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_GET['brand']??0);if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_GET['brand']??0);if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $mode=($_GET['layout']??'')==='expanded'?'expanded':'compact';
 $params=['view'=>$view,'date'=>$date,'scope'=>$scope,'category'=>$category,'state'=>$state,'network'=>$network,'brand'=>$brand,'layout'=>$mode];
 $url=static fn(array $extra=[])=>'calendar.php?'.http_build_query(array_replace($params,$extra));
@@ -54,7 +54,7 @@ $entries=[];$counts=array_fill_keys(array_keys($labels),0);$add=static function(
 // Actual publication date for sent posts; planned date for everything else.
 $effective="CASE WHEN p.status='published' THEN COALESCE(p.published_at,p.scheduled_at) ELSE p.scheduled_at END";
 $previewSql="(SELECT a.id FROM publication_assets a WHERE a.tenant_id=p.tenant_id AND a.publication_id=p.id AND a.mime IN ('image/jpeg','image/png','image/webp') ORDER BY a.position,a.id LIMIT 1)";
-$q=$db->prepare("SELECT p.*,b.name,$effective calendar_at,$previewSql preview_id FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status NOT IN ('trashed','purged') AND $effective>=? AND $effective<? ORDER BY calendar_at,p.id");
+$q=$db->prepare("SELECT p.*,b.name,$effective calendar_at,$previewSql preview_id FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=?".brand_access_sql('b')." AND p.status NOT IN ('trashed','purged') AND $effective>=? AND $effective<? ORDER BY calendar_at,p.id");
 $q->execute([$tenant,$start->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]);
 foreach($q as $p){
  $time=(new DateTimeImmutable($p['calendar_at'],$utc))->setTimezone($tz);
@@ -79,7 +79,7 @@ foreach($q as $s){
  $time=(new DateTimeImmutable($s['planned_at'],$utc))->setTimezone($tz);
  $add($time->format('Y-m-d'),['state'=>$draft?'draft':'idea','label'=>$draft?'Borrador por validar':'Propuesta por preparar','title'=>$s['title'],'time'=>$time->format('H:i'),'networks'=>$draft?[$linked['platform']]:(json_decode($s['platforms'],true)?:[]),'brand'=>(int)$s['brand_id'],'brand_name'=>$s['brand_name']??'Sin marca','url'=>$draft?($canEdit?'publish-review.php?id=':'journey.php?id=').(int)$linked['id']:'seasonal-campaigns.php?id='.(int)$s['campaign_id'].'#slot-'.(int)$s['id'],'publication_preview'=>$draft?(int)$linked['id']:0,'move'=>false]);
 }
-$q=$db->prepare("SELECT id,brand_id,results FROM jobs WHERE tenant_id=? AND status NOT IN ('cancelled','failed','published') ORDER BY id DESC");$q->execute([$tenant]);
+$q=$db->prepare("SELECT id,brand_id,results FROM jobs WHERE tenant_id=?".brand_access_column_sql('brand_id')." AND status NOT IN ('cancelled','failed','published') ORDER BY id DESC");$q->execute([$tenant]);
 foreach($q as $job){
  if(isset($seasonalJobs[(int)$job['id']]))continue;
  if($brand&&$brand!==(int)$job['brand_id'])continue;
@@ -103,7 +103,7 @@ if(in_array($category,['all','custom'],true)){
 }
 // Unscheduled drafts remain drafts when a planned date is assigned.
 $inbox=[];if($view!=='year'&&in_array($state,['all','draft'],true)){
- $q=$db->prepare("SELECT p.id,p.caption,p.platform,p.format,b.name,$previewSql preview_id FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status='draft' AND p.scheduled_at IS NULL AND (?=0 OR p.brand_id=?) AND (?='all' OR p.platform=?) AND NOT EXISTS (SELECT 1 FROM tiktok_dispatch t WHERE t.publication_id=p.id) ORDER BY p.updated_at DESC,p.id DESC LIMIT 41");
+ $q=$db->prepare("SELECT p.id,p.caption,p.platform,p.format,b.name,$previewSql preview_id FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=?".brand_access_sql('b')." AND p.status='draft' AND p.scheduled_at IS NULL AND (?=0 OR p.brand_id=?) AND (?='all' OR p.platform=?) AND NOT EXISTS (SELECT 1 FROM tiktok_dispatch t WHERE t.publication_id=p.id) ORDER BY p.updated_at DESC,p.id DESC LIMIT 41");
  $q->execute([$tenant,$brand,$brand,$network,$network]);$inbox=$q->fetchAll();
 }
 $priority=['incident'=>0,'sending'=>1,'scheduled'=>2,'published'=>3,'draft'=>4,'idea'=>5,'holiday'=>6,'observance'=>7,'custom'=>8,'share_task'=>4,'share_done'=>3];

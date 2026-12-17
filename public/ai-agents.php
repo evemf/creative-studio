@@ -12,7 +12,7 @@ $isAdmin = !empty($ctx['user']['platform_admin']);
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $flash = ''; $error = '';
 $models = agent_available_models($db, $tenant);
-$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
+$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
 $s = $db->prepare('SELECT id,name,role FROM office_workers WHERE tenant_id=? AND active=1 ORDER BY slot'); $s->execute([$tenant]); $workers = $s->fetchAll();
 
 /** Form → configuration array. Quality fields: one per line "name:type:required". */

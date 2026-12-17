@@ -241,8 +241,33 @@ function cd_signature(array $c, string $ink, ?string $align = 'left', ?float $y 
     $f = $c['frame']; $out = [];
     $y ??= $f['bottom'] - 44;
     if ($c['handle'] !== '') $out[] = cd_text('handle', $c['handle'], $f['m'], $y, $f['W'] - 2 * $f['m'], 44, $c['fonts']['body'], 600, $ink, ['size' => 26, 'align' => $align === 'center' ? 'center' : 'right', 'opacity' => 0.85]);
-    if ($c['logo']) $out[] = ['type' => 'image', 'name' => 'logo', 'resource' => $c['logo'], 'x' => $f['m'], 'y' => $y - 18, 'w' => 160, 'h' => 72, 'fit' => 'contain', 'focusX' => 0];
+    if ($c['logo']) {
+        // Readable at feed size (~1/5 of the width) and never lost on a dark page: a light chip behind it.
+        // Box follows the real proportions of the mark: square emblems get height, wide wordmarks get width.
+        $aspect = max(0.3, min(6.0, (float)($c['logo_aspect'] ?? 2.4)));
+        $lh = (int)round(min(110, $f['W'] * 0.1)); $lw = (int)round($lh * $aspect);
+        if ($lw > $f['W'] * 0.26) { $lw = (int)round($f['W'] * 0.26); $lh = (int)round($lw / $aspect); }
+        $ly = $y + 22 - $lh;
+        if (cd_lum($ink) > 0.5) $out[] = cd_rect('logo-chip', $f['m'] - 14, $ly - 10, $lw + 28, $lh + 20, '#ffffff', ['radius' => 14, 'opacity' => 0.94]);
+        $out[] = ['type' => 'image', 'name' => 'logo', 'resource' => $c['logo'], 'x' => $f['m'], 'y' => $ly, 'w' => $lw, 'h' => $lh, 'fit' => 'contain', 'focusX' => 0];
+    }
     return $out;
+}
+
+/**
+ * Fills a large free area with an editorial element instead of leaving an empty canvas: the subject's
+ * vector motif when there is one, otherwise an oversized page numeral (a classic carousel device).
+ */
+function cd_fill_space(array $c, float $x, float $y, float $w, float $free, int $i, string $ink, string $accent): array {
+    if ($free < 220) return [];
+    $h = min($free - 20, 560); $top = $y + ($free - $h) / 2;
+    $motif = cd_topic_motif($c, $x + $w * 0.12, $top, $w * 0.76, $h);
+    if ($motif) return $motif;
+    $size = (int)min(320, $h * 0.9);
+    // Same number the reader sees in the kicker (point 1, 2…), not the page index.
+    $k = trim((string)($c['copy']['kicker'] ?? ''));
+    $num = ctype_digit($k) ? (int)$k : $i + 1;
+    return [cd_text('page-numeral', sprintf('%02d', $num), $x, $top + ($h - $size) / 2, $w, $size * 1.05, 'impact', 800, $accent, ['size' => $size, 'align' => 'right', 'opacity' => 0.22, 'lineHeight' => 1])];
 }
 
 /** Page counter and progress rule for carousels (continuity across slides). */
@@ -506,7 +531,7 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
    $layers[]=cd_rect('edge-accent',0,$H*.45,22,$H*.35,$accent);
    $layers[]=cd_rect('top-rule',$m,$top+72,$w,8,$marker);
  }
- $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%d / %d',$i+1,$n):'');
+ $label=$copy['kicker'];
  if($label!=='')$layers[]=cd_fit(cd_text('pack-label',$label,$m,$top,$w,60,$bodyFont,700,$marker,['lineHeight'=>1.05]),24,36);
  $hy=$top+110;$remaining=$bottom-$hy;
  $sub=$copy['body']!==''?$copy['body']:(($copy['role']==='single'||$copy['role']==='cover')?implode(' · ',array_slice($c['points'],0,3)):'');
@@ -517,8 +542,9 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $withPhoto=!$white&&isset($c['images']['hero']['resource'])&&$c['images']['hero']['resource']>0&&in_array($copy['role'],['cover','single'],true);
  $headW=$withPhoto?$w*.54:$w;
  if($withPhoto)$layers[]=cd_image($c,'hero',$m+$headW+28,$hy,$w-$headW-28,$headH,['radius'=>22]);
- $layers[]=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$headW,$headH,$font,800,$ink,['lineHeight'=>1.06]),32,$white?118:106);
- $y=$hy+$headH+24;
+ $headL=cd_fit(cd_text('headline',$copy['headline'],$m,$hy,$headW,$headH,$font,800,$ink,['lineHeight'=>1.06]),32,$white?118:106);
+ if(!$withPhoto)$headL['h']=(int)ceil(min($headH,DesignRenderer::textBlock($headL)['height']+8));
+ $layers[]=$headL;$y=$hy+$headL['h']+24;
  if($offer!==''){
   $ow=min($w,350);$layers[]=cd_rect('offer-panel',$m,$y,$ow,76,$marker,['radius'=>12]);
   $layers[]=cd_fit(cd_text('offer',$offer,$m+12,$y+9,$ow-24,58,$bodyFont,800,cd_best_ink($marker),['lineHeight'=>1.05]),24,44);$y+=92;
@@ -526,6 +552,7 @@ function cd_pack_page(string $concept,array $c,int $i,int $n):array {
  $ctaH=$cta!==''?65:0;
  if($sub!==''&&$bottom-$y-$ctaH>48){$bodyL=cd_fit(cd_text('body',$sub,$m,$y,$w,($list?($bottom-$y-$ctaH-16)*.3:$bottom-$y-$ctaH-16),$bodyFont,500,$ink,['lineHeight'=>1.14]),22,38);$layers[]=$bodyL;$y+=DesignRenderer::textBlock($bodyL)['height']+30;}
  if($list)$layers=array_merge($layers,cd_point_list($list,$m,$y,$w,$bottom-$y-$ctaH-16,$ink,$marker,'board-point',$bodyFont));
+ if(!$list&&!$withPhoto)$layers=array_merge($layers,cd_fill_space($c,$m,$y,$w,$bottom-$ctaH-24-$y,$i,$ink,$marker));
  $tall=$H>1500;if($cta!=='')$layers[]=cd_fit(cd_text('cta',$cta,$m,$bottom-($tall?70:54),$w,$tall?66:50,$bodyFont,700,$marker,['lineHeight'=>1.05]),$tall?28:22,$tall?46:32);
  return ['background'=>$bg,'layers'=>array_merge($layers,cd_signature($c,$ink),cd_counter($c,$i,$n,$ink))];
 }
@@ -546,7 +573,9 @@ function cd_airport_board(array $c,int $i,int $n):array {
     ];
     $label=$copy['kicker']!==''?$copy['kicker']:($n>1?sprintf('%d / %d',$i+1,$n):($c['handle']?:''));
     $header=$avail*.075;
-    if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w,$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
+    $aspect=max(0.3,min(6.0,(float)($c['logo_aspect']??2.4)));$lh=(int)round(min($header+12,96));$logoW=!empty($c['logo'])?(int)round(min($w*.26,$lh*$aspect)):0;
+    if($logoW){$lh=(int)round(min($lh,$logoW/$aspect));$layers[]=cd_rect('logo-chip',$m+$w-$logoW-12,$top-8,$logoW+12,$lh+12,'#ffffff',['radius'=>10,'opacity'=>0.94]);$layers[]=['type'=>'image','name'=>'logo','resource'=>$c['logo'],'x'=>$m+$w-$logoW-6,'y'=>$top-2,'w'=>$logoW,'h'=>$lh,'fit'=>'contain','focusX'=>0.5];}
+    if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w-($logoW?$logoW+24:0),$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
     $layers[]=cd_rect('Separador superior',$m,$top+$header,$w,4,$accent);
     $y=$top+$header+18;
     $points=in_array($copy['role'],['cover','single'],true)?$c['points']:[];
@@ -561,7 +590,9 @@ function cd_airport_board(array $c,int $i,int $n):array {
     $contentBottom=$bottom-$ctaH-($hasCTA?18:0);
     $headH=$avail*($hasRows?.20:($body!==''?.38:.66));
     $head=cd_fit(cd_text('headline',$copy['headline'],$m,$y,$w,$headH,'condensed',800,$ink,['lineHeight'=>1.06]),30,($hasRows?72:104));
-    $layers[]=$head;$y+=max($headH,$head['h'])+18;
+    if(!$hasRows&&$body==='')$head['h']=(int)ceil(min($headH,DesignRenderer::textBlock($head)['height']+8));
+    $layers[]=$head;$y+=max($hasRows||$body!==''?$headH:0,$head['h'])+18;
+    if(!$hasRows&&$body==='')$layers=array_merge($layers,cd_fill_space(['pal'=>['ink'=>$ink,'bg'=>$bg,'soft'=>$soft,'accent'=>$accent,'accent_raw'=>$accent]+$p]+$c,$m,$y,$w,$contentBottom-$y-12,$i,$ink,$accent));
     if($body!==''){
         $bodyH=$hasRows?$avail*.13:max(40,$contentBottom-$y-12);
         $layers[]=cd_fit(cd_text('Texto de apoyo',$body,$m,$y,$w,$bodyH,'modern',400,$ink,['lineHeight'=>1.15]),22,38);
@@ -908,8 +939,20 @@ function cd_slide(string $concept, array $c, int $i, int $n): array {
 /** Original vector illustration: seeded Bauhaus composition in the brand palette. */
 function cd_geometric(array $c, float $x, float $y, float $w, float $h): array {
     $p = $c['pal']; $seed = crc32($c['copy']['headline'].$c['variation']);
-    // Recognisable original vector motifs: the subject, not merely a random grid.
-    $topic=mb_strtolower($c['copy']['headline'].' '.($c['copy']['body']??''));
+    $motif = cd_topic_motif($c, $x, $y, $w, $h);
+    if ($motif) return $motif;
+    $rand = function (int $k) use (&$seed) { $seed = ($seed * 1103515245 + 12345) & 0x7fffffff; return $seed % $k; };
+    return cd_geometric_grid($c, $x, $y, $w, $h, $rand);
+}
+
+/**
+ * Recognisable original vector motif for the subject (moon, growth, code, reading, AI, automation, humour,
+ * sayings), drawn with editable shapes in the brand palette. Null when the subject has no motif: a random
+ * pattern is not used to fill space.
+ */
+function cd_topic_motif(array $c, float $x, float $y, float $w, float $h): ?array {
+    $p = $c['pal'];
+    $topic=mb_strtolower($c['copy']['headline'].' '.($c['copy']['body']??'').' '.implode(' ',array_map('strval',$c['points']??[])).' '.($c['topic_hint']??''));
     $u=min($w,$h);$ox=$x+($w-$u)/2;$oy=$y+($h-$u)/2;
     $rect=static fn($a,$b,$ww,$hh,$color,$extra=[])=>cd_rect('vector-art',$ox+$a*$u,$oy+$b*$u,$ww*$u,$hh*$u,$color,$extra);
     $circle=static fn($a,$b,$d,$color)=>cd_circle('vector-art',$ox+$a*$u,$oy+$b*$u,$d*$u,$color);
@@ -931,7 +974,25 @@ function cd_geometric(array $c, float $x, float $y, float $w, float $h): array {
         $rect(.16,.25,.26,.045,$bg),$rect(.16,.37,.22,.035,$bg),$rect(.16,.47,.26,.035,$bg),
         $rect(.58,.25,.26,.045,$soft),$rect(.58,.37,.22,.035,$soft),$rect(.58,.47,.26,.035,$soft),
         $rect(.48,.22,.04,.56,$soft)];
-    $rand = function (int $k) use (&$seed) { $seed = ($seed * 1103515245 + 12345) & 0x7fffffff; return $seed % $k; };
+    if(preg_match('/intel[·.]?lig|inteligencia|\\bia\\b|\\bai\\b|neuron|xarxa neuronal|red neuronal|robot|chatbot|\\bllm|machine learning/iu',$topic))return [
+        $rect(.20,.30,.60,.012,$soft),$rect(.20,.70,.60,.012,$soft),$rect(.20,.30,.012,.40,$soft),$rect(.79,.30,.012,.40,$soft),$rect(.20,.50,.60,.012,$soft),$rect(.50,.15,.012,.70,$soft),
+        $circle(.12,.22,.16,$a),$circle(.72,.22,.16,$ink),$circle(.12,.62,.16,$ink),$circle(.72,.62,.16,$a),$circle(.42,.07,.16,$ink),$circle(.42,.77,.16,$a),
+        $circle(.36,.36,.28,$ink),$circle(.45,.45,.10,$a)];
+    if(preg_match('/automat|repeteix|repites|cada dia|cada día|rutina|workflow|flux de treball|flujo de trabajo/iu',$topic))return [
+        $circle(.10,.10,.80,$ink),$circle(.22,.22,.56,$bg),$circle(.36,.36,.28,$a),$circle(.44,.44,.12,$bg),
+        $rect(.46,.02,.08,.14,$ink,['radius'=>.02*$u]),$rect(.46,.84,.08,.14,$ink,['radius'=>.02*$u]),$rect(.02,.46,.14,.08,$ink,['radius'=>.02*$u]),$rect(.84,.46,.14,.08,$ink,['radius'=>.02*$u]),
+        $rect(.74,.12,.16,.06,$a,['radius'=>.03*$u]),$rect(.84,.12,.06,.16,$a,['radius'=>.03*$u])];
+    if(preg_match('/humor|riure|re[ií]r|broma|acudit|chiste|meme|divert/iu',$topic))return [
+        $circle(.12,.12,.76,$a),$circle(.32,.34,.10,$ink),$circle(.58,.34,.10,$ink),
+        $rect(.30,.58,.40,.08,$ink,['radius'=>.04*$u]),$rect(.36,.64,.28,.08,$ink,['radius'=>.04*$u]),$circle(.20,.50,.08,$soft),$circle(.72,.50,.08,$soft)];
+    if(preg_match('/refrany|refr[aá]n|\\bdites?\\b|dichos?|proverbi|cita|quote/iu',$topic))return [
+        $circle(.10,.24,.30,$a),$rect(.22,.40,.10,.30,$a,['radius'=>.03*$u]),$circle(.52,.24,.30,$ink),$rect(.64,.40,.10,.30,$ink,['radius'=>.03*$u]),
+        $rect(.10,.84,.80,.03,$soft)];
+    return null;
+}
+
+function cd_geometric_grid(array $c, float $x, float $y, float $w, float $h, callable $rand): array {
+    $p = $c['pal'];
     $colors = [$p['accent'], $p['ink'], $p['muted'], $p['accent_raw'] === $p['bg'] ? $p['ink'] : $p['accent_raw']];
     $cols = $c['frame']['format'] === 'square' ? 6 : 4;
     $cell = min($w / $cols, $h / 2); $out = [];
@@ -1018,7 +1079,7 @@ function cd_proposals(array $brief, array $ctx): array {
             elseif ($ctx['engine']) $images['hero'] = ['mode' => $brief['photos'] ? 'reference' : 'generate', 'resource' => 0, 'references' => $brief['photos'],
                 'prompt' => cd_image_prompt($brief, $concept, $pal, (string)$ctx['brand']['name'], (string)$ctx['brand']['context'])];
         }
-        $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null,
+        $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'logo_aspect' => (float)($kit['logo_aspect'] ?? 2.4),
             'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)($ctx['brand']['name']??''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
         $pages = [];
         foreach ($pagesCopy as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($concept, $c, $i, count($pagesCopy)); }

@@ -61,10 +61,21 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           UUID: ${{ steps.target.outputs.uuid }}
         run: |
-          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' -m 60 -H "Authorization: Bearer $TOKEN" "${COOLIFY_URL%/}/api/v1/deploy?uuid=$UUID&force=false")
+          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' -m 60 -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" "${COOLIFY_URL%/}/api/v1/deploy?uuid=$UUID&force=false" || echo 000)
           echo "Coolify answered HTTP $code"
-          python3 -c 'import json;d=json.load(open("/tmp/deploy.json"));print([{k:x.get(k) for k in ("message","resource_uuid","deployment_uuid")} for x in d.get("deployments",[])] or d.get("message",""))' || true
-          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+          python3 -c 'import json;d=json.load(open("/tmp/deploy.json"));print([{k:x.get(k) for k in ("message","resource_uuid","deployment_uuid")} for x in d.get("deployments",[])] or d.get("message",""))' 2>/dev/null || true
+          # Name the cause in the run summary: the API answer alone was not enough to act on.
+          case "$code" in
+            2??) exit 0;;
+            000) why="Coolify is not reachable at COOLIFY_URL from GitHub (DNS, firewall or a tunnel-only URL such as localhost). Use the public panel URL.";;
+            401) why="COOLIFY_TOKEN was rejected: create a new API token in Coolify (Keys & Tokens) with deploy permission and update the secret.";;
+            403) why="The token has no deploy permission or the API is disabled: Settings > Advanced > API access, and token permission 'deploy'.";;
+            404) why="No application with COOLIFY_UUID_${GITHUB_REF_NAME^^}: copy the UUID from the application's URL in Coolify.";;
+            *) why="Unexpected answer from Coolify.";;
+          esac
+          echo "::error title=Coolify deploy ($GITHUB_REF_NAME)::HTTP $code. $why"
+          echo "### Coolify deploy failed: HTTP $code" >> "$GITHUB_STEP_SUMMARY"; echo "$why" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - name: Verify the new build is served
         if: steps.target.outputs.enabled == 'true'
         env:

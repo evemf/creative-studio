@@ -10,7 +10,7 @@ $ctx = auth_require_role($db, 'editor');
 $tenant = (int)$ctx['tenant'];
 $config = studio_config();
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
+$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
 $s = $db->prepare("SELECT id,brand_id,original_name,provenance FROM brand_resources WHERE tenant_id=? AND mime IN ('image/jpeg','image/png') ORDER BY id DESC LIMIT 160"); $s->execute([$tenant]); $images = $s->fetchAll();
 $routes = [];
 foreach (IMAGE_OPERATIONS as $op => $label) { try { $r = image_engine_route($db, $config, $op, in_array($op, ['edit', 'inpaint', 'outpaint', 'reference'], true) ? 1 : 0); $routes[$op] = ['ok' => true, 'engine' => $r['label'], 'model' => $r['model'], 'license' => $r['license']]; } catch (Throwable $e) { $routes[$op] = ['ok' => false, 'why' => $e->getMessage()]; } }

@@ -58,6 +58,33 @@ function editorial_interest_evidence(array $memory,bool $generic=false):array {
  }
  return $facts;
 }
+/**
+ * Thematic seeds read from the brand description, used only when the client has not declared interests.
+ * A closed lexicon (es/ca/en): it never invents a niche the text does not mention. Labels follow the
+ * content language so the editorial engine receives them as the client would write them.
+ */
+function editorial_interests_from_description(string $description,string $language='es'):array {
+ $lex=[
+  'web'=>['/desarroll\w*\s+web|desenvolupament\s+web|web\s+develop|diseño\s+web|disseny\s+web|p[aà]gin\w*\s+web|\bwebs?\b/iu',['es'=>'desarrollo web','ca'=>'desenvolupament web','en'=>'web development']],
+  'code'=>['/programaci|\bcodi\b|c[oó]digo|\bcode\b|software|developer|desarrollador|desenvolupador/iu',['es'=>'programación','ca'=>'programació','en'=>'programming']],
+  'ai'=>['/intel[·.]?lig[eè]ncia\s+artificial|inteligencia\s+artificial|artificial\s+intelligence|\bIA\b|\bAI\b|machine\s+learning|\bLLM/u',['es'=>'inteligencia artificial','ca'=>'intel·ligència artificial','en'=>'artificial intelligence']],
+  'automation'=>['/automati/iu',['es'=>'automatización','ca'=>'automatització','en'=>'automation']],
+  'tech'=>['/tecnolog|technolog/iu',['es'=>'tecnología','ca'=>'tecnologia','en'=>'technology']],
+  'culture'=>['/cultur/iu',['es'=>'cultura','ca'=>'cultura','en'=>'culture']],
+  'humor'=>['/humor|meme|bromes?|chistes?|acudit/iu',['es'=>'humor','ca'=>'humor','en'=>'humour']],
+  'sayings'=>['/refran|dites|proverb|dichos?/iu',['es'=>'dichos y refranes','ca'=>'dites i refranys','en'=>'sayings and proverbs']],
+  'business'=>['/emprend|aut[oó]nom|freelanc|pequeñas\s+empresas|petites\s+empreses|small\s+business|pymes?\b/iu',['es'=>'emprendimiento y pequeños negocios','ca'=>'emprenedoria i petits negocis','en'=>'small business and entrepreneurship']],
+  'marketing'=>['/marketing|redes\s+sociales|xarxes\s+socials|social\s+media/iu',['es'=>'marketing digital','ca'=>'màrqueting digital','en'=>'digital marketing']],
+  'design'=>['/diseño\s+gr[aá]fico|disseny\s+gr[aà]fic|graphic\s+design|creativ/iu',['es'=>'diseño y creatividad','ca'=>'disseny i creativitat','en'=>'design and creativity']],
+  'education'=>['/educa|formaci|tutorial|aprend|ensenya|enseña/iu',['es'=>'formación práctica','ca'=>'formació pràctica','en'=>'practical learning']],
+ ];
+ $lang=in_array($language,['es','ca','en'],true)?$language:'es';$out=[];
+ foreach($lex as [$re,$labels])if(preg_match($re,$description))$out[]=$labels[$lang];
+ // Generic "tecnología" adds nothing when more specific technology seeds exist.
+ if(count($out)>2)$out=array_values(array_filter($out,static fn($s)=>!in_array($s,['tecnología','tecnologia','technology'],true)));
+ return array_slice($out,0,10);
+}
+
 /** Rotate the declared interests, not the brand identity. Do not promote an explicitly excluded seed. */
 function editorial_interest_focus(array $memory,int $seed,int $count):array {
  require_once __DIR__.'/BrandEditorialFit.php';

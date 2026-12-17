@@ -104,13 +104,17 @@ if (!isset($opt['skip-db-backup'])) {
             if ($type !== 'BASE TABLE') continue;
             $create = $db->query("SHOW CREATE TABLE `$table`")->fetch(PDO::FETCH_NUM)[1];
             gzwrite($gz, "DROP TABLE IF EXISTS `$table`;\n$create;\n");
-            $rows = $db->query("SELECT * FROM `$table`", PDO::FETCH_NUM);
+            // Generated columns are recomputed by the server and refuse explicit values on restore: dump
+            // only stored data, with the column list so the INSERT does not depend on column order.
+            $cols = array_values(array_map(fn($c) => $c['Field'], array_filter($db->query("SHOW COLUMNS FROM `$table`")->fetchAll(PDO::FETCH_ASSOC), fn($c) => !str_contains(strtoupper((string)$c['Extra']), 'GENERATED'))));
+            $list = '`'.implode('`,`', array_map(fn($c) => str_replace('`', '``', $c), $cols)).'`';
+            $rows = $db->query("SELECT $list FROM `$table`", PDO::FETCH_NUM);
             $batch = [];
             foreach ($rows as $r) {
                 $batch[] = '('.implode(',', array_map(fn($v) => $v === null ? 'NULL' : $db->quote((string)$v), $r)).')';
-                if (count($batch) >= 200) { gzwrite($gz, "INSERT INTO `$table` VALUES ".implode(',', $batch).";\n"); $batch = []; }
+                if (count($batch) >= 200) { gzwrite($gz, "INSERT INTO `$table` ($list) VALUES ".implode(',', $batch).";\n"); $batch = []; }
             }
-            if ($batch) gzwrite($gz, "INSERT INTO `$table` VALUES ".implode(',', $batch).";\n");
+            if ($batch) gzwrite($gz, "INSERT INTO `$table` ($list) VALUES ".implode(',', $batch).";\n");
         }
         gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
         gzclose($gz);

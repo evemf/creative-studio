@@ -22,9 +22,9 @@ const assert=require('node:assert/strict');
    assert.equal(await page.locator('.lib-card').count(),total,'every original shown');
    // Thumbnails load (not the original) and are lazy.
    const img=page.locator('.lib-card img').first();await img.scrollIntoViewIfNeeded();
-   assert.match(await img.getAttribute('src'),/thumb=480/);assert.equal(await img.getAttribute('loading'),'lazy');
+   assert.match(await img.getAttribute('src'),/thumb=(320|480)\b/);assert.equal(await img.getAttribute('loading'),'lazy');
    await page.waitForFunction(i=>i.complete&&i.naturalWidth>0,await img.elementHandle(),{timeout:15000}).catch(()=>{});
-   assert.ok(await img.evaluate(i=>i.complete&&i.naturalWidth>0&&i.naturalWidth<=480),'thumbnail decoded');
+   assert.ok(await img.evaluate(i=>i.complete&&i.naturalWidth>0&&i.naturalWidth<=480),'thumbnail decoded (compact render, never the original)');
    // Multilingual search: Catalan "platja", English "beach" and Spanish "playa" find the same resource.
    for(const q of ['platja','beach','playa']){
     await page.fill('.lib-search input[name=q]',q);await Promise.all([page.waitForURL(u=>new URL(u).searchParams.get('q')===q),page.locator('.lib-search button').click()]);

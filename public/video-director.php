@@ -8,7 +8,7 @@ $db=db();auth_require_role($db,'editor');$ctx=auth_context($db);
 if(!$ctx){http_response_code(403);exit;}
 $tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];$cfg=studio_config();
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$id=(int)($_GET['id']??0);$error='';
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
 $brand=(int)($_GET['brand']??($brands[0]['id']??0));
 if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 if($_SERVER['REQUEST_METHOD']==='POST'){
