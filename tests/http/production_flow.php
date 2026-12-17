@@ -37,7 +37,11 @@ check($a->post('assistant.php', ['action' => 'produce', 'plan_token' => str_repe
 $r = $a->post('assistant.php', ['action' => 'produce', 'plan_token' => $m[1], 'caption_top' => [1 => 'cuando pides ramen'], 'caption_bottom' => [1 => 'y llega volando']]);
 check($r['status'] === 302 && preg_match('/order=(\d+)/', $r['headers'], $om), 'order confirmed');
 $order = (int)$om[1];
+// Advancing has side effects: a GET only reads, the CSRF-protected POST advances.
 $st = json_decode($a->get('production-status.php?advance=1&order='.$order)['body'], true);
+check(($st['items'][0]['status'] ?? '') === 'pending', 'a GET never advances production');
+check($a->request('POST', 'production-status.php?order='.$order, ['advance' => '1', 'csrf' => str_repeat('0', 64)])['status'] === 403, 'advance without a valid CSRF token is refused');
+$st = json_decode($a->post('production-status.php?order='.$order, ['advance' => '1'])['body'], true);
 check($st['items'][0]['status'] === 'blocked' && str_contains((string)$st['items'][0]['error'], 'Imagen'), 'without engines the story is blocked with its reason');
 $r = $a->get('assistant.php?order='.$order);
 check(str_contains($r['body'], 'Encargo #'.$order) && str_contains($r['body'], 'Bloqueado') && str_contains($r['body'], 'value="retry"'), 'order page shows blocked pieces and retry');

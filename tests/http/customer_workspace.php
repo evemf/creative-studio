@@ -37,7 +37,7 @@ $r=$clientA->get('proposals.php?templates=1');check(str_contains($r['body'],'Ima
 $clientA->get('brand.php?brand='.$brandA);
 $r=$clientA->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Updated '.$mark,'business_context'=>'Business tone']);
 check($r['status']===302&&str_contains($r['headers'],'brand.php?brand='.$brandA),'owner updates own brand (post/redirect/get)');
-check(str_contains($clientA->get('brand.php?brand='.$brandA.'&section=business')['body'],'Información del negocio guardada'),'saved confirmation shown after redirect');
+check(str_contains($clientA->get('brand.php?brand='.$brandA.'&section=business')['body'],'Negocio, idioma e intereses guardados.'),'saved confirmation shown after redirect');
 $context=static function()use($db,$brandA):string{$q=$db->prepare('SELECT context FROM brands WHERE id=?');$q->execute([$brandA]);return (string)$q->fetchColumn();};
 check($context()==='Business tone','business context persists');
 $clientB=new HttpClient($env);$clientB->login('workspace-b@example.test',$pwB);

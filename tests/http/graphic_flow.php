@@ -26,7 +26,7 @@ check($r['status'] === 200 && str_contains($r['body'], 'Crear diseños para esta
 check(str_contains($r['headers'], "default-src 'self'"), 'CSP on brief page');
 check($a->request('POST', 'graphic-create.php', ['action' => 'create', 'brand' => $brand, 'piece' => 'post', 'format' => 'portrait', 'headline' => 'Hola'])['status'] !== 302, 'create without CSRF rejected');
 $r = $a->post('graphic-create.php', ['action' => 'create', 'brand' => (string)$brand, 'piece' => 'promo', 'format' => 'story', 'headline' => 'Desayuno <b>completo</b>', 'body' => 'Café y croissant.', 'offer' => '-30%', 'cta' => 'Reserva', 'image_mode' => 'auto']);
-check($r['status'] === 302 && preg_match('/brief=(\d+)/', $r['headers'], $m), 'brief created and redirected');
+check(in_array($r['status'], [302, 303], true) && preg_match('/brief=(\d+)/', $r['headers'], $m), 'brief created and redirected');
 $briefId = (int)$m[1];
 $r = $a->get('graphic-create.php?brief='.$briefId);
 check(substr_count($r['body'], 'class="gx-card"') === 3, 'three proposal cards');

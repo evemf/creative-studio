@@ -20,12 +20,12 @@ check($ed->post('trivia.php',['action'=>'review','item'=>$pending,'decision'=>'a
 check($view->get('trivia.php')['status']!==200,'viewer cannot open the design tool');
 $bad=clone $ed;$bad->csrf=str_repeat('0',64);check($bad->post('trivia.php',['action'=>'design','item'=>$ready,'brand'=>$brand])['status']===403,'CSRF enforced');
 $r=$ed->post('trivia.php',['action'=>'design','item'=>$ready,'brand'=>$brand,'lang'=>'ca']);
-check($r['status']===302&&preg_match('/graphic-create\.php\?brief=(\d+)/',$r['headers'],$m),'design redirects to the proposals: '.$r['status'].' '.substr($r['body'],0,300));
+check(in_array($r['status'],[302,303],true)&&preg_match('/graphic-create\.php\?brief=(\d+)/',$r['headers'],$m),'design redirects to the proposals: '.$r['status'].' '.substr($r['body'],0,300));
 $brief=json_decode((string)$db->query('SELECT brief FROM design_briefs WHERE id='.(int)($m[1]??0).' AND tenant_id='.$a)->fetchColumn(),true);
 check(($brief['trivia_item']??0)===$ready&&($brief['content_language']??'')==='ca','brief linked to the question, in Catalan');
 $r=$ed->get('trivia.php?lang=ca&brand='.$brand);check(!str_contains($r['body'],'Tirant lo Blanc')&&str_contains($r['body'],'No quedan preguntas'),'question not repeated for the brand');
 check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action='trivia.design'")->fetchColumn()===1,'design audited');
 $r=$root->get('trivia.php?lang=ca');check($r['status']===200&&str_contains($r['body'],'Banco de preguntas')&&str_contains($r['body'],'Obra dubtosa'),'superadmin sees the review queue');
-check($root->post('trivia.php',['action'=>'review','item'=>$pending,'decision'=>'reject','lang'=>'ca'])['status']===302&&$db->query("SELECT status FROM trivia_items WHERE id=$pending")->fetchColumn()==='rejected','superadmin rejects');
+check($root->post('trivia.php',['action'=>'review','item'=>$pending,'decision'=>'reject','lang'=>'ca'])['status']===303&&$db->query("SELECT status FROM trivia_items WHERE id=$pending")->fetchColumn()==='rejected','superadmin rejects');
 $r=$ed->get('trivia.php?lang=xx&kind=<script>&brand=99999');check($r['status']===200&&!str_contains($r['body'],'<script>'),'invalid filters fall back safely');
 echo "Trivia page OK (".test_checks()." checks)\n";
