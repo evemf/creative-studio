@@ -38,7 +38,7 @@ $doc=studio_document(cd_proposals($brief,['kit'=>$kit,'brand'=>['name'=>'EveliaX
 $ok((bool)array_filter($doc['pages'][0]['layers'],fn($l)=>$l['name']==='logo-chip'),'logo on the dark board has a light backing chip');
 // Topic motifs
 $c=['pal'=>['accent_raw'=>'#c69b61','bg'=>'#f4efe5','accent'=>'#8a6a3e','ink'=>'#233c35','soft'=>'#ddd','muted'=>'#666'],'copy'=>['headline'=>'','body'=>''],'variation'=>1,'frame'=>['format'=>'portrait']];
-foreach(['Tres usos de la IA'=>true,'Automatitza el que repeteixes'=>true,'Refranys de sempre'=>true,'Un acudit de dilluns'=>true,'Una cosa qualsevol'=>false] as $h=>$has){$c['copy']['headline']=$h;$ok((cd_topic_motif($c,0,0,400,400)!==null)===$has,"motif for «$h»: ".($has?'yes':'none'));}
+foreach(['Tres usos de la IA'=>true,'Automatitza el que repeteixes'=>true,'Refranys de sempre'=>true,'Un acudit de dilluns'=>true,'Una cosa qualsevol'=>false] as $h=>$has){$c['copy']['headline']=$h;$ok((cd_topic_motif($c,0,0,400,400)!==null)===$has,"motif for «{$h}»: ".($has?'yes':'none'));}
 // Description-derived interests (only what the text names, in the content language).
 $seeds=editorial_interests_from_description('Estudio creativo especializado en desarrollo web, tecnología, automatización e inteligencia artificial. Público: autónomos y pequeñas empresas. Humor y cultura.','ca');
 foreach(['desenvolupament web','automatització','intel·ligència artificial','emprenedoria i petits negocis','humor','cultura'] as $want)$ok(in_array($want,$seeds,true),"derived interest «{$want}»");
