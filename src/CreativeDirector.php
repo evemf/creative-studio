@@ -908,6 +908,29 @@ function cd_slide(string $concept, array $c, int $i, int $n): array {
 /** Original vector illustration: seeded Bauhaus composition in the brand palette. */
 function cd_geometric(array $c, float $x, float $y, float $w, float $h): array {
     $p = $c['pal']; $seed = crc32($c['copy']['headline'].$c['variation']);
+    // Recognisable original vector motifs: the subject, not merely a random grid.
+    $topic=mb_strtolower($c['copy']['headline'].' '.($c['copy']['body']??''));
+    $u=min($w,$h);$ox=$x+($w-$u)/2;$oy=$y+($h-$u)/2;
+    $rect=static fn($a,$b,$ww,$hh,$color,$extra=[])=>cd_rect('vector-art',$ox+$a*$u,$oy+$b*$u,$ww*$u,$hh*$u,$color,$extra);
+    $circle=static fn($a,$b,$d,$color)=>cd_circle('vector-art',$ox+$a*$u,$oy+$b*$u,$d*$u,$color);
+    $a=$p['accent_raw'];if($a===$p['bg'])$a=$p['accent'];$ink=$p['ink'];$soft=$p['soft'];$bg=$p['bg'];
+    if(preg_match('/lluna|luna|moon|espai|espacio|space|astronom/iu',$topic))return [
+        $circle(.08,.08,.84,$ink),$circle(.29,.26,.45,$a),$circle(.42,.19,.45,$ink),
+        $circle(.19,.62,.045,$soft),$circle(.70,.56,.035,$soft),$circle(.30,.17,.03,$soft),$circle(.66,.34,.025,$soft)];
+    if(preg_match('/planta|llavor|semilla|creixement|crecimiento|crecer|créixer|cultiv|growth|natura|evoluci/iu',$topic))return [
+        $rect(.43,.64,.20,.27,$ink,['radius'=>.04*$u]),$rect(.48,.22,.045,.45,$a),
+        $circle(.22,.29,.26,$a),$circle(.50,.12,.27,$a),$circle(.25,.10,.21,$soft),
+        $rect(.21,.89,.58,.035,$soft)];
+    if(preg_match('/programa|software|web|codi|código|code|tecnolog|api/iu',$topic))return [
+        $rect(.08,.16,.84,.61,$ink,['radius'=>.045*$u]),$rect(.13,.25,.74,.46,$bg,['radius'=>.025*$u]),
+        $circle(.15,.19,.035,$a),$circle(.21,.19,.035,$soft),$circle(.27,.19,.035,$soft),
+        $rect(.21,.36,.25,.055,$a),$rect(.38,.47,.36,.055,$ink),$rect(.21,.58,.44,.055,$a),
+        $rect(.43,.77,.14,.10,$ink),$rect(.28,.87,.44,.045,$ink)];
+    if(preg_match('/apren|aprend|learn|llibre|libro|book|lectura/iu',$topic))return [
+        $rect(.10,.19,.38,.60,$a,['radius'=>.035*$u]),$rect(.52,.19,.38,.60,$ink,['radius'=>.035*$u]),
+        $rect(.16,.25,.26,.045,$bg),$rect(.16,.37,.22,.035,$bg),$rect(.16,.47,.26,.035,$bg),
+        $rect(.58,.25,.26,.045,$soft),$rect(.58,.37,.22,.035,$soft),$rect(.58,.47,.26,.035,$soft),
+        $rect(.48,.22,.04,.56,$soft)];
     $rand = function (int $k) use (&$seed) { $seed = ($seed * 1103515245 + 12345) & 0x7fffffff; return $seed % $k; };
     $colors = [$p['accent'], $p['ink'], $p['muted'], $p['accent_raw'] === $p['bg'] ? $p['ink'] : $p['accent_raw']];
     $cols = $c['frame']['format'] === 'square' ? 6 : 4;

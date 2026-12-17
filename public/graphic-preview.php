@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/DesignProposals.php';
+require_once __DIR__.'/../src/DesignSvg.php';
 // Server-rendered preview of a proposal page (same renderer as the automatic export).
 session_boot();
 $db = db();
@@ -20,6 +21,11 @@ try {
     $aspect = is_string($_GET['aspect'] ?? null) ? $_GET['aspect'] : '';
     $target = studio_preview_format_for_aspect($aspect, $carousel);
     $adapt = $target !== null && cd_frame($target)['format'] !== ($doc['format'] ?? '');
+    if(($_GET['svg']??'')==='1'){
+        if($adapt)$doc=design_adapt($db,studio_config(),$tenant,$p,$target);
+        if(!design_svg_supported($doc)){http_response_code(422);exit;}
+        design_svg_response(design_svg_page($doc,$page),($_GET['download']??'')==='1');exit;
+    }
     $requested=(int)($_GET['w']??540);
     $w=match($requested){180=>180,360=>360,1080=>1080,default=>540};
     $key=hash('sha256',$tenant.'|'.$p['id'].'|'.$p['revision'].'|'.$page.'|'.$w.'|'.($adapt?$target:'original').'|'.$p['document']).'.png';
