@@ -434,6 +434,8 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $db->beginTransaction();try{
  $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow)throw new InvalidArgumentException('Marca no disponible.');
  $language=content_language_validate($language)?:content_language_resolve(brand_profile($db,$tenant,$brand));
+ // The visual stock topic follows the brand (description and interests), never a random catalogue subject such as coffee or an empty notebook.
+ $brandProfile=brand_profile($db,$tenant,$brand);$brandTopic=proposal_public_stock_topic(trim((string)($brandRow['context']??'').' '.implode(' ',editorial_interests_normalize($brandProfile['editorial_interests']??[]))));
  if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
@@ -450,7 +452,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
   $ids=[];$topics=array_keys(AUTO_STOCK_TOPICS);$seq=(int)$max;
   $insert=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)");
   foreach($formats as $format){++$seq;$seed=(int)floor(time()/86400)+$brand+$seq;$channels=proposal_feed_channels($preferred,$format,$strict);$destination=$network==='all'?$channels[$seed%count($channels)]:$network;
-   $insert->execute([$tenant,$brand,$actor,$destination,$topics[$seed%count($topics)],$mode,$seq,$format,$language]);$ids[]=(int)$db->lastInsertId();}
+   $insert->execute([$tenant,$brand,$actor,$destination,$brandTopic,$mode,$seq,$format,$language]);$ids[]=(int)$db->lastInsertId();}
   $db->commit();return ['batch'=>$ids[0],'batches'=>$ids,'message'=>'Colección solicitada: hasta '.(count($ids)*4).' propuestas. Se mostrarán las piezas que superen la revisión.','refresh'=>false];
  }
  if(!$automatic&&$kind==='all'){
@@ -473,7 +475,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  }
  if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
  
- $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$searchBrief!==''&&isset(AUTO_STOCK_TOPICS['work'])?'work':$topics[$seed%count($topics)];if($network==='all'){
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$searchBrief!==''&&isset(AUTO_STOCK_TOPICS['work'])?'work':$brandTopic;if($network==='all'){
   $channels=proposal_feed_channels($preferred,$kind,$strict);if(!$channels){if($automatic){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}throw new InvalidArgumentException('No hay redes compatibles con este formato.');}$network=$channels[$seed%count($channels)];
  }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  if($searchBrief!=='')$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language,search_brief) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind,$language,$searchBrief]);else $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind,$language]);$id=(int)$db->lastInsertId();

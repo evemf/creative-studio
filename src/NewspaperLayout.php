@@ -32,7 +32,9 @@ function cd_newspaper_page(array $c,int $i,int $n):array {
  $mast=trim((string)($c['brand_name']??''));$section=trim((string)($copy['kicker']??''));
  if($mast===''){$mast=$section!==''?$section:'STUDIO';$section='';}
  $label=studio_text_prefix($mast,48);
- $layers[]=cd_fit(cd_text('Cabecera',$label,$m,$top,$w-155,49,'classic',600,$ink,['lineHeight'=>1.05]),24,43);
+ $logoW=!empty($c['logo'])?(int)round(min(200,56*max(0.3,min(6.0,(float)($c['logo_aspect']??2.4))))):0;
+ if($logoW)$layers[]=['type'=>'image','name'=>'logo','resource'=>$c['logo'],'x'=>$m,'y'=>$top-4,'w'=>$logoW,'h'=>56,'fit'=>'contain','focusX'=>0];
+ $layers[]=cd_fit(cd_text('Cabecera',$label,$m+($logoW?$logoW+16:0),$top,$w-155-($logoW?$logoW+16:0),49,'classic',600,$ink,['lineHeight'=>1.05]),24,43);
  if($n>1)$layers[]=cd_text('Número de página',sprintf('%d / %d',$i+1,$n),$m+$w-140,$top+9,140,34,'modern',600,$accent,['size'=>26,'align'=>'right']);
  $layers[]=cd_rect('Filete de cabecera',$m,$top+57,$w,4,$ink);
  $layers[]=cd_rect('Filete fino',$m,$top+65,$w,2,$ink);
@@ -68,6 +70,8 @@ function cd_newspaper_page(array $c,int $i,int $n):array {
   $cols=cd_newspaper_columns($body);$cw=count($cols)>1?($w-$gap)/2:$w;
   foreach($cols as $j=>$part)$layers[]=cd_fit(cd_text('Columna '.($j+1),$part,$m+$j*($cw+$gap),$y,$cw,$available,'editorial',400,$ink,['lineHeight'=>1.24]),24,43);
   if(count($cols)>1)$layers[]=cd_rect('Separador de columnas',$m+$cw+$gap/2,$y,2,$available,$p['muted']);
+ }else{
+  $layers=array_merge($layers,cd_fill_space(['pal'=>['accent_raw'=>$accent]+$p+$c['pal']]+$c,$m,$y,$w,$available,$i,$ink,$accent));
  }
  $layers[]=cd_rect('Filete de pie',$m,$footer,$w,3,$ink);
  $cta=trim((string)($copy['cta']??''));$handle=trim((string)($c['handle']??''));

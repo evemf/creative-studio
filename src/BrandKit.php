@@ -39,7 +39,19 @@ function brand_kit(PDO $db, int $tenant, int $brand): array {
         'logo' => $k && $k['logo_resource_id'] ? (int)$k['logo_resource_id'] : null,
         'handle' => $k['handle'] ?? '',
         'configured' => (bool)$k,
+        'logo_aspect' => $k && $k['logo_resource_id'] ? brand_logo_aspect($db, $tenant, $brand, (int)$k['logo_resource_id']) : null,
     ];
+}
+
+/** Width/height of the logo file, so layouts size its box and backing chip to the real mark. */
+function brand_logo_aspect(PDO $db, int $tenant, int $brand, int $resource): ?float {
+    require_once __DIR__.'/Assets.php';
+    $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/png','image/jpeg','image/webp')");
+    $s->execute([$resource, $tenant, $brand]);
+    $f = $s->fetchColumn();
+    if (!is_string($f) || !preg_match('/^[a-f0-9]{48}$/D', $f)) return null;
+    $dim = @getimagesize(asset_root().'/'.$f);
+    return $dim && $dim[0] > 0 && $dim[1] > 0 ? max(0.3, min(6.0, $dim[0] / $dim[1])) : null;
 }
 
 function brand_kit_save(PDO $db, int $tenant, int $brand, array $p, int $userId): void {
