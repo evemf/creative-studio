@@ -32,9 +32,27 @@ function editorial_extended_presets():array {
  ['carousel-guide','Guía paso a paso','De la intención a la acción','carousel','educativo','steps_path','tonal','educational','',['Identifica el primer paso','Aplica el método','Evalúa lo aprendido'],'Consulta la guía'],
  ['carousel-collection','Colección promocional','Una selección con intención','carousel','comercial','promo_series','deep','promo','',['Presenta la primera opción','Explica la segunda alternativa','Ayuda a elegir según la necesidad'],'Descubre la colección'],
  ['carousel-news','Resumen de actualidad','Lo que necesitas saber','carousel','informativo','newspaper','paper','announcement','',['Explica el hecho confirmado','Describe el contexto','Resume los próximos pasos'],'Lee más información'],
+ // Original topic-led designs with substantive audience-facing copy.
+ ['tech-human','Tecnología · manifiesto humano','Automatiza tareas, no el criterio','post','branding','statement_card','deep','quote','Una herramienta puede ayudarte a decidir. La responsabilidad de la decisión sigue siendo tuya.',[],'¿Qué no delegarías?'],
+ ['tech-code','Programación · retícula editorial','El mejor código se entiende','post','educativo','swiss_grid','paper','post','Un nombre claro evita explicaciones innecesarias. Antes de optimizar, piensa en quien leerá tu código.',[],'Revisa un nombre hoy'],
+ ['tech-ai-myth','IA · cartel de contraste','La IA no es una respuesta','post','educativo','type_poster','pop','post','Es una herramienta. Formula el problema, contrasta el resultado y decide con criterio.',[],'Contrasta antes de decidir'],
+ ['tech-ai-reflection','IA · reflexión de autor','Pensar antes de preguntar','post','branding','quote_mark','tonal','quote','Una pregunta bien formulada vale más que una respuesta automática que no comprendes.',[],'Comparte tu reflexión'],
+ ['tech-ai-process','IA · guía de uso responsable','Antes de confiar en una IA','carousel','educativo','steps_path','paper','educational','',['Define qué necesitas saber','Comprueba la información con fuentes fiables','Revisa sesgos y posibles errores'],'Guárdalo para tu próxima consulta'],
+ ['tech-digital-news','Tecnología · edición editorial','¿Qué cambia cuando automatizamos?','post','informativo','newspaper','paper','post','Automatizar una tarea repetitiva libera tiempo, pero conviene revisar el proceso y los resultados. El objetivo no es automatizarlo todo, sino hacerlo mejor.',[],'¿Qué tarea revisarías?'],
+ ['tech-algorithm','Informática · ilustración vectorial','Una decisión detrás de otra','post','educativo','geo_illustration','deep','post','Un algoritmo organiza pasos para resolver un problema. La calidad depende también de cómo se define ese problema.',[],'Explica un ejemplo cotidiano'],
+ ['tech-data','Privacidad digital · guía visual','Antes de compartir tus datos','story','educativo','lesson_notes','tonal','educational','',['Comprueba quién recibirá la información','Comparte solo los datos necesarios'],'Revisa los permisos'],
+ ['culture-sayings','Refranes · lectura contemporánea','Vísteme despacio, que tengo prisa','post','branding','quote_mark','deep','quote','Un refrán popular que recuerda el valor de hacer bien una tarea cuando el tiempo apremia.',[],'¿Qué refrán te acompaña?'],
+ ['culture-question','Cultura · pregunta editorial','¿Y si cambiamos la pregunta?','story','entretenimiento','geo_illustration','pop','post','A veces el bloqueo está en cómo planteamos el problema, no en la falta de respuestas.',[],'Cuéntanos tu alternativa'],
+ ['work-priority','Productividad · manifiesto tipográfico','No todo lo urgente importa','post','educativo','statement_card','paper','post','Distingue lo que requiere atención inmediata de lo que acerca tu trabajo a un objetivo.',[],'Elige una prioridad'],
+ ['growth-small','Evolución · cartel ilustrado','El progreso no siempre es visible','post','branding','geo_illustration','tonal','post','Aprender, practicar y corregir también forman parte del progreso, aunque el resultado aún no se vea.',[],'¿Qué estás aprendiendo?'],
+ ];
+ $palettes=[
+ 'tech-human'=>['#10182b','#29c5da','#e7f1f8'],'tech-code'=>['#132d43','#1267d6','#f0f7ff'],'tech-ai-myth'=>['#23272f','#d6f53e','#f7f9ed'],'tech-ai-reflection'=>['#302452','#a786e8','#f4eaff'],
+ 'tech-ai-process'=>['#082b36','#06a6a6','#ecf6f7'],'tech-digital-news'=>['#19293e','#466cb8','#f3f5f7'],'tech-algorithm'=>['#0d1533','#50d0ed','#e6f4ff'],'tech-data'=>['#213442','#167e7d','#edf8f7'],
+ 'culture-sayings'=>['#3c2946','#ddae81','#f5e9d8'],'culture-question'=>['#382e64','#ecb43d','#f7f0e2'],'work-priority'=>['#213d33','#bf612f','#f4efe4'],'growth-small'=>['#285438','#dfae64','#edf3e6']
  ];
  $out=[];foreach($rows as [$id,$name,$title,$kind,$goal,$concept,$strategy,$piece,$body,$points,$cta]){
-  $out[$id]=['name'=>$name,'title'=>$title,'kind'=>$kind,'format'=>$kind==='story'?'story':'portrait','goal'=>$goal,'style'=>cd_concepts()[$concept]['family'],'art_direction'=>['concept'=>$concept,'strategy'=>$strategy],'piece'=>$piece,'body'=>$body,'points'=>$points,'cta'=>$cta];
+  $out[$id]=['name'=>$name,'title'=>$title,'kind'=>$kind,'format'=>$kind==='story'?'story':'portrait','goal'=>$goal,'style'=>cd_concepts()[$concept]['family'],'art_direction'=>['concept'=>$concept,'strategy'=>$strategy],'piece'=>$piece,'body'=>$body,'points'=>$points,'cta'=>$cta];if(isset($palettes[$id])){$out[$id]['palette']=$palettes[$id];$out[$id]['tags']=str_starts_with($id,'tech-')?['tecnología','tecnologia','inteligencia artificial','IA','AI','informática','programación','digital']: (str_starts_with($id,'culture-')?['cultura','dichos','refranes','reflexiones','proverbis','quotes']:['productividad','aprendizaje','evolución']);}
  }return $out;
 }
 function editorial_preset_document(string $id,array $kit=[],?string $format=null):array {
@@ -42,7 +60,7 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  $format??=$p['format'];if(!isset(DESIGN_FORMATS[$format]))throw new InvalidArgumentException('Formato no disponible');
  if(isset($p['art_direction'])){
   $brief=cd_brief(['platform'=>'instagram','piece'=>$p['piece'],'format'=>$p['kind']==='carousel'?($format==='story'?'vertical_carousel':'carousel'):$format,'headline'=>$p['title'],'body'=>$p['body'],'points'=>$p['points'],'cta'=>$p['cta'],'image_mode'=>'none']);
-  $proposals=cd_proposals($brief,['kit'=>$kit,'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0,'art_direction'=>$p['art_direction']]);
+  $proposals=cd_proposals($brief,['kit'=>!empty($kit['colors'])?$kit:($kit+['colors'=>$p['palette']??[]]),'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0,'art_direction'=>$p['art_direction']]);
   return $proposals[0]['document'];
  }
  if(str_starts_with($id,'newspaper-')){
@@ -75,5 +93,5 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  return studio_document(['format'=>$format,'pages'=>$pages]);
 }
 function editorial_template_entries():array {
- $out=[];foreach(editorial_presets() as $id=>$p){$out[]=['source'=>'editorial_preset','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'brand'=>'Diseño editorial','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'editorial-preview.php?id='.$id.(str_starts_with($id,'vector-')?'&svg=1':''),'mime'=>str_starts_with($id,'vector-')?'image/svg+xml':'image/png','vector'=>str_starts_with($id,'vector-'),'pages'=>$p['kind']==='carousel'?(isset($p['points'])?count($p['points'])+2:($id==='case-study'?4:3)):1,'pending'=>0,'publication'=>0,'edit'=>'design.php?template='.$id,'status'=>'Plantilla editable','has_media'=>false,'style'=>$p['style'],'goal'=>$p['goal']];}return $out;
+ $out=[];foreach(editorial_presets() as $id=>$p){$out[]=['source'=>'editorial_preset','content_language'=>'es','id'=>$id,'kind'=>$p['kind'],'platform'=>'instagram','title'=>$p['name'],'caption'=>$p['title'],'editorial_body'=>($p['body']??'').' '.implode(' ',($p['points']??[])),'tags'=>$p['tags']??[],'art_concept'=>$p['art_direction']['concept']??null,'brand'=>'Diseño editorial','brand_id'=>0,'updated'=>'2000-01-01 00:00:00','preview'=>'editorial-preview.php?id='.$id.(str_starts_with($id,'vector-')?'&svg=1':''),'mime'=>str_starts_with($id,'vector-')?'image/svg+xml':'image/png','vector'=>str_starts_with($id,'vector-'),'pages'=>$p['kind']==='carousel'?(isset($p['points'])?count($p['points'])+2:($id==='case-study'?4:3)):1,'pending'=>0,'publication'=>0,'edit'=>'design.php?template='.$id,'status'=>'Plantilla editable','has_media'=>false,'style'=>$p['style'],'goal'=>$p['goal']];}return $out;
 }
