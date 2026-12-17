@@ -19,7 +19,9 @@ $carousel=$client->get('starter.php?id=11&network=linkedin&brand='.$brand);
 check($carousel['status']===200&&substr_count($carousel['body'],'data-slide')===4,'carousel preview has four pages');
 check($client->get('starter-preview.php?id=11&page=1')['body']!==$client->get('starter-preview.php?id=11&page=2')['body'],'distinct carousel pages');
 check($client->get('starter-preview.php?id=11&page=9')['status']===404,'out-of-range page rejected');
-$library=$client->get('resources.php?view=shared&brand='.$brand);check($library['status']===200&&str_contains($library['body'],'Biblioteca compartida'),'client can browse shared library');
+// Since 32c6fb0 the raw global library is operator-only; clients reuse it through global proposals.
+$library=$client->get('resources.php?view=shared&brand='.$brand);check($library['status']===403,'client cannot browse the raw global library');
+check($admin->get('resources.php?view=shared')['status']===200,'superadmin browses the global library');
 check($client->get('shared-library-media.php?id=999999&part=image')['status']===404,'unknown shared resource rejected');
 check($client->get('catalogue-admin.php')['status']>=300,'client cannot open catalogue administration');
 $before=(int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn();
