@@ -44,7 +44,7 @@ function editorial_extended_presets():array {
  ['culture-sayings','Refranes · lectura contemporánea','Vísteme despacio, que tengo prisa','post','branding','quote_mark','deep','quote','Un refrán popular que recuerda el valor de hacer bien una tarea cuando el tiempo apremia.',[],'¿Qué refrán te acompaña?'],
  ['culture-question','Cultura · pregunta editorial','¿Y si cambiamos la pregunta?','story','entretenimiento','geo_illustration','pop','post','A veces el bloqueo está en cómo planteamos el problema, no en la falta de respuestas.',[],'Cuéntanos tu alternativa'],
  ['work-priority','Productividad · manifiesto tipográfico','No todo lo urgente importa','post','educativo','statement_card','paper','post','Distingue lo que requiere atención inmediata de lo que acerca tu trabajo a un objetivo.',[],'Elige una prioridad'],
- ['growth-small','Evolución · cartel ilustrado','El progreso no siempre es visible','post','branding','geo_illustration','tonal','post','Aprender, practicar y corregir también forman parte del progreso, aunque el resultado aún no se vea.',[],'¿Qué estás aprendiendo?'],
+ ['growth-small','Evolución · cartel ilustrado','El progreso no siempre es visible','post','branding','geo_illustration','paper','post','Aprender, practicar y corregir también forman parte del progreso, aunque el resultado aún no se vea.',[],'¿Qué estás aprendiendo?'],
  ];
  $palettes=[
  'tech-human'=>['#10182b','#29c5da','#e7f1f8'],'tech-code'=>['#132d43','#1267d6','#f0f7ff'],'tech-ai-myth'=>['#23272f','#d6f53e','#f7f9ed'],'tech-ai-reflection'=>['#302452','#a786e8','#f4eaff'],
