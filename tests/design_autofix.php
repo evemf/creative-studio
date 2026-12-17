@@ -63,5 +63,22 @@ $story = studio_document(['format' => 'story', 'pages' => [['background' => '#20
 foreach ($fixed['pages'][0]['layers'] as $l) $ok($l['y'] < 1920 && $l['y'] + $l['h'] > 0, 'story text «'.$l['name'].'» still on the canvas');
 $ok(count($fixed['pages'][0]['layers']) === 2, 'story keeps both texts');
 
-@unlink($dark); @rmdir($dir);
+// Background photos must cover the whole canvas: margins or letterboxing are flagged and fixed by covering,
+// never by removing the photo. Framed photos over other pictures and transparent cut-outs are left alone.
+$cut = $dir.'/cut.png'; $im = imagecreatetruecolor(400, 400); imagesavealpha($im, true); imagefill($im, 0, 0, imagecolorallocatealpha($im, 0, 0, 0, 127)); imagefilledellipse($im, 200, 200, 300, 300, imagecolorallocate($im, 200, 60, 40)); imagepng($im, $cut); imagedestroy($im);
+$bgDoc = fn(array $img, array $below = []) => studio_document(['format' => 'portrait', 'pages' => [['background' => '#ffffff', 'layers' => array_merge($below, [$img + ['type' => 'image', 'resource' => 5, 'asset' => 0],
+    ['type' => 'text', 'name' => 'headline', 'x' => 80, 'y' => 980, 'w' => 920, 'h' => 200, 'text' => 'Una frase sobre la foto', 'size' => 72, 'color' => '#ffffff', 'font' => 'Inter', 'weight' => 800]])]]]);
+$resolveDark = fn(array $l) => $l['type'] === 'image' ? $dark : null;
+$gapCodes = fn(array $d, $r) => array_values(array_filter(design_quality($d, $r)['issues'], fn($i) => $i['code'] === 'background_gap'));
+$margin = $bgDoc(['name' => 'photo', 'x' => 40, 'y' => 40, 'w' => 1000, 'h' => 1270, 'fit' => 'cover'], [['type' => 'rect', 'name' => 'base', 'x' => 0, 'y' => 0, 'w' => 1080, 'h' => 1350, 'color' => '#eeeeee']]);
+$ok(count($gapCodes($margin, $resolveDark)) === 1, 'background photo with margins is flagged');
+[$fixed, $changes] = design_autofix($margin, $resolveDark);
+$photo = array_values(array_filter($fixed['pages'][0]['layers'], fn($l) => $l['name'] === 'photo'))[0];
+$ok($photo['x'] == 0 && $photo['y'] == 0 && $photo['w'] == 1080 && $photo['h'] == 1350 && $photo['fit'] === 'cover' && empty($photo['hidden']), 'autofix makes the background photo cover the canvas');
+$ok($layerKeys($fixed) === $layerKeys($margin), 'covering the canvas keeps every layer');
+$ok(count($gapCodes($bgDoc(['name' => 'fondo', 'x' => 0, 'y' => 0, 'w' => 1080, 'h' => 1350, 'fit' => 'contain']), $resolveDark)) === 1, 'letterboxed background is flagged');
+$ok($gapCodes($bgDoc(['name' => 'photo', 'x' => 0, 'y' => 0, 'w' => 1080, 'h' => 1350, 'fit' => 'cover']), $resolveDark) === [], 'full-bleed background passes');
+$ok($gapCodes($bgDoc(['name' => 'marco', 'x' => 90, 'y' => 90, 'w' => 900, 'h' => 1100, 'fit' => 'cover'], [['type' => 'image', 'name' => 'textura', 'x' => 0, 'y' => 0, 'w' => 1080, 'h' => 1350, 'resource' => 6, 'asset' => 0, 'fit' => 'cover']]), $resolveDark) === [], 'framed photo over another picture is a deliberate frame');
+$ok($gapCodes($bgDoc(['name' => 'photo', 'x' => 60, 'y' => 60, 'w' => 960, 'h' => 1230, 'fit' => 'contain']), fn(array $l) => $l['type'] === 'image' ? $cut : null) === [], 'transparent cut-out is not treated as a background');
+@unlink($dark); @unlink($cut); @rmdir($dir);
 echo "design_autofix: $n checks passed\n";

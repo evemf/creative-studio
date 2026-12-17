@@ -114,6 +114,8 @@ if($exclude)$filtered=array_values(array_filter($filtered,fn($e)=>!isset($exclud
 $total=count($filtered);$pageCount=assistant_gallery_page_count($filtered,$galleryKind);
 $galleryPage=$galleryFull?max(1,min($pageCount,(int)($_GET['page']??1))):1;
 $visible=assistant_gallery_page($filtered,$galleryKind,$galleryPage);
+// Internal asset/file names never reach a visible headline.
+require_once __DIR__.'/../../src/DisplayTitle.php';foreach($visible as &$visibleItem){$visibleItem['title']=studio_display_title((string)($visibleItem['title']??''),(string)($visibleItem['caption']??''));}unset($visibleItem);
  // Only expose authorization presence, never credentials or an unverified claim of API access.
  $galleryConnections=null;
  try{

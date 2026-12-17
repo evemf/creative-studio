@@ -36,6 +36,28 @@ function dq_under(GdImage $plain, float $scale, array $box): array {
     return [array_sum($l) / count($l), $l[(int)floor(count($l) * 0.1)], $l[(int)floor(count($l) * 0.9)]];
 }
 
+/** PNG/WebP with an alpha channel: a cut-out, never a background photo. */
+function dq_has_alpha(string $path): bool {
+    $h = @file_get_contents($path, false, null, 0, 32);
+    if (!is_string($h)) return false;
+    if (str_starts_with($h, "\x89PNG") && strlen($h) > 25) return in_array(ord($h[25]), [4, 6], true);
+    if (str_starts_with($h, 'RIFF') && substr($h, 8, 4) === 'WEBP') return substr($h, 12, 4) === 'VP8L' || (substr($h, 12, 4) === 'VP8X' && (ord($h[20]) & 0x10));
+    return false;
+}
+
+/** A photograph used as the page background (bottom of the stack, or named so) must cover the whole canvas. */
+function dq_background_gap(array $layers, int $index, int $W, int $H, ?callable $resolve): bool {
+    $l = $layers[$index];
+    if ($l['type'] !== 'image' || !empty($l['hidden']) || (float)($l['opacity'] ?? 1) < 0.9) return false;
+    $named = (bool)preg_match('/fondo|background|^bg\b/i', (string)$l['name']);
+    $onlyColourBelow = true;
+    for ($k = 0; $k < $index; $k++) if (empty($layers[$k]['hidden']) && !in_array($layers[$k]['type'], ['rect', 'gradient'], true)) { $onlyColourBelow = false; break; }
+    if (!$named && !($onlyColourBelow && $l['w'] * $l['h'] >= 0.8 * $W * $H)) return false;
+    if ($resolve) { $path = $resolve($l); if ($path && is_file($path) && dq_has_alpha($path)) return false; }
+    $gaps = $l['x'] > 1 || $l['y'] > 1 || $l['x'] + $l['w'] < $W - 1 || $l['y'] + $l['h'] < $H - 1;
+    return $gaps || ($l['fit'] ?? 'cover') === 'contain';
+}
+
 function dq_ratio(float $a, float $b): float { return (max($a, $b) + 0.05) / (min($a, $b) + 0.05); }
 
 /** Quality analysis may inspect an incomplete document. Final export remains strict. */
@@ -79,6 +101,8 @@ function design_quality(array $doc, ?callable $resolve = null): array {
             $incomplete=true;$unused=[];
             $plain=$renderer->page(dq_plain_document($doc,$pi,null,$unused),$pi,(int)($W*$scale),1);
         }
+        foreach ($page['layers'] as $bk => $bl) if (dq_background_gap($page['layers'], $bk, $W, $H, $resolve))
+            $issues[] = dq_issue('warning', $pi, $bl['name'] !== '' ? $bl['name'] : $bl['type'], 'background_gap', 'La foto de fondo no ocupa todo el lienzo: debe cubrirlo sin márgenes.');
         $texts = []; $sizes = []; $fonts = [];
         foreach ($page['layers'] as $l) {
             if ($l['hidden']) continue;
@@ -144,7 +168,7 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
         $roundStart = $doc; $changesBefore = $changes;
         $q = design_quality($doc, $resolve);
         $missingPages=array_merge($blindPages,array_column(array_filter($q['issues'],fn($i)=>$i['code']==='missing_image'),'page'));
-        $todo = array_filter($q['issues'], fn($i) => in_array($i['code'], ['overflow', 'word_too_long', 'too_small', 'contrast', 'contrast_uneven', 'safe_zone', 'overlap', 'off_canvas'], true)&&!(in_array($i['page'],$missingPages,true)&&in_array($i['code'],['contrast','contrast_uneven'],true)));
+        $todo = array_filter($q['issues'], fn($i) => in_array($i['code'], ['overflow', 'word_too_long', 'too_small', 'contrast', 'contrast_uneven', 'safe_zone', 'overlap', 'off_canvas', 'background_gap'], true)&&!(in_array($i['page'],$missingPages,true)&&in_array($i['code'],['contrast','contrast_uneven'],true)));
         if (!$todo) break;
         foreach ($todo as $issue) {
             $layers = $doc['pages'][$issue['page']]['layers'];
@@ -153,6 +177,10 @@ function design_autofix(array $doc, ?callable $resolve = null): array {
             if ($idx === null) { unset($layers); continue; }
             $l = $layers[$idx];
             switch ($issue['code']) {
+                case 'background_gap':
+                    if ($l['type'] !== 'image') break;
+                    $l['x'] = 0; $l['y'] = 0; $l['w'] = $W; $l['h'] = $H; $l['fit'] = 'cover';
+                    $changes[] = 'Foto de fondo «'.$issue['layer'].'» ampliada para cubrir todo el lienzo.'; break;
                 case 'too_small':
                     $l['size'] = 22; $changes[] = 'Texto «'.$issue['layer'].'» aumentado a 22 px.'; break;
                 case 'overflow':
