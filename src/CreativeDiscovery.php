@@ -4,7 +4,7 @@ declare(strict_types=1);
  * Searches never call a model or mutate a collection. */
 function creative_discovery_normalize(string $s):string {
  $s=mb_strtolower($s,'UTF-8');
- $s=strtr($s,['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ï'=>'i','ì'=>'i','ó'=>'o','ò'=>'o','ö'=>'o','ô'=>'o','ú'=>'u','ü'=>'u','ù'=>'u','ç'=>'c','ñ'=>'n','’'=>"'",'·'=>' ']);
+ $s=strtr($s,['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ï'=>'i','ì'=>'i','ó'=>'o','ò'=>'o','ö'=>'o','ô'=>'o','ú'=>'u','ü'=>'u','ù'=>'u','ç'=>'c','ñ'=>'n','’'=>"'",'·'=>'']);
  return trim((string)preg_replace('/[^\p{L}\p{N}]+/u',' ',$s));
 }
 function creative_discovery_brief(mixed $raw):string {
@@ -20,7 +20,7 @@ function creative_discovery_terms(string $query):array {
 }
 function creative_discovery_groups():array {
  return [
- ['ia','ai','inteligencia artificial','intelligencia artificial','artificial intelligence','robot','robots','robotica','robotics','neural','neuronal'],
+ ['ia','ai','inteligencia artificial','intelligencia artificial','intelligencia','artificial intelligence','robot','robots','robotica','robotics','neural','neuronal'],
  ['tecnologia','tecnologies','technology','tech','informatica','digital','programacion','programacio','software','codigo','code','web','api','automatizacion','automatitzacio','automation'],
  ['dicho','dichos','refran','refranes','dita','dites','proverbi','proverbis','proverb','proverbs','quote','quotes','cita','cites','frases','reflexion','reflexions','reflexiones'],
  ['educacion','educacio','education','formacion','formacio','microclase','microformacion','microformacio','tutorial','guia','consejos','tips'],
