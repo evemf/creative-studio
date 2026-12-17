@@ -178,7 +178,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $searchBrief=trim((string)($row['search_brief']??''));if($searchBrief!==''){$plan['request']='Colección creativa: '.$searchBrief;$plan['subject']=$searchBrief;}
  $strategy=editorial_interest_brief($memory,$id,count($plan['items']),!empty($row['shared']));
  // Reserve one eligible humorous slot in both private and generic batches; culture retains its factual resolver.
- $memeSlot=proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']);
+ $memeSlot=$searchBrief!==''?-1:proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']);
  $slots=[];foreach($plan['items'] as $i=>$item){$item['editorial_focus']=$strategy['focus_by_slot'][$i]??[];$item['engagement_angle']=$strategy['angles'][$i%count($strategy['angles'])];if($i===$memeSlot){$item['engagement_meme']=true;$item['engagement_angle']='relatable humor and an original visual punchline';}$item['research_reference']=creative_evidence_for_slot((string)$row['platform'],$item['kind'],$id+$i);$slots['piece_'.($i+1)]=$item;}
  $seen=$memory['recent_proposals'];foreach($memory['recent_publications'] as $prior)$seen[]=['caption'=>$prior['caption']];
  $sector=proposal_editorial_sector($memory['description'],($contextual||!empty($memory['interests']))?null:(string)$row['topic']);
@@ -223,7 +223,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   $accepted=$resolved['accepted'][$slot];$c=$accepted['candidate'];
   $layout=in_array($base['kind'],['reel_video','story_video'],true)?'photo':$c['editorial_layout'];
   $base['contextual_auto']=$contextual;$base['private_editorial']=empty($row['shared']);$base['stock_topic']=null;$base['public_stock_topic']=null;
-  if($row['mode']==='auto'&&isset(AUTO_STOCK_TOPICS[$c['stock_topic']??''])&&($contextual||$c['stock_topic']===$row['topic']))$base['public_stock_topic']=$c['stock_topic'];
+  if($searchBrief===''&&$row['mode']==='auto'&&isset(AUTO_STOCK_TOPICS[$c['stock_topic']??''])&&($contextual||$c['stock_topic']===$row['topic']))$base['public_stock_topic']=$c['stock_topic'];
   $base['title']=$base['subject']=$base['visual_hook']=$c['title'];if($searchBrief!=='')$base['search_keywords']=$searchBrief;$base['social_caption']=studio_network_editorial_caption($row['platform']==='all'?'instagram':$row['platform'],$c['social_caption'],$c['hashtags']??'');
   $base['editorial_layout']=$layout;$base['editorial_angle']=$c['angle'];$base['engagement_angle']=$slots[$slot]['engagement_angle'];$base['editorial_cta']=$c['cta'];
   $art=auto_proposal_art_direction((int)$row['id']+array_search($slot,array_keys($slots),true),$base['kind']);
