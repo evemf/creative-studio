@@ -14,23 +14,16 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         $version = voice_finetune_token_check($config, $token, 'get');
         $q=$db->prepare("SELECT id FROM voice_models WHERE id=? AND kind='finetune' AND status IN ('training','uncertain') AND spend_operation_id IS NOT NULL");$q->execute([$version]);if(!$q->fetchColumn())throw new InvalidArgumentException('Versió no autoritzada');
-        $file = voice_finetune_dir()."/v$version.tar.gz";
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- version is the integer from an HMAC-signed, expiring token (voice_finetune_token_check).
-        if (!is_file($file)) { http_response_code(404); exit; }
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- version is the integer from an HMAC-signed, expiring token (voice_finetune_token_check).
-        header('Content-Type: application/gzip'); header('Content-Length: '.filesize($file)); header('X-Content-SHA256: '.hash_file('sha256', $file));
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- version is the integer from an HMAC-signed, expiring token (voice_finetune_token_check).
-        readfile($file); exit;
+        try{studio_send_corpus((int)$version);}catch(InvalidArgumentException $e){http_response_code(404);}exit;
     }
     if ($_SERVER['REQUEST_METHOD'] === 'PUT') {
         $version=voice_finetune_token_check($config,$token,'put');
         $q=$db->prepare("SELECT id FROM voice_models WHERE id=? AND kind='finetune' AND status IN ('training','uncertain') AND spend_operation_id IS NOT NULL");$q->execute([$version]);if(!$q->fetchColumn())throw new InvalidArgumentException('Versió no autoritzada');
         $tmp = tempnam(voice_root(), 'ft-up-');if($tmp===false)throw new RuntimeException('Temporal no disponible'); $in = fopen('php://input', 'rb'); $out = fopen($tmp, 'wb'); $n = 0;
-        while (!feof($in)) { $chunk = fread($in, 1 << 20); $n += strlen((string)$chunk); if ($n > 3 * 1024 * 1024 * 1024) { fclose($out); @unlink($tmp); http_response_code(413); exit; } fwrite($out, (string)$chunk); }
-        fclose($out);
+        try{if(!$in||!$out)throw new RuntimeException('Temporal no disponible');while(!feof($in)){$chunk=fread($in,1<<20);if($chunk===false)throw new RuntimeException('Lectura incompleta');$n+=strlen($chunk);if($n>3*1024*1024*1024)throw new LengthException('Archivo demasiado grande');if(fwrite($out,$chunk)!==strlen($chunk))throw new RuntimeException('Escritura incompleta');}}catch(Throwable $e){@unlink($tmp);http_response_code($e instanceof LengthException?413:500);exit;}finally{if(is_resource($in))fclose($in);if(is_resource($out))fclose($out);}
         try { $r = voice_finetune_receive($db, $config, $token, $tmp, (string)($_SERVER['HTTP_X_CONTENT_SHA256'] ?? '')); }
         finally { if (is_file($tmp)) @unlink($tmp); }
-        header('Content-Type: application/json'); studio_json(['ok' => true] + $r); exit;
+        header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff'); studio_json_response(['ok' => true] + $r,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); exit;
     }
     http_response_code(405);
 } catch (InvalidArgumentException $e) { http_response_code(403); echo 'denied'; }

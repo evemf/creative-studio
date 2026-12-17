@@ -128,8 +128,8 @@ function paintBackground(c, pg, W, H) {
   if (pg.background2) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, pg.background); g.addColorStop(1, pg.background2); c.fillStyle = g; } else c.fillStyle = pg.background;
   c.fillRect(0, 0, W, H);
 }
-function render(out, pg, editing) {
-  const [W, H] = dims(), c = out.getContext('2d');
+function render(out, pg, editing, size = dims()) {
+  const [W, H] = size, c = out.getContext('2d');
   if (out.width !== W || out.height !== H) { out.width = W; out.height = H; }
   paintBackground(c, pg, W, H);
   pg.layers.forEach(l => drawLayer(c, l, editing));
@@ -665,10 +665,15 @@ on('save', save); on('attach', attach);
 on('export-menu', () => { const m = document.querySelector('.menu-list'); m.hidden = !m.hidden; });
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelector('.menu-list').hidden = true; });
 on('export', () => exportPages(false, false)); on('export-png', () => exportPages(false, true)); on('export-all', () => exportPages(true, false));
+function reflowPage(pg,old,next){
+  const kx=next[0]/old[0],ky=next[1]/old[1],k=Math.min(kx,ky);
+  for(const l of pg.layers){l.x=Math.round(l.x*kx);l.y=Math.round(l.y*ky);l.w=Math.max(1,Math.round(l.w*kx));l.h=Math.max(1,Math.round(l.h*ky));if(l.type==='text')l.size=Math.max(8,Math.round(l.size*k));}
+  return pg;
+}
 $('format').onchange = () => {
-  remember(); const old = dims(), next = DIMS[$('format').value], kx = next[0] / old[0], ky = next[1] / old[1], k = Math.min(kx, ky);
-  for (const pg of doc.pages) for (const l of pg.layers) { l.x = Math.round(l.x * kx); l.y = Math.round(l.y * ky); l.w = Math.max(1, Math.round(l.w * kx)); l.h = Math.max(1, Math.round(l.h * ky)); if (l.type === 'text') l.size = Math.max(8, Math.round(l.size * k)); }
-  doc.format = $('format').value; renderTemplates(); refresh();
+  const format=$('format').value;if(!DIMS[format]||format===doc.format)return;
+  remember();const old=dims(),next=DIMS[format];for(const pg of doc.pages)reflowPage(pg,old,next);
+  doc.format=format;renderTemplates();refresh();
 };
 $('background').onchange = () => { remember(); P().background = $('background').value; refresh(); };
 $('background2').onchange = () => { remember(); P().background2 = $('background2').value; $('gradient').checked = true; refresh(); };
@@ -697,7 +702,7 @@ const socialPreview = window.StudioSocialPreview;
 $('social-preview-open')?.addEventListener('click',()=>{
  if(!socialPreview)return;
  const kind=D.publicationFormat==='story'?'story':doc.pages.length>1?'carousel':'post';
- socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||KIT.name||'Tu marca',caption:D.caption||'',count:doc.pages.length,index:page,renderMedia:(i,host)=>{const out=document.createElement('canvas');render(out,doc.pages[i],false);host.append(out);}});
+ socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||KIT.name||'Tu marca',caption:D.caption||'',count:doc.pages.length,index:page,sourceAspect:({square:'1:1',portrait:'4:5',story:'9:16',wide:'16:9',landscape:'1.91:1'})[doc.format],renderMedia:(i,host,target)=>{const out=document.createElement('canvas');const format=({'1:1':'square','4:5':'portrait','9:16':'story','16:9':'wide','1.91:1':'landscape'})[target.aspect];const size=DIMS[format]||dims();render(out,reflowPage(clone(doc.pages[i]),dims(),size),false,size);host.append(out);}});
 });
 if(D.start)openPanel('templates');renderTemplates(); renderMedia(); renderBrand(); refresh();
 if(window.StudioQuickEditor&&D.editable){

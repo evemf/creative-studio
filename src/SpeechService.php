@@ -39,7 +39,7 @@ final class SpeechRuntimeException extends RuntimeException {
     }
 }
 function speech_failure_codes():array {
-    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio'];
+    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio','voice model missing','voice model integrity failure','voice model load failure','empty voice output'];
 }
 function speech_failure_reason(int $status,string $raw):string {
     if(strlen($raw)>4096)return '';
@@ -88,6 +88,8 @@ function speech_tts(array $svc, string $text, string $language, float $speed = 1
     $d = speech_call($svc, '/tts', ['text' => $text, 'language' => $language, 'speed' => $speed] + ($voice !== null ? ['voice' => $voice] : []), true, 120, $http);
     $wav = is_string($d['audio_b64'] ?? null) ? base64_decode($d['audio_b64'], true) : false;
     if (!is_string($wav) || !str_starts_with($wav, 'RIFF') || substr($wav, 8, 4) !== 'WAVE') throw new RuntimeException('El servicio de voz no devolvió un WAV');
+    if ($voice !== null && ($d['voice'] ?? null) !== $voice) throw new RuntimeException('El servicio devolvió una voz distinta de la solicitada');
+    if (!is_numeric($d['duration'] ?? null) || (float)$d['duration']<=0) throw new RuntimeException('Duración de locución no válida');
     $segments = [];
     foreach ((array)($d['segments'] ?? []) as $s) {
         if (!is_array($s) || !is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null) || !is_string($s['text'] ?? null)) throw new RuntimeException('Tiempos de locución no válidos');

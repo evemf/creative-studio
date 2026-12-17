@@ -13,6 +13,7 @@ LOCK=threading.BoundedSemaphore(1)
 THREADS=cpu_threads(int(os.environ.get("ZIPVOICE_THREADS","2")))
 MAX_BATCH_SECONDS=max(25,min(40,int(os.environ.get("ZIPVOICE_BATCH_SECONDS","25"))))
 STEPS=max(16,min(25,int(os.environ.get("ZIPVOICE_STEPS","25"))))
+INFERENCE_TIMEOUT=max(240,min(540,int(os.environ.get("ZIPVOICE_TIMEOUT","480"))))
 
 def authorized(value):
     if len(TOKEN)<32: raise HTTPException(503,"service token missing")
@@ -40,14 +41,14 @@ def ready():
 def health(authorization:str|None=Header(default=None)):
     authorized(authorization)
     if not ready(): raise HTTPException(503,"model files missing")
-    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","threads":THREADS,"steps":STEPS,"max_batch_seconds":MAX_BATCH_SECONDS,"memory":memory_snapshot(),"inference_verified":False}
+    return {"ok":True,"model":"ZipVoice-CA","language":"ca","mode":"reference cloning","threads":THREADS,"steps":STEPS,"max_batch_seconds":MAX_BATCH_SECONDS,"timeout_seconds":INFERENCE_TIMEOUT,"memory":memory_snapshot(),"inference_verified":False}
 
 @app.post("/clone")
 def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...),checkpoint:str|None=Form(default=None),authorization:str|None=Header(default=None)):
     authorized(authorization)
     model_dir,ckpt=ROOT,"zipvoice_ca.pt"
     if checkpoint:
-        if not re.fullmatch(r"[a-z0-9_.-]{1,80}\.pt",checkpoint) or not (PERSONAL/checkpoint).is_file(): raise HTTPException(404,"checkpoint not available")
+        if not re.fullmatch(r"[a-z0-9_.-]{1,80}\.pt",checkpoint) or (PERSONAL/checkpoint).is_symlink() or not (PERSONAL/checkpoint).is_file(): raise HTTPException(404,"checkpoint not available")
         model_dir,ckpt=PERSONAL,checkpoint
     text,prompt_text=text.strip(),prompt_text.strip()
     if not 3<=len(text)<=500 or not 1<=len(prompt_text)<=500 or any(ord(c)<32 and c not in "\n\t" for c in text+prompt_text):
@@ -65,7 +66,7 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                     if total>5*1024*1024: raise HTTPException(413,"reference too large")
                     f.write(chunk)
             try:
-                subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(raw),"-vn","-ac","1","-ar","24000","-t","26","-c:a","pcm_s16le",str(ref)],check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                subprocess.run(["ffmpeg","-nostdin","-v","error","-protocol_whitelist","file,pipe","-i",str(raw),"-vn","-ac","1","-ar","24000","-t","26","-c:a","pcm_s16le",str(ref)],check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 with wave.open(str(ref)) as w:
                     duration=w.getnframes()/w.getframerate()
                 if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
@@ -73,7 +74,7 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 diagnostic=p/"inference.stderr"
                 try:
                     with diagnostic.open("wb") as stream:
-                        stats=run_bounded(cmd,cwd=CODE,timeout=240,stderr=stream,env={**os.environ,"OMP_NUM_THREADS":str(THREADS),"MKL_NUM_THREADS":str(THREADS),"OPENBLAS_NUM_THREADS":str(THREADS),"NUMEXPR_NUM_THREADS":str(THREADS),"TOKENIZERS_PARALLELISM":"false"})
+                        stats=run_bounded(cmd,cwd=CODE,timeout=INFERENCE_TIMEOUT,stderr=stream,env={**os.environ,"OMP_NUM_THREADS":str(THREADS),"MKL_NUM_THREADS":str(THREADS),"OPENBLAS_NUM_THREADS":str(THREADS),"NUMEXPR_NUM_THREADS":str(THREADS),"TOKENIZERS_PARALLELISM":"false"})
                     logging.info("ZipVoice completed: elapsed_seconds=%.2f peak_working_set_bytes=%s",stats["seconds"],stats["peak_bytes"])
                 except subprocess.CalledProcessError as exc:
                     with diagnostic.open("rb") as stream:

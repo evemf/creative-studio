@@ -85,6 +85,44 @@ function library_derived_rows(PDO $db): array {
  * Plans keyed by a stable id. Older resources claim content first, so adding
  * resources never reshuffles existing proposals; each content entry is used once.
  */
+/** Visual evolution is a metaphor, not the subject of every editorial. */
+function library_sequence_metaphor(string $stem,int $count,int $variant=0):array {
+ $key=library_fold($stem);$families=[
+ 'growth'=>['title'=>'El progreso no siempre se ve','intro'=>'Un pequeño paso repetido puede ayudarte a avanzar sin esperar el momento perfecto.','steps'=>[
+ ['Empieza por algo pequeño','Elige una acción que puedas completar hoy, incluso si dispones de poco tiempo.'],
+ ['Crea las condiciones','Reserva un momento y elimina una distracción concreta. Facilita repetir la acción.'],
+ ['Acepta la incertidumbre','No confundas la falta de resultados inmediatos con la falta de progreso.'],
+ ['Revisa lo aprendido','Anota qué funcionó y cambia una sola variable en el siguiente intento.'],
+ ['Consolida el cambio','Mantén lo útil y fija un objetivo alcanzable para la próxima semana.']],
+ 'closing'=>['¿Qué puedes empezar hoy?','Elige un paso pequeño y ponle fecha.']],
+ 'change'=>['title'=>'Cambiar no es volver a empezar','intro'=>'Una transición puede conservar lo aprendido y abrir nuevas posibilidades.','steps'=>[
+ ['Reconoce el punto de partida','Escribe qué quieres conservar y qué necesitas cambiar.'],
+ ['Cuestiona una costumbre','Identifica una rutina que ya no te acerca a tu objetivo.'],
+ ['Prueba sin comprometerlo todo','Haz un experimento pequeño, reversible y con una fecha de revisión.'],
+ ['Ajusta el rumbo','Utiliza lo observado para decidir qué repetir, modificar o abandonar.'],
+ ['Integra lo que funciona','Convierte el cambio en una práctica concreta, sin exigir perfección.']],
+ 'closing'=>['¿Qué etapa estás viviendo?','Comparte una decisión pequeña que te haya ayudado a cambiar.']],
+ 'learning'=>['title'=>'Aprender es cambiar de estrategia','intro'=>'Una habilidad se construye con práctica deliberada, no solo acumulando información.','steps'=>[
+ ['Define una pregunta','Delimita qué quieres entender o ser capaz de hacer.'],
+ ['Prueba con un ejemplo','Aplica una idea a una situación real y observa dónde te cuesta.'],
+ ['Busca una explicación','Contrasta el error con una fuente fiable o con alguien que tenga experiencia.'],
+ ['Vuelve a intentarlo','Cambia la estrategia y compara el resultado con el primer intento.'],
+ ['Explica lo aprendido','Resume la idea con tus propias palabras y úsala en otro contexto.']],
+ 'closing'=>['¿Qué estás aprendiendo ahora?','Guarda esta guía para tu próxima sesión de práctica.']],
+ 'process'=>['title'=>'Del propósito al resultado','intro'=>'Un proyecto mejora cuando sus decisiones se convierten en pasos comprobables.','steps'=>[
+ ['Concreta el objetivo','Describe un resultado observable, no una intención abstracta.'],
+ ['Reduce el alcance','Separa lo imprescindible de lo que puede esperar.'],
+ ['Construye una primera versión','Prueba una solución pequeña con las condiciones reales.'],
+ ['Escucha y corrige','Busca evidencias, comentarios y errores antes de añadir más complejidad.'],
+ ['Mide y documenta','Compara el resultado con el objetivo y guarda lo que aprendiste.']],
+ 'closing'=>['¿Cuál es tu próximo paso?','Define una acción que puedas terminar esta semana.']]];
+ $preferred=preg_match('/mariposa|papallona|butterfly|oruga/',$key)?'change':(preg_match('/semilla|girasol|planta|seed|flower/',$key)?'growth':(preg_match('/pastel|cake|cocin/',$key)?'process':'learning'));
+ $order=[$preferred];foreach(array_keys($families) as $family){if($family!==$preferred)$order[]=$family;}$name=$order[(($variant%count($order))+count($order))%count($order)];$e=$families[$name];$stages=[];
+ // Keep every original stage, with a meaningful independent editorial step.
+ if($count<=5){for($i=0;$i<$count;$i++)$stages[]=$e['steps'][(int)round($i*4/max(1,$count-1))];}
+ else{$stages=$e['steps'];array_splice($stages,2,0,array_slice([['Busca apoyo','Pide una observación concreta a alguien de confianza.'],['Registra una señal','Compara el avance con tu punto de partida, no con el de otra persona.'],['Haz espacio','Reduce una exigencia secundaria para dedicar atención al cambio.']],0,$count-5));}
+ return ['key'=>'metaphor-'.$name,'title'=>$e['title'],'intro'=>$e['intro'],'stages'=>$stages,'closing'=>$e['closing'],'source'=>'','concepts'=>['growth']];
+}
 function library_editorial_plans(array $rows, array $derived = []): array {
     usort($rows, static fn($a, $b) => (int)$a['id'] <=> (int)$b['id']);
     $plans = []; $used = []; $bank = library_content_bank();
@@ -100,10 +138,13 @@ function library_editorial_plans(array $rows, array $derived = []): array {
         $groups[library_fold((string)($p['display_title'] ?? 'proceso')) ?: 'proceso'] = $segments;
     }
     foreach ($groups as $stem => $stages) {
-        $info = library_sequence_info($stem, $stages);
-        $key = 'lib-'.substr(hash('sha256', LIBRARY_EDITORIAL_VERSION.'|sequence|'.implode('|', array_column($stages, 'sha256'))), 0, 32);
-        $plans[$key] = ['kind' => 'carousel', 'layout' => 'sequence', 'format' => 'portrait', 'rows' => $stages, 'sequence' => $info, 'goal' => 'educativo', 'genre' => 'sequence',
-            'title' => $info['title'], 'tags' => array_values(array_unique(array_merge([$stem, 'proceso', 'evolución', 'carrusel'], array_map(static fn($c) => library_concept_labels()[$c] ?? $c, $info['concepts'] ?? []))))];
+        // A new composition revision prevents old literal renders being reused.
+        // Add a distinct editorial angle using the same ordered visual assets.
+        for($variant=0;$variant<2;$variant++){
+            $info=library_sequence_metaphor($stem,count($stages),$variant);
+            $key='lib-'.substr(hash('sha256',LIBRARY_EDITORIAL_VERSION.'|sequence-editorial-v2|'.implode('|',array_column($stages,'sha256')).($variant?'|metaphor-'.$variant:'')),0,32);
+            $plans[$key]=['kind'=>'carousel','layout'=>'sequence','format'=>'portrait','rows'=>$stages,'sequence'=>$info,'goal'=>'educativo','genre'=>'sequence','title'=>$info['title'],'tags'=>['evolución','cambio','aprendizaje','progreso','carrusel']];
+        }
     }
     // Candidates per resource, then round-robin allocation: every resource gets one proposal
     // before any gets a second; each content entry is used once.

@@ -9,8 +9,7 @@ try{$p=starter_proposal($id,$db);}catch(InvalidArgumentException $e){http_respon
 $tenant=(int)$ctx['tenant'];$editable=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
 $q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'");
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- id restricted to [a-z0-9_-]{1,80} and must exist in the catalogue before reaching the path.
-$hasVideo=$p['kind']==='reel'&&is_file(__DIR__.'/starter-media/'.$id.'.mp4');
+$hasVideo=false;if($p['kind']==='reel'){try{studio_existing_file(__DIR__.'/starter-media',$id.'.mp4','/^[a-zA-Z0-9_-]{1,80}\.mp4$/D');$hasVideo=true;}catch(InvalidArgumentException $e){}}
 if(!empty($p['library'])){require __DIR__.'/partials/starter-library-detail.php';exit;}
 $networks=studio_proposal_networks(studio_proposal_kind($p['kind'],$p['platform']));$target=is_string($_GET['network']??null)&&in_array($_GET['network'],$networks,true)?$_GET['network']:$networks[0];
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$error='';$campaignChoice='';

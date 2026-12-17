@@ -6,6 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  browser-social:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser test dependency
+        run: npm install --prefix "$RUNNER_TEMP/studio-browser" --no-save --ignore-scripts playwright-core@1.51.1
+      - name: Real browser carousel and social preview matrix
+        run: |
+          NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/social_browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: social-preview-matrix
+          path: test-results/social-visual
+          if-no-files-found: warn
   offline:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -34,6 +50,7 @@ jobs:
           php tests/tiktok.php
           php tests/social_practice.php
           php tests/social_preview.php
+          php tests/sequence_editorial.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
       - name: Kandinsky and ComfyUI worker contracts
@@ -54,6 +71,7 @@ jobs:
           python3 -m py_compile gpu-workers/avatar-speech/handler.py
           python3 gpu-workers/gateway/test_gateway.py
           php tests/starter_art_direction.php
+          php tests/teaching_preview.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Home hero translations and shared brand pattern
@@ -239,6 +257,8 @@ jobs:
           php tests/integration/intelligence_engine.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
+      - name: Office real operations and tenant isolation
+        run: php tests/integration/office_operations.php
       - name: Campaign orchestration
         run: php tests/integration/orchestrator.php
       - name: Personal voice and consent regression (local test transport)

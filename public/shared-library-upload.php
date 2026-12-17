@@ -7,9 +7,8 @@ session_boot();$db=db();$ctx=auth_context($db);
 if(empty($ctx['user']['platform_admin'])){http_response_code(403);exit;}
 $ajax=($_SERVER['HTTP_X_STUDIO_UPLOAD']??'')==='1';
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$message='';$error='';
-$progressFile=static fn(string $token):?string=>preg_match('/^[a-f0-9]{32}$/D',$token)?sys_get_temp_dir().'/studio-upload-'.hash('sha256',session_id().':'.$token).'.json':null;
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- progress file is sys_get_temp_dir() + SHA-256(session id + 32-hex token checked by regex).
-if(isset($_GET['progress'])){session_write_close();$f=$progressFile((string)$_GET['progress']);$j=$f&&is_file($f)?json_decode((string)file_get_contents($f),true):null;studio_json(is_array($j)?['phase'=>(string)($j['phase']??'waiting'),'done'=>(int)($j['done']??0),'total'=>(int)($j['total']??0)]:['phase'=>'waiting','done'=>0,'total'=>0]);}
+$progressFile=static fn(string $token):?string=>shared_upload_progress_path(session_id(),$token);
+if(isset($_GET['progress'])){session_write_close();header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');$f=$progressFile((string)$_GET['progress']);$j=shared_upload_read_progress($f);$data=json_decode($j,true);studio_json_response(is_array($data)?['phase'=>(string)($data['phase']??'waiting'),'done'=>max(0,(int)($data['done']??0)),'total'=>max(0,(int)($data['total']??0))]:['phase'=>'waiting','done'=>0,'total'=>0]);exit;}
 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  $root=sys_get_temp_dir().'/studio-import-'.bin2hex(random_bytes(16));
  try{
@@ -24,15 +23,14 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  else throw new InvalidArgumentException('Modo no válido.');
  $ids=reusable_background_import_pack($db,$root);audit($db,(int)$ctx['user']['id'],(int)$ctx['tenant'],'library.shared_upload','starter_assets',['ids'=>$ids]);
  shared_upload_progress('classify',count($ids),count($ids));$message=count(array_unique($ids)).' recursos disponibles (incluye los ya existentes). El agente de biblioteca los analizará y preparará propuestas en segundo plano.';
-// nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- progress file is sys_get_temp_dir() + SHA-256(session id + 32-hex token checked by regex).
- }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Revisa el archivo, el espacio y el registro del servidor.';error_log('shared upload: '.get_class($e));}finally{shared_upload_cleanup($root);if(is_string($GLOBALS['studio_upload_progress_file']??null))@unlink($GLOBALS['studio_upload_progress_file']);}
+ }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Revisa el archivo, el espacio y el registro del servidor.';error_log('shared upload: '.get_class($e));}finally{shared_upload_cleanup($root);shared_upload_clear_progress($GLOBALS['studio_upload_progress_file']??null);}
 }
 $rows=reusable_background_rows($db);$categories=reusable_background_categories();$count=count($rows);$size=number_format(array_sum(array_column($rows,'bytes'))/1048576,1);
 $tagged=count(array_filter($rows,static fn($r)=>(json_decode($r['provenance'],true)['semantic']['status']??'')==='ready'));
 if($ajax&&($_SERVER['REQUEST_METHOD']??'')==='POST'){
  header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
  if($error)http_response_code(422);
- studio_json(['ok'=>$error==='','message'=>$error?:$message,'total'=>$count,'size'=>$size,'tagged'=>$tagged,'pending'=>$count-$tagged]);exit;
+ studio_json_response(['ok'=>$error==='','message'=>$error?:$message,'total'=>$count,'size'=>$size,'tagged'=>$tagged,'pending'=>$count-$tagged],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
 }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Importar recursos · Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="shared-upload.css?v=3"><script src="studio.js?v=contrast20261216" defer></script><script src="shared-upload.js?v=2" defer></script></head><body><main class="library-page upload-page"><?=auth_banner($db)?>
 <header class="upload-header"><div><a href="resources.php?view=shared">Biblioteca compartida</a><h1>Importar recursos</h1><p>Importa originales para todas las marcas. Clasificación automática en segundo plano.</p></div><a class="upload-secondary" href="resources.php?view=shared">Ver biblioteca</a></header>

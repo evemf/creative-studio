@@ -11,7 +11,8 @@ threshold 0.363, ~1.3–2.8 s per request after a cold start.
 import json
 import os
 import sys
-import urllib.request
+import http.client
+import urllib.parse
 import uuid
 
 
@@ -24,11 +25,18 @@ def identity(url, token, candidate, references):
         parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{os.path.basename(path)}\"\r\n"
                      f"Content-Type: application/octet-stream\r\n\r\n".encode() + data + b"\r\n")
     body = b"".join(parts) + f"--{boundary}--\r\n".encode()
-    req = urllib.request.Request(url.rstrip("/") + "/v1/face-identity", data=body, method="POST",
-                                 headers={"Authorization": "Bearer " + token, "Content-Type": "multipart/form-data; boundary=" + boundary})
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- manual acceptance script run by an operator against a worker URL they pass in; not deployed code.
-    with urllib.request.urlopen(req, timeout=300) as r:
-        return json.loads(r.read())
+    # This explicit operator-selected endpoint must be TLS or loopback.
+    target=urllib.parse.urlsplit(url)
+    if target.username or target.password or target.query or target.fragment or not target.hostname or not (target.scheme=="https" or (target.scheme=="http" and target.hostname in ("127.0.0.1","localhost","::1"))):
+        raise ValueError("use a trusted HTTPS worker or loopback")
+    cls=http.client.HTTPSConnection if target.scheme=="https" else http.client.HTTPConnection
+    conn=cls(target.hostname,target.port,timeout=300)
+    try:
+        conn.request("POST",target.path.rstrip("/")+"/v1/face-identity",body=body,headers={"Authorization":"Bearer "+token,"Content-Type":"multipart/form-data; boundary="+boundary})
+        response=conn.getresponse()
+        if response.status!=200:raise RuntimeError("identity test failed")
+        return json.loads(response.read(1024*1024))
+    finally:conn.close()
 
 
 def main():

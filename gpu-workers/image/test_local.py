@@ -7,7 +7,8 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.request
+import http.client
+import urllib.parse
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -23,13 +24,14 @@ def free_port() -> int:
 def post(url: str, data: bytes, token: str = TOKEN):
     boundary = "----eveliax"
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"i.png\"\r\nContent-Type: image/png\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(url, body, {"Content-Type": f"multipart/form-data; boundary={boundary}", "Authorization": f"Bearer {token}"})
+    target=urllib.parse.urlsplit(url)
+    if target.scheme!="http" or target.hostname!="127.0.0.1" or target.username or target.password or target.fragment:raise ValueError("loopback test only")
+    conn=http.client.HTTPConnection("127.0.0.1",target.port,timeout=300)
     try:
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- manual acceptance script run by an operator against a worker URL they pass in; not deployed code.
-        with urllib.request.urlopen(req, timeout=300) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()
+        conn.request("POST",urllib.parse.urlunsplit(("", "",target.path,target.query,"")),body=body,headers={"Content-Type":f"multipart/form-data; boundary={boundary}","Authorization":f"Bearer {token}"})
+        r=conn.getresponse()
+        return r.status,r.read(64*1024*1024)
+    finally:conn.close()
 
 
 def scene() -> Image.Image:
@@ -71,8 +73,11 @@ def main() -> int:
     try:
         for _ in range(60):
             try:
-                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- manual acceptance script run by an operator against a worker URL they pass in; not deployed code.
-                urllib.request.urlopen(base + "/health", timeout=2); break
+                conn=http.client.HTTPConnection("127.0.0.1",port,timeout=2)
+                try:
+                    conn.request("GET","/health");response=conn.getresponse()
+                    if response.status==200:break
+                finally:conn.close()
             except Exception:
                 time.sleep(0.5)
         buf = io.BytesIO(); scene().save(buf, "PNG")

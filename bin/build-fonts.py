@@ -11,7 +11,7 @@ and writes:
   fonts/licenses/<family>-OFL.txt    licence text that must ship with them
 
 Development tool only: production needs no Python. Requirements:
-  pip install fonttools==4.* brotli
+  pip install fonttools==4.* brotli requests==2.32.5
 Usage: python3 bin/build-fonts.py [--verify]
 """
 import hashlib
@@ -19,7 +19,7 @@ import io
 import json
 import sys
 import urllib.parse
-import urllib.request
+import requests
 from pathlib import Path
 
 from fontTools import subset
@@ -49,11 +49,16 @@ UNICODES = list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + list(range(0x201
 
 
 def fetch(url: str) -> bytes:
-    if not url.startswith(BASE):
-        raise ValueError("fonts are only fetched from the pinned upstream repository")
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- operator build script; URL is always under the constant HTTPS BASE (checked above).
-    with urllib.request.urlopen(url, timeout=60) as r:
-        return r.read()
+    parsed=urllib.parse.urlsplit(url)
+    if parsed.scheme!="https" or parsed.netloc!="raw.githubusercontent.com" or not parsed.path.startswith("/google/fonts/main/ofl/") or parsed.query or parsed.fragment:
+        raise ValueError("unapproved font source")
+    with requests.Session() as session:
+        session.trust_env=False
+        with session.get("https://raw.githubusercontent.com"+parsed.path,timeout=(10,60),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:raise RuntimeError("font source unavailable")
+            data=response.raw.read(32*1024*1024+1,decode_content=True)
+            if len(data)>32*1024*1024:raise RuntimeError("font download too large")
+            return data
 
 
 def main() -> int:

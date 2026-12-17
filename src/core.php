@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/SecureResponse.php';
 require_once __DIR__.'/workflow.php';
 require_once __DIR__.'/Providers.php';
 require_once __DIR__.'/Intelligence.php';

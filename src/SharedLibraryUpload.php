@@ -86,3 +86,19 @@ function shared_upload_cleanup(string $root):void {
  $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
  foreach($it as $f){if($f->isDir()&&!$f->isLink())rmdir($f->getPathname());else unlink($f->getPathname());}rmdir($root);
 }
+
+/** Progress files live in a private application directory, not arbitrary paths. */
+function shared_upload_progress_path(string $session,string $token):?string {
+ if(!preg_match('/^[a-f0-9]{32}$/D',$token))return null;
+ $dir=asset_root().'/upload-progress';
+ if(is_link($dir)||(!is_dir($dir)&&!mkdir($dir,0700,true)&&!is_dir($dir)))throw new RuntimeException('Progreso no disponible');
+ return $dir.'/'.hash('sha256',$session.':'.$token).'.json';
+}
+function shared_upload_read_progress(?string $file):string {
+ if($file===null)return '';
+ try{$path=studio_existing_file(asset_root().'/upload-progress',basename($file),'/^[a-f0-9]{64}\.json$/D');return (string)file_get_contents($path,false,null,0,4096);}catch(InvalidArgumentException $e){return '';}
+}
+function shared_upload_clear_progress(?string $file):void {
+ if($file===null)return;
+ try{$path=studio_existing_file(asset_root().'/upload-progress',basename($file),'/^[a-f0-9]{64}\.json$/D');unlink($path);}catch(InvalidArgumentException $e){}
+}

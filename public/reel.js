@@ -812,7 +812,7 @@ $('#reel-social-preview').onclick=()=>{
  if(exporting||!window.StudioSocialPreview)return;
  pause();
  let mirror=null,frame=0,closed=false;
- window.StudioSocialPreview.open({profiles:D.previewProfiles,kind:'reel',platform:doc.platform||'instagram',account:KIT.handle||KIT.name||'Tu marca',avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:$('#export-caption').value,count:1,
+ window.StudioSocialPreview.open({profiles:D.previewProfiles,kind:'reel',platform:doc.platform||'instagram',account:KIT.handle||KIT.name||'Tu marca',avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:$('#export-caption').value,sourceAspect:doc.aspect,count:1,
  renderMedia:(_i,host)=>{mirror=document.createElement('canvas');mirror.setAttribute('aria-label','Reproducción del montaje actual');host.append(mirror);},
  transport:{toggle:()=>play(),seek:f=>{pause();seek(total()*f);},state:()=>({playing,time:t,duration:total()})},
  onClose:()=>{closed=true;cancelAnimationFrame(frame);pause();}

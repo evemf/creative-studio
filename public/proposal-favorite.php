@@ -10,11 +10,11 @@ if(isset($_GET['file'])){
  if(!$f||!is_file($path=saved_proposal_path($f['filename']))){http_response_code(404);exit;}
  session_write_close();header('Content-Type: '.$f['mime']);header('Content-Length: '.filesize($path));if(isset($_GET['download']))header('Content-Disposition: attachment; filename="propuesta-'.(int)$f['id'].($f['mime']==='video/mp4'?'.mp4':($f['mime']==='image/png'?'.png':'.jpg')).'"');readfile($path);exit;
 }
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
 try{
- if(!$ctx||($_SERVER['REQUEST_METHOD']??'')!=='POST'||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])|| (empty($ctx['user']['platform_admin'])&&(ROLES[$ctx['user']['role']]??0)<ROLES['editor'])){http_response_code(403);studio_json(['error'=>'Sesión o permisos insuficientes. Recarga la página.']);exit;}
+ if(!$ctx||($_SERVER['REQUEST_METHOD']??'')!=='POST'||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])|| (empty($ctx['user']['platform_admin'])&&(ROLES[$ctx['user']['role']]??0)<ROLES['editor'])){http_response_code(403);studio_json_response(['error'=>'Sesión o permisos insuficientes. Recarga la página.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
  foreach(['source','id','network','save'] as $key)if(!is_string($_POST[$key]??null))throw new InvalidArgumentException('Solicitud no válida.');
  if(!in_array($_POST['save'],['0','1'],true))throw new InvalidArgumentException('Acción no válida.');
  $result=saved_proposal_set($db,(int)$ctx['tenant'],(int)($_POST['brand']??0),(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network'],$_POST['save']==='1');
- studio_json($result);
-}catch(Throwable $e){http_response_code(422);error_log('Proposal favourite: '.get_class($e));studio_json(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar. Comprueba el almacenamiento y las migraciones.']);}
+ studio_json_response($result,JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+}catch(Throwable $e){http_response_code(422);error_log('Proposal favourite: '.get_class($e));studio_json_response(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar. Comprueba el almacenamiento y las migraciones.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}

@@ -18,13 +18,11 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
+from http.client import HTTPConnection
 import uuid
 
-COMFY = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
-if urllib.parse.urlsplit(COMFY).scheme != "http" or urllib.parse.urlsplit(COMFY).hostname not in ("127.0.0.1", "localhost"):
-    raise RuntimeError("COMFY_URL must point to the local ComfyUI server")
-COMFY_DIR = os.environ.get("COMFY_DIR", "/comfyui")
+COMFY = "http://127.0.0.1:8188"
+COMFY_DIR = "/comfyui"
 MAX_NODES = 60
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_OUTPUT_BYTES = int(os.environ.get("MAX_OUTPUT_BYTES", str(18 * 1024 * 1024)))
@@ -41,16 +39,31 @@ _server = None
 _job_lock = threading.Lock()
 
 
+def local_request(method, path, data=None, headers=None, timeout=30, limit=4 * 1024 * 1024):
+    # The worker may talk only to its own loopback ComfyUI. No proxies or redirects.
+    origin = urllib.parse.urlsplit(COMFY)
+    if origin.scheme != "http" or origin.hostname != "127.0.0.1" or origin.username or origin.password or origin.path or origin.query or origin.fragment:
+        raise ValueError("invalid local service")
+    target = urllib.parse.urlsplit(path)
+    if method not in ("GET", "POST") or target.scheme or target.netloc or target.fragment or not path.startswith("/") or path.startswith("//") or any(ord(c)<32 for c in path):
+        raise ValueError("invalid local request")
+    conn = HTTPConnection("127.0.0.1", origin.port or 8188, timeout=timeout)
+    try:
+        conn.request(method, path, body=data, headers=headers or {})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise urllib.error.HTTPError("http://127.0.0.1",response.status,"local service request failed",None,None)
+        payload = response.read(limit + 1)
+        if len(payload) > limit:
+            raise RuntimeError("local response exceeds limit")
+        return payload
+    finally:
+        conn.close()
+
 def http(method, path, body=None, timeout=30, raw=False):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
-    req = urllib.request.Request(COMFY + path, data=data, method=method)
-    if body is not None and not isinstance(body, bytes):
-        req.add_header("Content-Type", "application/json")
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- COMFY is the fixed loopback ComfyUI server started by this worker; path is chosen by the handler, never by job input.
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        payload = r.read(MAX_OUTPUT_BYTES + 1 if raw else 4 * 1024 * 1024 + 1)
-        if len(payload) > (MAX_OUTPUT_BYTES if raw else 4 * 1024 * 1024):
-            raise RuntimeError('output too large' if raw else 'response too large')
+    headers = {"Content-Type": "application/json"} if body is not None and not isinstance(body, bytes) else {}
+    payload = local_request(method,path,data,headers,timeout,MAX_OUTPUT_BYTES if raw else 4*1024*1024)
     return payload if raw else json.loads(payload or b"{}")
 
 
@@ -59,11 +72,10 @@ def start_comfy():
     global _server
     if _server is not None and _server.poll() is None:
         return
-    args = [sys.executable, os.path.join(COMFY_DIR, "main.py"), "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-metadata"]
+    args = ["/opt/comfy/bin/python", "/comfyui/main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--disable-metadata"]
     if os.path.isdir("/runpod-volume/models"):
         args += ["--extra-model-paths-config", os.path.join(os.path.dirname(__file__), "extra_model_paths.yaml")]
-    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- fixed ComfyUI launch arguments from constants and the image layout; no job input reaches them.
-    _server = subprocess.Popen(args, stdout=sys.stdout, stderr=sys.stderr)
+    _server = subprocess.Popen(args, stdout=sys.stdout, stderr=sys.stderr, shell=False, cwd="/comfyui")
     deadline = time.time() + 300
     while time.time() < deadline:
         try:
@@ -84,9 +96,9 @@ def validate(data):
         if not isinstance(node, dict) or node.get("class_type") not in ALLOWED_NODES or not isinstance(node.get("inputs"), dict):
             raise ValueError("node not allowed: " + str(node.get("class_type") if isinstance(node, dict) else nid)[:60])
         for key, value in node["inputs"].items():
-            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.match(value)):
+            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
-            if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.match(value)):
+            if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.fullmatch(value)):
                 raise ValueError("invalid input image name")
             if key == "filename_prefix" and (not isinstance(value, str) or not re.fullmatch(r"[a-z0-9_/-]{1,40}", value) or value.startswith("/") or ".." in value):
                 raise ValueError("invalid output prefix")
@@ -137,12 +149,7 @@ def upload(name, raw):
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode() + raw \
         + f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(COMFY + "/upload/image", data=body, method="POST")
-    req.add_header("Content-Type", "multipart/form-data; boundary=" + boundary)
-    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- fixed loopback ComfyUI upload endpoint.
-    with urllib.request.urlopen(req, timeout=60) as r:
-        if r.status != 200:
-            raise RuntimeError("upload failed")
+    local_request("POST","/upload/image",body,{"Content-Type":"multipart/form-data; boundary="+boundary},60)
 
 
 def collect(history, token):

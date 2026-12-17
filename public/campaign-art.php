@@ -11,8 +11,8 @@ $brand=(int)$job['brand_id'];$config=studio_config();$error='';
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
 header('Cache-Control: no-store');
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['status'])){
- header('Content-Type: application/json; charset=utf-8');
- studio_json(campaign_art_image_state($p));exit;
+ header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
+ studio_json_response(campaign_art_image_state($p),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;
 }
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);exit('Sesión inválida');}
