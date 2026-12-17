@@ -42,6 +42,15 @@ lib_verify(count(reusable_background_rank([$rankRow],['title'=>'Beach holiday','
 lib_verify(reusable_background_rank([$rankRow],['title'=>'Coding APIs','visuals'=>'cinematic realistic high quality lighting'],'image')===[],'unrelated global asset is not selected');
 lib_verify(reusable_background_rank([$rankRow],['title'=>'platja'],'image',1080,1350,[1=>true])===[],'recent original excluded');
 lib_verify(reusable_background_rank([$rankRow],['title'=>'platja'],'image',1080,1350,[],['platja'])===[],'brand exclusions respected');
+lib_verify(!library_editorial_copy_admissible(['title'=>'platja estiu','body'=>'Un texto'], $row), 'reject asset title as copy');
+lib_verify(!library_editorial_copy_admissible(['title'=>'cartel paredblanca','body'=>'Texto de ejemplo'], $row), 'reject internal prefix');
+lib_verify(!library_editorial_copy_admissible(['title'=>'El verano nos espera','body'=>'¿Qué detalle te llama más la atención?'], $row), 'reject generic filler');
+lib_verify(library_editorial_copy_admissible(['title'=>'Un paseo junto al mar','body'=>'Camina por la orilla al atardecer.'], $row), 'accept editorial copy');
+lib_verify(!library_editorial_render_current(['quality'=>'{"errors":0}']), 'legacy render must not enter catalogue');
+lib_verify(library_editorial_render_current(['quality'=>json_encode(['errors'=>0,'editorial_render_revision'=>LIBRARY_EDITORIAL_RENDER_REVISION])]), 'current render eligible');
+$longCopy = ['genre'=>'reflection','body'=>'Una primera frase clara. '.str_repeat('El contenido ampliado se conserva en el texto social. ', 5)];
+lib_verify(library_photo_overlay_entry($longCopy)['body'] === 'Una primera frase clara.', 'long reflection stays in caption');
+lib_verify(mb_strlen($longCopy['body'])>150, 'original caption remains intact');
 $plans = library_editorial_plans([$row]);
 lib_verify(count($plans) >= 1 && count($plans) <= LIBRARY_EDITORIAL_PER_RESOURCE, 'plans for one resource');
 $titles = array_map(static fn($p) => $p['entry']['title'], $plans); lib_verify(count(array_unique($titles)) === count($titles), 'no repeated headline');
@@ -53,6 +62,10 @@ foreach ($plans as $key => $p) {
     [$doc, $quality] = $out;
     lib_verify(($quality['errors'] ?? 1) === 0, "composition $key has no quality errors");
     $layers = array_merge(...array_map(static fn($pg) => $pg['layers'], $doc['pages']));
+    if ($p['layout'] === 'photo') foreach($doc['pages'] as $pg) {
+        $frame=cd_frame($p['format']);
+        lib_verify((bool)array_filter($pg['layers'], static fn($l)=>$l['type']==='image' && ($l['fit']??'')==='cover' && (float)$l['x']===0.0 && (float)$l['y']===0.0 && (float)$l['w']===(float)$frame['W'] && (float)$l['h']===(float)$frame['H']), 'photo fills the publication');
+    }
     lib_verify(count(array_filter($layers, static fn($l) => $l['type'] === 'text')) >= 2 && count(array_filter($layers, static fn($l) => $l['type'] === 'image')) >= 1, 'editable text and image layers');
     foreach ($layers as $l) if ($l['type'] === 'rect') lib_verify(!(($l['w'] ?? 0) * ($l['h'] ?? 0) > 0.5 * 1080 * 1350 && ($l['opacity'] ?? 1) > 0.9 && empty($l['fade'])), 'no large opaque rectangle');
 }

@@ -179,6 +179,7 @@ jobs:
         run: |
           php tests/art_direction.php
           php tests/starter_library.php
+          php tests/library_agent.php
           php tests/personal_voice.php
           php tests/seasonal_campaigns.php
           php tests/voice_preview.php

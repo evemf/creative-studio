@@ -71,9 +71,7 @@ $starter=starter_entries($db,$tenant);
 $starterReal=assistant_gallery_ideas(array_values(array_filter($starter,static fn($e)=>!empty($e['library']))),'all',PHP_INT_MAX);
 // Bundled typographic reels remain templates, even if a rendered MP4 preview exists.
 $starterTpl=starter_template_entries();
-// A real bundled MP4 can be personalized as a video draft; it is a labelled
-// editorial example, never represented as neural footage.
-$starterReal=array_merge($starterReal,array_values(array_filter($starterTpl,static fn($e)=>$e['mime']==='video/mp4'&&!empty($e['has_media']))));
+// Bundled demo videos are editable templates, not finished commercial proposals.
 if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.php';$q=$db->prepare('SELECT context FROM brands WHERE id=? AND tenant_id=?');$q->execute([$galleryBrand,$tenant]);$starterReal=starter_library_rank_for_brand($starterReal,(string)$q->fetchColumn());}
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
 // A finished vector/typographic design (no placeholder slot, reviewed without errors)
@@ -82,7 +80,7 @@ $designReady=static fn($e)=>!empty($e['has_media'])||(empty($e['pending'])&&(int
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']!=='design'||$designReady($e)));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&!$designReady($e)));
 $actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
-$concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries($galleryEffectiveLanguage==='all'?$galleryDefaultLanguage:$galleryEffectiveLanguage),editorial_template_entries(),array_values(array_filter($starterTpl,static fn($e)=>empty($e['has_media']))));
+$concepts=array_merge(assistant_gallery_ideas($templates,'all',PHP_INT_MAX),teaching_template_entries($galleryEffectiveLanguage==='all'?$galleryDefaultLanguage:$galleryEffectiveLanguage),editorial_template_entries(),$starterTpl);
 if($galleryTemplates){require_once __DIR__.'/../../src/ExplorationIdeas.php';try{$concepts=array_merge(exploration_idea_entries($db,$tenant,$galleryBrand),$concepts);}catch(PDOException){}}
 $gallery=$galleryTemplates?$concepts:$actual;
 if(!$galleryTemplates)usort($gallery,static fn($a,$b)=>((int)($b['brand_id']>0)<=>(int)($a['brand_id']>0))?:strcmp((string)($b['idea_updated']??$b['updated']??''),(string)($a['idea_updated']??$a['updated']??'')));
