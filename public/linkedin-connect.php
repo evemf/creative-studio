@@ -4,7 +4,7 @@ $redirect=rtrim($c['public_url'],'/').'/linkedin-connect.php';$candidate=null;$e
 try {
  if($_SERVER['REQUEST_METHOD']==='POST'){
   if(empty($_SESSION['csrf'])||!hash_equals($_SESSION['csrf'],(string)($_POST['csrf']??'')))throw new InvalidArgumentException('Sesión inválida');
-  $brand=(int)($_POST['brand']??0);$s=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=?');$s->execute([$tenant,$brand]);if(!$s->fetchColumn())throw new InvalidArgumentException('Marca inválida');
+  $brand=(int)($_POST['brand']??0);$s=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND id=? AND '.workspace_public_brand_sql());$s->execute([$tenant,$brand]);if(!$s->fetchColumn())throw new InvalidArgumentException('Marca inválida');
   if(($_POST['action']??'')==='confirm'){$f=$_SESSION['li_candidate']??[];unset($_SESSION['li_candidate']);if(!social_flow_matches($f,$tenant,$uid,$brand))throw new InvalidArgumentException('Autorización caducada.');social_save_connections($db,$c,$tenant,$brand,$uid,['linkedin'=>tt_open($f['credential'],$c)]);header('Location: connections.php#brand-'.$brand);exit;}
   social_require_provider($c,'linkedin');li_ready($c);unset($_SESSION['li_candidate']);$state=bin2hex(random_bytes(32));$_SESSION['li_flow']=['state'=>$state,'tenant'=>$tenant,'uid'=>$uid,'brand'=>$brand,'expires'=>time()+600];header('Location: https://www.linkedin.com/oauth/v2/authorization?'.http_build_query(['response_type'=>'code','client_id'=>$c['linkedin_client_id'],'redirect_uri'=>$redirect,'state'=>$state,'scope'=>'openid profile w_member_social']));exit;
  }

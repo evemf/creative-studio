@@ -45,3 +45,8 @@ nav_assert(!resource_library_kept(['source_provider'=>'starter','provenance'=>'{
 nav_assert(resource_library_kept(['source_provider'=>'starter','provenance'=>'{"library_keep":true}']));
 nav_assert(!resource_library_kept(['source_provider'=>'starter','provenance'=>'{"library_keep":false}']));
 echo "Saved brand material is separate from working files\n";
+
+foreach(['connections.php','instagram-connect.php','meta-connect.php','linkedin-connect.php'] as $page)nav_assert(str_contains(file_get_contents(__DIR__.'/../public/'.$page),'workspace_public_brand_sql('));
+nav_assert(str_contains(file_get_contents(__DIR__.'/../src/SocialConnections.php'),"workspace_public_brand_sql('b')"));
+nav_assert(workspace_is_catalogue(['name'=>AUTO_CATALOGUE_NAME]));
+echo "Internal catalogue excluded from social account endpoints\n";
