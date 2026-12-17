@@ -18,3 +18,9 @@ if(in_array('--render',$argv,true)){
  try{teaching_preview_render('cinema-story','es',$work.'/result.mp4',$work);}finally{foreach(glob($work.'/*')?:[] as $f)unlink($f);rmdir($work);}
 }
 echo "Teaching preview pages and playable reel contract OK\n";
+
+// Native video playback relies on range requests and must not receive the whole file for a partial request.
+$bytes=pack('N',24).'ftyp'.str_repeat('x',16);
+$_SERVER['HTTP_RANGE']='bytes=4-7';$_SERVER['REQUEST_METHOD']='GET';ob_start();studio_mp4_preview_response($bytes);$result=ob_get_clean();if($result!=='ftyp'||http_response_code()!==206)throw new RuntimeException('Partial preview response broken');
+$_SERVER['HTTP_RANGE']='bytes=99-100';ob_start();studio_mp4_preview_response($bytes);$result=ob_get_clean();if($result!==''||http_response_code()!==416)throw new RuntimeException('Invalid range not rejected');
+unset($_SERVER['HTTP_RANGE']);$_SERVER['REQUEST_METHOD']='HEAD';ob_start();studio_mp4_preview_response($bytes);$result=ob_get_clean();if($result!=='')throw new RuntimeException('HEAD response has media body');
