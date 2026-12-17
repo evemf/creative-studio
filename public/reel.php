@@ -27,7 +27,7 @@ function reel_json(int $status, array $body): never { http_response_code($status
 
 // ---------- project list + creation (no campaign needed)
 if (!$id) {
-    $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+    $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');
     $s->execute([$tenant]);
     $brands = $s->fetchAll();
     $error = '';

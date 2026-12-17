@@ -9,7 +9,7 @@ $ctx = auth_require_role($db, 'editor');
 $tenant = (int)$ctx['tenant']; $uid = (int)$ctx['user']['id'];
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $error = '';
-$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
+$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/BrandAccess.php';
 
 /**
  * Central authentication / authorization. Every page resolves the tenant it
@@ -37,7 +38,10 @@ function auth_context(PDO $db): ?array {
         if ($t->fetchColumn()) { $tenant = (int)$_SESSION['acting_tenant']; $acting = $tenant !== (int)$u['tenant_id']; }
         else unset($_SESSION['acting_tenant']);
     }
-    return $cache[$key] = ['user' => $u, 'tenant' => $tenant, 'acting' => $acting];
+    $ctx = brand_access_apply($db, ['user' => $u, 'tenant' => $tenant, 'acting' => $acting]);
+    if ($ctx === null) { http_response_code(403); exit('No tienes acceso a esta marca.'); }
+    $GLOBALS['__brand_access'] = $ctx['brands'];
+    return $cache[$key] = $ctx;
 }
 
 /**

@@ -6,7 +6,7 @@ session_boot();$db=db();$ctx=auth_context($db);if(!$ctx){header('Location: index
 $tenant=(int)$ctx['tenant'];$canEdit=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 header("Content-Security-Policy: default-src 'self'; img-src 'self' https://images.pexels.com https://videos.pexels.com https://cdn.pixabay.com https://pixabay.com https://upload.wikimedia.org https://thumb.wikimedia.org https://cdn.stocksnap.io; form-action 'self'; frame-ancestors 'none'; base-uri 'self'");
 header('Referrer-Policy: no-referrer');
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $returnTo=$_POST['return']??$_GET['return']??'';
 if(!is_string($returnTo)||!in_array($returnTo,['graphic','campaign'],true))$returnTo='';
 $campaign=(int)($_POST['campaign']??$_GET['campaign']??0);$piece=(int)($_POST['piece']??$_GET['piece']??-1);

@@ -5,7 +5,7 @@ require_once __DIR__.'/../src/SavedProposals.php';
 session_boot();$db=db();$ctx=auth_context($db);if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];$edit=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_GET['brand']??0);if($brand&&!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$brand=(int)($_GET['brand']??0);if($brand&&!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $error='';$rows=[];
 try{
  if($_SERVER['REQUEST_METHOD']==='POST'){

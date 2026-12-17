@@ -5,7 +5,7 @@ require_once __DIR__.'/../src/LicenseRegistry.php';
 require_once __DIR__.'/../src/ImageEngine.php';
 require_once __DIR__.'/../src/AudioGeneration.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'viewer');$tenant=(int)$ctx['tenant'];$global=!empty($ctx['user']['platform_admin']);
-$brand=max(0,(int)($_GET['brand']??0));$page=max(1,min(1000,(int)($_GET['page']??1)));$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();if($brand&&!in_array($brand,array_map('intval',array_column($brands,'id')),true)){$brand=0;}
+$brand=max(0,(int)($_GET['brand']??0));$page=max(1,min(1000,(int)($_GET['page']??1)));$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();if($brand&&!in_array($brand,array_map('intval',array_column($brands,'id')),true)){$brand=0;}
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$canManage=$global||(ROLES[$ctx['user']['role']]??0)>=ROLES['admin'];$error='';
 if($_SERVER['REQUEST_METHOD']==='POST'){
  try{if(!$canManage||!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf']))throw new InvalidArgumentException('No tienes autorización para revisar derechos.');

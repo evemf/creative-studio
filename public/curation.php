@@ -7,7 +7,7 @@ if($tenant<1){http_response_code(403);exit('Selecciona un espacio de cliente.');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 header('Referrer-Policy: no-referrer');header('Cache-Control: no-store');
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
-$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$s->execute([$tenant]);$brands=$s->fetchAll();
+$s=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$s->execute([$tenant]);$brands=$s->fetchAll();
 $brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $view=($_GET['view']??'')==='shares'?'shares':'references';
 $editable=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];$error='';

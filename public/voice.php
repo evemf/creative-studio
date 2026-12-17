@@ -16,7 +16,7 @@ $canManage = $role >= ROLES['admin'];
 $canManageCatalan = catalan_voice_can_manage($db,$ctx);
 $config = studio_config();
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');
+$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');
 $s->execute([$tenant]);
 $brands = $s->fetchAll();
 $brand = (int)($_REQUEST['brand'] ?? ($brands[0]['id'] ?? 0));

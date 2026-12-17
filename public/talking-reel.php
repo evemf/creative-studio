@@ -5,7 +5,7 @@ require_once __DIR__.'/../src/TalkingReel.php';
 session_boot();$db=db();$ctx=auth_context($db);if(!$ctx){header('Location: index.php');exit;}
 $ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$uid=(int)$ctx['user']['id'];$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 header('Cache-Control: no-store');header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");header('Permissions-Policy: camera=(self), microphone=(self)');
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$error='';$title='';$script='';$brand=(int)($_GET['brand']??0);
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll();$error='';$title='';$script='';$brand=(int)($_GET['brand']??0);
 if($_SERVER['REQUEST_METHOD']==='POST'){
  try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);exit('Sesión caducada.');}

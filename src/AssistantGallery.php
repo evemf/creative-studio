@@ -79,8 +79,13 @@ function assistant_gallery_distinct_media(array $entries):array {
 
 /** Fill each page while preserving balanced discovery when formats exist.
  * Ordering is deterministic; a sparse format never creates empty slots. */
+/** Entries of brands the current user may not use are never listed (per-brand permissions). */
+function assistant_gallery_visible(array $entries):array {
+ if(!function_exists('brand_access_allows')||($GLOBALS['__brand_access']??null)===null)return $entries;
+ return array_values(array_filter($entries,static fn($e)=>(int)($e['brand_id']??0)===0||brand_access_allows((int)$e['brand_id'])));
+}
 function assistant_gallery_page(array $entries,string $format,int $page=1):array {
- $page=max(1,$page);
+ $page=max(1,$page);$entries=assistant_gallery_visible($entries);
  if($format!=='all')return array_slice(array_values(array_filter($entries,fn($e)=>$e['kind']===$format)),($page-1)*16,16);
  $buckets=array_fill_keys(['story','reel','post','carousel'],[]);
  foreach($entries as $e)if(isset($buckets[$e['kind']]))$buckets[$e['kind']][]=$e;
@@ -91,6 +96,7 @@ function assistant_gallery_page(array $entries,string $format,int $page=1):array
  return $out;
 }
 function assistant_gallery_page_count(array $entries,string $format):int {
+ $entries=assistant_gallery_visible($entries);
  $kinds=$format==='all'?['story','reel','post','carousel']:[$format];
  return max(1,(int)ceil(count(array_filter($entries,fn($e)=>in_array($e['kind'],$kinds,true)))/16));
 }

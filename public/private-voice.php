@@ -6,7 +6,7 @@ require_once __DIR__.'/../src/PersonalVoice.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");header('Cache-Control: no-store');
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
-$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
+$q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name');$q->execute([$tenant]);$brands=$q->fetchAll(PDO::FETCH_ASSOC);
 $brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));$error='';$result=[];
 if($_SERVER['REQUEST_METHOD']==='POST'){
  try{

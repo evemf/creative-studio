@@ -12,7 +12,7 @@ $isAdmin = !empty($ctx['user']['platform_admin']) || (ROLES[$ctx['user']['role']
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $config = studio_config();
 $flash = ''; $error = ''; $search = null;
-$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=? ORDER BY name'); $s->execute([$tenant]);
+$s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]);
 $brands = $s->fetchAll();
 $brandIds = array_map('intval', array_column($brands, 'id'));
 $scopeBrand = static function ($v) use ($brandIds): ?int { $b = (int)$v; if ($b && !in_array($b, $brandIds, true)) throw new InvalidArgumentException('Marca no disponible'); return $b ?: null; };
