@@ -36,9 +36,10 @@ foreach(['brand-intake','catalan-voice','production-status','proposal-bulk','pro
  studio_hardening_assert(!preg_match('/echo\s*json_encode\(/',$code),"$page answers JSON through studio_json()");
 }
 studio_hardening_assert(!str_contains(file_get_contents($root.'/public/shared-library-upload.php'),'echo $j'),'upload progress is re-encoded, never echoed raw');
-foreach(['index.php'=>'LIMIT ? OFFSET ?','publications.php'=>'LIMIT ? OFFSET ?','partials/content-production.php'=>'LIMIT ? OFFSET ?'] as $page=>$needle){
+// The page size may be a literal or a bound integer; the offset is always a bound integer, never concatenated.
+foreach(['index.php','publications.php','partials/content-production.php'] as $page){
  $code=file_get_contents($root.'/public/'.$page);
- studio_hardening_assert(str_contains($code,$needle)&&!preg_match('/LIMIT \'\.\$|OFFSET \$offset|OFFSET \'\.\$/',$code),"$page binds LIMIT/OFFSET as integers");
+ studio_hardening_assert(preg_match('/LIMIT (\?|\d+) OFFSET \?/',$code)===1&&(str_contains($code,'studio_execute_paged(')||str_contains($code,'PDO::PARAM_INT'))&&!preg_match('/LIMIT \'\.\$|OFFSET \$offset|OFFSET \'\.\$/',$code),"$page binds LIMIT/OFFSET as integers");
 }
 foreach(['public/partials/content-production.php','public/partials/shared-library.php','public/meta-connect.php','public/instagram-connect.php'] as $file){
  preg_match_all('/<\?=\s*\$[A-Za-z_]+[^?]*\?>/',file_get_contents($root.'/'.$file),$raw);
@@ -49,7 +50,7 @@ foreach(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/pub
  if($f->getExtension()!=='php')continue;
  foreach(file($f->getPathname()) as $line)if(str_contains($line,'nosemgrep')){$annotated++;studio_hardening_assert((bool)preg_match('/nosemgrep: [a-z0-9.-]+(, [a-z0-9.-]+)* -- \S.{20,}/',$line),'nosemgrep in '.basename($f->getPathname()).' names its rule and justifies it');}
 }
-studio_hardening_assert($annotated>0&&$annotated<60,'false-positive annotations stay targeted ('.$annotated.')');
+studio_hardening_assert($annotated<60,'false-positive annotations stay targeted ('.$annotated.'; zero once every finding has a real fix)');
 studio_hardening_assert(!preg_match('/^\s*#?\s*(exclude|paths-ignore)/m',(string)@file_get_contents($root.'/.semgrepignore')),'no Semgrep path exclusions');
 require_once $root.'/src/StarterProposals.php';
 $_GET['id']='../../config';ob_start();$starterCode=file_get_contents($root.'/public/starter.php');ob_end_clean();

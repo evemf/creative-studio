@@ -47,17 +47,20 @@ check(proposal_design_count($db,$row)===1&&(int)$db->query("SELECT COUNT(*) FROM
 
 // Client photographs: uploaded files are composed; logos and AI results are not.
 $im=imagecreatetruecolor(1200,1500);imagefilledrectangle($im,0,0,1200,1500,0x9a6b4f);imagefilledellipse($im,600,800,700,700,0xe8d8c4);
-if(!is_dir(asset_root()))mkdir(asset_root(),0700,true);$photos=[];foreach(['manual_upload','manual_upload','brand_logo_upload'] as $k=>$origin){$name=bin2hex(random_bytes(24));imagejpeg($im,asset_root().'/'.$name,88);
- $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'image/jpeg',?,?)")->execute([$A,$brand,$name,"foto$k.jpg",filesize(asset_root().'/'.$name),json_encode(['origin'=>$origin])]);$photos[$origin][]=(int)$db->lastInsertId();}
+// One upload is described as a pottery workshop, one is unrelated, one is the logo.
+if(!is_dir(asset_root()))mkdir(asset_root(),0700,true);$photos=[];foreach([['manual_upload',['title'=>'Taller abierto de cerámica','tags'=>['taller','cerámica','abierto']]],['manual_upload',[]],['brand_logo_upload',['title'=>'Taller logo']]] as $k=>[$origin,$meta]){$name=bin2hex(random_bytes(24));imagejpeg($im,asset_root().'/'.$name,88);
+ $db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,'image/jpeg',?,?)")->execute([$A,$brand,$name,"foto$k.jpg",filesize(asset_root().'/'.$name),json_encode(['origin'=>$origin]+$meta)]);$photos[$origin][]=(int)$db->lastInsertId();}
 $picked=proposal_design_client_photos($db,$A,$brand,2);
 check(count($picked)===2&&!array_intersect($picked,$photos['brand_logo_upload']),'only uploaded photographs, never logos');
-$row['id']=1000;$made=0;$techniques=[];
-foreach([0,1] as $index){$item=$plan['items'][$slot];$item['title']='Taller abierto '.$index;
+// Photos are chosen by relevance (never alternated blindly): a matching upload is used, an unrelated topic stays pure graphic design.
+$row['id']=1000;$made=0;
+foreach(['Taller abierto de cerámica','Calendario fiscal del trimestre'] as $index=>$title){$item=$plan['items'][$slot];$item['title']=$title;$item['editorial_visual_concept']=$title;unset($item['image_prompt']);
  if(proposal_single_design_store($db,$row,$plan,$item,$index))$made++;}
-$techniques=$db->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(meta,'$.technique')) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000")->fetchAll(PDO::FETCH_COLUMN);
-check($made===2&&in_array('client_photo_design',$techniques,true)&&in_array('graphic_design',$techniques,true),'client photo and pure graphic designs alternate: '.implode(',',$techniques));
-$withPhoto=$db->query("SELECT p.document FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000 AND JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.technique'))='client_photo_design'")->fetchColumn();
-check(str_contains((string)$withPhoto,'"resource"'),'client photograph referenced as an image layer');
+$techniques=$db->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(meta,'$.technique')) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000 ORDER BY p.id")->fetchAll(PDO::FETCH_COLUMN);
+check($made===2&&$techniques===['resource_photo_design','graphic_design'],'relevant client photo used, unrelated topic stays graphic: '.implode(',',$techniques));
+$withPhoto=$db->query("SELECT p.document,p.meta FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000 AND JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.technique'))='resource_photo_design'")->fetch();
+$picked=(int)(json_decode((string)($withPhoto['meta']??'{}'),true)['selected_source']['resource']??0);
+check(str_contains((string)($withPhoto['document']??''),'"resource"')&&$picked===$photos['manual_upload'][0],'the matching upload (not the logo or the unrelated photo) is the image layer');
 
 // Render the self-made design with the server renderer used by previews and export.
 require_once TEST_ROOT.'/src/DesignRender.php';
