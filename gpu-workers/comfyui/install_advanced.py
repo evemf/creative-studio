@@ -8,7 +8,7 @@ import json
 import re
 import shutil
 import subprocess
-import http.client
+import requests
 from pathlib import Path
 
 WAN = ("Comfy-Org/Wan-2.2", "229712f1802576fd9040782c51a881a501090a19")
@@ -27,15 +27,13 @@ def digest(path):
     return h.hexdigest()
 def metadata(repo,revision):
     if (repo,revision) not in (WAN,QWEN_EDIT,QWEN_BASE):raise ValueError("unapproved model revision")
-    conn=http.client.HTTPSConnection("huggingface.co",timeout=30)
-    try:
-        conn.request("GET",f"/api/models/{repo}/revision/{revision}?blobs=true")
-        response=conn.getresponse()
-        if response.status!=200:raise RuntimeError("model metadata unavailable")
-        raw=response.read(8*1024*1024+1)
-        if len(raw)>8*1024*1024:raise RuntimeError("metadata too large")
-        data=json.loads(raw)
-    finally:conn.close()
+    with requests.Session() as session:
+        session.trust_env=False
+        with session.get(f"https://huggingface.co/api/models/{repo}/revision/{revision}?blobs=true",timeout=(10,30),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:raise RuntimeError("model metadata unavailable")
+            raw=response.raw.read(8*1024*1024+1,decode_content=True)
+            if len(raw)>8*1024*1024:raise RuntimeError("metadata too large")
+            data=json.loads(raw)
     if data.get("sha")!=revision: raise RuntimeError("Revision mismatch")
     return {x["rfilename"]:x for x in data["siblings"]}
 def plan(groups,root):

@@ -9,7 +9,7 @@ rebuilt with onnx.helper. Every download is verified against a pinned SHA-256.
 import hashlib
 import os
 import pickletools
-import http.client
+import requests
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -60,26 +60,22 @@ def fetch(name: str) -> Path:
             p=urllib.parse.urlsplit(url)
             if p.scheme!="https" or p.hostname not in allowed or p.username or p.password or p.port not in (None,443) or p.fragment:
                 raise RuntimeError("unapproved model source")
-            conn=http.client.HTTPSConnection(p.hostname,timeout=120)
-            try:
-                conn.request("GET",urllib.parse.urlunsplit(("", "",p.path or "/",p.query,"")))
-                response=conn.getresponse()
-                if response.status in (301,302,303,307,308):
-                    location=response.getheader("Location")
-                    if not location:raise RuntimeError("invalid model redirect")
-                    url=urllib.parse.urljoin(url,location)
-                    continue
-                if response.status!=200:raise RuntimeError("model download failed")
-                count=0
-                with tmp.open("xb") as out:
-                    while True:
-                        chunk=response.read(1024*1024)
-                        if not chunk:break
-                        count+=len(chunk)
-                        if count>512*1024*1024:raise RuntimeError("model exceeds limit")
-                        out.write(chunk)
-                break
-            finally:conn.close()
+            with requests.Session() as session:
+                session.trust_env=False
+                with session.get(url,timeout=(10,120),allow_redirects=False,stream=True) as response:
+                    if response.status_code in (301,302,303,307,308):
+                        location=response.headers.get("Location")
+                        if not location:raise RuntimeError("invalid model redirect")
+                        url=urllib.parse.urljoin(url,location)
+                        continue
+                    if response.status_code!=200:raise RuntimeError("model download failed")
+                    count=0
+                    with tmp.open("xb") as out:
+                        for chunk in response.iter_content(1024*1024):
+                            count+=len(chunk)
+                            if count>512*1024*1024:raise RuntimeError("model exceeds limit")
+                            out.write(chunk)
+                    break
         else:raise RuntimeError("too many model redirects")
     except Exception:
         tmp.unlink(missing_ok=True)

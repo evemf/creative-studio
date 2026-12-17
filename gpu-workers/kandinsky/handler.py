@@ -44,9 +44,15 @@ def run(data):
     actual=subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True,timeout=10).strip()
     if actual!="73b892b730885e02ab58fbf7fc5cb10b78e1e3da":raise RuntimeError("Runtime revision mismatch")
     # Environment can select only a compiled-in preset; the string is not an executable or a path.
-    presets={name:name for name in sorted(DEVICES)}
-    device=presets.get(os.environ.get("KANDINSKY_DEVICE","rtx-4090"))
-    if device is None:raise ValueError("Unsupported GPU preset")
+    match os.environ.get("KANDINSKY_DEVICE","rtx-4090"):
+        case "rtx-4090": device="rtx-4090"
+        case "rtx-5090": device="rtx-5090"
+        case "rtx-pro-6000": device="rtx-pro-6000"
+        case "h100": device="h100"
+        case "a100-80gb": device="a100-80gb"
+        case "rtx-5060-ti": device="rtx-5060-ti"
+        case "rtx-5080": device="rtx-5080"
+        case _: raise ValueError("Unsupported GPU preset")
     child_env={"PATH":"/usr/local/bin:/usr/bin:/bin","HOME":"/tmp","HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_HOME":"/opt/kandinsky-6/.cache/huggingface"}
     with tempfile.TemporaryDirectory(prefix="studio-av-") as tmp:
         tmp=Path(tmp);ref=None

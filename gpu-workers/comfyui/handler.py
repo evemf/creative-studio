@@ -18,7 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import http.client
+from http.client import HTTPConnection
 import uuid
 
 COMFY = "http://127.0.0.1:8188"
@@ -47,7 +47,7 @@ def local_request(method, path, data=None, headers=None, timeout=30, limit=4 * 1
     target = urllib.parse.urlsplit(path)
     if method not in ("GET", "POST") or target.scheme or target.netloc or target.fragment or not path.startswith("/") or path.startswith("//") or any(ord(c)<32 for c in path):
         raise ValueError("invalid local request")
-    conn = http.client.HTTPConnection("127.0.0.1", origin.port or 8188, timeout=timeout)
+    conn = HTTPConnection("127.0.0.1", origin.port or 8188, timeout=timeout)
     try:
         conn.request(method, path, body=data, headers=headers or {})
         response = conn.getresponse()

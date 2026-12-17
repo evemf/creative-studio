@@ -11,7 +11,7 @@ and writes:
   fonts/licenses/<family>-OFL.txt    licence text that must ship with them
 
 Development tool only: production needs no Python. Requirements:
-  pip install fonttools==4.* brotli
+  pip install fonttools==4.* brotli requests==2.32.5
 Usage: python3 bin/build-fonts.py [--verify]
 """
 import hashlib
@@ -19,7 +19,7 @@ import io
 import json
 import sys
 import urllib.parse
-import http.client
+import requests
 from pathlib import Path
 
 from fontTools import subset
@@ -52,15 +52,13 @@ def fetch(url: str) -> bytes:
     parsed=urllib.parse.urlsplit(url)
     if parsed.scheme!="https" or parsed.netloc!="raw.githubusercontent.com" or not parsed.path.startswith("/google/fonts/main/ofl/") or parsed.query or parsed.fragment:
         raise ValueError("unapproved font source")
-    conn=http.client.HTTPSConnection("raw.githubusercontent.com",timeout=60)
-    try:
-        conn.request("GET",parsed.path)
-        response=conn.getresponse()
-        if response.status!=200:raise RuntimeError("font source unavailable")
-        data=response.read(32*1024*1024+1)
-        if len(data)>32*1024*1024:raise RuntimeError("font download too large")
-        return data
-    finally:conn.close()
+    with requests.Session() as session:
+        session.trust_env=False
+        with session.get("https://raw.githubusercontent.com"+parsed.path,timeout=(10,60),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:raise RuntimeError("font source unavailable")
+            data=response.raw.read(32*1024*1024+1,decode_content=True)
+            if len(data)>32*1024*1024:raise RuntimeError("font download too large")
+            return data
 
 
 def main() -> int:

@@ -5,8 +5,9 @@ Nothing is kept on the worker: the working directory is deleted at the end.
 Stages follow egs/zipvoice/run_finetune.sh of the pinned ZipVoice-CA commit,
 starting from the ZipVoice-CA checkpoint instead of the multilingual base.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, http.client, urllib.parse, re, math
+import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.parse, re, math
 import runpod
+import requests
 from huggingface_hub import hf_hub_download
 
 CODE = pathlib.Path("/opt/zipvoice")
@@ -53,35 +54,29 @@ def training_parameters(data):
 
 def download_corpus(url,version,path):
     host,target=exchange_target(url,version,"get")
-    conn=http.client.HTTPSConnection(host,timeout=120)
-    try:
-        conn.request("GET",target)
-        response=conn.getresponse()
-        if response.status!=200:raise RuntimeError("corpus not available")
-        total=0
-        with path.open("xb") as out:
-            while True:
-                block=response.read(1024*1024)
-                if not block:break
-                total+=len(block)
-                if total>3*1024**3:raise RuntimeError("corpus too large")
-                out.write(block)
-    finally:conn.close()
+    with requests.Session() as session:
+        session.trust_env=False
+        with session.get("https://"+host+target,timeout=(10,120),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:raise RuntimeError("corpus not available")
+            total=0
+            with path.open("xb") as out:
+                for block in response.iter_content(1024*1024):
+                    total+=len(block)
+                    if total>3*1024**3:raise RuntimeError("corpus too large")
+                    out.write(block)
 
 def upload_weights(url,version,weights,digest):
     host,target=exchange_target(url,version,"put")
     size=weights.stat().st_size
     if not 50*1024**2<=size<=3*1024**3:raise ValueError("invalid weights size")
-    conn=http.client.HTTPSConnection(host,timeout=1800)
-    try:
+    with requests.Session() as session:
+        session.trust_env=False
         with weights.open("rb") as stream:
-            conn.request("PUT",target,body=stream,headers={"X-Content-SHA256":digest,"Content-Length":str(size),"Content-Type":"application/octet-stream"})
-            response=conn.getresponse()
-            if response.status!=200:raise RuntimeError("weights rejected")
-            raw=response.read(65537)
-            if len(raw)>65536:raise RuntimeError("upload response too large")
-            return json.loads(raw)
-    finally:conn.close()
+            with session.put("https://"+host+target,data=stream,headers={"X-Content-SHA256":digest,"Content-Length":str(size),"Content-Type":"application/octet-stream"},timeout=(10,1800),allow_redirects=False,stream=True) as response:
+                if response.status_code!=200:raise RuntimeError("weights rejected")
+                raw=response.raw.read(65537,decode_content=True)
+                if len(raw)>65536:raise RuntimeError("upload response too large")
+                return json.loads(raw)
 
 def handler(job):
     inp = job["input"]; log = []
