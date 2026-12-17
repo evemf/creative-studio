@@ -11,3 +11,10 @@ discovery_assert(creative_discovery_rank($rows,'')===[]);
 discovery_assert(creative_discovery_brief('  tecnología   IA  ')==='tecnología IA');
 try{creative_discovery_brief(str_repeat('x',241));throw new RuntimeException('Accepted oversized brief');}catch(InvalidArgumentException $e){}
 echo "Creative discovery accent, relevance and brief validation OK\n";
+
+require_once __DIR__.'/../src/AutoProposals.php';
+$global=auto_proposal_plan(['id'=>9,'topic'=>'design','platform'=>'instagram','shared'=>1,'mode'=>'neural','requested_kind'=>'post','search_brief'=>'Inteligencia artificial y refranes'],[]);
+discovery_assert(count($global['items'])===4);
+discovery_assert($global['subject']==='Inteligencia artificial y refranes');
+foreach($global['items'] as $piece){discovery_assert($piece['shared_editorial']&&$piece['stock_topic']===null&&str_contains($piece['image_prompt'],'Inteligencia artificial y refranes'));}
+echo "Global keyword collection plan OK\n";
