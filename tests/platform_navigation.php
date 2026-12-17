@@ -20,3 +20,20 @@ nav_assert(str_contains(platform_nav_render($ctx,'shared-library-upload.php'),'h
 $tools=require __DIR__.'/../src/ToolDirectory.php';foreach($tools as $items)foreach($items as $item)nav_assert(is_file(__DIR__.'/../public/'.explode('?',$item[1])[0]));
 nav_assert(str_contains(file_get_contents(__DIR__.'/../public/resources.php'),'href="shared-library-upload.php"'));
 echo "Platform navigation links, active state and role visibility OK\n";
+
+// Global catalogue permissions are independent of client workspace role.
+require_once __DIR__.'/../src/Auth.php';
+foreach(['viewer','editor','admin'] as $role){
+ $client=['user'=>['platform_admin'=>0,'role'=>$role]];
+ nav_assert(!auth_can_browse_global_library($client));
+ nav_assert(!auth_can_view_starter_asset($client,['concept'=>'chatgpt-background','role'=>'background']));
+ nav_assert(!auth_can_view_starter_asset($client,['concept'=>'library-derived','role'=>'cutout']));
+ nav_assert(auth_can_view_starter_asset($client,['concept'=>'lib-example','role'=>'composite']));
+ nav_assert(auth_can_view_starter_asset($client,['concept'=>'lib-example','role'=>'video']));
+}
+nav_assert(!auth_can_browse_global_library(null));
+nav_assert(!auth_can_view_starter_asset(null,['concept'=>'lib-example','role'=>'composite']));
+nav_assert(auth_can_browse_global_library($ctx));
+nav_assert(auth_can_view_starter_asset($ctx,['concept'=>'chatgpt-background','role'=>'background']));
+nav_assert(!auth_can_view_starter_asset(['user'=>['platform_admin'=>0]],['concept'=>'unknown','role'=>'original']));
+echo "Global library and proposal media authorization OK\n";
