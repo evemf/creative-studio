@@ -16,6 +16,12 @@ require_once __DIR__.'/LibraryContent.php';
 const LIBRARY_EDITORIAL_VERSION = 'v4';
 const LIBRARY_EDITORIAL_PER_RESOURCE = 3;
 const LIBRARY_EDITORIAL_RENDER_REVISION = 5;
+const LIBRARY_SEQUENCE_RENDER_REVISION = 6;
+
+/** Invalidate only the compositions affected by a layout-specific change. */
+function library_editorial_render_revision(string $layout): int {
+    return $layout === 'sequence' ? LIBRARY_SEQUENCE_RENDER_REVISION : LIBRARY_EDITORIAL_RENDER_REVISION;
+}
 
 /** Asset metadata and empty observation prompts are not editorial copy. */
 function library_editorial_copy_admissible(array $entry, array $row): bool {
@@ -32,7 +38,7 @@ function library_editorial_copy_admissible(array $entry, array $row): bool {
 /** Only renders reviewed by the current compositor are eligible for the public catalogue. */
 function library_editorial_render_current(array $row): bool {
     $q = json_decode((string)($row['quality'] ?? ''), true) ?: [];
-    return (int)($q['editorial_render_revision'] ?? 0) === LIBRARY_EDITORIAL_RENDER_REVISION && isset($q['errors']) && (int)$q['errors'] === 0;
+    return (int)($q['editorial_render_revision'] ?? 0) === library_editorial_render_revision((string)($q['layout'] ?? '')) && isset($q['errors']) && (int)$q['errors'] === 0;
 }
 
 // ---------------------------------------------------------------- sequences
@@ -527,9 +533,15 @@ function library_editorial_pages(array $p, float $strength = 0.0, bool $fallback
     return $pages;
 }
 
-/** Carousel for a visual sequence: cover, one page per stage with its own image, closing page. */
+/** One editorial page per available ordered visual stage; the first also carries the hook.
+ * The introduction and closing CTA are preserved in library_editorial_caption().
+ * Do not fabricate extra visual phases or recycle an earlier/later stage as a cover. */
 function library_sequence_pages(array $p, array $f): array {
-    $s = $p['sequence']; $rows = $p['rows']; $n = count($rows); $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $s = $p['sequence']; $rows = array_values($p['rows']); $n = count($rows); $W = $f['W']; $H = $f['H']; $m = $f['m'];
+    $ids = array_map('intval', array_column($rows, 'id'));
+    if ($n < 3 || $n > 8 || count($s['stages'] ?? []) !== $n || count($ids) !== $n || count(array_unique($ids)) !== $n || min($ids) <= 0) {
+        throw new InvalidArgumentException('La secuencia visual requiere una imagen distinta por etapa editorial.');
+    }
     $vLast = library_visual_of($rows[$n - 1]);
     $base = library_soft_base($vLast, crc32($s['title'])); $ink = '#1e1a15';
     $accent = library_accent($vLast, $base, '#4d6b2a');
@@ -539,19 +551,13 @@ function library_sequence_pages(array $p, array $f): array {
         for ($k = 0; $k < $n; $k++) $out[] = cd_rect('progreso-'.($k + 1), $m + $k * ($w + 12), $f['bottom'] - 14, $w, 10, $k <= $i ? $accent : cd_mix($base, '#000000', 0.12), ['radius' => 5]);
         return $out;
     };
-    // Cover: final stage as hero, title and promise.
-    [$hero, , $hb] = library_fit_content($rows[$n - 1], $vLast, 'image:portada', $m, $H * 0.4, $W - 2 * $m, $f['bottom'] - $H * 0.4 - 40, 'bottom');
-    $cover = [cd_rect('fondo', 0, 0, $W, $H, $base), cd_circle('acento', $W / 2 - $W * 0.36, $hb['y'] + $hb['h'] / 2 - $W * 0.36, $W * 0.72, cd_mix($base, $accent, 0.14), ['opacity' => 0.8]),
-        library_ellipse('sombra', $hb['x'] + $hb['w'] * 0.2, $hb['y'] + $hb['h'] - 16, $hb['w'] * 0.6, 30, 0.1), $hero];
-    $cover = array_merge($cover, library_stack([['kicker', mb_strtoupper($n.' etapas · desliza'), 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $s['title'], 'editorial', 800, 48, 88, ['lineHeight' => 1.05]], ['body', $s['intro'], 'modern', 400, 26, 36, ['lineHeight' => 1.3]]],
-        $m, $W - 2 * $m, $f['top'], $H * 0.4 - 30, 'top', $ink));
-    if ($n <= 6) $pages[] = ['background' => $base, 'layers' => $cover];
     foreach ($rows as $i => $r) {
         $v = library_visual_of($r);
-        [$stageTitle, $stageText] = $s['stages'][$i] ?? ['Etapa '.($i + 1), ''];
+        [$stageTitle, $stageText] = $s['stages'][$i];
+        $headline = $i === 0 ? $s['title'] : $stageTitle;
         $layers = [cd_rect('fondo', 0, 0, $W, $H, $base),
             cd_circle('acento', $W * (0.16 + 0.05 * ($i % 3)), $H * 0.2, $W * 0.68, cd_mix($base, $accent, 0.12), ['opacity' => 0.7])];
-        $head = library_stack([['kicker', 'ETAPA '.($i + 1).' DE '.$n, 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $stageTitle, 'editorial', 800, 44, 76, ['lineHeight' => 1.05]]], $m, $W - 2 * $m, $f['top'], $f['top'] + 210, 'top', $ink);
+        $head = library_stack([['kicker', 'ETAPA '.($i + 1).' DE '.$n, 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $headline, 'editorial', 800, 44, 76, ['lineHeight' => 1.05]]], $m, $W - 2 * $m, $f['top'], $f['top'] + 210, 'top', $ink);
         $bodyTop = $f['bottom'] - 270;
         $body = library_stack([['body', $stageText, 'modern', 400, 30, 40, ['lineHeight' => 1.3]]], $m, $W - 2 * $m, $bodyTop, $f['bottom'] - 40, 'bottom', $ink);
         $imgTop = end($head)['y'] + end($head)['h'] + 30; $imgBottom = $body[0]['y'] - 30;
@@ -559,14 +565,6 @@ function library_sequence_pages(array $p, array $f): array {
         $layers[] = library_ellipse('sombra', $box['x'] + $box['w'] * 0.18, $box['y'] + $box['h'] - 14, $box['w'] * 0.64, 28, 0.1);
         $layers[] = $img;
         $pages[] = ['background' => $base, 'layers' => array_merge($layers, $head, $body, $progress($i))];
-    }
-    if ($n <= 7) {
-        $closing = library_stack(array_filter([['kicker', 'PARA TERMINAR', 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $s['closing'][0], 'editorial', 800, 48, 84, ['lineHeight' => 1.05]], ['body', $s['closing'][1], 'modern', 400, 28, 40, ['lineHeight' => 1.3]],
-            $s['source'] ? ['meta', 'Fuente: '.$s['source'], 'modern', 400, 22, 24, []] : null]), $m, $W - 2 * $m, $f['top'] + 40, $f['bottom'] - 60, 'center', $ink);
-        $thumbs = [];
-        $tw = min(170, ($W - 2 * $m - ($n - 1) * 14) / $n);
-        foreach ($rows as $i => $r) { [$t] = library_fit_content($r, library_visual_of($r), 'image:mini-'.($i + 1), $m + $i * ($tw + 14) + ($W - 2 * $m - $n * $tw - ($n - 1) * 14) / 2, $f['top'], $tw, $tw, 'center'); $thumbs[] = $t; }
-        $pages[] = ['background' => $base, 'layers' => array_merge([cd_rect('fondo', 0, 0, $W, $H, $base)], $thumbs, $closing)];
     }
     return $pages;
 }
@@ -640,7 +638,7 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
                 $composed = library_editorial_compose($p, $resolve);
                 if (!$composed) { library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': ninguna composición superó la revisión de calidad.'); continue; }
                 [$doc, $quality] = $composed;
-                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout'], 'editorial_render_revision' => LIBRARY_EDITORIAL_RENDER_REVISION];
+                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout'], 'editorial_render_revision' => library_editorial_render_revision($p['layout'])];
                 if ($p['kind'] === 'reel') {
                     $seconds = library_editorial_render_reel($db, $key, $p, $doc, $quality);
                     $done++;

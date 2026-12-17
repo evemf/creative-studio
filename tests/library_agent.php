@@ -69,6 +69,32 @@ foreach ($plans as $key => $p) {
     lib_verify(count(array_filter($layers, static fn($l) => $l['type'] === 'text')) >= 2 && count(array_filter($layers, static fn($l) => $l['type'] === 'image')) >= 1, 'editable text and image layers');
     foreach ($layers as $l) if ($l['type'] === 'rect') lib_verify(!(($l['w'] ?? 0) * ($l['h'] ?? 0) > 0.5 * 1080 * 1350 && ($l['opacity'] ?? 1) > 0.9 && empty($l['fade'])), 'no large opaque rectangle');
 }
+// Exercise the actual page composer, not just its editorial copy.
+foreach ([3,5,8] as $n) {
+ $sequenceRows=[];
+ for($i=$n;$i>=1;$i--){
+  $stage=$row;$stage['id']=1000+$n-$i;$stage['sha256']=hash('sha256','stage-'.$i);
+  $stage['provenance']=json_encode(['display_title'=>'seq_mariposa_'.$i,'category'=>'sequence','visual'=>['width'=>1080,'height'=>1350,'content_box'=>['x'=>0.1,'y'=>0.1,'w'=>0.8,'h'=>0.8]]]);
+  $sequenceRows[]=$stage;
+ }
+ $expected=array_reverse(array_column($sequenceRows,'id'));
+ $groups=library_editorial_sequences($sequenceRows);
+ lib_verify(array_column($groups['mariposa']??[],'id')===$expected,'sequence stage order');
+ $seqPlans=array_filter(library_editorial_plans($sequenceRows),static fn($p)=>$p['layout']==='sequence');
+ lib_verify(count($seqPlans)===2,'distinct editorial angles');
+ foreach($seqPlans as $plan){
+  $doc=library_editorial_document($plan);
+  lib_verify(count($doc['pages'])===$n,'carousel page count matches available stages');
+  $actual=[];
+  foreach($doc['pages'] as $page){
+   $images=array_values(array_filter($page['layers'],static fn($l)=>$l['type']==='image'));
+   lib_verify(count($images)===1,'one visual per phase');$actual[]=(int)$images[0]['resource'];
+  }
+  lib_verify($actual===$expected,'no repeated or reversed phases');
+ }
+}
+lib_verify(!library_editorial_render_current(['quality'=>json_encode(['errors'=>0,'layout'=>'sequence','editorial_render_revision'=>LIBRARY_EDITORIAL_RENDER_REVISION])]),'retire old sequence revision');
+lib_verify(library_editorial_render_current(['quality'=>json_encode(['errors'=>0,'layout'=>'sequence','editorial_render_revision'=>LIBRARY_SEQUENCE_RENDER_REVISION])]),'accept new sequence revision');
 array_map('unlink', glob("$dir/*")); rmdir($dir);
 echo "Library agent checks passed\n";
 
