@@ -11,7 +11,7 @@ $s = $db->prepare("SELECT * FROM starter_assets WHERE id=? AND status='accepted'
 $s->execute([(int)($_GET['id'] ?? 0)]);
 $a = $s->fetch();
 // Completed proposal media and its own preview shots remain available. Raw reusable catalogue assets do not.
-if($a && empty($ctx['user']['platform_admin']) && ($a['concept']==='chatgpt-background'||$a['concept']==='library-derived'||$a['role']==='background')){http_response_code(403);exit;}
+if($a && !auth_can_view_starter_asset($ctx,$a)){http_response_code(403);exit;}
 
 try { $path = $a ? starter_library_path($a) : ''; } catch (RuntimeException) { $path = ''; }
 if (!$a || !is_file($path)) { http_response_code(404); exit; }
