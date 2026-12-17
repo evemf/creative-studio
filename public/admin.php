@@ -19,7 +19,7 @@ $gpuFeedback = null;
 $gpuFeedbackId = 0;
 $gpuFeedbackOk = false;
 $adminTabs = ['overview'=>'Resumen','services'=>'Servicios','integrations'=>'Integraciones','gpu'=>'GPU','clients'=>'Clientes','users'=>'Usuarios','models'=>'Modelos','budget'=>'Presupuesto','activity'=>'Actividad'];
-$actionTabs = ['service_key'=>'services','credential_diagnose'=>'services','social_probe'=>'integrations','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','client_reinvite'=>'users','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
+$actionTabs = ['service_key'=>'services','credential_diagnose'=>'services','social_probe'=>'integrations','gpu_save'=>'gpu','gpu_test'=>'gpu','tenant_create'=>'clients','user_invite'=>'users','client_reinvite'=>'users','tenant_state'=>'clients','tenant_limits'=>'clients','user_update'=>'users','model_save'=>'models','model_access'=>'models','breaker_reset'=>'models','global_budget'=>'budget','decide'=>'budget','notes_read'=>'activity'];
 $tab = is_string($_GET['tab']??null)&&isset($adminTabs[$_GET['tab']])?$_GET['tab']:'overview';
 
 if (isset($_GET['leave'])) { auth_switch_tenant($db, 0); header('Location: admin.php'); exit; }
@@ -42,43 +42,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: home.php'); exit;
             case 'tenant_create':
                 $name=trim((string)($_POST['name']??''));$brand=trim((string)($_POST['brand_name']??''));$email=trim((string)($_POST['email']??''));
-                if($brand==='')$brand=$name;
-                if($name===''||mb_strlen($name)>150||mb_strlen($brand)>150||strlen($email)>190||!filter_var($email,FILTER_VALIDATE_EMAIL))throw new InvalidArgumentException('Revisa el nombre del cliente, marca y correo.');
-                $password=$_POST['initial_password']??'';if(!is_string($password))throw new InvalidArgumentException('Contraseña inválida.');
-                if($password==='')$password=client_password_generate();
-                if(!client_password_valid($password))throw new InvalidArgumentException(client_password_rule());
+                $withoutBrand=($_POST['brand_mode']??'')==='later';
+                if($withoutBrand)$brand='';elseif($brand==='')$brand=$name;
+                if($name===''||mb_strlen($name)>150||mb_strlen($brand)>150||strlen($email)>190||!filter_var($email,FILTER_VALIDATE_EMAIL)||workspace_is_catalogue(['name'=>$brand]))throw new InvalidArgumentException('Revisa el nombre del cliente, marca y correo.');
                 $db->beginTransaction();
                 $db->prepare('INSERT INTO tenants(name) VALUES(?)')->execute([$name]);
                 $tid=(int)$db->lastInsertId();
-                $db->prepare("INSERT INTO users(tenant_id,email,password,role,must_change_password,temporary_password_expires_at) VALUES(?,?,?,'owner',1,UTC_TIMESTAMP()+INTERVAL 48 HOUR)")->execute([$tid,$email,password_hash($password,PASSWORD_DEFAULT)]);
+                $db->prepare("INSERT INTO users(tenant_id,email,password,role,must_change_password,temporary_password_expires_at) VALUES(?,?,?,'owner',1,UTC_TIMESTAMP()+INTERVAL 48 HOUR)")->execute([$tid,$email,password_hash(client_password_generate(),PASSWORD_DEFAULT)]);
                 $clientId=(int)$db->lastInsertId();
-                $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tid,$brand,'']);
+                if(!$withoutBrand)$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tid,$brand,'']);
+                $url=client_activation_issue($db,studio_config(),$clientId);
                 audit($db,$uid,$tid,'tenant.create','tenant:'.$tid,['owner'=>$email,'brand'=>$brand]);
                 $db->commit();
                 try{team_init_safe($db,$tid);}catch(Throwable){error_log('Client team initialization failed');}
-                $sent=false;if(($_POST['send_welcome']??'')==='1')$sent=client_welcome_send(studio_config(),$brand,$email,$password);
+                $sent=($_POST['send_welcome']??'')==='1'&&client_activation_send(studio_config(),$name,$email,$url);
                 if($sent)$db->prepare('UPDATE users SET welcome_sent_at=UTC_TIMESTAMP() WHERE id=?')->execute([$clientId]);
                 audit($db,$uid,$tid,'client.welcome','user:'.$clientId,['accepted_by_mail'=>$sent]);
-                $flash=$sent?'Cliente y marca creados. Correo de bienvenida aceptado por el servidor de correo (entrega no confirmada).':'Cliente y marca creados. Correo no enviado; copia el acceso temporal o reenvía desde Usuarios.';
-                $secretOnce='Usuario: '.$email.' · Contraseña temporal (solo visible ahora, caduca en 48 horas): '.$password;
-                unset($password);break;
+                $flash=($withoutBrand?'Cliente creado sin marca. ':'Cliente y marca creados. ').($sent?'Invitación aceptada por el servidor de correo (entrega no confirmada).':'Correo no enviado; comparte el enlace de forma privada.');
+                if(!$sent)$secretOnce='Usuario: '.$email.' · Enlace privado de activación (48 h): '.$url;
+                unset($url);break;
+            case 'user_invite':
+                $tid=(int)($_POST['tenant']??0);$email=trim((string)($_POST['email']??''));$role=(string)($_POST['role']??'viewer');
+                if(strlen($email)>190||!filter_var($email,FILTER_VALIDATE_EMAIL)||!in_array($role,['owner','admin','editor','viewer'],true))throw new InvalidArgumentException('Revisa el correo y el rol.');
+                $db->beginTransaction();
+                $q=$db->prepare('SELECT t.name FROM tenants t WHERE t.id=? AND t.active=1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id=t.id AND u.platform_admin=1) FOR UPDATE');$q->execute([$tid]);$name=$q->fetchColumn();
+                if(!$name)throw new InvalidArgumentException('Selecciona un espacio de cliente activo, no el espacio interno.');
+                $db->prepare('INSERT INTO users(tenant_id,email,password,role,must_change_password,temporary_password_expires_at) VALUES(?,?,?,?,1,UTC_TIMESTAMP()+INTERVAL 48 HOUR)')->execute([$tid,$email,password_hash(client_password_generate(),PASSWORD_DEFAULT),$role]);
+                $clientId=(int)$db->lastInsertId();$url=client_activation_issue($db,studio_config(),$clientId);
+                audit($db,$uid,$tid,'client.user_invite','user:'.$clientId,['role'=>$role]);$db->commit();
+                $sent=($_POST['send_welcome']??'')==='1'&&client_activation_send(studio_config(),$name,$email,$url);
+                if($sent)$db->prepare('UPDATE users SET welcome_sent_at=UTC_TIMESTAMP() WHERE id=?')->execute([$clientId]);
+                audit($db,$uid,$tid,'client.welcome','user:'.$clientId,['accepted_by_mail'=>$sent]);
+                $flash=$sent?'Usuario creado e invitación aceptada por el servidor de correo.':'Usuario creado. Comparte el enlace de activación por un canal privado.';
+                if(!$sent)$secretOnce='Usuario: '.$email.' · Enlace privado de activación (48 h): '.$url;
+                unset($url);break;
             case 'client_reinvite':
                 $target=(int)($_POST['user']??0);
-                $password=$_POST['initial_password']??'';if(!is_string($password))throw new InvalidArgumentException('Contraseña inválida.');
-                if($password==='')$password=client_password_generate();
-                if(!client_password_valid($password))throw new InvalidArgumentException(client_password_rule());
                 $db->beginTransaction();
-                $q=$db->prepare('SELECT u.id,u.tenant_id,u.email,u.password,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND t.active=1 AND u.platform_admin=0 AND u.must_change_password=1 FOR UPDATE');$q->execute([$target]);$client=$q->fetch();
+                $q=$db->prepare('SELECT u.id,u.tenant_id,u.email,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND t.active=1 AND u.platform_admin=0 AND u.must_change_password=1 FOR UPDATE');$q->execute([$target]);$client=$q->fetch();
                 if(!$client)throw new InvalidArgumentException('Solo se puede reenviar la invitación a un usuario pendiente de primer acceso.');
-                if(password_verify($password,$client['password']))throw new InvalidArgumentException('Genera una contraseña temporal distinta.');
-                $db->prepare('UPDATE users SET password=?,temporary_password_expires_at=UTC_TIMESTAMP()+INTERVAL 48 HOUR,welcome_sent_at=NULL WHERE id=?')->execute([password_hash($password,PASSWORD_DEFAULT),$target]);
-                $db->prepare('DELETE FROM password_resets WHERE user_id=?')->execute([$target]);
-                $db->commit();
-                $sent=client_welcome_send(studio_config(),$client['name'],$client['email'],$password);
+                $db->prepare('UPDATE users SET password=?,temporary_password_expires_at=UTC_TIMESTAMP()+INTERVAL 48 HOUR,welcome_sent_at=NULL WHERE id=?')->execute([password_hash(client_password_generate(),PASSWORD_DEFAULT),$target]);
+                $url=client_activation_issue($db,studio_config(),$target);$db->commit();
+                $sent=client_activation_send(studio_config(),$client['name'],$client['email'],$url);
                 if($sent)$db->prepare('UPDATE users SET welcome_sent_at=UTC_TIMESTAMP() WHERE id=?')->execute([$target]);
                 audit($db,$uid,(int)$client['tenant_id'],'client.welcome_reissue','user:'.$target,['accepted_by_mail'=>$sent]);
-                $flash=$sent?'Nueva invitación aceptada por el servidor de correo. La contraseña anterior ya no es válida.':'No se pudo enviar. La contraseña anterior ya no es válida; copia la nueva o vuelve a enviar.';
-                $secretOnce='Usuario: '.$client['email'].' · Nueva contraseña temporal: '.$password;unset($password);break;
+                $flash=$sent?'Nueva invitación aceptada por el servidor de correo. El enlace anterior ya no es válido.':'No se pudo enviar. Comparte el nuevo enlace de forma privada.';
+                if(!$sent)$secretOnce='Usuario: '.$client['email'].' · Enlace privado de activación (48 h): '.$url;
+                unset($url);break;
             case 'tenant_state':
                 $tid = (int)$_POST['tenant']; $active = ($_POST['state'] ?? '') === 'activate';
                 if ($tid === (int)$ctx['user']['tenant_id'] && !$active) throw new InvalidArgumentException('No puedes suspender el cliente de la plataforma');
@@ -225,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 function team_init_safe(PDO $db, int $tenant): void { if (function_exists('team_init')) team_init($db, $tenant); else { require_once __DIR__.'/../src/Team.php'; team_init($db, $tenant); } }
 
 $period = gmdate('Y-m');
-$tenants = $db->query("SELECT t.*, (SELECT COUNT(*) FROM users u WHERE u.tenant_id=t.id) users,
+$tenants = $db->query("SELECT t.*, (SELECT COUNT(*) FROM users u WHERE u.tenant_id=t.id) users, (SELECT COUNT(*) FROM users u WHERE u.tenant_id=t.id AND u.platform_admin=1) platform_users,
     (SELECT COUNT(*) FROM jobs j WHERE j.tenant_id=t.id AND j.status IN ('queued','authorization')) pending,
     COALESCE(b.spent_micros,0) spent, COALESCE(b.limit_micros,0) budget_limit, COALESCE(p.paid_policy,'block') paid_policy, COALESCE(p.auto_approve_below_micros,0) auto_below
     FROM tenants t LEFT JOIN budgets b ON b.tenant_id=t.id AND b.period='$period' LEFT JOIN cost_policies p ON p.tenant_id=t.id ORDER BY t.id")->fetchAll();
@@ -349,7 +359,7 @@ $optional=array_filter($services,fn($sv)=>$sv['editable']&&$sv['group']==='optio
 <?php if($tab==='clients'):?>
 <section class="panel ac-clients" id="tenant_create">
 <div class="ac-section-head"><div><h2>Clientes</h2><p>Gestiona sus presupuestos, acceso y límites desde un único lugar.</p></div><span class="ac-client-count"><?=count($tenants)?> clientes</span></div>
-<details class="ac-client-new" <?=isset($_GET['new'])?'open':''?>><summary>+ Nuevo cliente</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="tenant_create"><label>Nombre del cliente / empresa<input name="name" required maxlength="150"></label><label>Nombre comercial de la marca<input name="brand_name" maxlength="150" placeholder="Si se deja vacío, usa el nombre del cliente"></label><label>Email de la persona propietaria<input name="email" type="email" required maxlength="190"></label><label>Contraseña temporal (opcional)<input name="initial_password" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Vacío = generar automáticamente"></label><small><?=h(client_password_rule())?> La contraseña inicial caduca en 48 horas y debe cambiarse al acceder.</small><label class="check"><input type="checkbox" name="send_welcome" value="1" checked> Enviar correo de bienvenida con el acceso temporal</label><button>Crear cliente y marca</button></form></details>
+<details class="ac-client-new" <?=isset($_GET['new'])?'open':''?>><summary>+ Nuevo cliente</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="tenant_create"><label>Nombre del cliente / empresa<input name="name" required maxlength="150"></label><label>Marca inicial<select name="brand_mode"><option value="now">Crear marca ahora</option><option value="later">El cliente creará su propia marca</option></select></label><label>Nombre comercial de la marca<input name="brand_name" maxlength="150" placeholder="Opcional si el cliente la creará"></label><label>Email de la persona propietaria<input name="email" type="email" required maxlength="190"></label><small>El usuario configura su contraseña mediante un enlace de activación de un solo uso, válido durante 48 horas.</small><label class="check"><input type="checkbox" name="send_welcome" value="1" checked> Enviar correo con enlace de activación</label><button>Crear cliente e invitar</button></form></details>
 <div class="ac-client-list">
 <?php foreach($tenants as $t): $budgetLimit=(int)$t['budget_limit']; $spent=(int)$t['spent']; $pct=$budgetLimit>0?min(100,max(0,(int)round(100*$spent/$budgetLimit))):0; ?>
 <article class="ac-client">
@@ -375,9 +385,11 @@ $optional=array_filter($services,fn($sv)=>$sv['editable']&&$sv['group']==='optio
 </div></section>
 <?php endif;?>
 <?php if($tab==='users'):?><section class="panel" id="user_update"><h2>Usuarios</h2>
+<details class="ac-client-new"><summary>+ Invitar usuario a un cliente existente</summary><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="user_invite"><label>Espacio de cliente<select name="tenant" required><option value="">Seleccionar</option><?php foreach($tenants as $t):if(!$t['active']||!empty($t['platform_users']))continue;?><option value="<?=(int)$t['id']?>"><?=h($t['name'])?></option><?php endforeach;?></select></label><label>Correo electrónico<input name="email" type="email" maxlength="190" required></label><label>Rol<select name="role"><option value="editor">Editor</option><option value="viewer">Consulta</option><option value="admin">Administrador</option><option value="owner">Propietario</option></select></label><small>El acceso abarca las marcas del espacio elegido. Para separar clientes, crea espacios distintos.</small><label class="check"><input type="checkbox" name="send_welcome" value="1" checked> Enviar enlace para configurar contraseña</label><button>Invitar usuario</button></form></details>
+<p><a href="?tab=clients&amp;new=1">Crear usuario con un espacio nuevo (con o sin marca)</a></p>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Usuario</th><th>Cliente</th><th>Rol y estado</th></tr></thead><tbody>
 <?php foreach ($users as $u): ?><tr><td><?= h($u['email']) ?><?= $u['platform_admin'] ? ' <small>(superadmin)</small>' : '' ?></td><td><?= h($u['tenant']) ?><?php if($u['must_change_password']):?><p><small>Primer acceso pendiente · <?=$u['welcome_sent_at']?'Correo aceptado por servidor':'Correo no registrado'?></small></p><?php endif;?></td>
-<td><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="user_update"><input type="hidden" name="user" value="<?= (int)$u['id'] ?>"><select name="role"><?php foreach (array_keys(ROLES) as $r): ?><option <?= $u['role'] === $r ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select><label class="check"><input type="checkbox" name="active" value="1" <?= $u['active'] ? 'checked' : '' ?>> Activo</label><button class="secondary">Guardar</button></form><?php if($u['must_change_password']&&!$u['platform_admin']&&$u['active']):?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="client_reinvite"><input type="hidden" name="user" value="<?=(int)$u['id']?>"><button class="secondary">Generar nueva contraseña y reenviar</button><small>Invalida la contraseña temporal anterior.</small></form><?php endif;?></td></tr><?php endforeach; ?>
+<td><form method="post" class="admin-row"><?= $token ?><input type="hidden" name="action" value="user_update"><input type="hidden" name="user" value="<?= (int)$u['id'] ?>"><select name="role"><?php foreach (array_keys(ROLES) as $r): ?><option <?= $u['role'] === $r ? 'selected' : '' ?>><?= $r ?></option><?php endforeach; ?></select><label class="check"><input type="checkbox" name="active" value="1" <?= $u['active'] ? 'checked' : '' ?>> Activo</label><button class="secondary">Guardar</button></form><?php if($u['must_change_password']&&!$u['platform_admin']&&$u['active']):?><form method="post" class="plain-form"><?= $token ?><input type="hidden" name="action" value="client_reinvite"><input type="hidden" name="user" value="<?=(int)$u['id']?>"><button class="secondary">Renovar enlace de activación</button><small>Invalida el enlace y la contraseña inicial anteriores.</small></form><?php endif;?></td></tr><?php endforeach; ?>
 </tbody></table></div></section>
 
 <?php endif;?>
