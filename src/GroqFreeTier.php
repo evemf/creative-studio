@@ -37,7 +37,7 @@ function groq_probe_http(string $key): array {
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 20,
         CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$key],
-        CURLOPT_POSTFIELDS => json_encode(['model' => GROQ_PRIMARY_MODEL, 'messages' => [['role' => 'user', 'content' => 'Return {"ok":true}']],
+        CURLOPT_POSTFIELDS => json_encode(['model' => GROQ_PRIMARY_MODEL, 'messages' => [['role' => 'user', 'content' => 'Return the JSON object {"ok":true}']],
             'max_tokens' => 32, 'response_format' => ['type' => 'json_object'], 'reasoning_effort' => 'low'], JSON_THROW_ON_ERROR),
         CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$headers): int { if (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $headers[strtolower(trim($k))] = trim($v); } return strlen($line); }]);
     $raw = curl_exec($ch);
@@ -70,7 +70,8 @@ function groq_free_tier_refresh(PDO $db, array $config, bool $force = false, ?ca
     try { $r = ($http ?? 'groq_probe_http')($key); } catch (Throwable) { $r = ['status' => 0, 'headers' => []]; }
     $limits = groq_rate_limits((array)($r['headers'] ?? []));
     $ids = implode(',', array_map(static fn($r) => (int)$r['id'], $rows));
-    if ((int)$r['status'] === 0 || (int)$r['status'] >= 500 || (int)$r['status'] === 401 || (int)$r['status'] === 403) {
+    // Only an answered request (200, or 429 which carries the same limit headers) is evidence about the plan.
+    if (!in_array((int)$r['status'], [200, 429], true)) {
         // No evidence either way: keep a previous attestation until it expires (SpendGuard caps its age).
         $db->prepare("UPDATE ai_models SET billing_evidence=IF(billing_attestation IS NULL,?,billing_evidence) WHERE id IN ($ids)")
             ->execute(['Groq: comprobación del plan pendiente ('.gmdate('Y-m-d H:i').' UTC)']);

@@ -98,6 +98,9 @@ $db->exec("UPDATE ai_models SET billing_evidence=NULL WHERE id=$groqId");
 check(groq_free_tier_refresh($db, $config, false, $down)['state'] === 'unavailable' && groq_free_tier_refresh($db, $config, false, $down)['state'] === 'skipped' && $probes === 1, 'unreachable provider retried later, not every tick');
 $db->exec("UPDATE ai_models SET billing_evidence='Groq: comprobación del plan pendiente (".gmdate('Y-m-d H:i', time() - 7200)." UTC)' WHERE id=$groqId");
 check(groq_free_tier_refresh($db, $config, false, $free)['state'] === 'free', 'pending check retried after an hour');
+$bad = fn(string $k) => ['status' => 400, 'headers' => []];
+$db->exec("UPDATE ai_models SET billing_evidence=NULL WHERE id=$groqId");
+check(groq_free_tier_refresh($db, $config, true, $bad)['state'] === 'unavailable', 'a rejected probe is no evidence that the plan changed');
 check(groq_free_tier_refresh($db, ['provider_keys' => []], true, $down)['state'] === 'no_key', 'no key, no request');
 
 echo "Groq free engine OK (".test_checks()." checks)\n";
