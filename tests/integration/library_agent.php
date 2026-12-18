@@ -50,7 +50,7 @@ $http = static function (string $method, string $url, array $headers, string $bo
     if (!str_starts_with($url, 'http://127.0.0.1:11999/')) return [500, '{}'];
     $j = json_encode(['description' => 'Taza de café sobre una mesa de madera con luz cálida.', 'tags' => ['café', 'taza'], 'tags_ca' => ['cafè', 'tassa'], 'tags_en' => ['coffee', 'cup'],
         'objects' => ['taza'], 'themes' => ['café'], 'setting' => 'interior', 'mood' => ['calma'], 'style' => 'fotografía', 'composition' => 'centrada', 'text_space' => ['top'], 'uses' => ['reflexión'],
-        'concepts' => ['coffee'], 'ideas' => [['genre' => 'question', 'title' => '¿Café o té para empezar?', 'body' => 'Cuéntanos cómo empiezas tu mañana.']]], JSON_UNESCAPED_UNICODE);
+        'actions'=>['verter leche'],'motion'=>['acercamiento de cámara'],'shot'=>'primer plano','concepts' => ['coffee'], 'ideas' => [['genre' => 'question', 'title' => '¿Café o té para empezar?', 'body' => 'Cuéntanos cómo empiezas tu mañana.']]], JSON_UNESCAPED_UNICODE);
     return [200, json_encode(['message' => ['content' => $j]])];
 };
 $out = resource_tag_batch($db, $cfg, 4, $http);
@@ -62,6 +62,10 @@ check(str_contains(library_private_search_text($p), 'coffee') && str_contains(li
 $shared = json_decode((string)$db->query("SELECT provenance FROM starter_assets WHERE id=".(int)$byTitle['platja estiu']['id'])->fetchColumn(), true);
 check(($shared['semantic']['engine'] ?? '') === 'Ollama (servidor propio)', 'shared media without the free Cloudflare quota falls back to the platform Ollama, never a paid route');
 check(is_array($shared['visual'] ?? null), 'shared resource keeps its pixel analysis');
+$videoSemantic=json_decode((string)$db->query('SELECT provenance FROM starter_assets WHERE id='.(int)$byTitle['fons calma']['id'])->fetchColumn(),true)['semantic'];
+check($videoSemantic['version']===RESOURCE_VIDEO_TAGGER_VERSION&&$videoSemantic['frames_analyzed']===3&&in_array('verter leche',$videoSemantic['actions'],true),'video catalogued from multiple frames with searchable actions');
+check(str_contains(library_private_search_text(['semantic'=>$videoSemantic]),'verter leche'),'video action keywords indexed');
+$view=library_shared_view($db,['q'=>'verter leche','type'=>'video']);check($view['filtered']===1,'shared video searchable by detected action');
 
 // A shared original can be selected independently by both brands without moving the original.
 $original=(int)$byTitle['platja estiu']['id'];

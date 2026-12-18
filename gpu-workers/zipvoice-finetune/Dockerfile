@@ -10,7 +10,8 @@ RUN printf 'torch==2.5.1\ntorchaudio==2.5.1\n' > /etc/pip-torch.txt \
  && grep -vE '^(torch|torchaudio|s3prl|pyannote\.audio|funasr|transformers|jiwer)([=<> ]|$)' /opt/zipvoice/requirements_zipvoice.txt > /tmp/requirements-train.txt \
  && pip install --no-cache-dir -c /etc/pip-torch.txt -r /tmp/requirements-train.txt runpod==1.7.9 requests==2.32.5 \
  && pip install --no-cache-dir -c /etc/pip-torch.txt k2==1.24.4.dev20250208+cuda12.1.torch2.5.1 -f https://k2-fsa.github.io/k2/cuda.html \
- && pip check \
+ && pip install --no-cache-dir --upgrade -c /etc/pip-torch.txt ninja==1.11.1.2 \
+ && ninja --version && pip check \
  && python -c "import torch, k2, lhotse, tensorboard; assert torch.__version__.startswith('2.5.1'), torch.__version__" \
  && cd /opt/zipvoice && python -m zipvoice.bin.train_zipvoice --help >/dev/null
 # Fail the build if the recipe no longer exposes the expected stages.

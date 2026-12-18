@@ -40,3 +40,8 @@ function resource_library_save_import(PDO $db,int $tenant,int $brand,int $id):vo
   $db->prepare('UPDATE brand_resources SET provenance=? WHERE tenant_id=? AND brand_id=? AND id=?')->execute([json_encode($p,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$tenant,$brand,$id]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** Global source copies are working inputs, not an independently browsable client catalogue. */
+function resource_library_visible(array $r,bool $platformAdmin):bool {
+ return $platformAdmin||!in_array(resource_origin($r),['starter','shared'],true);
+}

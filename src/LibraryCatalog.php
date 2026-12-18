@@ -114,3 +114,17 @@ function library_shared_retire(PDO $db, array $ids): int {
     $n = 0; foreach ($ids as $id) { $q->execute([(int)$id]); $n += $q->rowCount(); }
     return $n;
 }
+
+/** Additional platform-only creative files: source frames, derived resources and rendered compositions.
+ * Excludes the original import collection above and all brand_resources (tenant-private).
+ */
+function library_global_generated_view(PDO $db,int $page=1):array {
+ $rows=$db->query("SELECT id,concept,role,status,filename,mime,bytes,width,height,duration_ms,provenance FROM starter_assets WHERE NOT (concept='chatgpt-background' AND role='background') AND mime IN ('image/png','image/jpeg','video/mp4') AND status='accepted' ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+ $items=[];$missing=0;
+ foreach($rows as $r){
+  try{$path=starter_library_path($r);if(is_link($path)||!is_file($path)||filesize($path)!==(int)$r['bytes']){$missing++;continue;}}catch(RuntimeException $e){$missing++;continue;}
+  $items[]=$r;
+ }
+ $total=count($items);$pages=max(1,(int)ceil($total/LIBRARY_PAGE_SIZE));$page=max(1,min($page,$pages));
+ return ['total'=>$total,'missing'=>$missing,'page'=>$page,'pages'=>$pages,'items'=>array_slice($items,($page-1)*LIBRARY_PAGE_SIZE,LIBRARY_PAGE_SIZE)];
+}

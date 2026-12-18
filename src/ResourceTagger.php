@@ -13,6 +13,7 @@ require_once __DIR__.'/LibraryIntelligence.php';
  * A resource that cannot be analysed is retried later with back-off and never blocks generation.
  */
 const RESOURCE_TAGGER_VERSION = 2;
+const RESOURCE_VIDEO_TAGGER_VERSION = 3;
 const RESOURCE_IDEA_GENRES = ['question', 'dilemma', 'greeting', 'reflection', 'challenge', 'tip'];
 
 function resource_tag_normalize(array $tags): array {
@@ -39,16 +40,21 @@ function resource_tag_still(string $path, int $max = 640): string {
 
 function resource_tag_frames(string $path, string $mime): array {
     if ($mime !== 'video/mp4') return [resource_tag_still($path, 640)];
+    require_once __DIR__.'/MediaTools.php';
     $dim = reusable_media_dimensions($path); $frames = []; $temp = tempnam(sys_get_temp_dir(), 'tag-frame-');
     if ($temp === false) throw new RuntimeException('No se pudo preparar fotograma.');
     try {
-        foreach ([0.15, 0.5, 0.85] as $fraction) {
+        $fractions = $dim['duration_ms'] > 5000 ? [0.1,0.3,0.5,0.7,0.9] : [0.1,0.5,0.85];
+        foreach ($fractions as $fraction) {
             $at = round($dim['duration_ms'] / 1000 * $fraction, 3);
-            $cmd = '/usr/bin/ffmpeg -nostdin -loglevel error -y -ss '.escapeshellarg((string)$at).' -i '.escapeshellarg($path).' -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=decrease -f image2 -vcodec mjpeg '.escapeshellarg($temp);
-            exec($cmd, $log, $code); if ($code === 0 && filesize($temp) > 0) $frames[] = vision_thumb($temp, 640);
+            try {
+                media_ffmpeg(library_ffmpeg(), ['-protocol_whitelist','file,pipe','-ss',(string)$at,'-threads','1','-i',$path,'-map','0:v:0','-frames:v','1','-filter_threads','1','-vf','scale=640:640:force_original_aspect_ratio=decrease','-an','-threads','1','-c:v','mjpeg','-f','image2','-update','1',$temp],15);
+                clearstatcache(true,$temp);
+                if (filesize($temp)>0) $frames[] = vision_thumb($temp,640);
+            } catch (RuntimeException $e) { /* A missing sample does not invalidate the original. */ }
         }
     } finally { @unlink($temp); }
-    if (!$frames) throw new RuntimeException('No hay fotogramas legibles.');
+    if (count($frames)<2) throw new RuntimeException('Fotogramas insuficientes para analizar el vídeo.');
     return $frames;
 }
 
@@ -61,6 +67,7 @@ function resource_tag_prompt(bool $video): string {
         .'style (one of: fotografía, ilustración, render 3D, recorte transparente, textura, gráfico), composition (Spanish, max 120 chars: subject position and empty areas), '
         .'text_space (list from: top, bottom, left, right, center, none — where text fits without covering the subject), '
         .'uses (up to 6 Spanish editorial uses, e.g. felicitación, cita literaria, trivial, divulgación, microformación, dilema, anuncio), '
+         .($video ? 'Frames are in chronological order, sampled across the clip. Describe only observable changes. actions (up to 6 Spanish phrases describing visible actions), motion (up to 4 Spanish phrases about visible subject or camera changes), shot (Spanish max 80 chars: shot scale and viewpoint). Do not infer motion speed, continuity or sound from isolated frames; use empty lists if uncertain. ' : '')
         .'concepts (choose all that apply from: '.implode(', ', array_keys(library_lexicon())).'), '
         .'ideas (up to 3 objects {genre, title, body} in Spanish for social posts that use this image as background; genre one of: '.implode(', ', RESOURCE_IDEA_GENRES).'; '
         .'title max 60 chars, body max 180 chars; no numbers, dates, statistics, quotes, brand or person names; never mention files, images or backgrounds).';
@@ -84,7 +91,9 @@ function resource_tag_ideas(mixed $ideas): array {
 function resource_tag_analyze(PDO $db, array $cfg, string $path, string $mime, array $p, bool $shared, ?callable $http = null): array {
     // Never send private media to external providers. Shared media uses the existing free-quota guard.
     $cfg['_public_visual_review'] = $shared;
-    $v = vision_chat($db, $cfg, resource_tag_prompt($mime === 'video/mp4'), resource_tag_frames($path, $mime), 900, true, $http);
+    $frames=resource_tag_frames($path,$mime);
+    $video=$mime==='video/mp4';
+    $v = vision_chat($db, $cfg, resource_tag_prompt($video), $frames, $video?1200:900, true, $http);
     $j = vision_json($v['text']);
     if (!$j || !is_array($j['tags'] ?? null) || !is_string($j['description'] ?? null)) throw new RuntimeException('Respuesta semántica inválida.');
     $list = static fn($k, $n = 12) => array_slice(resource_tag_normalize(array_filter((array)($j[$k] ?? []), 'is_string')), 0, $n);
@@ -92,11 +101,11 @@ function resource_tag_analyze(PDO $db, array $cfg, string $path, string $mime, a
     if (count($tags) < 3) throw new RuntimeException('Etiquetas insuficientes.');
     $concepts = array_values(array_intersect(array_map('strval', array_filter((array)($j['concepts'] ?? []), 'is_string')), array_keys(library_lexicon())));
     $space = array_values(array_intersect(array_filter((array)($j['text_space'] ?? []), 'is_string'), ['top', 'bottom', 'left', 'right', 'center', 'none']));
-    return ['status' => 'ready', 'version' => RESOURCE_TAGGER_VERSION, 'at' => gmdate('c'), 'engine' => $v['engine'], 'model' => $v['model'],
+    return ['status' => 'ready', 'version' => $video?RESOURCE_VIDEO_TAGGER_VERSION:RESOURCE_TAGGER_VERSION, 'at' => gmdate('c'), 'engine' => $v['engine'], 'model' => $v['model'],
         'description' => mb_substr(trim($j['description']), 0, 200), 'tags' => $tags, 'tags_ca' => $list('tags_ca'), 'tags_en' => $list('tags_en'),
         'objects' => $list('objects'), 'themes' => $list('themes', 6), 'setting' => $list('setting', 3), 'mood' => $list('mood', 4),
         'style' => mb_substr(trim((string)($j['style'] ?? '')), 0, 40), 'composition' => mb_substr(trim((string)($j['composition'] ?? '')), 0, 160),
-        'text_space' => $space, 'uses' => $list('uses', 6), 'concepts' => $concepts, 'ideas' => resource_tag_ideas($j['ideas'] ?? null)];
+        'text_space' => $space, 'uses' => $list('uses', 6), 'concepts' => $concepts, 'ideas' => resource_tag_ideas($j['ideas'] ?? null)] + ($video?['frames_analyzed'=>count($frames),'actions'=>$list('actions',6),'motion'=>$list('motion',4),'shot'=>mb_substr(trim(is_string($j['shot']??null)?$j['shot']:''),0,80)]:[]);
 }
 
 /** Path of a shared or private resource, validated. */
@@ -143,7 +152,7 @@ function resource_tag_batch(PDO $db, array $cfg, int $limit = 2, ?callable $http
             $cap = max(0, (int)($cfg['library_vision_daily'] ?? 40));
             try { $spent = (int)$db->query("SELECT COUNT(*) FROM library_agent_activity WHERE action='analyze' AND tenant_id".($shared ? '=0' : '<>0')." AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY")->fetchColumn(); } catch (PDOException) { $spent = 0; }
             if ($spent >= $cap) { $out['skipped']++; continue; }
-            $q = $db->query('SELECT * FROM '.$table.' WHERE '.$where." AND mime IN ('image/png','image/jpeg','video/mp4') AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.status')),'')<>'ready' OR CAST(COALESCE(JSON_EXTRACT(provenance,'$.semantic.version'),1) AS UNSIGNED)<".RESOURCE_TAGGER_VERSION.") AND (JSON_EXTRACT(provenance,'$.semantic.retry_at') IS NULL OR CAST(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.retry_at')) AS UNSIGNED)<=UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT ".max(1, min(10, $limit)));
+            $q = $db->query('SELECT * FROM '.$table.' WHERE '.$where." AND mime IN ('image/png','image/jpeg','video/mp4') AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.status')),'')<>'ready' OR CAST(COALESCE(JSON_EXTRACT(provenance,'$.semantic.version'),1) AS UNSIGNED)<(CASE WHEN mime='video/mp4' THEN ".RESOURCE_VIDEO_TAGGER_VERSION." ELSE ".RESOURCE_TAGGER_VERSION." END)) AND (JSON_EXTRACT(provenance,'$.semantic.retry_at') IS NULL OR CAST(JSON_UNQUOTE(JSON_EXTRACT(provenance,'$.semantic.retry_at')) AS UNSIGNED)<=UNIX_TIMESTAMP()) ORDER BY id ASC LIMIT ".max(1, min(10, $limit, $cap-$spent)));
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $p = json_decode((string)($r['provenance'] ?? ''), true) ?: [];
                 $tenant = $shared ? 0 : (int)$r['tenant_id']; $target = ($shared ? 'shared:' : 'private:').$r['id'];

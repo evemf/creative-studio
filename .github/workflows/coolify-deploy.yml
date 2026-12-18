@@ -61,7 +61,7 @@ jobs:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           UUID: ${{ steps.target.outputs.uuid }}
         run: |
-          code=$(curl -sS -o /tmp/deploy.json -w '%{http_code}' -m 60 -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" "${COOLIFY_URL%/}/api/v1/deploy?uuid=$UUID&force=false" || echo 000)
+          code=$(curl --request POST -sS -o /tmp/deploy.json -w '%{http_code}' -m 60 -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" "${COOLIFY_URL%/}/api/v1/deploy?uuid=$UUID&force=false") || code=000
           echo "Coolify answered HTTP $code"
           python3 -c 'import json;d=json.load(open("/tmp/deploy.json"));print([{k:x.get(k) for k in ("message","resource_uuid","deployment_uuid")} for x in d.get("deployments",[])] or d.get("message",""))' 2>/dev/null || true
           # Name the cause in the run summary: the API answer alone was not enough to act on.
@@ -71,6 +71,7 @@ jobs:
             401) why="COOLIFY_TOKEN was rejected: create a new API token in Coolify (Keys & Tokens) with deploy permission and update the secret.";;
             403) why="The token has no deploy permission or the API is disabled: Settings > Advanced > API access, and token permission 'deploy'.";;
             404) why="No application with COOLIFY_UUID_${GITHUB_REF_NAME^^}: copy the UUID from the application's URL in Coolify.";;
+            405) why="Verify COOLIFY_URL points to the panel, and the proxy allows POST /api/v1/deploy.";;
             *) why="Unexpected answer from Coolify.";;
           esac
           echo "::error title=Coolify deploy ($GITHUB_REF_NAME)::HTTP $code. $why"

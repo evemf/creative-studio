@@ -16,7 +16,7 @@ RUN pip install -c /etc/pip-torch.txt --find-links https://k2-fsa.github.io/icef
  && cd /opt/zipvoice && python -m zipvoice.bin.infer_zipvoice --help >/dev/null \
  && python -c "from piper_phonemize import phonemize_espeak; assert phonemize_espeak('Bon dia a tothom', 'ca')[0]; print('Catalan espeak tokenizer ready')"
 RUN useradd -u 10011 -m studio && mkdir /models /app && chown studio:studio /models /app
-COPY server.py runtime_limits.py fetch_models.py acceptance.py /app/
+COPY server.py runtime_limits.py audio_io.py test_audio_io.py test_runtime_limits.py fetch_models.py acceptance.py /app/
 USER studio
 WORKDIR /app
 CMD ["uvicorn","server:app","--host","0.0.0.0","--port","8000","--workers","1"]
