@@ -42,8 +42,10 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    $duration=(float)$s['duration'];$total+=$duration;
    $font=media_font_file($s['font'],800);
    // Measure the actual bundled font instead of relying on character count.
-   $size=(int)round($w*($i===1?.051:.067));$fit=null;
-   for(;$size>=30;$size-=2){$lines=DesignRenderer::wrap((string)$s['text'],$font,(float)$size,$w*.78);if($lines&&count($lines)<=4&&count($lines)*$size*1.35<=$h*.28&&max(array_map(fn($line)=>DesignRenderer::textWidth($line,$font,(float)$size),$lines))<=$w*.78){$fit=['size'=>$size,'lines'=>$lines];break;}}
+   $size=(int)round($w*($i===1?.056:.08));$fit=null;
+   // The explanation scene is indented past its accent bar, so it wraps narrower.
+   $measure=$i===1?$w*.72:$w*.78;
+   for(;$size>=30;$size-=2){$lines=DesignRenderer::wrap((string)$s['text'],$font,(float)$size,$measure);if($lines&&count($lines)<=4&&count($lines)*$size*1.35<=$h*.28&&max(array_map(fn($line)=>DesignRenderer::textWidth($line,$font,(float)$size),$lines))<=$measure){$fit=['size'=>$size,'lines'=>$lines];break;}}
    if(!$fit)throw new RuntimeException('Texto no cabe en la escena animada.');
    $file=tempnam(sys_get_temp_dir(),'studio-motion-');if($file===false)throw new RuntimeException('Temporal no disponible.');
    $files[]=$file;if(!preg_match('#^[A-Za-z0-9_./-]+$#D',$file))throw new RuntimeException('Ruta temporal inválida.');
@@ -51,15 +53,17 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    $bg=substr($s['color'],1);$ink=substr($s['textColor'],1);$accent=substr($s['boardAccent'],1);
    foreach([$bg,$ink,$accent] as $hex)if(!preg_match('/^[0-9a-f]{6}$/iD',$hex))throw new InvalidArgumentException('Paleta no válida.');
    $args=array_merge($args,['-f','lavfi','-i',"color=c=0x$bg:s={$w}x{$h}:r=30:d=$duration"]);
-   $x=(int)round($w*.1);$y=(int)round($h*.32);$rule=(int)round($w*.12);$thick=max(3,(int)round($w*.005));$spacing=(int)round($fit['size']*.2);
-   // Three distinct editorial compositions: opening rule, framed explanation, closing band.
+   $x=(int)round($w*.1);$thick=max(3,(int)round($w*.005));$spacing=(int)round($fit['size']*.2);
+   // Decoration is anchored to the text block it belongs to, never floating at a fixed height.
+   $blockH=(int)round(count($fit['lines'])*$fit['size']*1.2+(count($fit['lines'])-1)*$spacing);$top=(int)round(($h-$blockH)/2);$bottom=$top+$blockH;
+   $textX=$i===1?$x+(int)round($w*.06):$x;
    $decoration=match($i){
-    0=>"drawbox=x=$x:y=$y:w=$rule:h=$thick:color=0x$accent:t=fill",
-    1=>"drawbox=x=$x:y=".((int)round($h*.28)).":w=".((int)round($w*.8)).":h=".((int)round($h*.44)).":color=0x$accent:t=$thick",
-    default=>"drawbox=x=$x:y=".((int)round($h*.67)).":w=".((int)round($w*.8)).":h=$thick:color=0x$accent:t=fill"
+    0=>"drawbox=x=$x:y=".max(0,$top-(int)round($fit['size']*.9)).":w=".((int)round($w*.12)).":h=$thick:color=0x$accent:t=fill",
+    1=>"drawbox=x=$x:y=".max(0,$top-(int)round($fit['size']*.15)).":w=".max($thick,(int)round($w*.012)).":h=".($blockH+(int)round($fit['size']*.3)).":color=0x$accent:t=fill",
+    default=>"drawbox=x=$x:y=".min($h-$thick,$bottom+(int)round($fit['size']*.6)).":w=".((int)round($w*.2)).":h=$thick:color=0x$accent:t=fill"
    };
    $offset=($s['textAnimation']??'fade')==='pop'?'48*max(0\,1-t/0.4)':'0';
-   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x=$x:y=(h-text_h)/2+$offset:alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',setsar=1,format=yuv420p[v$i]";
+   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x=$textX:y=(h-text_h)/2+$offset:alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',setsar=1,format=yuv420p[v$i]";
    $filters[]=$filter;$labels[]="[v$i]";
   }
   $filters[]=implode('',$labels).'concat=n=3:v=1:a=0[v]';

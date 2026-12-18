@@ -80,11 +80,15 @@ function proposal_design_client_photos(PDO $db,int $tenant,int $brand,int $seed)
 /** One editable single-page design for an automatic slot, with the existing art
  * director: typographic, vector, data, geometric or client-photo compositions.
  * Returns false when no concept passes the design review (the slot then stays neural). */
+/** A caption sentence as a list point: the layout numbers points itself, so drop the writer's own markers ("1️⃣", "2.", "-", "•"). */
+function proposal_point_text(string $s):string {
+ return trim((string)preg_replace('/^\s*(?:\d{1,2}\x{FE0F}?\x{20E3}|\d{1,2}[.)]|[-–—•·*▪►✓✔]|[\x{1F51F}])\s*/u','',trim($s)));
+}
 function proposal_single_design_store(PDO $db,array $batch,array $plan,array $item,int $index):bool {
  $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
  $row=design_brand_row($db,$tenant,$brand);$kit=brand_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);
  $caption=trim((string)($item['social_caption']??''));$cta=mb_substr(trim((string)($item['editorial_cta']??'')),0,40);
- $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=trim($s);if(mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
+ $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+|(?=\s\d\x{FE0F}?\x{20E3})/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=proposal_point_text($s);if(str_starts_with($s,'#')||mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
  // Select subject-relevant brand or global photos, never unrelated uploads.
  $photos=[];$selectedSource=null;
  $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
@@ -103,7 +107,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $candidates=cd_proposals($brief,$ctx);
  // Reserve a vector-first option for part of the automatic graphic slots; keep
  // regular candidates as fallback if the thematic composition fails QA.
- if(!$photos&&($id+$index)%2===1){
+ if(!$photos&&($id+$index)%2===1&&!cd_points_required($brief)){
   $strategies=cd_concepts()['geo_illustration']['strategies'];
   $vector=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'geo_illustration','strategy'=>$strategies[($id+$index)%count($strategies)]]]);
   $candidates=array_merge($vector,$candidates);

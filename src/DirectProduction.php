@@ -322,9 +322,10 @@ function production_enqueue_neural_clip(PDO $db,array $cfg,array $row,array $spe
 /** Reserve source resources used by recent proposals and siblings in progress.
  * Also exclude rendered composites, so a previous title cannot be baked in again. */
 function production_recent_visuals(PDO $db,int $tenant,int $brand,int $item):array {
- $q=$db->prepare("SELECT i.source_resource_id,i.result_resource_id,r.provenance FROM production_items i LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.tenant_id=? AND i.brand_id=? AND i.id<>? AND i.status IN ('pending','waiting','review','approved','published') ORDER BY i.id DESC LIMIT 120");
+ // A sibling's freshly generated image counts as used too: otherwise it lands in the brand library and the next slot of the same batch picks it.
+ $q=$db->prepare("SELECT i.source_resource_id,i.result_resource_id,j.result_resource_id generated_resource,r.provenance FROM production_items i LEFT JOIN image_jobs j ON j.id=i.image_job_id AND j.tenant_id=i.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.tenant_id=? AND i.brand_id=? AND i.id<>? AND i.status IN ('pending','waiting','review','approved','published') ORDER BY i.id DESC LIMIT 120");
  $q->execute([$tenant,$brand,$item]);$used=[];
- foreach($q->fetchAll() as $row){$p=json_decode((string)($row['provenance']??''),true)?:[];foreach([$row['source_resource_id'],$row['result_resource_id'],$p['image_resource']??0,$p['video_resource']??0,...array_column((array)($p['montage']??[]),'resource')] as $id)if((int)$id>0)$used[(int)$id]=true;}
+ foreach($q->fetchAll() as $row){$p=json_decode((string)($row['provenance']??''),true)?:[];foreach([$row['source_resource_id'],$row['result_resource_id'],$row['generated_resource'],$p['image_resource']??0,$p['video_resource']??0,...array_column((array)($p['montage']??[]),'resource')] as $id)if((int)$id>0)$used[(int)$id]=true;}
  return $used;
 }
 function production_step(PDO $db, array $config, array $row): bool {

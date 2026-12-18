@@ -66,6 +66,9 @@ function reusable_background_rank(array $rows,array $piece,string $kind='image',
   $crop=min(($rw/$rh)/($w/$h),($w/$h)/($rw/$rh));if($crop<.48)continue;
   $profile=library_profile($r);
   if(in_array($profile['archetype'],['cutout','sign'],true))continue;
+  // An abstract backdrop clip (gradient, texture, neutral background) is made to carry text; as reel footage
+  // with no text over it, it shows nothing about the subject. Typographic motion carries the message instead.
+  if($kind==='video'&&preg_match('/\b(degradad[oa]|degradat|gradient|textur[ae]s?|abstract[eo]?|abstracte|fons neutre|fondo neutro|neutral background|bokeh)\b/u',library_fold($profile['index'])))continue;
   $matches=array_intersect($concepts,array_keys($profile['concepts']));
   $literal=array_values(array_unique(array_intersect($words,explode(' ',library_fold($profile['index'])))));
   if(!$matches&&count($literal)<2)continue;

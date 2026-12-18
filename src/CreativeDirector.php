@@ -390,6 +390,12 @@ function cd_fonts(array $kit, string $concept, string $personality): array {
  * resources, then diversity (distinct visual family and colour strategy).
  * $variation explores the next best alternatives on "Otras propuestas".
  */
+/** Concepts that lay out the brief's points as a list. Others show only headline and CTA. */
+const CD_POINT_CONCEPTS = ['airport_board', 'whiteboard', 'chalkboard', 'steps_path', 'lesson_notes'];
+/** An infographic or lesson whose content is its points must not be given a concept that drops them. */
+function cd_points_required(array $brief): bool {
+    return in_array($brief['piece'] ?? '', ['infographic', 'educational'], true) && count($brief['points'] ?? []) >= 2;
+}
 function cd_choose(array $brief, array $kit, string $context, bool $engine, int $variation = 0): array {
     $personality = cd_personality($kit, $context);
     $hasPhoto = (bool)$brief['photos'];
@@ -409,6 +415,7 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         if ($k['needs'] === 'engine' && (!$engine || in_array($brief['image_mode'], ['none', 'brand'], true))) continue;
         if ($k['needs'] === 'stats' && !$brief['stats']) continue;
         if ($k['needs'] === 'points' && count($brief['points']) < 2) continue;
+        if (cd_points_required($brief) && !in_array($id, CD_POINT_CONCEPTS, true)) continue;
         if (in_array($brief['format'],['carousel','vertical_carousel'],true) && in_array($id, ['offer_burst', 'product_stage', 'type_poster'], true) && count($brief['points']) > 0) $aff -= 1;
         if ($brief['image_mode'] === 'generate' && in_array($k['family'], ['photo', 'illustration'], true) && $k['needs'] !== '') $aff += 1;
         if (in_array($brief['image_mode'], ['brand', 'auto'], true) && $hasPhoto && $k['family'] === 'photo') $aff += 1;
@@ -803,8 +810,7 @@ function cd_build_page_art(string $concept, array $c, int $i, int $n): array {
             $col = $inner / 6;
             $layers[] = cd_rect('rule-top', $m, $f['top'], $inner, 6, $p['ink']);
             $layers[] = cd_text('index', $copy['kicker'] !== '' ? $copy['kicker'] : CD_PIECES[$c['piece']], $m, $f['top'] + 30, $col * 3, 50, $c['fonts']['accent'], 600, $p['ink'], ['size' => 26, 'uppercase' => true, 'letterSpacing' => 3]);
-            $layers[] = cd_text('year', date('Y'), $m + $col * 4, $f['top'] + 30, $col * 2, 50, $c['fonts']['accent'], 600, $p['ink'], ['size' => 26, 'align' => 'right']);
-            $layers[] = cd_rect('accent-block', $m + $col * 5, $f['bottom'] - $col - 40, $col, $col, $p['accent']);
+            // No filler: a calendar year or a free-floating colour square says nothing about the message.
             $c['copy']['kicker'] = '';
             $layers = array_merge($layers, cd_stack($c, $m, $f['top'] + 150, $col * 5.2, $f['bottom'] - $f['top'] - 250 - $col, ['head_lh' => 0.98, 'head_max' => $f['format'] === 'story' ? 170 : 140, 'measure' => 0.8]));
             $layers[] = cd_rect('rule-bottom', $m, $f['bottom'], $inner, 2, $p['ink'], ['opacity' => 0.6]);

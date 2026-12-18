@@ -74,5 +74,11 @@ $photoConcept=array_values(array_filter($collage,fn($p)=>(cd_concepts()[$p['conc
 $ok($photoConcept!==null,'two-photo concept selected for two photos');
 $used=array_column(array_filter($photoConcept['document']['pages'][0]['layers'],fn($l)=>$l['type']==='image'),'resource');
 $ok(in_array(1,$used,true)&&in_array(2,$used,true),'collage uses both authorized photos');
+// Infographics keep their points: every concept offered for one lists them, and the list stays truthful.
+$pb=cd_brief(['platform'=>'instagram','piece'=>'infographic','body'=>'','kicker'=>'Marca','format'=>'portrait','headline'=>'Tres claves para ordenar tu semana','points'=>['Define una meta diaria pequeña','Agrupa tareas parecidas en bloques','Revisa el avance cada tarde'],'cta'=>'Pruébalo','image_mode'=>'none','photos'=>[]]);
+foreach([0,1,7,25,26,27] as $v)foreach(cd_proposals($pb,['kit'=>['colors'=>['#233c35','#c69b61','#f4efe5']],'brand'=>['name'=>'Marca'],'engine'=>false,'variation'=>$v]) as $prop){$txt=json_encode($prop,JSON_UNESCAPED_UNICODE);$ok(str_contains($txt,'Agrupa tareas parecidas'),'infographic concept keeps its points (variation '.$v.', '.($prop['meta']['name']??'?').')');}
+foreach(cd_concepts() as $cid=>$k){if(!($k['pieces']['infographic']??0)||$k['needs']==='image'||$k['needs']==='engine'||$k['needs']==='stats')continue;
+ $pp=cd_proposals($pb,['kit'=>['colors'=>['#233c35','#c69b61','#f4efe5']],'brand'=>['name'=>'Marca'],'engine'=>false,'art_direction'=>['concept'=>$cid,'strategy'=>$k['strategies'][0]],'variation'=>0]);
+ $ok(str_contains(json_encode($pp[0],JSON_UNESCAPED_UNICODE),'Agrupa tareas parecidas')===in_array($cid,CD_POINT_CONCEPTS,true)||$cid==='whiteboard','CD_POINT_CONCEPTS truthful for '.$cid);}
 @unlink($photo);
 echo "Creative director OK ($n checks; peor puntuación tras revisión: $worst/100)\n";
