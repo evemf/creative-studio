@@ -21,10 +21,15 @@ editorial_assert(!proposal_editorial_quality($local[0],$memory,[['title'=>$local
 $calls=[];
 $r=proposal_editorial_resolve($slots,$memory,[],function($pending,$attempt)use(&$calls,$local){
  $calls[]=array_keys($pending);
- if($attempt===0)return ['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0],['slot'=>'piece_2','kind'=>'story_image']+$local[1]]];
+ if($attempt===0)return ['items'=>[['slot'=>'piece_1','kind'=>'post']+$local[0],['slot'=>'piece_2','kind'=>'reel_video','video_prompt'=>'']+$local[1]]];
  return ['items'=>[['slot'=>'piece_2','kind'=>'reel_video']+$local[1]]];
 },$local);
 editorial_assert($calls===[['piece_1','piece_2','piece_3'],['piece_2','piece_3']],'Accepted pieces regenerated');
+// Models echo the example kind: an explicit slot ID decides, and the slot's own rules still apply.
+$echo=proposal_editorial_candidates(['items'=>[['slot'=>'piece_2','kind'=>'post']+$local[1]]],$slots);
+editorial_assert(count($echo['piece_2']??[])===1,'Explicit slot with an echoed kind discarded');
+$echo=proposal_editorial_candidates(['items'=>[['kind'=>'post']+$local[1]]],$slots);
+editorial_assert(!isset($echo['piece_2']),'A kind without slot ID matched the wrong slot');
 editorial_assert(count($r['accepted'])===3&&$r['accepted']['piece_1']['origin']==='model'&&$r['accepted']['piece_2']['origin']==='model_repair'&&$r['accepted']['piece_3']['origin']==='local_editorial','Partial recovery failed');
 $calls=0;
 $r=proposal_editorial_resolve($slots,$memory,[],function()use(&$calls){$calls++;throw new RuntimeException('Unavailable');},$local);

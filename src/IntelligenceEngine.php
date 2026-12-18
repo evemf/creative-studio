@@ -119,7 +119,7 @@ final class IntelligenceEngine {
             $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
             return $validate($hit);
         }
-        $pendingAuth = null; $reasons = []; $freeAttempts = 0; $paidAttempts = 0; $ollamaAttempts = 0;
+        $pendingAuth = null; $rejection = null; $reasons = []; $freeAttempts = 0; $paidAttempts = 0; $ollamaAttempts = 0;
         // A slow local model must not hold a page for minutes: one Ollama attempt in a web request, two in workers.
         $ollamaMax = PHP_SAPI === 'cli' ? 2 : 1;
         foreach ($this->candidates($tenant, $stage, $language, $only) as $m) {
@@ -189,9 +189,9 @@ final class IntelligenceEngine {
                 } else {
                     $resp = ($this->transport)($endpoint, $payload);
                     // A 429 is refused before inference and is not billed or counted by the provider.
-                    // Wait once when the window reopens within seconds (tokens-per-minute); otherwise fail over.
+                    // Wait once when the window reopens soon (tokens-per-minute: a worker waits up to a minute, a page 4 s); otherwise fail over.
                     $wait = (int)($resp['status'] ?? 0) === 429 && $free ? rate_limit_wait($resp['headers'] ?? []) : null;
-                    if ($wait !== null && $wait <= (PHP_SAPI === 'cli' ? 20.0 : 4.0)) {
+                    if ($wait !== null && $wait <= (PHP_SAPI === 'cli' ? 65.0 : 4.0)) {
                         usleep((int)(max(.2, $wait) * 1e6));
                         $resp = ($this->transport)($endpoint, $payload);
                     }
@@ -202,6 +202,7 @@ final class IntelligenceEngine {
                 if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
                 $body = $resp['body'] ?? [];
                 $raw = trim((string)($body['choices'][0]['message']['content'] ?? ''));
+if(getenv('DBG_DUMP'))file_put_contents(getenv('DBG_DUMP'),json_encode(['req'=>$payload,'raw'=>$raw],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT)."\n----\n",FILE_APPEND);
                 $raw = (string)preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw);
                 $out = json_decode($raw, true);
                 if (!is_array($out)) throw new ProviderError('invalid_output', 200);
@@ -228,11 +229,16 @@ final class IntelligenceEngine {
                     else { $g->markSubmitted($ticket, 'llm-'.$ticket->id); $g->settle($ticket->id, null); }
                 }
                 if ($class !== 'invalid_output') $this->health((int)$m['id'], $class);
+                // The reason (not the generated content) is what an operator needs to tell a model problem from a rule.
+                else { if (!$e instanceof ProviderError && !$e instanceof JsonException) $rejection = $e; }
+                if ($class === 'invalid_output') error_log('LLM output rejected ('.$m['provider'].'/'.$m['model'].', '.$stage.'): '.mb_substr(preg_replace('/\s+/u', ' ', $e->getMessage()) ?? '', 0, 240));
                 $this->trace($tenant, $taskRef, $stage, $m, 'failed', $latency, null, null, 0, false, $class);
                 $reasons[] = $class;
             }
         }
         if ($pendingAuth) throw $pendingAuth;
+        // Every route answered and the caller's own rule refused the content: return that rule's reason, not a transport error.
+        if ($rejection !== null && !array_diff(array_unique($reasons), ['invalid_output', 'attempt_limit'])) throw $rejection;
         throw new RuntimeException('Ningún proveedor autorizado devolvió un resultado válido ('.($reasons ? implode(', ', array_unique($reasons)) : 'sin modelos habilitados para esta tarea').')');
     }
 

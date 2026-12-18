@@ -93,7 +93,9 @@ function proposal_editorial_candidates(array $response,array $slots):array {
   }
   if($slot===null&&count($slots)===1)$slot=array_key_first($slots);
   if(!is_string($slot)||!isset($slots[$slot]))continue;
-  if(isset($raw['kind'])&&$raw['kind']!==$slots[$slot]['kind'])continue;
+  // An explicit slot ID is authoritative: models often echo the example kind ("post") for a reel slot.
+  // The slot's own kind drives the quality review; a kind only identifies the slot when the ID is missing.
+  if(!isset($raw['slot'])&&isset($raw['kind'])&&$raw['kind']!==$slots[$slot]['kind'])continue;
   $candidate=[];
   foreach(['title'=>60,'social_caption'=>2200,'image_prompt'=>1300,'video_prompt'=>900,'cta'=>140,'angle'=>180] as $field=>$max){
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
@@ -219,8 +221,16 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
 /** Reject a response with no usable idea inside IntelligenceEngine so it tries
  * the next authorized model. A useful partial response is retained, not billed again. */
 function proposal_editorial_validate_response(array $response,array $slots,array $memory,array $seen):array {
- if(!proposal_editorial_select($response,$slots,$memory,$seen)['accepted'])throw new RuntimeException('Ninguna propuesta del modelo supera la revisión editorial');
+ $selection=proposal_editorial_select($response,$slots,$memory,$seen);
+ if(!$selection['accepted'])throw new EditorialRejected($selection['diagnostics']);
  return $response;
+}
+/** The model answered but no idea passed editorial review: a quality outcome with reasons, not a transport failure. */
+final class EditorialRejected extends RuntimeException {
+ public function __construct(public readonly array $diagnostics){
+  $reasons=array_values(array_unique(array_merge(...array_values($diagnostics?:[[]]))));
+  parent::__construct('Ninguna propuesta del modelo supera la revisión editorial'.($reasons?' ('.implode(', ',array_slice($reasons,0,8)).')':''));
+ }
 }
 
 /** Shared bounded orchestration. Repair only missing slots, never re-request accepted ones.
@@ -230,6 +240,8 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
  for($attempt=0;$attempt<2;$attempt++){
   $pending=array_diff_key($slots,$accepted);if(!$pending||$transportFailed)break;
   try{$response=$generate($pending,$attempt,$diagnostics,$seen);}
+  // Rejected by review: keep the reasons and spend the bounded repair attempt on them.
+  catch(EditorialRejected $e){foreach($pending as $slot=>$base)$diagnostics[$slot]=$e->diagnostics[$slot]??['missing_candidate'];continue;}
   catch(RuntimeException $e){if($e instanceof PDOException)throw $e;error_log("Editorial text engine: ".get_class($e).": ".mb_substr($e->getMessage(),0,300));$transportFailed=true;foreach($pending as $slot=>$base)$diagnostics[$slot]=['text_engine_unavailable'];break;}
   $selection=proposal_editorial_select($response,$pending,$memory,$seen);
   $seen=$selection['seen'];

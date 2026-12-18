@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/ProductionBrandMark.php';
 require_once __DIR__.'/ReusableBackgrounds.php';
 require_once __DIR__.'/LibraryIntelligence.php';
 require_once __DIR__.'/LibraryContent.php';
@@ -793,45 +794,4 @@ function library_editorial_brand_preview(PDO $db,int $tenant,int $brand,array $d
 function library_page_preview(array $doc, int $page, callable $resolve): GdImage {
     require_once __DIR__.'/DesignRender.php';
     return (new DesignRenderer($resolve))->page($doc, $page, 270, 1);
-}
-/** Average colour of a zone given in page fractions. */
-function library_zone_rgb(GdImage $im, float $fx, float $fy, float $fw, float $fh): array {
-    $w = imagesx($im); $h = imagesy($im); $t = [0, 0, 0]; $n = 0;
-    for ($i = 0; $i < 6; $i++) for ($j = 0; $j < 6; $j++) {
-        $c = imagecolorsforindex($im, imagecolorat($im, max(0, min($w - 1, (int)(($fx + ($i + .5) * $fw / 6) * $w))), max(0, min($h - 1, (int)(($fy + ($j + .5) * $fh / 6) * $h)))));
-        $t[0] += $c['red']; $t[1] += $c['green']; $t[2] += $c['blue']; $n++;
-    }
-    return array_map(static fn($v) => $v / $n, $t);
-}
-/** How a logo file looks: an opaque uniform backdrop (e.g. a JPEG on white) or transparent, and its ink luminance. */
-function library_logo_look(string $file): ?array {
-    $im = @imagecreatefromstring((string)file_get_contents($file)); if (!$im) return null;
-    $w = imagesx($im); $h = imagesy($im); $edge = []; $alpha = 0; $ink = 0.0; $inkN = 0;
-    foreach ([[0, 0], [$w - 1, 0], [0, $h - 1], [$w - 1, $h - 1], [(int)($w / 2), 0], [(int)($w / 2), $h - 1], [0, (int)($h / 2)], [$w - 1, (int)($h / 2)]] as [$x, $y]) { $c = imagecolorsforindex($im, imagecolorat($im, $x, $y)); $edge[] = $c; $alpha += $c['alpha']; }
-    $backdrop = null;
-    if ($alpha / count($edge) < 20) {
-        $avg = [array_sum(array_column($edge, 'red')) / 8, array_sum(array_column($edge, 'green')) / 8, array_sum(array_column($edge, 'blue')) / 8];
-        $spread = 0; foreach ($edge as $c) $spread = max($spread, abs($c['red'] - $avg[0]) + abs($c['green'] - $avg[1]) + abs($c['blue'] - $avg[2]));
-        if ($spread < 60) $backdrop = $avg;
-    }
-    for ($i = 0; $i < 24; $i++) for ($j = 0; $j < 24; $j++) {
-        $c = imagecolorsforindex($im, imagecolorat($im, (int)(($i + .5) * $w / 24), (int)(($j + .5) * $h / 24)));
-        if ($c['alpha'] > 100) continue;
-        if ($backdrop && abs($c['red'] - $backdrop[0]) + abs($c['green'] - $backdrop[1]) + abs($c['blue'] - $backdrop[2]) < 45) continue;
-        $ink += (.2126 * $c['red'] + .7152 * $c['green'] + .0722 * $c['blue']) / 255; $inkN++;
-    }
-    imagedestroy($im);
-    return ['backdrop' => $backdrop, 'ink' => $inkN ? $ink / $inkN : .5];
-}
-/** Luminance samples of a zone (page fractions): a mean hides the bright patch behind a pale mark. */
-function library_zone_lums(GdImage $im, float $fx, float $fy, float $fw, float $fh): array {
-    $w = imagesx($im); $h = imagesy($im); $out = [];
-    for ($i = 0; $i < 8; $i++) for ($j = 0; $j < 8; $j++) { $c = imagecolorsforindex($im, imagecolorat($im, max(0, min($w - 1, (int)(($fx + ($i + .5) * $fw / 8) * $w))), max(0, min($h - 1, (int)(($fy + ($j + .5) * $fh / 8) * $h))))); $out[] = (.2126 * $c['red'] + .7152 * $c['green'] + .0722 * $c['blue']) / 255; }
-    return $out;
-}
-function library_logo_fits(array $look, array $zone, array $lums = []): bool {
-    if ($look['backdrop']) return abs($zone[0] - $look['backdrop'][0]) + abs($zone[1] - $look['backdrop'][1]) + abs($zone[2] - $look['backdrop'][2]) < 54;
-    $lums = $lums ?: [(.2126 * $zone[0] + .7152 * $zone[1] + .0722 * $zone[2]) / 255];
-    $ok = 0; foreach ($lums as $l) { $hi = max($l, $look['ink']) + .05; $lo = min($l, $look['ink']) + .05; if ($hi / $lo >= 2.2) $ok++; }
-    return $ok / count($lums) >= .9;
 }

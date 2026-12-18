@@ -624,7 +624,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 $split=$seconds*.45;production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['top'],[],$seconds,'upper',0,$split);
                 production_overlay_hook_video($config,$out,$w,$h,$spec['meme_caption']['bottom'],[],$seconds,'lower',$split,$seconds);
             }elseif(!empty($spec['visual_hook'])&&($spec['editorial_layout']??'lower')!=='photo')production_overlay_hook_video($config,$out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),$seconds,(string)($spec['editorial_layout']??'lower'));
-            if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),true,$seconds);
+            $logoApplied=$logoPath&&production_brand_mark_apply($config,$out,$logoPath,$w,$h,!empty($spec['engagement_meme'])?'meme':(string)($spec['editorial_layout']??'photo'),true,$seconds);
             $qa = production_qa_video(media_streams(production_ffprobe($config), $out), $w, $h, $seconds, ($voiceResource!==null||$audioPath !== null||!empty($clipInfo['audio'])), !empty($spec['montage'])?'editorial_montage':($clip ? (($spec['motion']??'')==='library_clip'?'library_clip':'neural') : 'camera'));
             $label = $kind === 'story_video' ? 'story' : 'reel';
             $mime = 'video/mp4';
@@ -633,7 +633,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
             if(!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&$kind!=='meme'){$preview=production_gd_load($out);try{$spec['editorial_layout']=proposal_choose_image_layout($preview,(string)($spec['editorial_layout']??'lower'));}finally{imagedestroy($preview);}}
             if(!empty($spec['visual_hook'])&&$kind!=='meme'&&($spec['editorial_layout']??'lower')!=='photo')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),(string)($spec['editorial_layout']??'lower'));
-            if($logoPath)production_brand_mark_apply($config,$out,$logoPath,$w,$h,(string)($spec['editorial_layout']??'photo'),false);
+            $logoApplied=$logoPath&&production_brand_mark_apply($config,$out,$logoPath,$w,$h,$kind==='meme'?'meme':(string)($spec['editorial_layout']??'photo'),false);
             $qa = production_qa_image($out, $w, $h, $layout);
             $label = $kind;
             $mime = 'image/jpeg';
@@ -655,7 +655,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         if($voiceResource){$prov['narration_resource']=$voiceResource;$prov['narration_engine']='runpod:kokoro';$qa['notes'][]='Locución neuronal completa; sonido original atenuado.';}
         if(!empty($spec['material'])){$prov['material_mode']=$spec['material']['mode'];if(!empty($row['source_resource_id'])){$prov['source_resource']=(int)$row['source_resource_id'];$prov['rights_review_required']=true;}}
         if(!empty($spec['scene_logo_resource'])){$prov['scene_logo_reference']=(int)$spec['scene_logo_resource'];$prov['logo_integration_review_required']=true;$qa['notes'][]='Logotipo integrado mediante referencia neuronal; verifica forma, letras, colores y continuidad. No se garantiza fidelidad exacta.';}
-        if($logoId){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
+        if($logoId&&!empty($logoApplied)){$prov['logo_resource']=$logoId;$spec['logo_resource']=$logoId;$qa['brand_logo_applied']=true;}
+        elseif($logoId)$qa['notes'][]='Logotipo omitido: no había una zona libre de texto donde se leyera con claridad.';
         if(!empty($spec['fact_reference']))$prov['fact_reference']=$spec['fact_reference'];
         if($kind==='meme'||!empty($spec['engagement_meme'])){$prov['editorial_family']='humor';$prov['meme_caption']=$spec['meme_caption']??$spec['caption']??[];}
         if(!empty($spec['montage'])){
