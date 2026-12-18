@@ -230,7 +230,7 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
  for($attempt=0;$attempt<2;$attempt++){
   $pending=array_diff_key($slots,$accepted);if(!$pending||$transportFailed)break;
   try{$response=$generate($pending,$attempt,$diagnostics,$seen);}
-  catch(RuntimeException $e){if($e instanceof PDOException)throw $e;$transportFailed=true;foreach($pending as $slot=>$base)$diagnostics[$slot]=['text_engine_unavailable'];break;}
+  catch(RuntimeException $e){if($e instanceof PDOException)throw $e;error_log("Editorial text engine: ".get_class($e).": ".mb_substr($e->getMessage(),0,300));$transportFailed=true;foreach($pending as $slot=>$base)$diagnostics[$slot]=['text_engine_unavailable'];break;}
   $selection=proposal_editorial_select($response,$pending,$memory,$seen);
   $seen=$selection['seen'];
   foreach($selection['accepted'] as $slot=>$result){$accepted[$slot]=$result+['origin'=>$attempt?'model_repair':'model'];unset($diagnostics[$slot]);}
