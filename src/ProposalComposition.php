@@ -121,6 +121,7 @@ function proposal_zone_score(GdImage $im,array $g):float {
 /** Scrim strength for white text over the measured zone: a dark, calm zone keeps the photograph
  * visible instead of covering half of it with a flat dark gradient; bright or busy zones stay protected. */
 function proposal_scrim_strength(GdImage $im,array $g):float {
+ if(proposal_zone_bright_calm($im,$g))return 0.0;
  $w=imagesx($im);$h=imagesy($im);$sum=0.;$n=0;$edges=0.;
  for($row=0;$row<6;$row++){$prev=null;for($col=0;$col<16;$col++){
   $c=imagecolorsforindex($im,imagecolorat($im,max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/16))),max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/6)))));
@@ -130,6 +131,21 @@ function proposal_scrim_strength(GdImage $im,array $g):float {
  if($mean<.38&&$edges<.09)return .65;
  return .92;
 }
+/** Scrim tone of a file in the destination frame (cover crop), as the raster compositor measures it. */
+function proposal_file_crop(string $file,int $w,int $h):?GdImage {
+ if(!($src=@imagecreatefromstring((string)file_get_contents($file))))return null;
+ $im=imagecreatetruecolor($w,$h);$sw=imagesx($src);$sh=imagesy($src);$scale=max($w/$sw,$h/$sh);$cw=(int)round($w/$scale);$ch=(int)round($h/$scale);
+ imagecopyresampled($im,$src,0,0,(int)(($sw-$cw)/2),(int)(($sh-$ch)/2),$w,$h,$cw,$ch);imagedestroy($src);return $im;
+}
+/** The text zone is chosen on the destination crop: a 4:5 choice can land on the subject once reframed to 9:16. */
+function proposal_file_layout(string $file,int $w,int $h,string $preferred):string {
+ if(!($im=proposal_file_crop($file,$w,$h)))return $preferred;
+ try{return proposal_choose_image_layout($im,$preferred);}finally{imagedestroy($im);}
+}
+function proposal_file_tone(string $file,int $w,int $h,string $style):array {
+ if(!in_array($style,['upper','lower'],true)||!($im=proposal_file_crop($file,$w,$h)))return [];
+ $g=proposal_editorial_geometry($w,$h,$style);$out=['color'=>proposal_scrim_color($im,['x'=>0,'y'=>$g['y'],'w'=>$w,'h'=>$g['h']]),'opacity'=>proposal_scrim_strength($im,$g)];imagedestroy($im);return $out;
+}
 /** A deep shade of the photograph's own colour under the text, so a gradient never reads as a coloured card. */
 function proposal_scrim_color(GdImage $im,array $g):string {
  $w=imagesx($im);$h=imagesy($im);$t=[0,0,0];$n=0;
@@ -138,18 +154,35 @@ function proposal_scrim_color(GdImage $im,array $g):string {
  // Keep the hue, cap saturation and bring it down to an almost-black shade.
  return sprintf('#%02x%02x%02x',...array_map(static fn($v)=>(int)round(10+18*($v/$max)),$t));
 }
+/** [deviation, edge activity, mean luminance] of a zone: the parts of proposal_zone_score. */
+function proposal_zone_stats(GdImage $im,array $g):array {
+ $w=imagesx($im);$h=imagesy($im);$samples=[];$edges=0.;$n=0;
+ for($row=0;$row<6;$row++){$previous=null;for($col=0;$col<16;$col++){
+  $c=imagecolorsforindex($im,imagecolorat($im,max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/16))),max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/6)))));
+  $v=(.2126*$c['red']+.7152*$c['green']+.0722*$c['blue'])/255;$samples[]=$v;if($previous!==null){$edges+=abs($v-$previous);$n++;}$previous=$v;}}
+ $mean=array_sum($samples)/count($samples);$var=0.;foreach($samples as $v)$var+=($v-$mean)**2;
+ return [sqrt($var/count($samples)),$edges/max(1,$n),$mean];
+}
+/** A bright, calm zone carries dark type without any scrim, like printed editorial pages. */
+function proposal_zone_bright_calm(GdImage $im,array $g):bool {
+ [$dev,$edges,$mean]=proposal_zone_stats($im,$g);
+ return $mean>=.62&&$dev+.6*$edges<=.09;
+}
 function proposal_choose_image_layout(GdImage $im,string $preferred):string {
  if($preferred==='photo')return 'photo';
  $w=imagesx($im);$h=imagesy($im);
  // An inset caption card must not sit on the subject: move it to a calm upper zone when one exists.
  if($preferred==='label'&&proposal_zone_score($im,proposal_editorial_geometry($w,$h,'label'))>.35&&proposal_zone_score($im,proposal_editorial_geometry($w,$h,'upper'))<=.23)return 'upper';
  if($preferred==='paper'||$preferred==='poster'||$preferred==='label')return $preferred;
- $scores=[];foreach(['upper','lower'] as $style)$scores[$style]=proposal_zone_score($im,proposal_editorial_geometry($w,$h,$style))+($style===$preferred?0:.025);
+ $scores=[];foreach(['upper','lower'] as $style){$g=proposal_editorial_geometry($w,$h,$style);[$dev,$edges]=proposal_zone_stats($im,$g);
+  // Dark zones need calm for white type; bright calm zones take dark type, so judge them on calm alone.
+  $scores[$style]=(proposal_zone_bright_calm($im,$g)?$dev+.6*$edges+.1:proposal_zone_score($im,$g))+($style===$preferred?0:.025);}
  asort($scores);$best=array_key_first($scores);
  return $scores[$best]<=.23?$best:'photo';
 }
 /** Rebuild the design from the unflattened original and editable headline/scrim layers. */
-function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower'):array {
+/** $tone: ['color'=>hex,'opacity'=>0..1] measured on the original, so the editable scrim matches the raster. */
+function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower',array $tone=[]):array {
  require_once __DIR__.'/DesignStudio.php';
  require_once __DIR__.'/CreativeDirector.php';
  $format=$h/$w>1.5?'story':($h>$w?'portrait':($w>$h?'wide':'square'));
@@ -163,9 +196,12 @@ function proposal_image_document(int $resource,int $w,int $h,string $hook,array 
    $layers[]=cd_rect('editorial-paper',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['light']);
   }else{
    $upper=$style==='upper';
-   $layers[]=cd_rect('headline-scrim',0,$upper?0:$g['fade_y'],$W,$upper?$g['fade_y']:$H-$g['fade_y'],$roles['dark'],['fade'=>$upper?'up':'down','opacity'=>.92]);
+   if(($tone['opacity']??.92)>0)$layers[]=cd_rect('headline-scrim',0,$upper?0:$g['fade_y'],$W,$upper?$g['fade_y']:$H-$g['fade_y'],$tone['color']??$roles['dark'],['fade'=>$upper?'up':'down','opacity'=>(float)($tone['opacity']??.92)]);
   }
-  $layers[]=cd_fit(cd_text('headline',$hook,$g['x'],$g['y'],$g['w'],$g['h'],$kit['heading_font']??'modern',$style==='paper'?600:700,$style==='paper'?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff',['lineHeight'=>1.12,'shadow'=>$style!=='paper']),40,$g['max_size']);
+  // Same pixel scale as the raster (GD points × 4/3); fitted with room for two lines, then anchored to the band's bottom like the raster.
+  $grow=(int)round($g['h']*.4);
+  $headline=cd_fit(cd_text('headline',$hook,$g['x'],$g['y']-$grow,$g['w'],$g['h']+$grow,$kit['heading_font']??'modern',$style==='paper'?600:700,$style==='paper'?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):((($tone['opacity']??1)<=0)?($tone['color']??'#1a1a1a'):'#ffffff'),['lineHeight'=>1.12,'shadow'=>$style!=='paper'&&(($tone['opacity']??1)>0)]),40,(int)round($g['max_size']*96/72));
+  $need=(int)ceil(DesignRenderer::textBlock($headline)['height']);$headline['y']=$g['y']+$g['h']-$need;$headline['h']=$need;$layers[]=$headline;
  }
  return studio_document(['format'=>$format,'pages'=>[['background'=>$roles['dark'],'layers'=>$layers]]]);
 }
@@ -182,7 +218,7 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  $hook=trim((string)($provenance['visual_hook']??''));if(!proposal_headline_useful($hook,$brandName))$hook='';
  $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
- $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),(string)($provenance['editorial_layout']??'lower'));
+ $layout=(string)($provenance['editorial_layout']??'lower');$doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),$layout,proposal_file_tone(asset_root().'/'.$name,(int)$dim[0],(int)$dim[1],$layout));
  if(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
   $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],'',brand_kit($db,$tenant,$brand),'photo');
   [$W,$H]=DESIGN_FORMATS[$doc['format']];

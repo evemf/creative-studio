@@ -725,26 +725,38 @@ function library_editorial_brand(array $doc, array $kit, callable $resolve): ?ar
         unset($p, $l);
         return $d;
     };
-    if (!empty($kit['logo']) && $resolve(['type' => 'image', 'resource' => (int)$kit['logo'], 'asset' => 0])) $steps[] = static function (array $d) use ($kit) {
+    // The original mark is placed only where it stays legible and does not show as a pasted box:
+    // an opaque logo needs a zone matching its own backdrop, a transparent one needs contrast with its ink.
+    // Otherwise the brand signs with its name in plain type, without chips or frames.
+    $logoFile = !empty($kit['logo']) ? $resolve(['type' => 'image', 'resource' => (int)$kit['logo'], 'asset' => 0]) : null;
+    $logoLook = is_string($logoFile) ? library_logo_look($logoFile) : null;
+    if ($logoLook) $steps[] = static function (array $d) use ($kit, $resolve, $logoLook) {
         [$W, $H] = DESIGN_FORMATS[$d['format']]; [$top, $bottom] = DQ_SAFE[$d['format']]; $m = 70; $s = $d['format'] === 'story' ? 170 : 140;
-        foreach ($d['pages'] as &$p) {
+        $aspect = (float)($kit['logo_aspect'] ?? 1) ?: 1.0; $lw = (int)round($aspect >= 1 ? $s * min(2.2, $aspect) : $s); $lh = (int)round($aspect >= 1 ? $lw / min(2.2, $aspect) : $s);
+        foreach ($d['pages'] as $pi => &$p) {
             $boxes = array_map(static fn($l) => [$l['x'], $l['y'], $l['x'] + $l['w'], $l['y'] + $l['h']], array_filter($p['layers'], static fn($l) => in_array($l['type'], ['text', 'sticker'], true)));
-            foreach ([[$W - $m - $s, $bottom - $s], [$W - $m - $s, $top], [$m, $bottom - $s], [$m, $top]] as [$x, $y]) {
-                $free = true; foreach ($boxes as [$x1, $y1, $x2, $y2]) if ($x < $x2 + 24 && $x + $s > $x1 - 24 && $y < $y2 + 24 && $y + $s > $y1 - 24) { $free = false; break; }
+            $preview = null;
+            foreach ([[$W - $m - $lw, $bottom - $lh], [$W - $m - $lw, $top], [$m, $bottom - $lh], [$m, $top]] as [$x, $y]) {
+                $free = true; foreach ($boxes as [$x1, $y1, $x2, $y2]) if ($x < $x2 + 24 && $x + $lw > $x1 - 24 && $y < $y2 + 24 && $y + $lh > $y1 - 24) { $free = false; break; }
                 if (!$free) continue;
-                $p['layers'][] = ['type' => 'image', 'name' => 'logo-marca', 'x' => $x, 'y' => $y, 'w' => $s, 'h' => $s, 'resource' => (int)$kit['logo'], 'asset' => 0, 'fit' => 'contain', 'opacity' => 1.0];
+                $preview ??= library_page_preview($d, $pi, $resolve);
+                if (!library_logo_fits($logoLook, library_zone_rgb($preview, $x / $W, $y / $H, $lw / $W, $lh / $H))) continue;
+                $p['layers'][] = ['type' => 'image', 'name' => 'logo-marca', 'x' => $x, 'y' => $y, 'w' => $lw, 'h' => $lh, 'resource' => (int)$kit['logo'], 'asset' => 0, 'fit' => 'contain', 'opacity' => 1.0];
                 break;
             }
+            if ($preview) imagedestroy($preview);
         }
         unset($p);
         return $d;
     };
-    if(empty($kit['logo'])&&$brandName!=='')$steps[]=static function(array $d)use($brandName,$kit){
+    if($brandName!=='')$steps[]=static function(array $d)use($brandName,$kit,$resolve){
+        foreach($d['pages'] as $p)foreach($p['layers'] as $l)if(in_array($l['name']??'',['logo-marca','brand-name'],true))throw new LogicException('Already signed');
         [$W,$H]=DESIGN_FORMATS[$d['format']];[$top,$bottom]=DQ_SAFE[$d['format']];$w=(int)round($W*.30);$h=62;$m=70;
-        foreach($d['pages'] as &$p){foreach([[$W-$m-$w,$top],[$m,$top],[$W-$m-$w,$bottom-$h],[$m,$bottom-$h]] as [$x,$y]){
+        foreach($d['pages'] as $pi=>&$p){$preview=null;foreach([[$W-$m-$w,$top],[$m,$top],[$W-$m-$w,$bottom-$h],[$m,$bottom-$h]] as [$x,$y]){
             $free=true;foreach($p['layers'] as $l){if(!in_array($l['type'],['text','sticker'],true))continue;if($x<$l['x']+$l['w']+16&&$x+$w>$l['x']-16&&$y<$l['y']+$l['h']+16&&$y+$h>$l['y']-16){$free=false;break;}}
-            if(!$free)continue;$p['layers'][]=cd_rect('brand-signature-bg',$x,$y,$w,$h,'#ffffff',['radius'=>8,'opacity'=>.94]);$p['layers'][]=cd_fit(cd_text('brand-name',$brandName,$x+8,$y+6,$w-16,$h-12,$kit['body_font']??'modern',700,'#171717',['align'=>'center','lineHeight'=>1]),18,30);break;
-        }}unset($p);return $d;
+            if(!$free)continue;$preview??=library_page_preview($d,$pi,$resolve);[$r,$g,$b]=library_zone_rgb($preview,$x/$W,$y/$H,$w/$W,$h/$H);$light=(.2126*$r+.7152*$g+.0722*$b)/255>.55;
+            $p['layers'][]=cd_fit(cd_text('brand-name',$brandName,$x+8,$y+6,$w-16,$h-12,$kit['body_font']??'modern',700,$light?'#171717':'#ffffff',['align'=>$x<$W/2?'left':'right','lineHeight'=>1,'shadow'=>!$light]),18,30);break;
+        }if($preview)imagedestroy($preview);}unset($p);return $d;
     };
     $out = $doc; $changed = false;
     foreach ($steps as $step) {
@@ -775,4 +787,45 @@ function library_editorial_brand_preview(PDO $db,int $tenant,int $brand,array $d
         $starterResolve=$resolve;$resolve=static fn(array $layer):?string=>(int)($layer['resource']??0)===$virtual?$logoPath:$starterResolve($layer);
     }else $kit['logo']=null;
     return [library_editorial_brand($doc,$kit,$resolve)??$doc,$resolve];
+}
+
+/** Low-resolution render of one page, to judge where brand marks stay legible. */
+function library_page_preview(array $doc, int $page, callable $resolve): GdImage {
+    require_once __DIR__.'/DesignRender.php';
+    return (new DesignRenderer($resolve))->page($doc, $page, 270, 1);
+}
+/** Average colour of a zone given in page fractions. */
+function library_zone_rgb(GdImage $im, float $fx, float $fy, float $fw, float $fh): array {
+    $w = imagesx($im); $h = imagesy($im); $t = [0, 0, 0]; $n = 0;
+    for ($i = 0; $i < 6; $i++) for ($j = 0; $j < 6; $j++) {
+        $c = imagecolorsforindex($im, imagecolorat($im, max(0, min($w - 1, (int)(($fx + ($i + .5) * $fw / 6) * $w))), max(0, min($h - 1, (int)(($fy + ($j + .5) * $fh / 6) * $h)))));
+        $t[0] += $c['red']; $t[1] += $c['green']; $t[2] += $c['blue']; $n++;
+    }
+    return array_map(static fn($v) => $v / $n, $t);
+}
+/** How a logo file looks: an opaque uniform backdrop (e.g. a JPEG on white) or transparent, and its ink luminance. */
+function library_logo_look(string $file): ?array {
+    $im = @imagecreatefromstring((string)file_get_contents($file)); if (!$im) return null;
+    $w = imagesx($im); $h = imagesy($im); $edge = []; $alpha = 0; $ink = 0.0; $inkN = 0;
+    foreach ([[0, 0], [$w - 1, 0], [0, $h - 1], [$w - 1, $h - 1], [(int)($w / 2), 0], [(int)($w / 2), $h - 1], [0, (int)($h / 2)], [$w - 1, (int)($h / 2)]] as [$x, $y]) { $c = imagecolorsforindex($im, imagecolorat($im, $x, $y)); $edge[] = $c; $alpha += $c['alpha']; }
+    $backdrop = null;
+    if ($alpha / count($edge) < 20) {
+        $avg = [array_sum(array_column($edge, 'red')) / 8, array_sum(array_column($edge, 'green')) / 8, array_sum(array_column($edge, 'blue')) / 8];
+        $spread = 0; foreach ($edge as $c) $spread = max($spread, abs($c['red'] - $avg[0]) + abs($c['green'] - $avg[1]) + abs($c['blue'] - $avg[2]));
+        if ($spread < 60) $backdrop = $avg;
+    }
+    for ($i = 0; $i < 24; $i++) for ($j = 0; $j < 24; $j++) {
+        $c = imagecolorsforindex($im, imagecolorat($im, (int)(($i + .5) * $w / 24), (int)(($j + .5) * $h / 24)));
+        if ($c['alpha'] > 100) continue;
+        if ($backdrop && abs($c['red'] - $backdrop[0]) + abs($c['green'] - $backdrop[1]) + abs($c['blue'] - $backdrop[2]) < 45) continue;
+        $ink += (.2126 * $c['red'] + .7152 * $c['green'] + .0722 * $c['blue']) / 255; $inkN++;
+    }
+    imagedestroy($im);
+    return ['backdrop' => $backdrop, 'ink' => $inkN ? $ink / $inkN : .5];
+}
+function library_logo_fits(array $look, array $zone): bool {
+    if ($look['backdrop']) return abs($zone[0] - $look['backdrop'][0]) + abs($zone[1] - $look['backdrop'][1]) + abs($zone[2] - $look['backdrop'][2]) < 54;
+    $l = (.2126 * $zone[0] + .7152 * $zone[1] + .0722 * $zone[2]) / 255;
+    $hi = max($l, $look['ink']) + .05; $lo = min($l, $look['ink']) + .05;
+    return $hi / $lo >= 2.2;
 }

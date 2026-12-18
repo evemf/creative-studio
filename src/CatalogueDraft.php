@@ -47,7 +47,15 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
   if(!$resource)throw new InvalidArgumentException('Recurso compartido no disponible.');
   $rights=studio_license_resource($resource);studio_license_assert_sources([$rights]);$spec=json_decode($r['spec'],true)?:[];
   $copy=shared_proposal_copy($spec,(string)$r['topic']);$kind=in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post');
-  return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>$copy['title'],'caption'=>$copy['caption'],'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
+  // Still pieces keep their unflattened original so the brand copy stays layered and editable.
+  $original=null;$prov=json_decode((string)($resource['provenance']??''),true)?:[];
+  if($r['mime']!=='video/mp4'&&($oid=(int)($prov['image_resource']??0))>0){
+   $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");$q->execute([$oid,(int)$resource['tenant_id'],(int)$resource['brand_id']]);
+   if(($o=$q->fetch(PDO::FETCH_ASSOC))&&preg_match('/^[a-f0-9]{48}$/D',(string)$o['filename'])&&is_file(asset_root().'/'.$o['filename'])){studio_license_assert_sources([studio_license_resource($o)]);
+    $hook=trim((string)($prov['visual_hook']??$spec['visual_hook']??''));
+    $original=['resource'=>$o,'license'=>$rights['license'],'hook'=>$hook,'layout'=>(string)($spec['editorial_layout']??'lower'),'meme'=>is_array($prov['meme_caption']??null)?$prov['meme_caption']:null];}
+  }
+  return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>$copy['title'],'caption'=>$copy['caption'],'shared_original'=>$original,'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
  }
  throw new InvalidArgumentException('Origen no válido.');
 }
@@ -79,6 +87,9 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
   $caption=$captionOverride??studio_network_editorial_caption($network,(string)$p['caption']);
   $originalSources=[];
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,?,?,?,'draft')")->execute([$tenant,$brand,$caption,$network,$p['kind']==='story'?'story':'feed']);$pub=(int)$db->lastInsertId();
+  if(!empty($p['shared_original'])&&count($p['files'])===1){
+   [$editable,$destinationDoc,$brandResolve]=catalogue_shared_document($db,$tenant,$brand,$actor,$brandName,$p['shared_original'],$network,$p['kind'],$written);
+  }
   foreach($p['files'] as $i=>$f){
    if(studio_license_state($f['license'])==='blocked')throw new InvalidArgumentException('Licencia no compatible.');
    $from=$f['path'];if(!is_file($from)||!is_string($f['hash'])||!hash_equals($f['hash'],hash_file('sha256',$from))||asset_type($from)!==$f['mime'])throw new InvalidArgumentException('No se pudo verificar el archivo original.');
@@ -98,4 +109,37 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
   audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
   $db->commit();return $pub;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
+}
+
+/**
+ * A shared still becomes a layered brand copy: the clean original (imported privately with its provenance),
+ * full-bleed in the destination frame, the headline as an editable text layer in the same geometry as the
+ * catalogue render, and brand identity only where the quality review accepts it. No padding, no flattened text.
+ */
+function catalogue_shared_document(PDO $db,int $tenant,int $brand,int $actor,string $brandName,array $source,string $network,string $kind,array &$written):array {
+ require_once __DIR__.'/ProposalComposition.php';require_once __DIR__.'/LibraryEditorial.php';require_once __DIR__.'/BrandKit.php';require_once __DIR__.'/DesignRender.php';
+ $o=$source['resource'];$ref='shared-original:'.(int)$o['id'];$from=asset_root().'/'.$o['filename'];
+ $q=$db->prepare("SELECT id,filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND source_provider='catalogue' AND source_ref=?");$q->execute([$tenant,$brand,$ref]);$copy=$q->fetch(PDO::FETCH_ASSOC);
+ if($copy&&(!preg_match('/^[a-f0-9]{48}$/D',(string)$copy['filename'])||!is_file(asset_root().'/'.$copy['filename'])))$copy=false;
+ if($copy)$resource=(int)$copy['id'];
+ else{
+  $bytes=(string)file_get_contents($from);if($bytes===''||asset_type($from)!==$o['mime'])throw new InvalidArgumentException('No se pudo verificar el original compartido.');
+  asset_require_space(strlen($bytes));$name=bin2hex(random_bytes(24));$to=asset_root().'/'.$name;
+  if(file_put_contents($to,$bytes)!==strlen($bytes)){@unlink($to);throw new RuntimeException('No se pudo copiar el original.');}chmod($to,0600);$written[]=$to;
+  $op=json_decode((string)($o['provenance']??''),true)?:[];
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance,source_provider,source_ref,source_author,source_license,source_imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')
+   ->execute([$tenant,$brand,$name,'Original sin texto · catálogo'.($o['mime']==='image/png'?'.png':'.jpg'),$o['mime'],strlen($bytes),json_encode(['scope'=>'private-copy','shared_original'=>(int)$o['id'],'ai_generated'=>true,'engine'=>$op['engine']??null,'model'=>$op['model']??null,'original_sha256'=>hash('sha256',$bytes),'rights_review_required'=>true,'visual'=>$op['visual']??null],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'catalogue',$ref,(string)($o['source_author']??''),$source['license']]);
+  $resource=(int)$db->lastInsertId();
+ }
+ $d=getimagesize($from);[$w,$h]=delivery_frame($network,$kind,(int)$d[0],(int)$d[1])??[(int)$d[0],(int)$d[1]];
+ $kit=brand_kit($db,$tenant,$brand);$hook=proposal_headline_useful((string)$source['hook'],$brandName)?(string)$source['hook']:'';
+ $layout=in_array($source['layout'],proposal_editorial_styles(),true)?$source['layout']:'lower';
+ if($hook!==''&&!$source['meme'])$layout=proposal_file_layout($from,$w,$h,$layout);
+ // Keep the catalogue's typography and colour until the brand layer below decides what to change.
+ $doc=proposal_image_document($resource,$w,$h,$source['meme']?'':$hook,empty($kit['configured'])?[]:$kit,$source['meme']?'photo':$layout,proposal_file_tone($from,$w,$h,$layout));
+ if($source['meme']){[$W,$H]=DESIGN_FORMATS[$doc['format']];foreach(['top'=>.06,'bottom'=>.76] as $band=>$y){$text=mb_substr(trim((string)($source['meme'][$band]??'')),0,80);if($text==='')continue;
+  $doc['pages'][0]['layers'][]=cd_fit(cd_text('meme-'.$band,$text,(int)($W*.07),(int)($H*$y),(int)($W*.86),(int)($H*.17),'modern',700,'#ffffff',['shadow'=>true,'lineHeight'=>1.1]),32,(int)($W*.075));}$doc=studio_document($doc);}
+ $resolve=design_media_resolver($db,$tenant,$brand);
+ $doc=library_editorial_brand($doc,$kit+['name'=>$brandName],$resolve)??$doc;
+ return [$doc,$doc,$resolve];
 }

@@ -1010,7 +1010,7 @@ function production_hook_canvas(int $w,int $h,string $text,array $kit,string $st
   imagefilledrectangle($im,$panel['x'],$panel['y'],$panel['x']+$panel['w']-1,$panel['y']+$panel['h']-1,imagecolorallocate($im,$r,$g0,$b));
  }elseif($paper){
   imagefilledrectangle($im,0,$g['fade_y'],$w-1,$h-1,imagecolorallocate($im,$r,$g0,$b));
- }else{
+ }elseif($scrim>0){
   $from=$upper?0:$g['fade_y'];$to=$upper?$g['fade_y']:$h;
   for($y=$from;$y<$to;$y++){
    $t=($y-$from)/max(1,$to-$from);if($upper)$t=1-$t;
@@ -1018,10 +1018,12 @@ function production_hook_canvas(int $w,int $h,string $text,array $kit,string $st
   }
  }
  imagealphablending($im,true);
- [$tr,$tg,$tb]=cd_rgb($paper?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff');
+ // Bright calm zone (no scrim): deep ink in the photograph's own hue, without a drop shadow.
+ $inked=!$paper&&!$hasPanel&&$scrim<=0;
+ [$tr,$tg,$tb]=cd_rgb($paper?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):($inked?($scrimColor??'#1a1a1a'):'#ffffff'));
  $ink=imagecolorallocate($im,$tr,$tg,$tb);$shadow=imagecolorallocatealpha($im,0,0,0,45);
  $lineH=(int)ceil($fit['size']*PRODUCTION_PT_PX*1.12);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
- foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;if(!$paper)imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$ink,$font,$line);}
+ foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;if(!$paper&&!$inked)imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$ink,$font,$line);}
  return [$im,['size'=>$fit['size'],'lines'=>count($fit['lines']),'placement'=>$style==='lower'?'lower-safe-zone':$style,'x'=>$g['x'],'y'=>$g['y'],'bottom'=>$g['bottom'],'scrim'=>round($scrim,2)]];
 }
 function production_overlay_hook_still(string $file,int $w,int $h,string $text,array $kit,string $style='lower'):array {
