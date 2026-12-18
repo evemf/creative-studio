@@ -46,5 +46,5 @@ function resource_library_visible(array $r,bool $platformAdmin):bool {
  $p=json_decode((string)($r['provenance']??''),true)?:[];
  // A role never changes the scope of the brand's collection. Global working copies
  // remain resolvable by the editor and publication, not by the library browser.
- return !in_array(resource_origin($r),['starter','shared'],true)&&($p['origin']??'')!=='studio_template'&&($r['original_name']??'')!=='studio-pizarra-verde-terminal.png';
+ return !in_array(resource_origin($r),['starter','shared'],true)&&($p['origin']??'')!=='studio_template'&&!(($p['origin']??'')==='studio_edit'&&($p['composed_with']??'')==='airport_board'&&($r['original_name']??'')==='studio-pizarra-verde-terminal.png');
 }

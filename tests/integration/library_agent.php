@@ -127,6 +127,14 @@ $logoLayers = array_filter($blayers, static fn($l) => ($l['name'] ?? '') === 'lo
 $branded = $logoLayers || array_filter($blayers, static fn($l) => in_array($l['font'] ?? '', ['classic', 'rounded'], true)) || array_filter($blayers, static fn($l) => strtolower($l['color'] ?? '') === '#d6285a');
 check((bool)$branded, 'brand identity applied to the client copy (logo, fonts or accent)');
 check(design_quality($bdoc, design_media_resolver($db, $t1, $brands[$t1]))['errors'] === 0, 'branded copy keeps quality');
+$beforePreview=(int)$db->query('SELECT COUNT(*) FROM brand_resources')->fetchColumn();
+$genericDoc=library_editorial_destination($db,$key,'facebook');
+[$previewDoc,$previewResolver]=library_editorial_brand_preview($db,$t1,$brands[$t1],$genericDoc);
+$previewLayers=array_merge(...array_column($previewDoc['pages'],'layers'));
+foreach($previewLayers as $layer)if(($layer['name']??'')==='logo-marca')check($previewResolver($layer)===asset_root().'/'.$lname,'preview resolves the actual logo from the selected brand');
+check(design_quality($previewDoc,$previewResolver)['errors']===0,'branded preview keeps quality');
+check((int)$db->query('SELECT COUNT(*) FROM brand_resources')->fetchColumn()===$beforePreview,'preview does not copy files to brand library');
+try{library_editorial_brand_preview($db,$t2,$brands[$t1],$genericDoc);check(false,'foreign preview refused');}catch(InvalidArgumentException $e){check(true,'foreign preview refused');}
 $pubC = catalogue_prepare_draft($db, $t2, $brands[$t2], 0, 'starter', $key, 'facebook');
 $q->execute([$pubC, $t2]); $cdoc = json_decode((string)$q->fetchColumn(), true);
 check(!array_filter(array_merge(...array_map(static fn($p) => $p['layers'], $cdoc['pages'])), static fn($l) => ($l['name'] ?? '') === 'logo-marca'), 'other client never receives that logo');

@@ -170,5 +170,7 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
    $doc['pages'][0]['layers'][]=cd_fit(cd_text('meme-'.$band,$text,(int)($W*.07),(int)($H*$y),(int)($W*.86),(int)($H*.17),'modern',700,'#ffffff',['shadow'=>true,'lineHeight'=>1.1]),32,(int)($W*.075));}
   $doc=studio_document($doc);
  }
+ // Reconstruct identity as separate editable layers instead of losing the mark from the flattened export.
+ if(empty($provenance['scene_logo_reference'])){require_once __DIR__.'/LibraryEditorial.php';$doc=library_editorial_brand($doc,brand_kit($db,$tenant,$brand)+['name'=>$brandName],design_media_resolver($db,$tenant,$brand))??$doc;}
  $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }

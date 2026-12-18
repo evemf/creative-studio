@@ -753,3 +753,26 @@ function library_editorial_brand(array $doc, array $kit, callable $resolve): ?ar
     }
     return $changed ? $out : null;
 }
+
+/** Read-only personalised preview. Starter and brand resource IDs have independent
+ * namespaces; map the selected brand mark to an ephemeral ID not present in the document.
+ * Nothing is copied into either library, and the ephemeral document is never persisted. */
+function library_editorial_brand_preview(PDO $db,int $tenant,int $brand,array $doc):array {
+    require_once __DIR__.'/WorkspaceScope.php';
+    require_once __DIR__.'/BrandKit.php';
+    $q=$db->prepare('SELECT name FROM brands WHERE tenant_id=? AND id=? AND '.workspace_public_brand_sql());
+    $q->execute([$tenant,$brand]);$name=$q->fetchColumn();
+    if($name===false)throw new InvalidArgumentException('Marca no disponible en este espacio');
+    $kit=brand_kit($db,$tenant,$brand)+['name'=>$name];
+    $resolve=starter_library_resolver($db);$logoPath=null;
+    if(!empty($kit['logo'])){
+        $q=$db->prepare("SELECT filename FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime IN ('image/png','image/jpeg')");
+        $q->execute([$tenant,$brand,(int)$kit['logo']]);$filename=$q->fetchColumn();
+        if(is_string($filename)&&preg_match('/^[a-f0-9]{48}$/D',$filename)&&!is_link($path=asset_root().'/'.$filename)&&is_file($path))$logoPath=$path;
+    }
+    if($logoPath!==null){
+        [, $ids]=studio_document_media($doc);$virtual=1+max(array_merge([0],$ids));$kit['logo']=$virtual;
+        $starterResolve=$resolve;$resolve=static fn(array $layer):?string=>(int)($layer['resource']??0)===$virtual?$logoPath:$starterResolve($layer);
+    }else $kit['logo']=null;
+    return [library_editorial_brand($doc,$kit,$resolve)??$doc,$resolve];
+}
