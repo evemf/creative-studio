@@ -15,7 +15,7 @@ function model_operations_specs(): array {
         'tts'=>['label'=>'Locución neuronal','table'=>'voice_jobs','payer'=>'platform','url'=>'voice.php?mode=gpu','units'=>gpu_execution_timeout('kokoro',MODEL_TEST_VOICE_TEXT)],
         'sfx'=>['label'=>'Efectos y ambientes','table'=>'audio_jobs','payer'=>'client','url'=>'sound.php','units'=>audio_execution_timeout('sfx',3)],
         'music'=>['label'=>'Música original','table'=>'audio_jobs','payer'=>'client','url'=>'music.php','units'=>audio_execution_timeout('music',5)],
-        'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_PRESETS['draft']['timeout']],
+        'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'video-director.php','units'=>NEURAL_PRESETS['draft']['timeout']],
         'video_av'=>['label'=>'Vídeo con sonido neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_KANDINSKY_TIMEOUT],
         'speech_video'=>['label'=>'Actor digital con voz','table'=>'neural_jobs','payer'=>'client','url'=>'digital-double.php','units'=>AVATAR_SPEECH_TIMEOUT],
         'lip_sync'=>['label'=>'Avatar con locución','table'=>'neural_jobs','payer'=>'client','url'=>'avatar.php','units'=>AVATAR_LIP_TIMEOUT],
@@ -31,6 +31,10 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
     if($table==='neural_jobs'&&$cap==='speech_video'){$filter=' AND j.workflow=?';$params[]=AVATAR_SPEECH_ENGINE;}
     $q=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros FROM $table j WHERE j.tenant_id=? AND j.model_id=?$filter ORDER BY j.id DESC LIMIT 1");
     $q->execute($params);$latest=$q->fetch(PDO::FETCH_ASSOC)?:null;
+    // Acceptance jobs may not have a model_id until the worker claims them. Use the immutable acceptance record.
+    $pending=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros FROM model_acceptance_runs a JOIN $table j ON j.id=a.job_id AND j.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.model_id=? AND a.capability=? AND a.job_table=? ORDER BY j.id DESC LIMIT 1");
+    $pending->execute([$tenant,$endpoint,$cap,$table]);$attempt=$pending->fetch(PDO::FETCH_ASSOC);
+    if($attempt&&(!$latest||(int)$attempt['id']>(int)$latest['id']))$latest=$attempt;
     if($table==='voice_jobs'){
         $q=$db->prepare("SELECT j.id,j.output_file filename,j.output_bytes bytes,j.updated_at,j.cost_micros,j.engine,j.library_resource_id FROM voice_jobs j WHERE j.tenant_id=? AND j.model_id=? AND j.status='done' AND j.remote_id IS NOT NULL AND j.spend_operation_id IS NOT NULL ORDER BY j.id DESC LIMIT 20");
     }else{

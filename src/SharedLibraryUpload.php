@@ -73,8 +73,8 @@ function shared_upload_images(array $files,string $root,string $category,string 
  $labels=array_map('trim',explode(',',$tags));mkdir($root.'/backgrounds',0700);$rows=[];$total=0;
  foreach($names as $i=>$name){
   shared_upload_progress('validate',(int)$i,count($names));
-  $tmp=$files['tmp_name'][$i]??'';if(($files['error'][$i]??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($tmp)||filesize($tmp)>50000000||($total+=filesize($tmp))>120000000)throw new InvalidArgumentException('Subida incompleta o demasiado grande.');
-  $row=shared_upload_metadata($tmp,$files['full_path'][$i]??$name,$category,$labels);
+  $tmp=$files['tmp_name'][$i]??'';$label=mb_substr(basename((string)$name),0,100);$code=(int)($files['error'][$i]??-1);if($code!==UPLOAD_ERR_OK||!is_uploaded_file($tmp))throw new InvalidArgumentException('Subida incompleta: '.$label.' (código '.$code.').');$size=filesize($tmp);if(!$size||$size>50000000||($total+=$size)>120000000)throw new InvalidArgumentException('Archivo vacío o demasiado grande: '.$label.'. Máximo 50 MB por archivo.');
+  try{$row=shared_upload_metadata($tmp,$files['full_path'][$i]??$name,$category,$labels);}catch(InvalidArgumentException $e){throw new InvalidArgumentException($label.': '.$e->getMessage());}
   if(isset($rows[$row['sha256']]))continue;
   if(!move_uploaded_file($tmp,$root.'/'.$row['path']))throw new RuntimeException('No se pudo guardar temporalmente.');
   $rows[$row['sha256']]=$row;

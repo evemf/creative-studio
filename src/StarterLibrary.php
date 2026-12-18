@@ -457,10 +457,13 @@ function starter_library_build(PDO $db, array $config, array $opt = [], ?callabl
  */
 function starter_library_entries(PDO $db, int $tenant = 0): array {
     try {
-        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height,quality,provenance FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
+        $rows = $db->query("SELECT id,concept,role,page,variant,mime,width,height,quality,provenance,filename,bytes FROM starter_assets WHERE status='accepted' AND role IN ('composite','video','hero','shot') ORDER BY concept,variant,page")->fetchAll();
     } catch (PDOException) { return []; }
     $by = [];
-    foreach ($rows as $r) $by[$r['concept']][(int)$r['variant']][$r['role']][] = $r;
+    foreach ($rows as $r) {
+        try{$path=starter_library_path($r);if(!is_file($path)||filesize($path)!==(int)$r['bytes'])continue;}catch(RuntimeException $e){continue;}
+        $by[$r['concept']][(int)$r['variant']][$r['role']][]=$r;
+    }
     $out = []; $cat = starter_library_catalog($db);
     foreach ($by as $concept => $variants) {
         if (!isset($cat[$concept])) continue;

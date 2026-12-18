@@ -4,14 +4,15 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/SharedLibraryUpload.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
 session_boot();$db=db();$ctx=auth_context($db);
-if(empty($ctx['user']['platform_admin'])){http_response_code(403);exit;}
 $ajax=($_SERVER['HTTP_X_STUDIO_UPLOAD']??'')==='1';
-$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$message='';$error='';
+if(empty($ctx['user']['platform_admin'])){http_response_code(403);if($ajax)studio_json_response(['ok'=>false,'message'=>'Sesión caducada o sin permisos. Vuelve a entrar como superadministradora.']);exit;}
+$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));$message='';$error='';$ids=[];$errorCode=422;
 $progressFile=static fn(string $token):?string=>shared_upload_progress_path(session_id(),$token);
 if(isset($_GET['progress'])){session_write_close();header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');$f=$progressFile((string)$_GET['progress']);$j=shared_upload_read_progress($f);$data=json_decode($j,true);studio_json_response(is_array($data)?['phase'=>(string)($data['phase']??'waiting'),'done'=>max(0,(int)($data['done']??0)),'total'=>max(0,(int)($data['total']??0))]:['phase'=>'waiting','done'=>0,'total'=>0]);exit;}
 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  $root=sys_get_temp_dir().'/studio-import-'.bin2hex(random_bytes(16));
  try{
+ if(empty($_POST)&&empty($_FILES)&&!empty($_SERVER['CONTENT_LENGTH'])){$errorCode=413;throw new InvalidArgumentException('El servidor no ha recibido el cuerpo de la subida. Comprueba los límites y envía un archivo cada vez.');}
  if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])||($_POST['approve']??'')!=='yes')throw new InvalidArgumentException('Confirma los derechos y el uso compartido.');
  if(!mkdir($root,0700))throw new RuntimeException('No se pudo preparar importación.');
  $GLOBALS['studio_upload_progress_file']=$progressFile((string)($_POST['progress_token']??''));session_write_close();shared_upload_progress('receive');
@@ -23,16 +24,16 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  else throw new InvalidArgumentException('Modo no válido.');
  $ids=reusable_background_import_pack($db,$root);audit($db,(int)$ctx['user']['id'],(int)$ctx['tenant'],'library.shared_upload','starter_assets',['ids'=>$ids]);
  shared_upload_progress('classify',count($ids),count($ids));$message=count(array_unique($ids)).' recursos disponibles (incluye los ya existentes). El agente de biblioteca los analizará y preparará propuestas en segundo plano.';
- }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Revisa el archivo, el espacio y el registro del servidor.';error_log('shared upload: '.get_class($e));}finally{shared_upload_cleanup($root);shared_upload_clear_progress($GLOBALS['studio_upload_progress_file']??null);}
+ }catch(Throwable $e){$ref=bin2hex(random_bytes(6));$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se completó la importación. Consulta el registro con referencia '.$ref.'.';if($ids)$error.=' Ya se guardaron '.count(array_unique($ids)).' recursos; comprueba la biblioteca antes de repetir.';error_log('shared upload '.$ref.': '.get_class($e));}finally{shared_upload_cleanup($root);shared_upload_clear_progress($GLOBALS['studio_upload_progress_file']??null);}
+}
+if($ajax&&($_SERVER['REQUEST_METHOD']??'')==='POST'){
+ // A successful write must not become an ambiguous failure while refreshing the whole library.
+ if($error)http_response_code($errorCode);
+ studio_json_response(['ok'=>$error==='','message'=>$error?:$message,'ids'=>array_values(array_unique($ids))],JSON_UNESCAPED_UNICODE);exit;
 }
 $rows=reusable_background_rows($db);$categories=reusable_background_categories();$count=count($rows);$size=number_format(array_sum(array_column($rows,'bytes'))/1048576,1);
 $tagged=count(array_filter($rows,static fn($r)=>(json_decode($r['provenance'],true)['semantic']['status']??'')==='ready'));
-if($ajax&&($_SERVER['REQUEST_METHOD']??'')==='POST'){
- header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
- if($error)http_response_code(422);
- studio_json_response(['ok'=>$error==='','message'=>$error?:$message,'total'=>$count,'size'=>$size,'tagged'=>$tagged,'pending'=>$count-$tagged],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);exit;
-}
-?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Importar recursos · Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="shared-upload.css?v=3"><script src="studio.js?v=contrast20261216" defer></script><script src="shared-upload.js?v=2" defer></script></head><body><main class="library-page upload-page"><?=auth_banner($db)?>
+?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Importar recursos · Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="shared-upload.css?v=3"><script src="studio.js?v=contrast20261216" defer></script><script src="shared-upload.js?v=3" defer></script></head><body><main class="library-page upload-page"><?=auth_banner($db)?>
 <header class="upload-header"><div><a href="resources.php?view=shared">Biblioteca compartida</a><h1>Importar recursos</h1><p>Importa originales para todas las marcas. Clasificación automática en segundo plano.</p></div><a class="upload-secondary" href="resources.php?view=shared">Ver biblioteca</a></header>
 <div class="upload-stats"><div><small>Originales disponibles</small><strong data-total><?=$count?></strong></div><div><small>Almacenamiento</small><strong><span data-size><?=h($size)?></span> MiB</strong></div><div><small>Analizados visualmente</small><strong data-tagged><?=$tagged?></strong></div><div><small>Pendientes de análisis</small><strong data-pending><?=$count-$tagged?></strong></div></div>
 <?php if($message):?><p role="status"><?=h($message)?></p><?php endif;?><?php if($error):?><p role="alert"><?=h($error)?></p><?php endif;?>

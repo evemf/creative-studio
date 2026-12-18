@@ -26,7 +26,8 @@ $page = $r->get('models.php');
 check($page['status'] === 200 && str_contains($page['body'], 'Centro de modelos') && str_contains($page['body'], 'MOSS-SoundEffect v2.0'), 'superadmin sees the registry');
 $plain = preg_replace('/\s+/', ' ', strip_tags($page['body']));
 check(str_contains($plain, 'speech · SIN CONFIGURAR') && str_contains($plain, 'Falta STUDIO_SPEECH_URL') && preg_match('/Efectos y ambientes ?SIN CONFIGURAR ?Sin endpoint/u', $plain) === 1 && !str_contains($plain, 'speech · ACTIVO'), 'runtime health is honest when nothing is deployed');
-check(str_contains($page['body'],'models-action-card')&&str_contains($page['body'],'models.css?v=4')&&str_contains($page['body'],'Versión desplegada:'),'redesigned layout and deployment identity present');
+check(str_contains($page['body'],'models-action-card')&&str_contains($page['body'],'models.css?v=5')&&str_contains($page['body'],'Versión desplegada:'),'redesigned layout and deployment identity present');
+check(str_contains($page['body'],'Resultados GPU conservados')&&str_contains($page['body'],'Catálogo técnico')&&str_contains($page['body'],'Configuración y comprobaciones'),'operational overview separates evidence from configuration');
 check(str_contains($page['body'], 'disabled>Evaluar voz'), 'speech evaluation disabled without the service');
 check(str_contains($page['headers'], "default-src 'self'"), 'CSP');
 

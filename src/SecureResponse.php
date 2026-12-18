@@ -95,12 +95,15 @@ function studio_send_corpus(int $version):void {
 function studio_cached_png(string $key,callable $render):string {
  if(!preg_match('/^[a-f0-9]{64}\.png$/D',$key))throw new InvalidArgumentException('Clave inválida');
  $root=asset_root().'/previews';
- if(is_link($root)||(!is_dir($root)&&!mkdir($root,0700,true)&&!is_dir($root)))throw new RuntimeException('Cache no disponible');
- try{return studio_regular_bytes($root,$key,'/^[a-f0-9]{64}\.png$/D',32*1024*1024);}catch(InvalidArgumentException $e){}
- $path=$root.'/'.$key;if(is_link($path))throw new InvalidArgumentException('Cache no disponible');
+ $cache=!is_link($root)&&(is_dir($root)||@mkdir($root,0700,true)||is_dir($root));
+ if($cache){
+  try{$cached=studio_regular_bytes($root,$key,'/^[a-f0-9]{64}\.png$/D',32*1024*1024);$info=@getimagesizefromstring($cached);if($info&&$info['mime']==='image/png'&&$info[0]*$info[1]<=20000000)return $cached;}catch(InvalidArgumentException $e){}
+ }
+ // Cache is an optimization, not a prerequisite for a valid preview.
  $bytes=$render();$info=@getimagesizefromstring($bytes);
- if(!$info||$info['mime']!=='image/png'||strlen($bytes)>32*1024*1024)throw new RuntimeException('Imagen de cache inválida');
- $tmp=tempnam($root,'preview-');if(!$tmp)throw new RuntimeException('Temporal no disponible');
- try{chmod($tmp,0600);if(file_put_contents($tmp,$bytes)!==strlen($bytes)||!rename($tmp,$path))throw new RuntimeException('Cache no disponible');}finally{if(is_file($tmp))unlink($tmp);}
+ if(!$info||$info['mime']!=='image/png'||strlen($bytes)>32*1024*1024||$info[0]*$info[1]>20000000)throw new RuntimeException('Imagen de cache inválida');
+ if(!$cache||is_link($root.'/'.$key)){error_log('Preview cache unavailable; serving fresh image');return $bytes;}
+ $tmp=@tempnam($root,'preview-');if(!$tmp){error_log('Preview cache temporary file unavailable');return $bytes;}
+ try{if(dirname($tmp)!==$root||!@chmod($tmp,0600)||@file_put_contents($tmp,$bytes)!==strlen($bytes)||!@rename($tmp,$root.'/'.$key))error_log('Preview cache write failed; serving fresh image');}finally{if(is_file($tmp))@unlink($tmp);}
  return $bytes;
 }

@@ -37,5 +37,6 @@ try {
     });
     header('Cache-Control: private, max-age=86400');studio_raster_response($bytes,'image/png');
 } catch (Throwable $e) {
+    error_log('Graphic preview failed: '.get_class($e).' proposal='.(int)($_GET['proposal']??0).' page='.(int)($_GET['page']??0));
     http_response_code(404);
 }

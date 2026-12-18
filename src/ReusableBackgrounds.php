@@ -34,7 +34,7 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
   foreach($tags as $tag)if(!is_string($tag)||mb_strlen($tag)>60)throw new InvalidArgumentException('Etiqueta no válida.');
   $category=$r['category']??'other';if(!is_string($category)||!isset(reusable_background_categories()[$category]))throw new InvalidArgumentException('Categoría no válida.');
   $transparent=$r['transparent']??false;if(!is_bool($transparent)||($transparent&&$dim['mime']!=='image/png'))throw new InvalidArgumentException('Transparencia no válida.');
-  $usage=$dim['mime']==='video/mp4'?['clip','reference']:($transparent?['decoration','reference','overlay']:['background','decoration','reference']);
+  $usage=$dim['mime']==='video/mp4'?['background','clip','reference']:($transparent?['decoration','reference','overlay']:['background','decoration','reference']);
   $validated[]=[$path,$sha,$title,$tags,$category,$transparent,$usage,$r['origin'],$dim];
  }
  if(!$db->query("SELECT GET_LOCK('studio_reusable_backgrounds',10)")->fetchColumn())throw new RuntimeException('Importación en curso.');
@@ -99,10 +99,11 @@ function reusable_semantic_key(string $title,string $category,string $sha):strin
 function reusable_media_dimensions(string $path):array {
  $mime=(new finfo(FILEINFO_MIME_TYPE))->file($path);
  if($mime==='video/mp4'){
-  $cmd='/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json '.escapeshellarg($path);
-  exec($cmd,$lines,$code);$data=json_decode(implode("\n",$lines),true);$v=$data['streams'][0]??[];$duration=(float)($data['format']['duration']??0);
+  require_once __DIR__.'/MediaTools.php';
+  try{$data=media_streams('/usr/bin/ffprobe',$path);}catch(RuntimeException $e){throw new InvalidArgumentException('No se pudo analizar el MP4. Comprueba que contiene vídeo y que no está dañado.');}
+  $v=$data['video']??[];$duration=(float)$data['duration'];
+  if(!$v||!is_finite($duration)||$duration<=0||$duration>300)throw new InvalidArgumentException('Vídeo inválido o superior a 5 minutos.');
   $dim=[(int)($v['width']??0),(int)($v['height']??0),'mime'=>$mime,'duration_ms'=>(int)round($duration*1000)];
-  if($code||$duration<=0||$duration>300)throw new InvalidArgumentException('Vídeo inválido o superior a 5 minutos.');
  }else{
   $dim=@getimagesize($path);
   if(!$dim||!in_array($mime,['image/png','image/jpeg'],true)||$dim['mime']!==$mime)throw new InvalidArgumentException('Formato no admitido.');
