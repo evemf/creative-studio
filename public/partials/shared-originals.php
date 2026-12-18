@@ -1,7 +1,7 @@
 <?php
 // Shared originals: multilingual search, dynamic categories and concepts, filters, pagination, multi-select.
 require_once __DIR__.'/../../src/LibraryCatalog.php';
-$isPlatformAdmin=!empty($ctx['user']['platform_admin']);
+$isPlatformAdmin=!empty($ctx['user']['platform_admin']);if(!$isPlatformAdmin)throw new RuntimeException('Biblioteca global restringida');
 $f=['q'=>mb_substr(trim((string)(is_string($_GET['q']??null)?$_GET['q']:'')),0,120),'category'=>is_string($_GET['category']??null)?$_GET['category']:'','concept'=>is_string($_GET['concept']??null)?$_GET['concept']:'','type'=>is_string($_GET['type']??null)?$_GET['type']:'','state'=>is_string($_GET['state']??null)?$_GET['state']:'','page'=>(int)($_GET['lp']??1)];
 if(!isset(reusable_background_categories()[$f['category']]))$f['category']='';
 if(!isset(library_lexicon()[$f['concept']]))$f['concept']='';

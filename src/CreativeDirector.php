@@ -240,8 +240,9 @@ function cd_stack_once(array $c, float $x, float $y, float $w, float $h, array $
 function cd_signature(array $c, string $ink, ?string $align = 'left', ?float $y = null): array {
     $f = $c['frame']; $out = [];
     $y ??= $f['bottom'] - 44;
-    if ($c['handle'] !== '') $out[] = cd_text('handle', $c['handle'], $f['m'], $y, $f['W'] - 2 * $f['m'], 44, $c['fonts']['body'], 600, $ink, ['size' => 26, 'align' => $align === 'center' ? 'center' : 'right', 'opacity' => 0.85]);
-    if ($c['logo']) {
+    $signature=trim((string)($c['handle']??''));if($signature===''&&empty($c['logo']))$signature=mb_substr(trim((string)($c['brand_name']??'')),0,80);
+    if ($signature !== '') $out[] = cd_text(empty($c['handle'])?'brand-name':'handle', $signature, $f['m'], $y, $f['W'] - 2 * $f['m'], 44, $c['fonts']['body'], 600, $ink, ['size' => 26, 'align' => $align === 'center' ? 'center' : 'right', 'opacity' => 0.85]);
+    if (!empty($c['logo'])) {
         // Readable at feed size (~1/5 of the width) and never lost on a dark page: a light chip behind it.
         // Box follows the real proportions of the mark: square emblems get height, wide wordmarks get width.
         $aspect = max(0.3, min(6.0, (float)($c['logo_aspect'] ?? 2.4)));
@@ -575,7 +576,8 @@ function cd_airport_board(array $c,int $i,int $n):array {
     $header=$avail*.075;
     $aspect=max(0.3,min(6.0,(float)($c['logo_aspect']??2.4)));$lh=(int)round(min($header+12,96));$logoW=!empty($c['logo'])?(int)round(min($w*.26,$lh*$aspect)):0;
     if($logoW){$lh=(int)round(min($lh,$logoW/$aspect));$layers[]=cd_rect('logo-chip',$m+$w-$logoW-12,$top-8,$logoW+12,$lh+12,'#ffffff',['radius'=>10,'opacity'=>0.94]);$layers[]=['type'=>'image','name'=>'logo','resource'=>$c['logo'],'x'=>$m+$w-$logoW-6,'y'=>$top-2,'w'=>$logoW,'h'=>$lh,'fit'=>'contain','focusX'=>0.5];}
-    if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w-($logoW?$logoW+24:0),$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
+    if(!$logoW&&!empty($c['brand_name'])){$nameW=(int)round($w*.38);$layers[]=cd_fit(cd_text('brand-name',mb_substr(trim($c['brand_name']),0,80),$m+$w-$nameW,$top,$nameW,$header,'modern',700,$ink,['align'=>'right','lineHeight'=>1.05]),20,30);}else $nameW=0;
+    if($label!=='')$layers[]=cd_fit(cd_text('Antetítulo',$label,$m,$top,$w-($logoW?$logoW+24:($nameW?$nameW+24:0)),$header,'modern',700,$accent,['lineHeight'=>1.05]),22,34);
     $layers[]=cd_rect('Separador superior',$m,$top+$header,$w,4,$accent);
     $y=$top+$header+18;
     $points=in_array($copy['role'],['cover','single'],true)?$c['points']:[];
@@ -622,7 +624,25 @@ function cd_airport_board(array $c,int $i,int $n):array {
     return ['background'=>$bg,'layers'=>$layers];
 }
 
-function cd_build_page(string $concept, array $c, int $i, int $n): array {
+function cd_build_page(string $concept,array $c,int $i,int $n):array {
+ $page=cd_build_page_art($concept,$c,$i,$n);
+ // Some concepts have a bespoke cover/header and omit the shared signature.
+ // Add a small editable mark only when there is a real brand and a free corner.
+ if(empty($c['logo'])&&trim((string)($c['brand_name']??''))==='')return $page;
+ foreach($page['layers'] as $l)if(in_array($l['name']??'',['logo','brand-name','handle'],true)&&(($l['name']??'')!=='handle'||empty($c['logo'])))return $page;
+ $f=$c['frame'];$bw=(int)round($f['W']*.26);$bh=64;$m=$f['m'];
+ foreach([[$f['W']-$m-$bw,$f['bottom']-$bh],[$m,$f['bottom']-$bh],[$f['W']-$m-$bw,$f['top']],[$m,$f['top']]] as [$x,$y]){
+  $free=true;foreach($page['layers'] as $l){if(!in_array($l['type'],['text','sticker'],true))continue;if($x<$l['x']+$l['w']+12&&$x+$bw>$l['x']-12&&$y<$l['y']+$l['h']+12&&$y+$bh>$l['y']-12){$free=false;break;}}
+  if(!$free)continue;
+  $page['layers'][]=cd_rect('brand-signature-bg',$x,$y,$bw,$bh,'#ffffff',['radius'=>10,'opacity'=>.94]);
+  if(!empty($c['logo']))$page['layers'][]=['type'=>'image','name'=>'logo','resource'=>$c['logo'],'x'=>$x+8,'y'=>$y+6,'w'=>$bw-16,'h'=>$bh-12,'fit'=>'contain'];
+  else $page['layers'][]=cd_fit(cd_text('brand-name',mb_substr(trim((string)$c['brand_name']),0,80),$x+8,$y+8,$bw-16,$bh-16,$c['fonts']['body'],700,'#171717',['align'=>'center','lineHeight'=>1]),18,30);
+  break;
+ }
+ return $page;
+}
+
+function cd_build_page_art(string $concept, array $c, int $i, int $n): array {
     $c['points'] = array_map('cd_point_text', $c['points'] ?? []);
     $f = $c['frame']; $p = $c['pal']; $W = $f['W']; $H = $f['H']; $m = $f['m'];
     $copy = $c['copy']; $role = $copy['role'];

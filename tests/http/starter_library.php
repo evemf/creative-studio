@@ -91,7 +91,7 @@ $missing=starter_library_path($row);unlink($missing);check(!is_file($missing),'s
 $recovered=$root->request('POST','shared-library-upload.php',$fields,$files,['X-Studio-Upload: 1']);
 check((json_decode($recovered['body'],true)['ids']??[])===[$id]&&is_file($missing)&&hash_file('sha256',$missing)===$row['sha256'],'re-upload restores exact missing bytes with same original id');
 require_once TEST_ROOT.'/src/ResourceOrigin.php';
-check(!resource_library_visible(['source_provider'=>'starter'],false)&&!resource_library_visible(['source_provider'=>'studio_shared'],false)&&resource_library_visible(['source_provider'=>'starter'],true),'client library excludes global working copies, operator can inspect them');
+check(!resource_library_visible(['source_provider'=>'starter'],false)&&!resource_library_visible(['source_provider'=>'studio_shared'],false)&&!resource_library_visible(['source_provider'=>'starter'],true),'brand library excludes global working copies for every role');
 check($a->get('resources.php?view=shared')['status']===403&&$a->get('starter-asset.php?id='.$id)['status']===403,'client cannot browse catalogue or fetch raw global original');
 $global=$root->get('resources.php?view=shared');check($global['status']===200&&str_contains($global['body'],'Importados en esta instancia')&&str_contains($global['body'],'Archivos creativos de Studio'),'operator sees complete global asset inventory');
 echo "HTTP starter library OK (".test_checks()." checks)\n";

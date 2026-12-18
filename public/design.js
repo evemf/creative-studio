@@ -698,6 +698,8 @@ $('center-layer').onclick=()=>{if(!D.editable||!L()||L().locked)return;remember(
 $('copy-page-style').onclick=()=>{if(!D.editable)return;remember();const {background,background2}=P();for(const p of doc.pages){p.background=background;p.background2=background2;}refresh();};
 document.getElementById('refresh-external-images')?.addEventListener('click',async()=>{try{const r=await fetch(location.pathname+'?id='+D.id+'&library_refresh=1',{cache:'no-store'});if(!r.ok)throw Error();const j=await r.json();if(!Array.isArray(j.resources))throw Error();D.resources=j.resources;renderMedia();status('Biblioteca actualizada');}catch{status('No se pudo actualizar la biblioteca');}});
 on('quick-add-text',()=>add(textPreset('body')));on('quick-add-image',()=>openPanel('resources'));on('quick-add-shape',()=>openPanel('elements'));
+on('quick-add-cta',()=>{if(!D.editable||preview)return;const [W,H]=dims();const x=Math.round(W*.2),y=Math.round(H*.67),w=Math.round(W*.6),h=Math.round(W*.105);add(make('text',{name:'Botón editable',text:'Descubre más',x,y,w,h,size:Math.round(W*.04),align:'center',weight:700,color:'#ffffff',bg:'#171717',radius:Math.round(h*.23),lineHeight:1}));});
+on('quick-add-emoji',()=>openPanel('stickers'));on('quick-add-avatar',()=>{openPanel('resources');status('Selecciona una imagen de avatar de esta marca y colócala en primer plano.');});
 const socialPreview = window.StudioSocialPreview;
 $('social-preview-open')?.addEventListener('click',()=>{
  if(!socialPreview)return;

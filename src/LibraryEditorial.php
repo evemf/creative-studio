@@ -702,16 +702,17 @@ function library_editorial_render_reel(PDO $db, string $key, array $p, array $do
  * so the result is never worse than the generic proposal. Returns null when nothing applies.
  */
 function library_editorial_brand(array $doc, array $kit, callable $resolve): ?array {
-    if (empty($kit['configured'])) return null;
+    $brandName=mb_substr(trim((string)($kit['name']??'')),0,80);
+    if (empty($kit['configured'])&&$brandName==='') return null;
     $base = design_quality($doc, $resolve);
     $accept = static fn(array $q) => empty($q['errors']) && $q['warnings'] <= $base['warnings'] && $q['score'] >= $base['score'] - 4;
-    $colors = array_values(array_filter((array)($kit['colors'] ?? []), static fn($c) => is_string($c) && preg_match('/^#[0-9a-f]{6}$/i', $c)));
+    $colors = array_values(array_filter(empty($kit['configured'])?[]:(array)($kit['colors'] ?? []), static fn($c) => is_string($c) && preg_match('/^#[0-9a-f]{6}$/i', $c)));
     // Accent: the most saturated brand colour (not black or white).
     $accent = null; $best = 0.0;
     foreach ($colors as $c) { [$r, $g, $b] = sscanf($c, '#%02x%02x%02x'); $sat = (max($r, $g, $b) - min($r, $g, $b)) / 255; if ($sat > $best) { $best = $sat; $accent = $c; } }
     $steps = [];
     if ($accent && $best > 0.18) $steps[] = static function (array $d) use ($accent) { foreach ($d['pages'] as &$p) foreach ($p['layers'] as &$l) if ($l['type'] === 'text' && in_array($l['name'] ?? '', ['kicker', 'cta'], true)) $l['color'] = $accent; unset($p, $l); return $d; };
-    $heading = (string)($kit['heading_font'] ?? ''); $body = (string)($kit['body_font'] ?? '');
+    $heading = empty($kit['configured'])?'':(string)($kit['heading_font'] ?? ''); $body = empty($kit['configured'])?'':(string)($kit['body_font'] ?? '');
     if (isset(STUDIO_FONTS[$heading]) || isset(STUDIO_FONTS[$body])) $steps[] = static function (array $d) use ($heading, $body) {
         foreach ($d['pages'] as &$p) foreach ($p['layers'] as &$l) {
             if ($l['type'] !== 'text') continue;
@@ -737,6 +738,13 @@ function library_editorial_brand(array $doc, array $kit, callable $resolve): ?ar
         }
         unset($p);
         return $d;
+    };
+    if(empty($kit['logo'])&&$brandName!=='')$steps[]=static function(array $d)use($brandName,$kit){
+        [$W,$H]=DESIGN_FORMATS[$d['format']];[$top,$bottom]=DQ_SAFE[$d['format']];$w=(int)round($W*.30);$h=62;$m=70;
+        foreach($d['pages'] as &$p){foreach([[$W-$m-$w,$top],[$m,$top],[$W-$m-$w,$bottom-$h],[$m,$bottom-$h]] as [$x,$y]){
+            $free=true;foreach($p['layers'] as $l){if(!in_array($l['type'],['text','sticker'],true))continue;if($x<$l['x']+$l['w']+16&&$x+$w>$l['x']-16&&$y<$l['y']+$l['h']+16&&$y+$h>$l['y']-16){$free=false;break;}}
+            if(!$free)continue;$p['layers'][]=cd_rect('brand-signature-bg',$x,$y,$w,$h,'#ffffff',['radius'=>8,'opacity'=>.94]);$p['layers'][]=cd_fit(cd_text('brand-name',$brandName,$x+8,$y+6,$w-16,$h-12,$kit['body_font']??'modern',700,'#171717',['align'=>'center','lineHeight'=>1]),18,30);break;
+        }}unset($p);return $d;
     };
     $out = $doc; $changed = false;
     foreach ($steps as $step) {

@@ -54,13 +54,10 @@ const assert=require('node:assert/strict');
    assert.equal(small,0,'text at least 11px');
    await page.screenshot({path:`${shots}/library-${tag}.png`,fullPage:true});
    if(tag==='desktop'){
-    // Bulk add to the private library keeps the originals and lands in "Mi biblioteca".
-    const brandSel=page.locator('.shared-library-intro select[name=brand]');
-    if(await brandSel.count()){await Promise.all([page.waitForURL(/brand=\d+/),page.locator('.shared-library-intro button').click()]);}
-    const b2=page.locator('.lib-select input');await b2.nth(0).check();await b2.nth(1).check();
-    await Promise.all([page.waitForURL(/resources\.php\?brand=\d+#resource-\d+/),page.locator('#lib-bulk button[value=import_reusable_bulk]').click()]);
-    assert.ok(await page.locator('#brand-resource-grid article').count()>=2,'copies in the private library');
-    await page.goto(base+'/resources.php?view=shared');assert.equal(await page.locator('.lib-card').count(),total,'originals intact');
+    // Global assets can be managed here, but may only be copied by proposal/editor workflows.
+    assert.equal(await page.locator('.shared-library-intro select[name=brand]').count(),0,'no brand association in global catalogue');
+    assert.equal(await page.locator('button[value=import_reusable_bulk],button[value=import_reusable_background]').count(),0,'no direct global-to-brand library import');
+    assert.equal(await page.locator('.lib-card').count(),total,'originals intact');
     // Importer: files mode shows transfer and server phases, then updated counters (available + pending analysis).
     await page.goto(base+'/shared-library-upload.php');
     const before=Number(await page.locator('[data-total]').innerText());

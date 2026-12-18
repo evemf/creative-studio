@@ -44,4 +44,12 @@ $seeds=editorial_interests_from_description('Estudio creativo especializado en d
 foreach(['desenvolupament web','automatització','intel·ligència artificial','emprenedoria i petits negocis','humor','cultura'] as $want)$ok(in_array($want,$seeds,true),"derived interest «{$want}»");
 $ok(!in_array('programació',$seeds,true)&&!in_array('dites i refranys',$seeds,true),'no interest the text does not name');
 $ok(editorial_interests_from_description('Floristeria de barri amb rams de temporada.','ca')===[],'nothing invented for unrelated descriptions');
+$nameKit=$kit;$nameKit['logo']=null;$nameKit['handle']='';
+$brief=cd_brief(['platform'=>'instagram','piece'=>'post','format'=>'story','headline'=>'Las grandes ideas empiezan con un café','image_mode'=>'none']);
+foreach(cd_proposals($brief,['kit'=>$nameKit,'brand'=>['name'=>'EveliaX','context'=>''],'engine'=>false,'variation'=>0]) as $proposal){
+ $ok((bool)array_filter($proposal['document']['pages'][0]['layers'],fn($l)=>($l['type']??'')==='text'&&($l['text']??'')==='EveliaX'),'name-only identity is editable');
+}
+foreach(cd_proposals($brief,['kit'=>$nameKit,'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0]) as $proposal){
+ $ok(!array_filter($proposal['document']['pages'][0]['layers'],fn($l)=>in_array($l['name']??'',['brand-name','brand-signature-bg','logo'],true)),'generic composition remains neutral');
+}
 echo "Brand identity in designs OK ($n checks)\n";

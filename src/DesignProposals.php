@@ -204,7 +204,7 @@ function design_adapt(PDO $db, array $config, int $tenant, array $p, string $for
     $kit = brand_kit($db, $tenant, (int)$p['brand_id']);
     $images = [];
     foreach (json_decode($p['document'], true)['pages'][0]['layers'] as $l) if ($l['type'] === 'image' && str_starts_with($l['name'], 'image:')) $images[substr($l['name'], 6)] = ['mode' => 'resource', 'resource' => $l['resource']];
-    $c = ['frame' => cd_frame($format), 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)$row['name'],
+    $c = ['frame' => cd_frame($format), 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'logo_aspect'=>(float)($kit['logo_aspect']??2.4), 'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)$row['name'],
         'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$p['variation'], 'fonts' => $meta['fonts'], 'pal' => $meta['palette']];
     $pages = [];
     $copies = cd_pages_copy($brief);

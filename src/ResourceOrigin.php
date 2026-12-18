@@ -43,5 +43,8 @@ function resource_library_save_import(PDO $db,int $tenant,int $brand,int $id):vo
 
 /** Global source copies are working inputs, not an independently browsable client catalogue. */
 function resource_library_visible(array $r,bool $platformAdmin):bool {
- return $platformAdmin||!in_array(resource_origin($r),['starter','shared'],true);
+ $p=json_decode((string)($r['provenance']??''),true)?:[];
+ // A role never changes the scope of the brand's collection. Global working copies
+ // remain resolvable by the editor and publication, not by the library browser.
+ return !in_array(resource_origin($r),['starter','shared'],true)&&($p['origin']??'')!=='studio_template'&&($r['original_name']??'')!=='studio-pizarra-verde-terminal.png';
 }

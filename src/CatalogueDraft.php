@@ -53,11 +53,11 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
 }
 /** Create an independent draft, never queue or publish. All files remain private to the selected brand. */
 function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network,?string $captionOverride=null):int {
- $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
+ $q=$db->prepare('SELECT b.name FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);$brandName=$q->fetchColumn();if($brandName===false)throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
  if($source==='saved'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_draft_source($db,$tenant,(int)$id,$brand);}elseif($source==='item'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_source($db,$tenant,$brand,$source,$id);}else{$p=catalogue_draft_source($db,$tenant,$source,$id);}studio_proposal_target($p['kind'],$network);
  $files=array_values($p['files']);foreach($files as $i=>&$file){$file['page']??=$i;}unset($file);$p['files']=catalogue_complete_pages($files,$p['kind']);
  if($captionOverride!==null&&(!preg_match('//u',$captionOverride)||mb_strlen($captionOverride)>studio_network_caption_limit($network)))throw new InvalidArgumentException('Revisa la longitud del texto de publicación.');
- $key=hash('sha256',json_encode([$source,$id,$network,$brand,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
+ require_once __DIR__.'/BrandKit.php';$currentKit=brand_kit($db,$tenant,$brand);$key=hash('sha256',json_encode([$source,$id,$network,$brand,$brandName,$currentKit,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
  // Import only approved shared originals, before the draft transaction.
  $editable=$p['editable_document']??null;
  $destinationDoc=null;
@@ -70,7 +70,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
   }unset($page,$layer);
   // Brand identity on the client's own copy: colours, fonts and logo, kept only if quality holds.
   $brandResolve=null;
-  if($destinationDoc!==null){require_once __DIR__.'/BrandKit.php';$brandResolve=design_media_resolver($db,$tenant,$brand);$branded=library_editorial_brand($editable,brand_kit($db,$tenant,$brand),$brandResolve);if($branded!==null){$editable=$branded;$destinationDoc=$branded;}else{$destinationDoc=$editable;}}
+  if($destinationDoc!==null){require_once __DIR__.'/BrandKit.php';$brandResolve=design_media_resolver($db,$tenant,$brand);$branded=library_editorial_brand($editable,brand_kit($db,$tenant,$brand)+['name'=>$brandName],$brandResolve);if($branded!==null){$editable=$branded;$destinationDoc=$branded;}else{$destinationDoc=$editable;}}
  }
  $db->beginTransaction();
  try{

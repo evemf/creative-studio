@@ -16,4 +16,5 @@ $cases=[
  [['provenance'=>'invalid'],'unknown'],
 ];
 foreach($cases as [$row,$expected])if(resource_origin($row)!==$expected)throw new RuntimeException('Unexpected resource origin: '.$expected);
+foreach([false,true] as $operator){if(resource_library_visible(['source_provider'=>'starter'],$operator)||resource_library_visible(['source_provider'=>'studio_shared'],$operator)||!resource_library_visible(['provenance'=>'{"origin":"manual_upload"}'],$operator))throw new RuntimeException('Global inputs leaked into a brand library');}
 echo "Resource origin and legacy provenance checks OK\n";
