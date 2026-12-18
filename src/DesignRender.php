@@ -163,7 +163,7 @@ final class DesignRenderer
     public static function textBlock(array $l, ?float $size = null): array
     {
         $size ??= (float)$l['size'];
-        $text = !empty($l['uppercase']) ? mb_strtoupper((string)$l['text']) : (string)$l['text'];
+        $text = !empty($l['uppercase']) ? mb_strtoupper(studio_render_text((string)$l['text'])) : studio_render_text((string)$l['text']);
         $file = studio_font_file((string)$l['font'], (int)$l['weight']);
         $spacing = (float)($l['letterSpacing'] ?? 0); // px, as canvas letterSpacing
         $lines = self::wrap($text, $file, $size, (float)$l['w'], $spacing);

@@ -43,6 +43,7 @@ function studio_document(array $d): array {
             $a['opacity'] = $num($l['opacity'] ?? 1, 0, 1, 1);
             $a['size'] = $num($l['size'] ?? 72, 8, 400, 72);
             $a['text'] = (string)($l['text'] ?? '');
+            if ($l['type'] === 'text') $a['text'] = studio_render_text($a['text']);
             if (studio_text_length($a['text']) > 2000) throw new InvalidArgumentException('Texto demasiado largo');
             $font = (string)($l['font'] ?? 'modern');
             $a['font'] = isset(STUDIO_FONTS[$font]) ? $font : (LEGACY_FONTS[$font] ?? 'modern');

@@ -118,10 +118,32 @@ function proposal_zone_score(GdImage $im,array $g):float {
  foreach($samples as $v)$variance+=($v-$mean)**2;
  return sqrt($variance/count($samples))+.6*$edges/max(1,$n)+.22*$mean;
 }
+/** Scrim strength for white text over the measured zone: a dark, calm zone keeps the photograph
+ * visible instead of covering half of it with a flat dark gradient; bright or busy zones stay protected. */
+function proposal_scrim_strength(GdImage $im,array $g):float {
+ $w=imagesx($im);$h=imagesy($im);$sum=0.;$n=0;$edges=0.;
+ for($row=0;$row<6;$row++){$prev=null;for($col=0;$col<16;$col++){
+  $c=imagecolorsforindex($im,imagecolorat($im,max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/16))),max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/6)))));
+  $v=(.2126*$c['red']+.7152*$c['green']+.0722*$c['blue'])/255;$sum+=$v;$n++;if($prev!==null)$edges+=abs($v-$prev);$prev=$v;}}
+ $mean=$sum/max(1,$n);$edges/=max(1,$n-6);
+ if($mean<.22&&$edges<.06)return .45;
+ if($mean<.38&&$edges<.09)return .65;
+ return .92;
+}
+/** A deep shade of the photograph's own colour under the text, so a gradient never reads as a coloured card. */
+function proposal_scrim_color(GdImage $im,array $g):string {
+ $w=imagesx($im);$h=imagesy($im);$t=[0,0,0];$n=0;
+ for($row=0;$row<4;$row++)for($col=0;$col<8;$col++){$c=imagecolorsforindex($im,imagecolorat($im,max(0,min($w-1,(int)($g['x']+($col+.5)*$g['w']/8))),max(0,min($h-1,(int)($g['y']+($row+.5)*$g['h']/4)))));$t[0]+=$c['red'];$t[1]+=$c['green'];$t[2]+=$c['blue'];$n++;}
+ $t=array_map(static fn($v)=>$v/max(1,$n),$t);$max=max(1.,...$t);
+ // Keep the hue, cap saturation and bring it down to an almost-black shade.
+ return sprintf('#%02x%02x%02x',...array_map(static fn($v)=>(int)round(10+18*($v/$max)),$t));
+}
 function proposal_choose_image_layout(GdImage $im,string $preferred):string {
  if($preferred==='photo')return 'photo';
- if($preferred==='paper'||$preferred==='poster'||$preferred==='label')return $preferred;
  $w=imagesx($im);$h=imagesy($im);
+ // An inset caption card must not sit on the subject: move it to a calm upper zone when one exists.
+ if($preferred==='label'&&proposal_zone_score($im,proposal_editorial_geometry($w,$h,'label'))>.35&&proposal_zone_score($im,proposal_editorial_geometry($w,$h,'upper'))<=.23)return 'upper';
+ if($preferred==='paper'||$preferred==='poster'||$preferred==='label')return $preferred;
  $scores=[];foreach(['upper','lower'] as $style)$scores[$style]=proposal_zone_score($im,proposal_editorial_geometry($w,$h,$style))+($style===$preferred?0:.025);
  asort($scores);$best=array_key_first($scores);
  return $scores[$best]<=.23?$best:'photo';
@@ -137,10 +159,8 @@ function proposal_image_document(int $resource,int $w,int $h,string $hook,array 
  if(trim($hook)!==''&&$style!=='photo'){
   if($panel=proposal_editorial_panel($W,$H,$style,$g)){
    $layers[]=cd_rect('editorial-panel',$panel['x'],$panel['y'],$panel['w'],$panel['h'],$roles['dark']);
-   $layers[]=cd_rect('editorial-accent',$g['x'],$g['y']-12,(int)round($W*.09),4,$roles['accent']);
   }elseif($style==='paper'){
    $layers[]=cd_rect('editorial-paper',0,$g['fade_y'],$W,$H-$g['fade_y'],$roles['light']);
-   $layers[]=cd_rect('editorial-rule',$g['x'],$g['y']-18,(int)round($W*.1),3,$roles['dark']);
   }else{
    $upper=$style==='upper';
    $layers[]=cd_rect('headline-scrim',0,$upper?0:$g['fade_y'],$W,$upper?$g['fade_y']:$H-$g['fade_y'],$roles['dark'],['fade'=>$upper?'up':'down','opacity'=>.92]);

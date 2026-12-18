@@ -7,8 +7,8 @@ declare(strict_types=1);
 return static function(PDO $db):void {
  $have=$db->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='design_proposals'")->fetchAll(PDO::FETCH_COLUMN);
  $add=[];
- if(!in_array('doc_pages',$have,true))$add[]="ADD COLUMN doc_pages SMALLINT AS (JSON_LENGTH(document,'$.pages')) PERSISTENT";
- if(!in_array('doc_pending',$have,true))$add[]="ADD COLUMN doc_pending TINYINT AS (JSON_SEARCH(document,'one','slot:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL) PERSISTENT";
- if(!in_array('doc_media',$have,true))$add[]="ADD COLUMN doc_media TINYINT AS (JSON_SEARCH(document,'one','image:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL) PERSISTENT";
+ if(!in_array('doc_pages',$have,true))$add[]="ADD COLUMN doc_pages SMALLINT AS (JSON_LENGTH(document,'$.pages')) STORED";
+ if(!in_array('doc_pending',$have,true))$add[]="ADD COLUMN doc_pending TINYINT AS (JSON_SEARCH(document,'one','slot:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL) STORED";
+ if(!in_array('doc_media',$have,true))$add[]="ADD COLUMN doc_media TINYINT AS (JSON_SEARCH(document,'one','image:%',NULL,'$.pages[*].layers[*].name') IS NOT NULL) STORED";
  if($add)$db->exec('ALTER TABLE design_proposals '.implode(', ',$add));
 };

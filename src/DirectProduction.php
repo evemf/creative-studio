@@ -764,7 +764,7 @@ function production_render_meme(string $in, string $out, int $w, int $h, array $
         if ($text === '') continue;
         $fit = production_fit_caption($font, $text, (int)($w * 0.92), (int)($h * 0.22));
         $layout[$band] = ['size' => $fit['size'], 'lines' => count($fit['lines'])];
-        $lineH = (int)round($fit['size'] * 1.12);
+        $lineH = (int)round($fit['size'] * PRODUCTION_PT_PX * 1.08);
         $y = $isTop ? (int)($h * 0.04) + $fit['size'] : $h - (int)($h * 0.05) - ($lineH * (count($fit['lines']) - 1));
         $stroke = max(2, (int)round($fit['size'] / 14));
         foreach ($fit['lines'] as $n => $line) {
@@ -780,6 +780,8 @@ function production_render_meme(string $in, string $out, int $w, int $h, array $
 }
 
 /** Largest size (≤ 96 px) at which the text fits in at most two lines of $maxW and $maxH. */
+/** GD sizes are points at 96 dpi: one point is 4/3 px. Line spacing must use pixels or lines collide. */
+const PRODUCTION_PT_PX = 96 / 72;
 function production_fit_caption(string $font, string $text, int $maxW, int $maxH, int $maxSize=96): array {
     for ($size = min(96,$maxSize); $size >= 24; $size -= 2) {
         $lines = []; $line = '';
@@ -790,7 +792,7 @@ function production_fit_caption(string $font, string $text, int $maxW, int $maxH
         }
         $lines[] = $line;
         $widest = max(array_map(fn($l) => ($b = imagettfbbox($size, 0, $font, $l))[2] - $b[0], $lines));
-        if (count($lines) <= 2 && $widest <= $maxW && count($lines) * $size * 1.12 <= $maxH) return ['size' => $size, 'lines' => $lines];
+        if (count($lines) <= 2 && $widest <= $maxW && count($lines) * $size * PRODUCTION_PT_PX * 1.12 <= $maxH) return ['size' => $size, 'lines' => $lines];
     }
     return ['size' => 0, 'lines' => [$text]];
 }
@@ -988,39 +990,45 @@ function production_order_view(PDO $db, int $tenant, int $order): ?array {
 }
 
 /** A real high-contrast headline overlay; rendered locally with bundled fonts, not baked into inference. */
-function production_hook_canvas(int $w,int $h,string $text,array $kit,string $style='lower'):array {
+function production_hook_canvas(int $w,int $h,string $text,array $kit,string $style='lower',float $scrim=.92,?string $scrimColor=null):array {
  require_once __DIR__.'/CreativeDirector.php';
  require_once __DIR__.'/ProposalComposition.php';
- $text=trim($text);if($text===''||mb_strlen($text)>100)throw new InvalidArgumentException('Gancho visual no válido');
+ $text=studio_render_text(trim($text));if($text===''||mb_strlen($text)>100)throw new InvalidArgumentException('Gancho visual no válido');
  $roles=cd_brand_roles($kit);$g=proposal_editorial_geometry($w,$h,$style);
  $font=studio_font_file($kit['heading_font']??'modern',$style==='paper'?600:700);
- $fit=production_fit_caption($font,$text,$g['w'],$g['h'],max(40,$g['max_size']));
+ // Two lines with real leading may need more than the nominal band: grow upwards from the anchored baseline.
+ $fit=production_fit_caption($font,$text,$g['w'],(int)round($g['h']*1.4),max(40,$g['max_size']));
  if($fit['size']<40)throw new RuntimeException('Gancho demasiado largo para la portada.');
+ $needed=(int)ceil(count($fit['lines'])*$fit['size']*PRODUCTION_PT_PX*1.12);if($needed>$g['h']){$g['y']=$g['bottom']-$needed;$g['h']=$needed;}
  $im=imagecreatetruecolor($w,$h);imagealphablending($im,false);imagesavealpha($im,true);imagefill($im,0,0,imagecolorallocatealpha($im,0,0,0,127));
  $upper=$style==='upper';$paper=$style==='paper';
- [$r,$g0,$b]=cd_rgb($paper?$roles['light']:$roles['dark']);
+ $hasPanel=proposal_editorial_panel($w,$h,$style,$g)!==null;
+ // Without a brand palette, a panel takes a deep shade of the photograph instead of the default green.
+ [$r,$g0,$b]=cd_rgb($paper?$roles['light']:($hasPanel&&(!empty($kit['colors'])||$scrimColor===null)?$roles['dark']:($scrimColor??'#111111')));
  if($panel=proposal_editorial_panel($w,$h,$style,$g)){
+  // The panel carries the text; no decorative accent strip only to show a brand colour.
   imagefilledrectangle($im,$panel['x'],$panel['y'],$panel['x']+$panel['w']-1,$panel['y']+$panel['h']-1,imagecolorallocate($im,$r,$g0,$b));
-  [$ar,$ag,$ab]=cd_rgb($roles['accent']);imagefilledrectangle($im,$g['x'],$g['y']-12,$g['x']+(int)round($w*.09),$g['y']-8,imagecolorallocate($im,$ar,$ag,$ab));
  }elseif($paper){
   imagefilledrectangle($im,0,$g['fade_y'],$w-1,$h-1,imagecolorallocate($im,$r,$g0,$b));
  }else{
   $from=$upper?0:$g['fade_y'];$to=$upper?$g['fade_y']:$h;
   for($y=$from;$y<$to;$y++){
    $t=($y-$from)/max(1,$to-$from);if($upper)$t=1-$t;
-   $t=$t*$t*(3-2*$t);imageline($im,0,$y,$w-1,$y,imagecolorallocatealpha($im,$r,$g0,$b,127-(int)round(118*$t)));
+   $t=$t*$t*(3-2*$t);imageline($im,0,$y,$w-1,$y,imagecolorallocatealpha($im,$r,$g0,$b,127-(int)round(127*max(.3,min(.93,$scrim))*$t)));
   }
  }
  imagealphablending($im,true);
  [$tr,$tg,$tb]=cd_rgb($paper?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff');
  $ink=imagecolorallocate($im,$tr,$tg,$tb);$shadow=imagecolorallocatealpha($im,0,0,0,45);
- if($paper)imagefilledrectangle($im,$g['x'],$g['y']-18,$g['x']+(int)round($w*.1),$g['y']-15,$ink);
- $lineH=(int)ceil($fit['size']*1.12);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
+ $lineH=(int)ceil($fit['size']*PRODUCTION_PT_PX*1.12);$baseline=$g['bottom']-(count($fit['lines'])-1)*$lineH-8;
  foreach($fit['lines'] as $n=>$line){$yy=$baseline+$n*$lineH;if(!$paper)imagettftext($im,$fit['size'],0,$g['x']+1,$yy+2,$shadow,$font,$line);imagettftext($im,$fit['size'],0,$g['x'],$yy,$ink,$font,$line);}
- return [$im,['size'=>$fit['size'],'lines'=>count($fit['lines']),'placement'=>$style==='lower'?'lower-safe-zone':$style,'x'=>$g['x'],'y'=>$g['y'],'bottom'=>$g['bottom']]];
+ return [$im,['size'=>$fit['size'],'lines'=>count($fit['lines']),'placement'=>$style==='lower'?'lower-safe-zone':$style,'x'=>$g['x'],'y'=>$g['y'],'bottom'=>$g['bottom'],'scrim'=>round($scrim,2)]];
 }
 function production_overlay_hook_still(string $file,int $w,int $h,string $text,array $kit,string $style='lower'):array {
- [$overlay,$layout]=production_hook_canvas($w,$h,$text,$kit,$style);$im=production_gd_load($file);
+ $im=production_gd_load($file);$scrim=.92;
+ require_once __DIR__.'/ProposalComposition.php';$zone=proposal_editorial_geometry($w,$h,$style);$tone=proposal_scrim_color($im,['x'=>0,'y'=>$zone['y'],'w'=>$w,'h'=>$zone['h']]);
+ if(in_array($style,['upper','lower'],true))$scrim=proposal_scrim_strength($im,$zone);
+ try{[$overlay,$layout]=production_hook_canvas($w,$h,$text,$kit,$style,$scrim,$tone);}catch(Throwable $e){imagedestroy($im);throw $e;}
  try{imagealphablending($im,true);imagecopy($im,$overlay,0,0,0,0,$w,$h);if(!imagejpeg($im,$file,92))throw new RuntimeException('No se pudo componer el gancho.');return $layout;}
  finally{imagedestroy($im);imagedestroy($overlay);}
 }
