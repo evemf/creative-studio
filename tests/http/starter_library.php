@@ -87,7 +87,7 @@ $id=(int)$reply['ids'][0];$row=$db->query('SELECT mime,duration_ms,provenance,fi
 check($row&&$row['mime']==='video/mp4'&&(int)$row['duration_ms']>0&&in_array('background',json_decode($row['provenance'],true)['usage'],true),'imported clip can be reused as a video background');
 $again=$root->request('POST','shared-library-upload.php',$fields,$files,['X-Studio-Upload: 1']);
 check((json_decode($again['body'],true)['ids']??[])===[$id],'repeat upload returns same original without duplication');
-$missing=starter_library_path($row);unlink($missing);check(!is_file($missing),'simulate lost shared original');
+$missing=$lib.'/'.basename(starter_library_path($row));unlink($missing);check(!is_file($missing),'simulate lost shared original');
 $recovered=$root->request('POST','shared-library-upload.php',$fields,$files,['X-Studio-Upload: 1']);
 check((json_decode($recovered['body'],true)['ids']??[])===[$id]&&is_file($missing)&&hash_file('sha256',$missing)===$row['sha256'],'re-upload restores exact missing bytes with same original id');
 require_once TEST_ROOT.'/src/ResourceOrigin.php';
