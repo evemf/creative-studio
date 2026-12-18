@@ -41,7 +41,13 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  try{$out=[];foreach($validated as $vi=>[$path,$sha,$title,$tags,$category,$transparent,$usage,$origin,$dim]){
   if(function_exists('shared_upload_progress'))shared_upload_progress('store',(int)$vi,count($validated));
   $q=$db->prepare('SELECT id,concept,role,status,filename FROM starter_assets WHERE sha256=?');$q->execute([$sha]);$existing=$q->fetch(PDO::FETCH_ASSOC);
-  if($existing){if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted'||!is_file(starter_library_path($existing))||!hash_equals($sha,hash_file('sha256',starter_library_path($existing))))throw new RuntimeException('Duplicado fuera de la colección aprobada o archivo ausente.');$out[]=(int)$existing['id'];continue;}
+  if($existing){
+   if($existing['concept']!=='chatgpt-background'||$existing['role']!=='background'||$existing['status']!=='accepted')throw new RuntimeException('Duplicado fuera de la colección aprobada.');
+   $dest=starter_library_path($existing);
+   if(!is_file($dest))reusable_background_restore($path,$dest,$sha);
+   if(!is_file($dest)||is_link($dest)||!hash_equals($sha,hash_file('sha256',$dest)))throw new RuntimeException('El original existente no coincide con su huella. Revisión manual necesaria.');
+   $out[]=(int)$existing['id'];continue;
+  }
   asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Archivo cambiado.');
   $out[]=starter_library_store($db,'chatgpt-background','background',1,$bytes,['width'=>$dim[0],'height'=>$dim[1],'duration_ms'=>$dim['duration_ms']??0,'engine'=>$origin==='chatgpt-generated'?'ChatGPT':'Importación de operador','model'=>'','license'=>'Uso autorizado por operador, sujeto a derechos de terceros','provenance'=>['origin'=>$origin,'scope'=>'shared-approved','ai_generated'=>$origin==='chatgpt-generated','display_title'=>$title,'semantic_key'=>reusable_semantic_key($title,$category,$sha),'tags'=>$tags,'category'=>$category,'transparent'=>$transparent,'usage'=>$usage,'rights_review_required'=>true]]);
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
@@ -110,4 +116,18 @@ function reusable_media_dimensions(string $path):array {
  }
  if(min($dim[0],$dim[1])<256||$dim[0]*$dim[1]>20000000)throw new InvalidArgumentException('Dimensiones no válidas.');
  return $dim;
+}
+
+/** Repair an absent, previously accepted original only from an exact, re-uploaded copy.
+ * The existing database id and every proposal reference are preserved; never overwrite another file.
+ */
+function reusable_background_restore(string $source,string $dest,string $sha):void {
+ if(!preg_match('/^[a-f0-9]{64}$/D',$sha)||dirname($dest)!==starter_library_root()||!str_starts_with(basename($dest),$sha.'.')||is_link($dest)||file_exists($dest))throw new RuntimeException('Destino de recuperación no válido.');
+ $root=starter_library_root();if(is_link($root)||(!is_dir($root)&&!mkdir($root,0700,true)))throw new RuntimeException('Almacenamiento no disponible.');
+ $size=filesize($source);if(!$size||$size>50000000)throw new RuntimeException('Original no válido.');
+ asset_require_space($size);
+ $tmp=tempnam($root,'restore-');if($tmp===false)throw new RuntimeException('No se pudo preparar la recuperación.');
+ try{
+  if(dirname($tmp)!==$root||!copy($source,$tmp)||filesize($tmp)!==$size||!hash_equals($sha,hash_file('sha256',$tmp))||!chmod($tmp,0640)||!link($tmp,$dest))throw new RuntimeException('No se pudo recuperar el original.');
+ }finally{if(is_file($tmp))unlink($tmp);}
 }
