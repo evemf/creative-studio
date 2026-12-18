@@ -328,6 +328,16 @@ function production_recent_visuals(PDO $db,int $tenant,int $brand,int $item):arr
  foreach($q->fetchAll() as $row){$p=json_decode((string)($row['provenance']??''),true)?:[];foreach([$row['source_resource_id'],$row['result_resource_id'],$row['generated_resource'],$p['image_resource']??0,$p['video_resource']??0,...array_column((array)($p['montage']??[]),'resource')] as $id)if((int)$id>0)$used[(int)$id]=true;}
  return $used;
 }
+/** Bump when the still compositor changes visibly: shared catalogue pieces below it are recomposed. */
+const PRODUCTION_COMPOSITION_REVISION = 5;
+/** The still composition shared by new production and catalogue recomposition: one code path, one look. */
+function production_compose_still(string $imgPath,string $out,string $kind,array &$spec,int $w,int $h,array $kit):array {
+    $spec['composition_revision']=PRODUCTION_COMPOSITION_REVISION;
+    $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
+    if(!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&$kind!=='meme'){$preview=production_gd_load($out);try{$spec['editorial_layout']=proposal_choose_image_layout($preview,(string)($spec['editorial_layout']??'lower'));}finally{imagedestroy($preview);}}
+    if(!empty($spec['visual_hook'])&&$kind!=='meme'&&($spec['editorial_layout']??'lower')!=='photo')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],$kit,(string)($spec['editorial_layout']??'lower'));
+    return $layout;
+}
 function production_step(PDO $db, array $config, array $row): bool {
     $spec = json_decode((string)$row['spec'], true, 512, JSON_THROW_ON_ERROR);
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $user = (int)$row['user_id']; $id = (int)$row['id'];
@@ -457,6 +467,21 @@ function production_step(PDO $db, array $config, array $row): bool {
         if ($v['status'] === 'failed' && ($transform||$kind !== 'whiteboard_video')) return production_item_fail($db, $id, 'La imagen no se pudo generar: '.($v['error'] ?? 'sin detalle'));
         if ($v['status'] === 'failed') $image = null;
         elseif ($v['status'] !== 'completed' || !$v['resource']) $pending = true; else $image = (int)$v['resource'];
+        // Selective correction: a generated photograph with a blown sky or window is generated once more with
+        // explicit exposure guidance, instead of shipping a white hole or discarding the whole piece.
+        if ($image && !$transform && !empty($spec['auto_proposal']) && empty($spec['exposure_retry']) && in_array($kind, ['post','story_image','meme'], true)) {
+            [$generated] = production_resource_file($db, $tenant, $brand, $image, ['image/jpeg','image/png']);
+            $exposure = proposal_image_exposure($generated);
+            if ($exposure['overexposed'] || $exposure['underexposed']) {
+                $spec['exposure_retry'] = $exposure; $prompt = (string)$spec['image_prompt'].'. Balanced natural exposure, every area keeps texture and detail, no blown-out white sky or window, no crushed black shadows.';
+                [$gw, $gh] = production_generation_size($kind); if ((int)$spec['height'] > (int)$spec['width'] * 1.5) [$gw, $gh] = [768, 1360];
+                try {
+                    $job = image_job_enqueue($db, $config, $tenant, $brand, $user, ['operation' => 'generate', 'prompt' => $prompt, 'width' => $gw, 'height' => $gh, 'idem' => 'production:'.$id.':exposure']);
+                    $db->prepare('UPDATE production_items SET image_job_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$job, json_encode($spec, JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE), $id, $tenant, $brand]);
+                    return true;
+                } catch (RuntimeException $e) { if ($e instanceof PDOException) throw $e; error_log('exposure regeneration unavailable: '.get_class($e)); }
+            }
+        }
     } elseif ($row['source_resource_id']) {
         $rid=(int)$row['source_resource_id'];
         [, $sourceMime]=production_resource_file($db,$tenant,$brand,$rid,in_array($kind,['story_video','reel_video'],true)?['image/jpeg','image/png','video/mp4']:['image/jpeg','image/png']);
@@ -631,9 +656,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'video/mp4';
         } else {
             if (!$imgPath) throw new RuntimeException('Falta la imagen');
-            $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
-            if(!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&$kind!=='meme'){$preview=production_gd_load($out);try{$spec['editorial_layout']=proposal_choose_image_layout($preview,(string)($spec['editorial_layout']??'lower'));}finally{imagedestroy($preview);}}
-            if(!empty($spec['visual_hook'])&&$kind!=='meme'&&($spec['editorial_layout']??'lower')!=='photo')$layout['hook']=production_overlay_hook_still($out,$w,$h,(string)$spec['visual_hook'],!empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand),(string)($spec['editorial_layout']??'lower'));
+            $layout = production_compose_still($imgPath, $out, $kind, $spec, $w, $h, !empty($spec['shared_editorial'])?[]:brand_kit($db,$tenant,$brand));
             $logoApplied=$logoPath&&production_brand_mark_apply($config,$out,$logoPath,$w,$h,$kind==='meme'?'meme':(string)($spec['editorial_layout']??'photo'),false);
             $qa = production_qa_image($out, $w, $h, $layout);
             $label = $kind;
@@ -675,6 +698,65 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
     } finally {
         @unlink($tmp); @unlink($out);
     }
+}
+
+/**
+ * Recompose shared catalogue stills made by an older compositor from their own stored original: no model,
+ * no new image, no client data (shared catalogue only). Bounded per call, idempotent through the revision.
+ */
+function production_catalogue_recompose(PDO $db,array $config,int $limit=3):int {
+    if(!$db->query("SELECT GET_LOCK('studio_catalogue_recompose',0)")->fetchColumn())return 0;
+    $done=0;
+    try{
+        $q=$db->prepare("SELECT i.* FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.shared=1
+            WHERE i.kind IN ('post','story_image','meme') AND i.status IN ('review','approved') AND i.result_resource_id IS NOT NULL
+            AND COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.composition_revision')) AS UNSIGNED),0)<? ORDER BY i.id LIMIT ".max(1,min(20,$limit)));
+        $q->execute([PRODUCTION_COMPOSITION_REVISION]);
+        foreach($q->fetchAll() as $row){
+            $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];$kind=(string)$row['kind'];
+            $spec=json_decode((string)$row['spec'],true)?:[];$out=null;
+            try{
+                $r=$db->prepare('SELECT provenance FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=?');$r->execute([(int)$row['result_resource_id'],$tenant,$brand]);
+                $prov=json_decode((string)$r->fetchColumn(),true)?:[];$original=(int)($prov['image_resource']??$row['source_resource_id']??0);
+                if(!$original||$original===(int)$row['result_resource_id'])throw new RuntimeException('Sin original propio');
+                [$imgPath]=production_resource_file($db,$tenant,$brand,$original,['image/jpeg','image/png']);
+                $exposure=proposal_image_exposure($imgPath);
+                if($exposure['overexposed']||$exposure['underexposed']){
+                    // A blown or crushed original cannot be fixed by recomposing: withdraw it from the shared catalogue
+                    // (an operator can approve it again) instead of offering it to every client.
+                    $spec['composition_revision']=PRODUCTION_COMPOSITION_REVISION;$spec['quality_flags']=['exposure'=>$exposure];
+                    $db->beginTransaction();
+                    try{$db->prepare('DELETE FROM shared_proposal_media WHERE item_id=?')->execute([$id]);
+                        $db->prepare('UPDATE production_items SET spec=? WHERE id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);$db->commit();}
+                    catch(Throwable $e){$db->rollBack();throw $e;}
+                    error_log('catalogue item #'.$id.' withdrawn: '.($exposure['overexposed']?'overexposed':'underexposed').' original');
+                    continue;
+                }
+                $out=tempnam(sys_get_temp_dir(),'studio-recompose-').'.jpg';$w=(int)$spec['width'];$h=(int)$spec['height'];
+                $spec['shared_editorial']=true;
+                $layout=production_compose_still($imgPath,$out,$kind,$spec,$w,$h,[]);
+                $qa=production_qa_image($out,$w,$h,$layout);if(empty($qa['passed']))throw new RuntimeException('Control de calidad: '.implode('; ',$qa['failures']??[]));
+                $prov['recomposed_from']=(int)$row['result_resource_id'];$prov['composition_revision']=PRODUCTION_COMPOSITION_REVISION;$prov['editorial_layout']=$spec['editorial_layout']??null;
+                $resource=production_store($db,$tenant,$brand,$out,'image/jpeg',$kind.'-'.$id.'.jpg',$prov);$sha=hash_file('sha256',$out);
+                // Same approved original and headline, new rendering: the approval pin follows the piece it approved.
+                $db->beginTransaction();
+                try{
+                    $u=$db->prepare('UPDATE production_items SET result_resource_id=?,result_sha256=?,spec=? WHERE id=? AND result_resource_id=?');
+                    $u->execute([$resource,$sha,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,(int)$row['result_resource_id']]);
+                    if($u->rowCount()===1)$db->prepare('UPDATE shared_proposal_media SET sha256=? WHERE item_id=? AND sha256=?')->execute([$sha,$id,(string)$row['result_sha256']]);
+                    $db->commit();
+                }catch(Throwable $e){$db->rollBack();throw $e;}
+                $done++;
+            }catch(Throwable $e){
+                if($e instanceof PDOException)throw $e;
+                // Keep the existing piece; do not retry it on every tick.
+                $spec['composition_revision']=PRODUCTION_COMPOSITION_REVISION;$spec['recompose_skipped']=mb_substr($e->getMessage(),0,160);
+                $db->prepare('UPDATE production_items SET spec=? WHERE id=?')->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
+                error_log('catalogue recompose #'.$id.': '.get_class($e));
+            }finally{if($out)@unlink($out);}
+        }
+    }finally{$db->query("SELECT RELEASE_LOCK('studio_catalogue_recompose')");}
+    return $done;
 }
 
 function production_compose_whiteboard(PDO $db, array $config, array $row, array $spec, ?int $image): bool {
@@ -784,6 +866,14 @@ function production_render_meme(string $in, string $out, int $w, int $h, array $
 /** Largest size (≤ 96 px) at which the text fits in at most two lines of $maxW and $maxH. */
 /** GD sizes are points at 96 dpi: one point is 4/3 px. Line spacing must use pixels or lines collide. */
 const PRODUCTION_PT_PX = 96 / 72;
+/** Same size, same number of lines, but no lonely last word: narrow the measure while the line count holds. */
+function production_balance_lines(string $font,string $text,int $size,array $lines,int $maxW):array {
+    if(count($lines)<2)return $lines;
+    $wrap=static function(int $width)use($font,$text,$size):array{$out=[];$line='';foreach(preg_split('/\s+/u',$text) as $word){$try=trim($line.' '.$word);$b=imagettfbbox($size,0,$font,$try);if($b[2]-$b[0]<=$width||$line==='')$line=$try;else{$out[]=$line;$line=$word;}}$out[]=$line;return $out;};
+    $best=$lines;
+    for($width=$maxW-8;$width>=(int)($maxW*.5);$width-=8){$try=$wrap($width);if(count($try)!==count($lines))break;$best=$try;}
+    return $best;
+}
 function production_fit_caption(string $font, string $text, int $maxW, int $maxH, int $maxSize=96): array {
     for ($size = min(96,$maxSize); $size >= 24; $size -= 2) {
         $lines = []; $line = '';
@@ -817,7 +907,11 @@ function production_qa_image(string $path, int $w, int $h, array $layout): array
     elseif ($info[0] !== $w || $info[1] !== $h) $f[] = "tamaño {$info[0]}×{$info[1]} en lugar de {$w}×{$h}";
     if (filesize($path) > 8 * 1024 * 1024) $f[] = 'supera 8 MB (límite de Instagram)';
     foreach ($layout as $band => $l) if ($l['size'] < 40) $f[] = 'el texto '.($band === 'top' ? 'superior' : 'inferior').' no cabe a un tamaño legible';
-    return ['passed' => !$f, 'failures' => $f, 'measured' => ['width' => $info[0] ?? 0, 'height' => $info[1] ?? 0, 'bytes' => filesize($path), 'captions' => $layout], 'notes' => []];
+    require_once __DIR__.'/ProposalComposition.php';
+    $exposure = proposal_image_exposure($path); $notes = [];
+    if ($exposure['overexposed']) $notes[] = 'Imagen sobreexpuesta: zonas blancas sin detalle ('.round($exposure['clipped'] * 100).' %). Revisa antes de publicar.';
+    if ($exposure['underexposed']) $notes[] = 'Imagen subexpuesta: sombras sin detalle. Revisa antes de publicar.';
+    return ['passed' => !$f, 'failures' => $f, 'measured' => ['width' => $info[0] ?? 0, 'height' => $info[1] ?? 0, 'bytes' => filesize($path), 'captions' => $layout, 'exposure' => $exposure], 'notes' => $notes];
 }
 
 function production_qa_audio(array $p, float $seconds): array {
@@ -1001,6 +1095,7 @@ function production_hook_canvas(int $w,int $h,string $text,array $kit,string $st
  // Two lines with real leading may need more than the nominal band: grow upwards from the anchored baseline.
  $fit=production_fit_caption($font,$text,$g['w'],(int)round($g['h']*1.4),max(40,$g['max_size']));
  if($fit['size']<40)throw new RuntimeException('Gancho demasiado largo para la portada.');
+ $fit['lines']=production_balance_lines($font,$text,$fit['size'],$fit['lines'],$g['w']);
  $needed=(int)ceil(count($fit['lines'])*$fit['size']*PRODUCTION_PT_PX*1.12);if($needed>$g['h']){$g['y']=$g['bottom']-$needed;$g['h']=$needed;}
  $im=imagecreatetruecolor($w,$h);imagealphablending($im,false);imagesavealpha($im,true);imagefill($im,0,0,imagecolorallocatealpha($im,0,0,0,127));
  $upper=$style==='upper';$paper=$style==='paper';

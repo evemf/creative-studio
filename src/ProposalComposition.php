@@ -7,7 +7,7 @@ function proposal_headline_geometry(int $w,int $h):array {
  $bottom=(int)round($h*($vertical?.77:.92));
  $height=(int)round($w*.145);
  $y=$bottom-$height;
- return ['x'=>$x,'y'=>$y,'w'=>(int)round($w*($vertical?.72:.85)),'h'=>$height,'fade_y'=>(int)round($h*($vertical?.53:.57)),'bottom'=>$bottom,'max_size'=>(int)round($w*.054)];
+ return ['x'=>$x,'y'=>$y,'w'=>(int)round($w*($vertical?.72:.85)),'h'=>$height,'fade_y'=>(int)round($h*($vertical?.53:.57)),'bottom'=>$bottom,'max_size'=>(int)round($w*.068)];
 }
 function proposal_editorial_styles():array {return ['photo','upper','lower','paper','poster','label'];}
 /** Stable composition choices, with photo-led pieces that need no text on the image. */
@@ -230,3 +230,20 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  if(empty($provenance['scene_logo_reference'])){require_once __DIR__.'/LibraryEditorial.php';$doc=library_editorial_brand($doc,brand_kit($db,$tenant,$brand)+['name'=>$brandName],design_media_resolver($db,$tenant,$brand))??$doc;}
  $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }
+
+/**
+ * Exposure of a photograph on a coarse grid: share of clipped highlights (all channels near white) and of
+ * crushed shadows. A blown sky or window reads as a flat white hole on a phone; a deliberate white studio
+ * backdrop is reported the same way and left to review rather than silently accepted.
+ */
+function proposal_image_exposure(string|GdImage $image):array {
+ $im=is_string($image)?@imagecreatefromstring((string)file_get_contents($image)):$image;if(!$im)return ['clipped'=>0.0,'crushed'=>0.0,'overexposed'=>false,'underexposed'=>false];
+ $w=imagesx($im);$h=imagesy($im);$n=0;$clip=0;$dark=0;$top=0;$topN=0;
+ for($i=0;$i<48;$i++)for($j=0;$j<48;$j++){$c=imagecolorat($im,(int)(($i+.5)*$w/48),(int)(($j+.5)*$h/48));$r=($c>>16)&255;$g=($c>>8)&255;$b=$c&255;$n++;
+  if(min($r,$g,$b)>=248){$clip++;if($j<16)$top++;}if(max($r,$g,$b)<=12)$dark++;if($j<16)$topN++;}
+ if(is_string($image))imagedestroy($im);
+ $clipped=$clip/$n;$crushed=$dark/$n;
+ // A blown region concentrated in the upper third (sky, window) is the typical failure even below the global share.
+ return ['clipped'=>round($clipped,3),'crushed'=>round($crushed,3),'overexposed'=>$clipped>=.18||($topN&&$top/$topN>=.4),'underexposed'=>$crushed>=.45];
+}
+
