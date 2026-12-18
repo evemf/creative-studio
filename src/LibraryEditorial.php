@@ -740,7 +740,7 @@ function library_editorial_brand(array $doc, array $kit, callable $resolve): ?ar
                 $free = true; foreach ($boxes as [$x1, $y1, $x2, $y2]) if ($x < $x2 + 24 && $x + $lw > $x1 - 24 && $y < $y2 + 24 && $y + $lh > $y1 - 24) { $free = false; break; }
                 if (!$free) continue;
                 $preview ??= library_page_preview($d, $pi, $resolve);
-                if (!library_logo_fits($logoLook, library_zone_rgb($preview, $x / $W, $y / $H, $lw / $W, $lh / $H))) continue;
+                if (!library_logo_fits($logoLook, library_zone_rgb($preview, $x / $W, $y / $H, $lw / $W, $lh / $H), library_zone_lums($preview, $x / $W, $y / $H, $lw / $W, $lh / $H))) continue;
                 $p['layers'][] = ['type' => 'image', 'name' => 'logo-marca', 'x' => $x, 'y' => $y, 'w' => $lw, 'h' => $lh, 'resource' => (int)$kit['logo'], 'asset' => 0, 'fit' => 'contain', 'opacity' => 1.0];
                 break;
             }
@@ -823,9 +823,15 @@ function library_logo_look(string $file): ?array {
     imagedestroy($im);
     return ['backdrop' => $backdrop, 'ink' => $inkN ? $ink / $inkN : .5];
 }
-function library_logo_fits(array $look, array $zone): bool {
+/** Luminance samples of a zone (page fractions): a mean hides the bright patch behind a pale mark. */
+function library_zone_lums(GdImage $im, float $fx, float $fy, float $fw, float $fh): array {
+    $w = imagesx($im); $h = imagesy($im); $out = [];
+    for ($i = 0; $i < 8; $i++) for ($j = 0; $j < 8; $j++) { $c = imagecolorsforindex($im, imagecolorat($im, max(0, min($w - 1, (int)(($fx + ($i + .5) * $fw / 8) * $w))), max(0, min($h - 1, (int)(($fy + ($j + .5) * $fh / 8) * $h))))); $out[] = (.2126 * $c['red'] + .7152 * $c['green'] + .0722 * $c['blue']) / 255; }
+    return $out;
+}
+function library_logo_fits(array $look, array $zone, array $lums = []): bool {
     if ($look['backdrop']) return abs($zone[0] - $look['backdrop'][0]) + abs($zone[1] - $look['backdrop'][1]) + abs($zone[2] - $look['backdrop'][2]) < 54;
-    $l = (.2126 * $zone[0] + .7152 * $zone[1] + .0722 * $zone[2]) / 255;
-    $hi = max($l, $look['ink']) + .05; $lo = min($l, $look['ink']) + .05;
-    return $hi / $lo >= 2.2;
+    $lums = $lums ?: [(.2126 * $zone[0] + .7152 * $zone[1] + .0722 * $zone[2]) / 255];
+    $ok = 0; foreach ($lums as $l) { $hi = max($l, $look['ink']) + .05; $lo = min($l, $look['ink']) + .05; if ($hi / $lo >= 2.2) $ok++; }
+    return $ok / count($lums) >= .9;
 }
