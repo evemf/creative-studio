@@ -55,6 +55,8 @@ jobs:
         run: docker build -t studio-speech:ci deployment/speech
       - name: Build ZipVoice-CA CPU service
         run: docker build -t studio-zipvoice:ci deployment/zipvoice
+      - name: ZipVoice audio-format and runtime regression tests
+        run: docker run --rm --entrypoint python studio-zipvoice:ci -m unittest test_audio_io test_runtime_limits
       - name: Fetch pinned models (checksums verified)
         run: |
           docker volume create speech-models
@@ -100,7 +102,7 @@ jobs:
       - name: Free runner disk for the CUDA base image
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - name: Build fine-tuning worker (dependency, k2 ABI and recipe checks; no training)
-        run: docker build -t zipvoice-finetune:ci gpu-workers/zipvoice-finetune
+        run: docker build -f gpu-workers/zipvoice-finetune/Dockerfile -t zipvoice-finetune:ci .
       - name: Training entry point accepts the handler's arguments
         run: |
           docker run --rm --entrypoint sh zipvoice-finetune:ci -ec 'cd /opt/zipvoice && python -m zipvoice.bin.train_zipvoice --help > /tmp/h && for a in --model-config --checkpoint --finetune --num-iters --save-every-n --max-len --token-file --train-manifest --dev-manifest --exp-dir; do grep -q -- "$a" /tmp/h || { echo "missing $a"; exit 1; }; done; python -m zipvoice.bin.generate_averaged_model --help >/dev/null; echo recipe arguments OK'
