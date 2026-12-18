@@ -8,6 +8,7 @@ $db = test_db_fresh();
 $A = test_tenant($db, 'Cliente A'); $B = test_tenant($db, 'Cliente B');
 $pwA = http_user($db, $A, 'owner-a@example.test', 'owner');
 $pwB = http_user($db, $B, 'owner-b@example.test', 'owner');
+$pwRoot=http_user($db,$A,'root@example.test','owner',true);
 $env = new HttpEnv($db);
 $lib = $env->dir.'/assets/starter-library'; mkdir($lib, 0700, true);
 
@@ -62,4 +63,23 @@ $b = new HttpClient($env); $b->login('owner-b@example.test', $pwB);
 $b->get('starter.php?id=ig-cafe-ritual');
 $r = $b->post('starter-adapt.php', ['concept' => 'ig-cafe-ritual', 'brand' => (string)$brand]);
 check($r['status'] === 422 && (int)$db->query("SELECT COUNT(*) FROM brand_resources WHERE tenant_id=$B")->fetchColumn() === 0, 'foreign brand refused');
+// A missing physical file must not be advertised as a completed proposal.
+$brokenPath=$lib.'/'.hash('sha256',$jpg.' ').'.jpg';unlink($brokenPath);
+check(!in_array('ig-cafe-ritual',array_column(starter_library_entries($db,$A),'id'),true),'missing final asset excluded from proposal catalogue');
+file_put_contents($brokenPath,$jpg.' ');
+// Real MP4 through the shared importer, with the same AJAX contract used by the browser.
+$root=new HttpClient($env);$root->login('root@example.test',$pwRoot);
+$root->get('shared-library-upload.php');
+require_once TEST_ROOT.'/src/MediaTools.php';
+$clip=$env->dir.'/test-background.mp4';
+media_ffmpeg('/usr/bin/ffmpeg',['-f','lavfi','-i','testsrc2=size=320x480:rate=24','-t','1','-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',$clip],30);
+$fields=['csrf'=>$root->csrf,'mode'=>'images','approve'=>'yes','category'=>'video','tags'=>'test, fondo'];
+$files=['images[]'=>[$clip,'video/mp4','test-background.mp4']];
+$uploaded=$root->request('POST','shared-library-upload.php',$fields,$files,['X-Studio-Upload: 1']);
+$reply=json_decode($uploaded['body'],true);
+check($uploaded['status']===200&&!empty($reply['ok'])&&count($reply['ids']??[])===1,'real MP4 import acknowledges stored resource: '.$uploaded['status'].' '.substr($uploaded['body'],0,200));
+$id=(int)$reply['ids'][0];$row=$db->query('SELECT mime,duration_ms,provenance FROM starter_assets WHERE id='.$id)->fetch();
+check($row&&$row['mime']==='video/mp4'&&(int)$row['duration_ms']>0&&in_array('background',json_decode($row['provenance'],true)['usage'],true),'imported clip can be reused as a video background');
+$again=$root->request('POST','shared-library-upload.php',$fields,$files,['X-Studio-Upload: 1']);
+check((json_decode($again['body'],true)['ids']??[])===[$id],'repeat upload returns same original without duplication');
 echo "HTTP starter library OK (".test_checks()." checks)\n";

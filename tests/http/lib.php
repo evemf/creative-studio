@@ -44,7 +44,7 @@ final class HttpClient {
     public function __construct(private HttpEnv $env) { $this->jar = $env->dir.'/jar-'.bin2hex(random_bytes(4)); }
 
     /** @return array{status:int,body:string,headers:string} */
-    public function request(string $method, string $path, array $fields = [], array $files = []): array {
+    public function request(string $method, string $path, array $fields = [], array $files = [],array $headers=[]): array {
         $ch = curl_init($this->env->base.'/'.ltrim($path, '/'));
         $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_COOKIEJAR => $this->jar, CURLOPT_COOKIEFILE => $this->jar,
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30, CURLOPT_PROXY => '', CURLOPT_NOPROXY => '*'];
@@ -54,6 +54,7 @@ final class HttpClient {
             foreach ($files as $k => $f) $post[$k] = new CURLFile($f[0], $f[1], $f[2] ?? basename($f[0]));
             $opts[CURLOPT_POSTFIELDS] = $files ? $post : http_build_query($fields);
         }
+        if($headers)$opts[CURLOPT_HTTPHEADER]=$headers;
         curl_setopt_array($ch, $opts);
         $raw = (string)curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

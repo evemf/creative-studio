@@ -420,6 +420,7 @@ function shared_proposal_copy(array $spec,string $topic=''):array {
 }
 function shared_proposal_entries(PDO $db):array {
  $out=[];foreach(shared_proposal_rows($db) as $r){
+  if(!preg_match('/^[a-f0-9]{48}$/D',(string)$r['filename'])||!is_file($path=asset_root().'/'.$r['filename'])||filesize($path)!==(int)$r['bytes'])continue;
   $spec=json_decode($r['spec'],true)?:[];$copy=shared_proposal_copy($spec,(string)$r['topic']);$kind=studio_proposal_kind(in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post'),$r['platform'],$r['mime']);
   $out[]=['source'=>'shared_neural','content_language'=>$spec['content_language']??$r['content_language']??'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>$copy['title'],'caption'=>$copy['caption'],'search_keywords'=>$spec['search_keywords']??'','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Recurso reutilizable'];
  }
