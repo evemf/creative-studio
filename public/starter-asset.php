@@ -15,7 +15,7 @@ if($a && !auth_can_view_starter_asset($ctx,$a)){http_response_code(403);exit;}
 
 try { $path = $a ? starter_library_path($a) : ''; } catch (RuntimeException) { $path = ''; }
 if (!$a || !is_file($path)) { http_response_code(404); exit; }
-if (isset($_GET['thumb'])) { require_once __DIR__.'/../src/LibraryIntelligence.php'; if (library_send_thumbnail($path, (string)$a['sha256'], (string)$a['mime'], (int)$_GET['thumb'])) exit; }
+if (isset($_GET['thumb'])) { require_once __DIR__.'/../src/LibraryIntelligence.php'; if (library_send_thumbnail($path, (string)$a['sha256'], (string)$a['mime'], (int)$_GET['thumb'])) exit; if($a['mime']==='video/mp4'){http_response_code(404);exit;} }
 $etag = '"'.$a['sha256'].'"';
 header('Content-Type: '.$a['mime']);
 if($a['mime']==='video/mp4'){require_once __DIR__.'/../src/MediaStream.php';header('Content-Disposition: '.media_mp4_disposition('video-'.$a['id'],isset($_GET['download'])));}

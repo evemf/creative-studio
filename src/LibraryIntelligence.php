@@ -135,10 +135,16 @@ function library_decode(string $path, string $mime): ?GdImage {
         if ($tmp === false) return null;
         try {
             $ffmpeg = function_exists('studio_setting') ? (string)studio_setting('ffmpeg_binary', '/usr/bin/ffmpeg') : '/usr/bin/ffmpeg';
-            exec(escapeshellarg($ffmpeg).' -nostdin -loglevel error -y -ss 1 -i '.escapeshellarg($path).' -frames:v 1 -vf scale=480:-2 -f image2 -vcodec mjpeg '.escapeshellarg($tmp), $o, $code);
-            if ($code !== 0 || !filesize($tmp)) exec(escapeshellarg($ffmpeg).' -nostdin -loglevel error -y -i '.escapeshellarg($path).' -frames:v 1 -vf scale=480:-2 -f image2 -vcodec mjpeg '.escapeshellarg($tmp), $o, $code);
-            $im = $code === 0 && filesize($tmp) ? @imagecreatefromjpeg($tmp) : false;
-            return $im ?: null;
+            require_once __DIR__.'/MediaTools.php';
+            foreach (['1','0'] as $at) {
+                try {
+                    media_ffmpeg($ffmpeg,['-protocol_whitelist','file,pipe','-ss',$at,'-threads','1','-i',$path,'-map','0:v:0','-frames:v','1','-filter_threads','1','-vf','scale=480:480:force_original_aspect_ratio=decrease','-an','-threads','1','-c:v','mjpeg','-f','image2','-update','1',$tmp],15);
+                    clearstatcache(true,$tmp);
+                    $im=filesize($tmp)?@imagecreatefromjpeg($tmp):false;
+                    if($im)return $im;
+                }catch(RuntimeException $e){}
+            }
+            return null;
         } finally { @unlink($tmp); }
     }
     $raw = @file_get_contents($path);
@@ -454,7 +460,7 @@ function library_profile(array $row): array {
     $add = static function (array $list, string $source) use (&$concepts) { foreach ($list as $c) $concepts[$c][$source] = true; };
     $ready = ($semantic['status'] ?? '') === 'ready';
     if ($ready) {
-        $add(library_concepts_in(implode(' ', array_merge([(string)($semantic['description'] ?? '')], (array)($semantic['tags'] ?? []), (array)($semantic['objects'] ?? []), (array)($semantic['themes'] ?? []), (array)($semantic['setting'] ?? []), (array)($semantic['tags_en'] ?? []), (array)($semantic['tags_ca'] ?? [])))), 'vision');
+        $add(library_concepts_in(implode(' ', array_merge([(string)($semantic['description'] ?? '')], (array)($semantic['tags'] ?? []), (array)($semantic['objects'] ?? []), (array)($semantic['themes'] ?? []), (array)($semantic['setting'] ?? []), (array)($semantic['tags_en'] ?? []), (array)($semantic['tags_ca'] ?? []), (array)($semantic['actions'] ?? []), (array)($semantic['motion'] ?? [])))), 'vision');
         $add(array_values(array_intersect((array)($semantic['concepts'] ?? []), array_keys(library_lexicon()))), 'vision');
     }
     $add(library_concepts_in(implode(' ', array_merge(library_name_words($p, (string)($row['original_name'] ?? '')), (array)($p['tags'] ?? [])))), 'name');
@@ -471,7 +477,7 @@ function library_profile(array $row): array {
     }
     $mime = (string)($row['mime'] ?? '');
     $archetype = library_archetype($mime, $visual, array_keys($concepts), !empty($p['transparent']));
-    $index = implode(' ', array_unique(array_merge(library_name_words($p, (string)($row['original_name'] ?? '')), array_map('library_fold', array_merge((array)($p['tags'] ?? []), (array)($semantic['tags'] ?? []), (array)($semantic['tags_en'] ?? []), (array)($semantic['tags_ca'] ?? []), (array)($semantic['objects'] ?? []), (array)($semantic['themes'] ?? []), (array)($semantic['mood'] ?? []), (array)($visual['tags'] ?? []))), explode(' ', library_fold((string)($semantic['description'] ?? '').' '.(string)($p['description'] ?? ''))), library_concept_terms(array_keys($concepts)))));
+    $index = implode(' ', array_unique(array_merge(library_name_words($p, (string)($row['original_name'] ?? '')), array_map('library_fold', array_merge((array)($p['tags'] ?? []), (array)($semantic['tags'] ?? []), (array)($semantic['tags_en'] ?? []), (array)($semantic['tags_ca'] ?? []), (array)($semantic['objects'] ?? []), (array)($semantic['themes'] ?? []), (array)($semantic['mood'] ?? []), (array)($semantic['setting'] ?? []), (array)($semantic['uses'] ?? []), (array)($semantic['actions'] ?? []), (array)($semantic['motion'] ?? []), [(string)($semantic['shot'] ?? '')], (array)($visual['tags'] ?? []))), explode(' ', library_fold((string)($semantic['description'] ?? '').' '.(string)($p['description'] ?? ''))), library_concept_terms(array_keys($concepts)))));
     return ['concepts' => $concepts, 'archetype' => $archetype, 'analyzed' => $ready, 'visual' => $visual, 'semantic' => $semantic, 'index' => $index,
         'title' => (string)($p['display_title'] ?? ($row['original_name'] ?? '')), 'category' => $category, 'ideas' => $ready ? (array)($semantic['ideas'] ?? []) : []];
 }
@@ -538,7 +544,7 @@ function library_stats(array $rows): array {
         $p = json_decode((string)($r['provenance'] ?? ''), true) ?: [];
         $st = (string)($p['semantic']['status'] ?? '');
         if ($st === 'ready') $out['analyzed']++; elseif ($st === 'deferred') $out['retrying']++; else $out['pending']++;
-        if (!empty($p['visual'])) $out['visual']++;
+        if (!empty($p['visual'])&&!isset($p['visual']['error'])) $out['visual']++;
         $out['bytes'] += (int)($r['bytes'] ?? 0);
         if (($r['mime'] ?? '') === 'video/mp4') $out['videos']++; elseif (($p['category'] ?? '') === 'sequence') $out['sequences']++; elseif (!empty($p['transparent'])) $out['transparent']++; else $out['images']++;
     }
@@ -588,7 +594,7 @@ function library_send_thumbnail(string $path, string $sha, string $mime, int $si
 function library_private_search_text(array $prov): string {
     $sem = is_array($prov['semantic'] ?? null) ? $prov['semantic'] : [];
     $parts = [(string)($sem['description'] ?? '')];
-    foreach (['tags', 'tags_ca', 'tags_en', 'objects', 'themes', 'mood', 'uses'] as $k) foreach ((array)($sem[$k] ?? []) as $t) if (is_string($t)) $parts[] = $t;
+    foreach (['tags', 'tags_ca', 'tags_en', 'objects', 'themes', 'mood', 'uses', 'actions', 'motion', 'setting', 'shot'] as $k) foreach ((array)($sem[$k] ?? []) as $t) if (is_string($t)) $parts[] = $t;
     $lex = library_lexicon(); $concepts = array_filter((array)($sem['concepts'] ?? []), static fn($c) => is_string($c) && isset($lex[$c]));
     foreach (library_concepts_in(implode(' ', $parts)) as $c) $concepts[] = $c;
     foreach (array_unique($concepts) as $c) $parts[] = implode(' ', $lex[$c]);
