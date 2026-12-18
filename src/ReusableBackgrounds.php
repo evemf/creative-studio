@@ -13,8 +13,7 @@ function reusable_background_categories():array {
 function reusable_background_rows(PDO $db):array {
  $q=$db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background' AND status='accepted' AND mime IN ('image/png','image/jpeg','video/mp4') ORDER BY id DESC");
  return array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static function(array $r):bool{
-  $p=json_decode((string)$r['provenance'],true)?:[];
-  return in_array($p['origin']??'',['chatgpt-generated','operator-upload'],true)&&($p['scope']??'')==='shared-approved'&&studio_license_state($r['license'])!=='blocked'&&is_file(starter_library_path($r));
+  return reusable_background_state($r)==='available';
  }));
 }
 function reusable_background_import_pack(PDO $db,string $directory):array {
@@ -130,4 +129,21 @@ function reusable_background_restore(string $source,string $dest,string $sha):vo
  try{
   if(dirname($tmp)!==$root||!copy($source,$tmp)||filesize($tmp)!==$size||!hash_equals($sha,hash_file('sha256',$tmp))||!chmod($tmp,0640)||!link($tmp,$dest))throw new RuntimeException('No se pudo recuperar el original.');
  }finally{if(is_file($tmp))unlink($tmp);}
+}
+
+/** Read-only inventory of why a registered original is or is not selectable. */
+function reusable_background_state(array $r):string {
+ $p=json_decode((string)$r['provenance'],true)?:[];
+ if(($r['status']??'')!=='accepted')return 'inactive';
+ if(!in_array($r['mime']??'',['image/png','image/jpeg','video/mp4'],true))return 'excluded';
+ if(!in_array($p['origin']??'',['chatgpt-generated','operator-upload'],true)||($p['scope']??'')!=='shared-approved'||studio_license_state($r['license']??'')==='blocked')return 'excluded';
+ try{$path=starter_library_path($r);}catch(RuntimeException $e){return 'missing';}
+ return !is_link($path)&&is_file($path)&&filesize($path)===(int)$r['bytes']?'available':'missing';
+}
+function reusable_background_inventory(PDO $db):array {
+ $counts=['registered'=>0,'available'=>0,'missing'=>0,'excluded'=>0,'inactive'=>0];
+ foreach($db->query("SELECT * FROM starter_assets WHERE concept='chatgpt-background' AND role='background'")->fetchAll(PDO::FETCH_ASSOC) as $r){
+  $counts['registered']++;$counts[reusable_background_state($r)]++;
+ }
+ return $counts;
 }
