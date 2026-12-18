@@ -77,10 +77,25 @@ jobs:
           done
           docker logs --tail 80 eveliax-speech; docker logs --tail 80 eveliax-zipvoice; exit 1
       - name: Service contract (Piper ca/es/en, Whisper)
+        id: speech_contract
         run: docker exec -e SPEECH_TOKEN="$STUDIO_TEST_SPEECH_TOKEN" eveliax-speech python test_contract.py
-      - name: Ona, Pau and ZipVoice through the platform evaluators
+      - name: Ona through the platform evaluator
+        if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
+        env:
+          STUDIO_TEST_VOICE_ENGINE: ca-ona
+        run: php tests/integration/voice_engines_real.php
+      - name: Pau through the platform evaluator
+        if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
+        env:
+          STUDIO_TEST_VOICE_ENGINE: ca-pau
+        run: php tests/integration/voice_engines_real.php
+      - name: ZipVoice through the platform evaluator
+        if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
+        env:
+          STUDIO_TEST_VOICE_ENGINE: zipvoice-ca
         run: php tests/integration/voice_engines_real.php
       - name: Narration, whiteboard video and two-host podcasts (ca/es/en)
+        if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
         run: php tests/integration/speech_real.php
       - name: Service logs
         if: always()
