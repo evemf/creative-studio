@@ -24,7 +24,7 @@ function release_runtime_identity(array $config,?callable $env=null):array {
  return ['source_commit'=>is_string($commit)&&preg_match('/^[a-f0-9]{40}$/D',$commit)?$commit:null,
   'branch'=>is_string($branch)&&preg_match('~^[A-Za-z0-9._/-]{1,120}$~D',$branch)?$branch:null,
   'host'=>is_string($host)&&preg_match('/^[A-Za-z0-9.-]+$/D',$host)?$host:null,
-  'ai_execution_policy'=>($config['ai_execution_policy']??'self_hosted')==='auto'?'auto':'self_hosted',
+  'ai_execution_policy'=>in_array($config['ai_execution_policy']??'',['auto','free'],true)?$config['ai_execution_policy']:'self_hosted',
   'generation_free_only'=>studio_free_only($config),
   'allow_api'=>!empty($config['allow_api']),'proposals_auto_refill'=>($config['proposals_auto_refill']??true)===true];
 }

@@ -62,6 +62,7 @@ if(isset($opt['proposals'])){
     require_once __DIR__.'/../src/RuntimeHealth.php';
     runtime_health_mark('worker','started');
     try{
+        require_once __DIR__.'/../src/GroqFreeTier.php';groq_free_tier_refresh($db,$config);
         $batches=auto_proposals_tick($db,$config,true);
         $items=production_tick($db,$config,null,2,true);
         $images=image_jobs_work($db,$config,1,null,null,false,true);
@@ -103,6 +104,9 @@ try { trivia_tick($db,$config); } catch (Throwable $e) { error_log('trivia: '.ge
 // Read-only RunPod balance refresh: recargas manuales do not change grants or budgets.
 try { if (!studio_free_only($config) && ($key=service_key($db,$config,'runpod'))!=='') (new SpendGuard($db))->refreshRunPodBalance(static fn()=>(new RunPod($key))->accountSnapshot()); }
 catch (Throwable $e) { error_log('RunPod balance refresh unavailable'); }
+// Free text engine: confirm (at most daily) that the Groq key is still on the free plan, or block it.
+try { require_once __DIR__.'/../src/GroqFreeTier.php'; $g=groq_free_tier_refresh($db,$config); if($g['state']!=='skipped')error_log('groq free tier: '.$g['state']); }
+catch (Throwable $e) { error_log('groq free tier check failed: '.get_class($e)); }
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); $sg=new SpendGuard($db);$sg->expireGrants();$sg->renewBudgets(); (new CostEngine($db))->expirePendingGpuAuthorizations(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }

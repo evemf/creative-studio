@@ -24,6 +24,7 @@ final class IntelligenceEngine {
     private $transport;
     /** @var callable|null legacy monthly call quota */
     private $callQuota;
+    private ?float $rateLimitedFor = null;
 
     public function __construct(private PDO $db, private CostEngine $cost, private array $config, ?callable $transport = null, ?callable $callQuota = null) {
         $this->transport = $transport ?? [self::class, 'httpTransport'];
@@ -68,7 +69,10 @@ final class IntelligenceEngine {
         $evidence = $strict || array_filter($rows,static fn($m)=>$m['provider']==='ollama' && in_array($m['model'],['qwen3.5:2b','qwen3.5:0.8b'],true)) ? ollama_latest_evidence($this->db) : [];
         foreach ($rows as $m) {
             if ($m['provider'] === 'ollama' && ($strict || in_array($m['model'],['qwen3.5:2b','qwen3.5:0.8b'],true)) && !ollama_model_allowed($m['model'], $evidence, true)) continue;
-            if (($this->config['ai_execution_policy'] ?? 'auto') === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
+            $policy = intelligence_policy($this->config);
+            if ($policy === 'self_hosted' && ($m['cost_class'] !== 'self_hosted' || !studio_free_model_allowed($m,$this->config))) continue;
+            // 'free': own Ollama plus attested free-quota routes; nothing billable is ever offered.
+            if ($policy === 'free' && !in_array($m['cost_class'], ['self_hosted', 'free_quota'], true)) continue;
             $stages = $m['stages'] ? json_decode($m['stages'], true) : [];
             if ($only === null && $stages && !in_array($stage, $stages, true)) continue;
             if ($m['open_until'] !== null && $m['open_until'] > $now) continue;
@@ -93,9 +97,12 @@ final class IntelligenceEngine {
             }
             $out[] = $m;
         }
-        $rank = fn($m) => [self::CLASS_RANK[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
+        $classRank = self::CLASS_RANK;
+        // A CPU-only Ollama is the fallback, not the first choice: a free hosted route answers in seconds.
+        if (($this->config['ollama_role'] ?? 'primary') === 'fallback') $classRank = ['free_quota' => 0, 'self_hosted' => 1] + $classRank;
+        $rank = fn($m) => [$classRank[$m['cost_class']] ?? 9, $m['language_match'] ? 0 : 1, -(int)$m['quality'], -(int)$m['priority'], (int)$m['id']];
         if ($only === null) usort($out, fn($a, $b) => $rank($a) <=> $rank($b));
-        else usort($out, fn($a, $b) => (self::CLASS_RANK[$a['cost_class']] ?? 9) <=> (self::CLASS_RANK[$b['cost_class']] ?? 9)); // stable within each cost class
+        else usort($out, fn($a, $b) => ($classRank[$a['cost_class']] ?? 9) <=> ($classRank[$b['cost_class']] ?? 9)); // stable within each cost class
         // Do not truncate the catalogue: exhausted or unauthorized entries must not hide valid fallbacks.
         return $out;
     }
@@ -112,9 +119,12 @@ final class IntelligenceEngine {
             $this->trace($tenant, $taskRef, $stage, null, 'cache', 0, null, null, 0, true, null);
             return $validate($hit);
         }
-        $pendingAuth = null; $reasons = []; $freeAttempts = 0; $paidAttempts = 0;
+        $pendingAuth = null; $reasons = []; $freeAttempts = 0; $paidAttempts = 0; $ollamaAttempts = 0;
+        // A slow local model must not hold a page for minutes: one Ollama attempt in a web request, two in workers.
+        $ollamaMax = PHP_SAPI === 'cli' ? 2 : 1;
         foreach ($this->candidates($tenant, $stage, $language, $only) as $m) {
             $free = in_array($m['cost_class'], ['self_hosted','free_quota'], true);
+            if ($m['provider'] === 'ollama' && $ollamaAttempts >= $ollamaMax) { $reasons[] = 'attempt_limit'; continue; }
             if (($free && $freeAttempts >= self::MAX_FREE_ATTEMPTS) || (!$free && $paidAttempts >= self::MAX_PAID_ATTEMPTS)) {
                 $reasons[] = 'attempt_limit'; continue;
             }
@@ -157,6 +167,7 @@ final class IntelligenceEngine {
                 ['role' => 'user', 'content' => $userContent],
             ], 'max_tokens' => $maxTokens];
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota') $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0]];
+            if ($m['provider'] === 'groq') $payload = groq_chat_payload($m, $payload);
             if ($m['provider'] === 'openai') {
                 $payload['max_completion_tokens'] = $maxTokens;
                 unset($payload['max_tokens']);
@@ -166,6 +177,7 @@ final class IntelligenceEngine {
             // Exactly one outbound request per reservation. A failed free request can
             // still consume provider quota, so fail over instead of sending an unmetered retry.
             if ($free) $freeAttempts++; else $paidAttempts++;
+            if ($m['provider'] === 'ollama') $ollamaAttempts++;
             $started = hrtime(true);
             try {
                 $endpoint = ai_provider(['ai_provider' => $m['provider'], 'api_key' => $this->keyFor($m['provider'], $m['model']), 'model' => $m['model']] + $this->config);
@@ -174,7 +186,17 @@ final class IntelligenceEngine {
                     $endpoint['url'] = (string)preg_replace('~/v1/chat/completions$~', '/api/chat', $endpoint['url']);
                     $resp = ($this->transport)($endpoint, ollama_chat_payload($m, $payload));
                     $resp['body'] = ollama_chat_normalize($resp['body'] ?? []);
-                } else $resp = ($this->transport)($endpoint, $payload);
+                } else {
+                    $resp = ($this->transport)($endpoint, $payload);
+                    // A 429 is refused before inference and is not billed or counted by the provider.
+                    // Wait once when the window reopens within seconds (tokens-per-minute); otherwise fail over.
+                    $wait = (int)($resp['status'] ?? 0) === 429 && $free ? rate_limit_wait($resp['headers'] ?? []) : null;
+                    if ($wait !== null && $wait <= (PHP_SAPI === 'cli' ? 20.0 : 4.0)) {
+                        usleep((int)(max(.2, $wait) * 1e6));
+                        $resp = ($this->transport)($endpoint, $payload);
+                    }
+                    if ((int)($resp['status'] ?? 0) === 429) $this->rateLimitedFor = rate_limit_wait($resp['headers'] ?? []);
+                }
                 $latency = (int)((hrtime(true) - $started) / 1e6);
                 $status = (int)($resp['status'] ?? 0);
                 if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
@@ -232,7 +254,10 @@ final class IntelligenceEngine {
         if ($error === null) { $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures) VALUES(?,0) ON DUPLICATE KEY UPDATE consecutive_failures=0,open_until=NULL')->execute([$modelId]); return; }
         if ($error === 'rate_limited') {
             // HTTP 429 means this route is unavailable now; do not make every job rediscover it.
-            $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures,last_error,open_until) VALUES(?,1,?,UTC_TIMESTAMP() + INTERVAL 60 SECOND)
+            // Keep it closed until the provider says the window reopens (daily ceilings), at least 60 s.
+            $seconds = (int)max(60, min(86400, ceil($this->rateLimitedFor ?? 60)));
+            $this->rateLimitedFor = null;
+            $this->db->prepare('INSERT INTO provider_health(model_id,consecutive_failures,last_error,open_until) VALUES(?,1,?,UTC_TIMESTAMP() + INTERVAL '.$seconds.' SECOND)
                 ON DUPLICATE KEY UPDATE consecutive_failures=consecutive_failures+1,last_error=VALUES(last_error),open_until=GREATEST(COALESCE(open_until,UTC_TIMESTAMP()),VALUES(open_until))')->execute([$modelId,$error]);
             return;
         }
@@ -251,7 +276,12 @@ final class IntelligenceEngine {
     public static function httpTransport(array $p, array $payload): array {
         if (str_ends_with($p['url'], '/api/chat')) return ollama_native_request($p['url'], $p['key'], $payload);
         $ch = curl_init($p['url']);
+        $headers = [];
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$headers): int {
+                if (preg_match('/^(retry-after|x-ratelimit-[a-z-]+):\s*(\S{1,40})/i', trim($line), $h)) $headers[strtolower($h[1])] = $h[2];
+                return strlen($line);
+            },
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer '.$p['key']],
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR), CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => str_starts_with($p['url'], 'http://eveliax-ollama:11434/') ? 180 : 45,
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP]);
@@ -259,8 +289,42 @@ final class IntelligenceEngine {
         $status = $raw === false ? 0 : (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
         $body = is_string($raw) ? json_decode($raw, true) : null;
-        return ['status' => $status, 'body' => is_array($body) ? $body : []];
+        return ['status' => $status, 'body' => is_array($body) ? $body : [], 'headers' => $headers];
     }
+}
+
+/** auto | free | self_hosted. Unknown values fail closed to self_hosted. */
+function intelligence_policy(array $config): string {
+    $p = $config['ai_execution_policy'] ?? 'auto';
+    return in_array($p, ['auto', 'free', 'self_hosted'], true) ? $p : 'self_hosted';
+}
+
+/**
+ * Groq OpenAI-compatible request: JSON mode when the task asks for JSON, and low reasoning effort on
+ * GPT-OSS so hidden reasoning does not consume the free tokens-per-minute window.
+ */
+function groq_chat_payload(array $m, array $payload): array {
+    $text = implode("\n", array_map(static fn($x) => (string)($x['content'] ?? ''), $payload['messages']));
+    if (stripos($text, 'json') !== false) $payload['response_format'] = ['type' => 'json_object'];
+    if (str_starts_with((string)$m['model'], 'openai/gpt-oss')) {
+        $inf = is_string($m['inference'] ?? null) ? (json_decode($m['inference'], true) ?: []) : [];
+        $payload['reasoning_effort'] = in_array($inf['reasoning_effort'] ?? null, ['low', 'medium', 'high'], true) ? $inf['reasoning_effort'] : 'low';
+    }
+    return $payload;
+}
+
+/** Seconds until a rate-limited route reopens, from Retry-After or Groq/OpenAI-style reset headers ("1m2.5s", "850ms"). */
+function rate_limit_wait(array $headers): ?float {
+    $h = array_change_key_case($headers, CASE_LOWER);
+    if (isset($h['retry-after']) && is_numeric($h['retry-after'])) return max(0.0, (float)$h['retry-after']);
+    $dur = static function (string $v): ?float {
+        if (!preg_match('/^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?(?:(\d+)ms)?$/D', $v, $x) || $v === '') return null;
+        return (float)($x[1] ?? 0) * 3600 + (float)($x[2] ?? 0) * 60 + (float)($x[3] ?? 0) + (float)($x[4] ?? 0) / 1000;
+    };
+    $exhausted = static fn(string $k) => isset($h['x-ratelimit-remaining-'.$k]) && (int)$h['x-ratelimit-remaining-'.$k] <= 0;
+    $waits = [];
+    foreach (['requests', 'tokens'] as $k) if ($exhausted($k) && isset($h['x-ratelimit-reset-'.$k]) && ($d = $dur($h['x-ratelimit-reset-'.$k])) !== null) $waits[] = $d;
+    return $waits ? max($waits) : null;
 }
 
 final class ProviderError extends RuntimeException {
