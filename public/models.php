@@ -103,7 +103,7 @@ foreach ($registry as $k => $m) {
 <small><?=h($ep['label']??'Sin endpoint habilitado')?></small>
 <?php if($ep):?><div class="models-axes"><span><b>Resultado</b><?= $ev['output']?'Conservado · calidad por revisar':($active?'Pendiente de finalizar':'Sin inferencia acreditada') ?></span><span><b>Nueva prueba</b><?= $isTraining?'Configuración específica':($canTest?'Requisitos cubiertos': 'Requiere configuración o presupuesto') ?></span></div><?php endif;?>
 <?php if($ep&&!$canTest&&!$isTraining&&!$active):?><p class="models-job">Siguiente paso: <?=h(!$op['tariff']?'verificar tarifa':(!$q?'obtener cotización':(!$op['account_room']?'revisar saldo y techo':(!$op['grant']?'autorizar una nueva prueba':(!$op['budget']?'revisar presupuesto y política':'comprobar servicio')))))?>.</p><?php endif;?>
-<?php if($ev['output']):?><a class="models-result-link" href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php endif;?>
+<?php if($ev['output']):?><a class="models-result-link" href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php if(in_array($cap,['video','video_av','speech_video','lip_sync'],true)):?><a href="<?=h($ev['output']['url'].'&download=1')?>">Descargar MP4 ↓</a><?php endif;?><?php endif;?>
 <details class="models-op-detail"><summary>Configuración y comprobaciones</summary><p><?=h($runtime['detail'])?></p>
 <ul class="model-op-checks">
 <li><?= $ep?'✓':'○' ?> Endpoint habilitado</li>

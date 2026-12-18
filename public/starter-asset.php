@@ -18,6 +18,7 @@ if (!$a || !is_file($path)) { http_response_code(404); exit; }
 if (isset($_GET['thumb'])) { require_once __DIR__.'/../src/LibraryIntelligence.php'; if (library_send_thumbnail($path, (string)$a['sha256'], (string)$a['mime'], (int)$_GET['thumb'])) exit; }
 $etag = '"'.$a['sha256'].'"';
 header('Content-Type: '.$a['mime']);
+if($a['mime']==='video/mp4'){require_once __DIR__.'/../src/MediaStream.php';header('Content-Disposition: '.media_mp4_disposition('video-'.$a['id'],isset($_GET['download'])));}
 header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: default-src 'none'; sandbox");
 header('Cache-Control: private, max-age=604800, immutable');

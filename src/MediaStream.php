@@ -89,3 +89,15 @@ function media_video_poster(string $path,string $digest,string $ffmpeg): void {
     header('X-Content-Type-Options: nosniff');
     media_stream_file($cached);
 }
+
+/** The browser's native Save video as… needs a filename even for inline playback.
+ * Only call for known video/mp4 bytes; this never renames storage or converts a different format.
+ */
+function media_mp4_disposition(string $name,bool $download=false):string {
+    $name=basename(str_replace('\\\\','/',$name));
+    $name=preg_replace('/[\\x00-\\x1f\\x7f]/','',$name)??'';
+    $name=preg_replace('/\\.(?:mp4|m4v|mov|webm|mkv|avi)$/iD','',$name)??'';
+    $name=trim(mb_strcut($name,0,180,'UTF-8')," .");if($name==='')$name='video';
+    $fallback=trim(preg_replace('/[^A-Za-z0-9._-]+/','-',$name)??'','.-_');if($fallback==='')$fallback='video';
+    return ($download?'attachment':'inline').'; filename="'.$fallback.'.mp4"; filename*=UTF-8\'\''.rawurlencode($name.'.mp4');
+}

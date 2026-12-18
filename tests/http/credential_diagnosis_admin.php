@@ -12,6 +12,7 @@ $db->prepare("INSERT INTO service_credentials(service,sealed,hint,updated_by) VA
 $page=$admin->get('admin.php?tab=services');
 check($page['status']===200&&str_contains($page['body'],'Diagnóstico de credenciales')&&str_contains($page['body'],'NO descifra'),'inventory flags the undecryptable credential before any check');
 check(str_contains($page['body'],'value="credential_diagnose"'),'diagnose action offered');
+check(str_contains($page['body'],'Qué falta / evidencia')&&str_contains($page['body'],'STUDIO_RUNPOD_API_KEY'),'readiness and exact Coolify variable visible');
 $r=$admin->post('admin.php',['action'=>'credential_diagnose']);check($r['status']===302,'diagnose redirects');
 $page=$admin->get('admin.php?tab=services');$plain=preg_replace('/\s+/',' ',strip_tags($page['body']));
 check(str_contains($plain,'No se puede descifrar')&&str_contains($plain,'Base de datos')&&str_contains($plain,'en uso'),'verdict, environment and effective source shown');

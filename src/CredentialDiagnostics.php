@@ -143,3 +143,81 @@ function credential_panel_inventory(PDO $db, array $config): array {
     }
     return $rows;
 }
+
+/** Local, read-only readiness and recorded usage; never calls an inference provider.
+ * Model counts refer to the global catalogue, not a customer's individual access.
+ * Historical successes do not establish that the current credential still works.
+ */
+function credential_service_readiness(PDO $db,array $cfg,array $services,array $models,array $gpus):array {
+    require_once __DIR__.'/ImageEngine.php';
+    require_once __DIR__.'/ComputeSafety.php';
+    $byProvider=[];foreach($models as $m)if(empty($m['owner_tenant_id']))$byProvider[$m['provider']][]=$m;
+    $history=[];
+    foreach($db->query("SELECT provider,MAX(CASE WHEN status='ok' AND cache_hit=0 THEN created_at END) last_ok,MAX(CASE WHEN status='failed' THEN created_at END) last_failure FROM ai_calls GROUP BY provider")->fetchAll(PDO::FETCH_ASSOC) as $r)$history[$r['provider']]=$r;
+    $out=[];
+    foreach($services as $sv){
+        if(empty($sv['editable']))continue;
+        $id=$sv['id'];$state=$sv['state'];$issues=[];$facts=[];$link='admin.php?tab=models';$linkLabel='Configurar modelos';
+        if($state==='invalid')$issues[]='La clave efectiva no se puede leer o su formato no es válido.';
+        elseif(empty($sv['present'])&&$state!=='optional')$issues[]='Falta la credencial.';
+        if($id==='cloudflare_ai'||$id==='image_worker'){
+            $engine=$id==='cloudflare_ai'?'cloudflare':'worker';$st=image_engine_state($db,$engine);$link='image-engines.php';$linkLabel='Configurar / probar motor';
+            if(!$st['enabled'])$issues[]='Motor de imagen desactivado.';
+            if($engine==='cloudflare'){
+                if(!preg_match('/^[a-f0-9]{32}$/D',(string)($st['settings']['account_id']??'')))$issues[]='Falta el ID de cuenta válido en Motores de imagen (el de Coolify no sustituye este ajuste).';
+                else $facts[]='ID de cuenta del motor configurado.';
+            }elseif(empty($st['settings']['url']))$issues[]='Falta la URL del worker.';
+            try{$why=image_engine_blocker($db,$cfg,$engine);if($why!==null)$issues[]=$why;}catch(Throwable $e){$issues[]='No se pudo comprobar la configuración del motor.';}
+            $test=$st['last_test'];if(is_array($test))$facts[]='Última prueba registrada: '.(!empty($test['ok'])?'superada':'fallida').' · '.substr((string)($test['at']??''),0,10).'.';
+            else $facts[]='Sin prueba real registrada.';
+        }elseif($id==='runpod'){
+            $link='admin.php?tab=gpu';$linkLabel='Revisar endpoints GPU';
+            $routes=array_values(array_filter($gpus,static fn($m)=>$m['provider']==='runpod'&&!empty($m['enabled'])&&!empty($m['endpoint_ref'])));
+            $facts[]=count($routes).' endpoints habilitados.';
+            $guard=new SpendGuard($db);$required=['video','tts','music','sfx'];$missing=array_diff($required,array_column($routes,'capability'));
+            if($missing)$issues[]='Faltan endpoints principales: '.implode(', ',$missing).'.';
+            $tariffs=0;foreach($routes as $m){try{$guard->profile('runpod',(string)$m['model'],(string)$m['capability']);$tariffs++;}catch(RuntimeException $e){}}
+            $facts[]=$tariffs.' de '.count($routes).' rutas con tarifa vigente.';
+            if($tariffs<count($routes))$issues[]='Hay rutas sin tarifa verificada.';
+            $account=$guard->accountUsage('runpod','USD');
+            if(empty($account['verified']))$issues[]='Saldo o techo de cuenta sin verificar.';
+            else $facts[]='Saldo y techo de cuenta verificados; cada encargo requiere su autorización y presupuesto.';
+            if($guard->stopped('runpod'))$issues[]='Parada de emergencia activa.';
+            if(studio_free_only($cfg))$issues[]='Modo exclusivamente gratuito activo.';
+        }elseif(in_array($id,['pixabay','pexels'],true)){
+            $link='stock.php?provider='.$id;$linkLabel='Comprobar búsqueda';
+            $facts[]='La clave permite preparar una búsqueda; falta comprobar respuesta, cuota y derechos de cada recurso.';
+        }elseif($id==='gpu_gateway'){
+            $link='infrastructure.php';$linkLabel='Revisar infraestructura';
+            $facts[]='El token no acredita un worker desplegado ni autorización de gasto.';
+        }else{
+            $all=$byProvider[$id]??[];$enabled=array_values(array_filter($all,static fn($m)=>!empty($m['enabled'])));
+            $facts[]=count($enabled).' de '.count($all).' modelos del catálogo global habilitados.';
+            if(!$all)$issues[]='Falta registrar un modelo del proveedor.';
+            elseif(!$enabled)$issues[]='No hay modelos habilitados.';
+            $free=0;$unprotected=0;$paid=0;$unknown=0;$circuits=0;$rights=0;
+            foreach($enabled as $m){
+                if(($m['cost_class']??'')==='free_quota'){
+                    if(studio_free_model_allowed($m,$cfg))$free++;else $unprotected++;
+                }elseif(($m['cost_class']??'')==='paid')$paid++;else $unknown++;
+                if(!empty($m['open_until'])&&$m['open_until']>gmdate('Y-m-d H:i:s'))$circuits++;
+                if(($m['commercial_use']??'unknown')!=='yes'||trim((string)($m['data_policy']??''))==='')$rights++;
+            }
+            if($free)$facts[]=$free.' rutas gratuitas con protección de facturación declarada vigente.';
+            if($unprotected)$issues[]=$unprotected.' rutas gratuitas sin protección válida de facturación o modelo incompatible.';
+            if($paid)$facts[]=$paid.' rutas de pago: necesitan tarifa, autorización y presupuesto antes de inferir.';
+            if($paid&&studio_free_only($cfg))$issues[]='Modo gratuito: las rutas de pago no se pueden usar.';
+            if($unknown)$issues[]=$unknown.' rutas con clase de coste pendiente de revisar.';
+            if($circuits)$issues[]=$circuits.' modelos con circuito temporalmente abierto.';
+            if($rights)$issues[]=$rights.' modelos requieren revisar derechos comerciales o política de datos.';
+            if($unprotected){$link='spend.php';$linkLabel='Revisar protección de gasto';}
+            $hist=$history[$id]??[];
+            if(!empty($hist['last_ok']))$facts[]='Última inferencia satisfactoria registrada (histórica): '.$hist['last_ok'].' UTC.';
+            if(!empty($hist['last_failure']))$facts[]='Último fallo registrado: '.$hist['last_failure'].' UTC.';
+            if(empty($hist['last_ok']))$facts[]='Sin inferencia satisfactoria registrada.';
+        }
+        if(empty($sv['present'])&&$state==='optional'){$issues=[];$facts=['Alternativa opcional, no es necesaria para los servicios principales.'];}
+        $out[$id]=['issues'=>array_values(array_unique($issues)),'facts'=>$facts,'link'=>$link,'link_label'=>$linkLabel,'state'=>empty($sv['present'])&&$state==='optional'?'optional':($issues?'attention':'pending')];
+    }
+    return $out;
+}

@@ -52,6 +52,11 @@ check($services['cloudflare_ai']['state']==='incomplete','Cloudflare account ID 
 check($services['openrouter']['state']==='optional'&&$services['openrouter']['group']==='optional','unused optional provider is not an error');
 check(!str_contains(json_encode($services),$envKey)&&!str_contains(json_encode($services),'example-groq'),'overview never returns raw keys');
 check(SERVICE_ENV_NAMES['runpod']==='STUDIO_RUNPOD_API_KEY','actual Coolify variable name');
+$readiness=credential_service_readiness($db,$other,array_values($services),[],[]);
+check(in_array('Falta registrar un modelo del proveedor.',$readiness['groq']['issues'],true),'stored LLM credential with no model is distinguished');
+check($readiness['openrouter']['state']==='optional'&&!$readiness['openrouter']['issues'],'unused optional service not treated as blocked');
+check(str_contains(implode(' ',$readiness['cloudflare_ai']['issues']),'ID de cuenta'),'image engine account setting checked independently of environment');
+check(!str_contains(json_encode($readiness),$envKey),'readiness never exposes keys');
 // Grants untouched.
 check((int)$db->query('SELECT COUNT(*) FROM spend_grants')->fetchColumn()===0,'no spend grant created');
 echo "Credential diagnostics OK (".test_checks()." checks)\n";
