@@ -10,12 +10,18 @@ require_once __DIR__.'/NeuralJobs.php';
  * Evidence is scoped to the current workspace and to the actual GPU endpoint used.
  */
 const MODEL_TEST_VOICE_TEXT='Bienvenidos a Creative Studio. Esta es una prueba de voz.';
+// Video acceptance measures the model itself: standard profile (5 s, 30 steps), a camera move and scene motion that
+// must be visible, and no camera added in post. The old draft cup shot (73 frames, 16 steps, "slow push-in") could
+// only prove connectivity (job #7). Technical and commercial results are reported separately.
+const MODEL_TEST_VIDEO_PRESET='standard';
+const MODEL_TEST_VIDEO_DIRECTION=['camera'=>'push_in','intensity'=>'medium','motion'=>'natural','duration'=>5,'camera_assist'=>false];
+const MODEL_TEST_VIDEO_PROMPT='A barista pours steamed milk into a cup on a wooden café counter, the milk stream ripples and swirls into latte art, steam rises and drifts, a customer walks past the window behind, morning sunlight, shallow depth of field';
 function model_operations_specs(): array {
     return [
         'tts'=>['label'=>'Locución neuronal','table'=>'voice_jobs','payer'=>'platform','url'=>'voice.php?mode=gpu','units'=>gpu_execution_timeout('kokoro',MODEL_TEST_VOICE_TEXT)],
         'sfx'=>['label'=>'Efectos y ambientes','table'=>'audio_jobs','payer'=>'client','url'=>'sound.php','units'=>audio_execution_timeout('sfx',3)],
         'music'=>['label'=>'Música original','table'=>'audio_jobs','payer'=>'client','url'=>'music.php','units'=>audio_execution_timeout('music',5)],
-        'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_PRESETS['draft']['timeout']],
+        'video'=>['label'=>'Vídeo neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>neural_direction_timeout(MODEL_TEST_VIDEO_DIRECTION,MODEL_TEST_VIDEO_PRESET)],
         'video_av'=>['label'=>'Vídeo con sonido neuronal','table'=>'neural_jobs','payer'=>'client','url'=>'generate.php','units'=>NEURAL_KANDINSKY_TIMEOUT],
         'speech_video'=>['label'=>'Actor digital con voz','table'=>'neural_jobs','payer'=>'client','url'=>'digital-double.php','units'=>AVATAR_SPEECH_TIMEOUT],
         'lip_sync'=>['label'=>'Avatar con locución','table'=>'neural_jobs','payer'=>'client','url'=>'avatar.php','units'=>AVATAR_LIP_TIMEOUT],
@@ -29,7 +35,8 @@ function model_operations_evidence(PDO $db,int $tenant,int $endpoint,string $cap
     $filter=$table==='audio_jobs'?' AND j.engine=?':'';
     $params=[$tenant,$endpoint];if($filter!=='')$params[]=$cap;
     if($table==='neural_jobs'&&$cap==='speech_video'){$filter=' AND j.workflow=?';$params[]=AVATAR_SPEECH_ENGINE;}
-    $q=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros FROM $table j WHERE j.tenant_id=? AND j.model_id=?$filter ORDER BY j.id DESC LIMIT 1");
+    $extra=$table==='neural_jobs'?',j.quality_status,j.quality_note':'';
+    $q=$db->prepare("SELECT j.id,j.status,j.updated_at,j.error,j.cost_micros$extra FROM $table j WHERE j.tenant_id=? AND j.model_id=?$filter ORDER BY j.id DESC LIMIT 1");
     $q->execute($params);$latest=$q->fetch(PDO::FETCH_ASSOC)?:null;
     if($table==='voice_jobs'){
         $q=$db->prepare("SELECT j.id,j.output_file filename,j.output_bytes bytes,j.updated_at,j.cost_micros,j.engine,j.library_resource_id FROM voice_jobs j WHERE j.tenant_id=? AND j.model_id=? AND j.status='done' AND j.remote_id IS NOT NULL AND j.spend_operation_id IS NOT NULL ORDER BY j.id DESC LIMIT 20");

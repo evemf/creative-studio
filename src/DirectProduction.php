@@ -86,7 +86,10 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
             $item['requirements'][] = ['what' => 'Imagen generada', 'engine' => $imageEngine, 'blocker' => $imageBlocker];
         }
         if (in_array($item['kind'], PRODUCTION_VIDEO, true)) {
-            $direction=cinematic_shot_direction(is_array($en['shot']??null)?$en['shot']:[],is_string($en['video_prompt']??null)?$en['video_prompt']:'A coherent moving shot of '.$item['subject']);$item['shot']=$direction;$item['video_prompt']=cinematic_motion_prompt($direction['action'],$direction['camera'],$direction['framing']);
+            // No camera proposed: what the brief says, otherwise a perceptible dolly-in (never a silent locked-off default).
+            $shotIn=is_array($en['shot']??null)?$en['shot']:[];
+            if(!is_string($shotIn['camera']??null)||!isset(cinematic_camera_options()[$shotIn['camera']])){$said=neural_direction_from_text((string)($p['request']??'').' '.(string)($en['video_prompt']??''));$shotIn['camera']=NEURAL_TO_CINEMATIC[$said['camera']??'push_in']??'dolly_in';}
+            $direction=cinematic_shot_direction($shotIn,is_string($en['video_prompt']??null)?$en['video_prompt']:'A coherent moving shot of '.$item['subject']);$item['shot']=$direction;$item['video_prompt']=cinematic_motion_prompt($direction['action'],$direction['camera'],$direction['framing']);
             $runpodWhy = $videoRoute ? null : neural_video_blocker($db, $config, 'draft');
             $item['motion'] = $videoRoute ? 'neural' : ($runpodWhy === null ? 'neural_runpod' : 'camera');
             $item['video_route'] = $videoRoute;
@@ -303,7 +306,14 @@ function production_enqueue_neural_clip(PDO $db,array $cfg,array $row,array $spe
         $preset=$persisted['neural_preset']??null;
         if(!is_string($preset)||!isset(NEURAL_PRESETS[$preset]))$preset=!empty($spec['auto_proposal'])?neural_proposal_preset($db,$cfg,$tenant):'draft';
         $spec['neural_preset']=$preset;
-        $nj=neural_job_enqueue($db,$tenant,$brand,(int)$row['user_id'],(string)($spec['video_prompt']??$spec['image_prompt']),$preset,$image,'production:'.$id.':'.(int)$current['attempts']);
+        // Every production clip is directed: a perceptible camera move and natural scene motion unless the brief
+        // says otherwise, measured on delivery. A near-static result is never used as neural video.
+        $said=neural_direction_from_text((string)($spec['video_prompt']??'').' '.(string)($spec['camera_note']??''));
+        $planned=NEURAL_FROM_CINEMATIC[$spec['shot']['camera']??'']??null;
+        $direction=$persisted['neural_direction']??neural_direction(['camera'=>is_string($spec['camera_move']??null)&&isset(NEURAL_CAMERA_MOVES[$spec['camera_move']])?$spec['camera_move']:($planned??$said['camera']??'push_in'),
+            'motion'=>is_string($spec['scene_motion']??null)&&isset(NEURAL_SCENE_MOTION[$spec['scene_motion']])?$spec['scene_motion']:($said['motion']??'natural')],$preset);
+        $spec['neural_direction']=$direction;
+        $nj=neural_job_enqueue($db,$tenant,$brand,(int)$row['user_id'],(string)($spec['video_prompt']??$spec['image_prompt']),$preset,$image,'production:'.$id.':'.(int)$current['attempts'],'wan22_ti2v',$direction);
         $db->prepare('UPDATE production_items SET neural_job_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$nj,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
         $db->commit();return $nj;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -495,6 +505,12 @@ function production_step(PDO $db, array $config, array $row): bool {
         }
         if (in_array($nv['status'], ['failed', 'uncertain'], true)) return production_item_fail($db, $id, 'El vídeo neuronal no se pudo generar: '.($nv['error'] ?? $nv['status']));
         if ($nv['status'] !== 'done' || !$nv['resource']) return production_touch($db, $id);
+        if (($nv['quality'] ?? null) === 'rejected') {
+            // Paid and kept in the library with its verdict, but not presented as quality neural video.
+            if ($editorial && $image) { $spec['motion']='camera';$spec['editorial_fallback_reason']=(string)$nv['quality_note'].' Se monta con animación de cámara sobre la imagen (no es vídeo neuronal), sin nueva solicitud externa.';
+                return production_compose($db,$config,$row,$spec,$image,$audio,null); }
+            return production_item_fail($db, $id, 'Vídeo neuronal descartado: '.(string)$nv['quality_note']);
+        }
         $clip = (int)$nv['resource'];
     }
     $voiceResource=null;

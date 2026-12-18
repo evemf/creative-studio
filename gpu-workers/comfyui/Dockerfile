@@ -14,7 +14,7 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git /comfyui && git -C /
     && pip install --no-cache-dir torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 \
     && pip install --no-cache-dir -r /comfyui/requirements.txt && pip install --no-cache-dir runpod==1.7.13
 WORKDIR /app
-COPY gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml gpu-workers/comfyui/models.txt gpu-workers/comfyui/fetch_models.sh ./
+COPY gpu-workers/comfyui/handler.py gpu-workers/comfyui/extra_model_paths.yaml gpu-workers/comfyui/models.txt gpu-workers/comfyui/models-a14b.txt gpu-workers/comfyui/fetch_models.sh ./
 ARG BAKE_MODELS=1
 RUN if [ "$BAKE_MODELS" = "1" ]; then bash fetch_models.sh /comfyui/models; fi
 RUN groupadd -g 10001 studio && useradd -u 10001 -g studio -m studio \

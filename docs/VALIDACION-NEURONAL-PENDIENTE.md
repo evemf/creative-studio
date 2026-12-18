@@ -19,10 +19,10 @@ Los cuatro endpoints existentes (Voice, Music, SFX y Video) tienen registrada la
 | 3 | Locución en inglés | Eveliax Voice | 150 s | 0,032 USD |
 | 4 | Música de 30 s para un reel | Eveliax Music | 240 s | 0,050 USD |
 | 5 | Efecto de sonido (transición) | Eveliax SFX | 180 s | 0,038 USD |
-| 6 | Vídeo neuronal Wan 2.2 TI2V-5B, 5 s, a partir de una imagen sintética (sin material de clientes) | Eveliax Video | 600 s | 0,126 USD |
-| | **Total máximo** | | | **0,31 USD** |
+| 6 | Vídeo neuronal Wan 2.2 TI2V-5B, perfil estándar, 5 s, acercamiento y movimiento de escena medidos (ver `docs/VIDEO-NEURONAL-CALIDAD.md`) | Eveliax Video | 1200 s | 0,251 USD |
+| | **Total máximo** | | | **0,44 USD** |
 
-**Concesión propuesta:** comodín de RunPod para la plataforma con un **máximo total de 0,35 USD** y **0,13 USD por petición**, que caduca a las 48 h. Si un trabajo agota su tope, se cancela y se informa como fallo; no se repite sin una nueva autorización.
+**Concesión propuesta** (actualizada el 2026-12-18: la prueba de vídeo pasa del borrador de 3 s, que solo validaba conectividad, al perfil estándar medido): comodín de RunPod para la plataforma con un **máximo total de 0,45 USD** y **0,27 USD por petición**, que caduca a las 48 h. Si un trabajo agota su tope, se cancela y se informa como fallo; no se repite sin una nueva autorización.
 
 ## Lo que no se puede validar sin crear recursos nuevos
 
@@ -55,6 +55,6 @@ Ninguno de estos pasos se ha dado.
 
 ## Para ejecutar el plan (solo con autorización expresa)
 
-1. En Studio, ve a **Gastos → Autorizaciones** y crea una concesión RunPod `*` para la plataforma: total 0,35 USD, 0,13 USD por petición, caducidad de 48 h. Después apruébala.
+1. En Studio, ve a **Gastos → Autorizaciones** y crea una concesión RunPod `*` para la plataforma: total 0,45 USD, 0,27 USD por petición, caducidad de 48 h. Después apruébala.
 2. Lanza las pruebas 1 a 6 desde el editor (voz, música, SFX y «Vídeo neuronal»), de una en una.
 3. Comprueba el resultado con `php bin/health.php --neural` y en **Gastos** (coste real de cada trabajo).

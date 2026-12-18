@@ -45,6 +45,7 @@ function catalogue_admission_validate(PDO $db,array $cfg,array $item,string $pat
   media_video_poster_path($path,(string)$item['result_sha256'],(string)($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg'));
   if(($prov['motion']??'')!=='neural'&&($prov['motion']??'')!=='neural_runpod')throw new InvalidArgumentException('El vídeo es una animación de imagen, no un clip neuronal');
   $video=catalogue_admission_source($db,$cfg,$item,(int)($prov['video_resource']??0),'video');
+  if(($video['provenance']['validation']['commercial']??null)==='rejected')throw new InvalidArgumentException('El clip no alcanzó la calidad comercial medida (movimiento pedido ausente o imagen prácticamente fija)');
   $native=neural_quality_inspect($cfg,$video['path'],'video',['camera_motion_check'=>true]);
   if(!catalogue_admission_video_quality($native))throw new InvalidArgumentException('Movimiento propio de la escena o resolución nativa insuficientes');
  }else{

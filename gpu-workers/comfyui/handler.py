@@ -26,13 +26,21 @@ COMFY_DIR = "/comfyui"
 MAX_NODES = 60
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_OUTPUT_BYTES = int(os.environ.get("MAX_OUTPUT_BYTES", str(18 * 1024 * 1024)))
+# A 1080×1920 result may be read from local ComfyUI up to this size, then re-encoded below MAX_OUTPUT_BYTES.
+LOCAL_FILE_LIMIT = int(os.environ.get("LOCAL_FILE_LIMIT", str(160 * 1024 * 1024)))
 JOB_TIMEOUT = int(os.environ.get("JOB_TIMEOUT", "900"))
+# A job may ask for more time (10 s shots, 50 steps, A14B) up to this ceiling; RunPod's executionTimeout
+# for the request is set by the platform from the same authorized value.
+MAX_JOB_TIMEOUT = int(os.environ.get("MAX_JOB_TIMEOUT", "5400"))
 IMAGE_NAME = re.compile(r"^studio-[a-f0-9]{32}\.(png|jpg|jpeg|webp)$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.safetensors$")
+UPSCALE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.(pth|safetensors)$")
 ALLOWED_NODES = {
     "UNETLoader", "CLIPLoader", "VAELoader", "CLIPVisionLoader", "CLIPVisionEncode", "CLIPTextEncode", "ModelSamplingSD3", "ModelSamplingAuraFlow",
     "KSampler", "KSamplerAdvanced", "VAEDecode", "VAEEncode", "EmptyHunyuanLatentVideo", "EmptySD3LatentImage", "EmptyLatentImage",
     "FluxKontextImageScale", "TextEncodeQwenImageEditPlus", "CFGNorm", "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
+    # Directed shots: camera trajectory (Wan 2.2 Fun Camera), 10 s continuation, neural upscaling. All native ComfyUI.
+    "WanCameraEmbedding", "WanCameraImageToVideo", "ImageFromBatch", "ImageBatch", "UpscaleModelLoader", "ImageUpscaleWithModel",
 }
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 _server = None
@@ -64,7 +72,7 @@ def http(method, path, body=None, timeout=30, raw=False):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     headers = {"Content-Type": "application/json"} if body is not None and not isinstance(body, bytes) else {}
     try:
-        payload = local_request(method,path,data,headers,timeout,MAX_OUTPUT_BYTES if raw else 4*1024*1024)
+        payload = local_request(method,path,data,headers,timeout,LOCAL_FILE_LIMIT if raw else 4*1024*1024)
     except RuntimeError as e:
         # A single oversized output file is reported like an oversized job, so callers see one clear cause.
         if raw and str(e) == "local response exceeds limit":
@@ -104,10 +112,15 @@ def validate(data):
         for key, value in node["inputs"].items():
             if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
+            if node["class_type"] == "UpscaleModelLoader" and key == "model_name" and (not isinstance(value, str) or not UPSCALE_NAME.fullmatch(value)):
+                raise ValueError("invalid model name")
             if node["class_type"] == "LoadImage" and key == "image" and (not isinstance(value, str) or not IMAGE_NAME.fullmatch(value)):
                 raise ValueError("invalid input image name")
             if key == "filename_prefix" and (not isinstance(value, str) or not re.fullmatch(r"[a-z0-9_/-]{1,40}", value) or value.startswith("/") or ".." in value):
                 raise ValueError("invalid output prefix")
+    timeout = data.get("timeout", JOB_TIMEOUT)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not 60 <= timeout <= MAX_JOB_TIMEOUT:
+        raise ValueError("invalid timeout")
     images = data.get("images") or []
     if not isinstance(images, list) or len(images) > 2:
         raise ValueError("invalid images")
@@ -120,11 +133,21 @@ def validate(data):
         if not raw or len(raw) > MAX_IMAGE_BYTES:
             raise ValueError("invalid image size")
         decoded.append((name, raw))
-    return wf, decoded
+    return wf, decoded, timeout
 
 
 MODEL_INPUTS = {"UNETLoader": "unet_name", "CLIPLoader": "clip_name",
-                "VAELoader": "vae_name", "CLIPVisionLoader": "clip_name"}
+                "VAELoader": "vae_name", "CLIPVisionLoader": "clip_name", "UpscaleModelLoader": "model_name"}
+
+
+def combo_choices(spec):
+    """Loader choices in either object_info format: [[names...], {...}] or ["COMBO", {"options": [...]}]."""
+    if isinstance(spec, (list, tuple)) and spec:
+        if isinstance(spec[0], list):
+            return spec[0]
+        if spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict) and isinstance(spec[1].get("options"), list):
+            return spec[1]["options"]
+    return None
 
 
 def preflight_workflow(wf):
@@ -144,10 +167,10 @@ def preflight_workflow(wf):
             continue
         required = catalog[cls].get("input", {}).get("required", {})
         value = node["inputs"].get(field)
-        choices = required.get(field)
-        if not isinstance(choices, (list, tuple)) or not choices or not isinstance(choices[0], list):
+        choices = combo_choices(required.get(field))
+        if not choices:
             raise RuntimeError("comfyui cannot verify loader: " + cls)
-        if not isinstance(value, str) or value not in choices[0]:
+        if not isinstance(value, str) or value not in choices:
             raise RuntimeError("comfyui missing model: " + cls + "/" + str(value)[:100])
 
 
@@ -171,11 +194,34 @@ def collect(history, token):
                     continue
                 q = urllib.parse.urlencode({"filename": name, "subfolder": sub, "type": "output"})
                 raw = http("GET", "/view?" + q, timeout=120, raw=True)
+                if ext == ".mp4" and len(raw) > MAX_OUTPUT_BYTES:
+                    raw = fit_mp4(raw, MAX_OUTPUT_BYTES)
                 total += len(raw)
                 if total > MAX_OUTPUT_BYTES:
                     raise RuntimeError("output too large")
                 files.append({"filename": name, "mime": MIME[ext], "b64": base64.b64encode(raw).decode(), "bytes": len(raw)})
     return files
+
+
+def fit_mp4(raw, limit):
+    """Same frames and frame rate, H.264 at the lowest CRF that fits the response limit (never resized)."""
+    tmp = pathlib.Path("/tmp") / ("studio-fit-" + uuid.uuid4().hex)
+    tmp.mkdir(mode=0o700)
+    try:
+        src = tmp / "in.mp4"
+        src.write_bytes(raw)
+        for crf in ("19", "22", "25"):
+            out = tmp / ("out-" + crf + ".mp4")
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-map", "0:v:0", "-c:v", "libx264", "-preset", "medium",
+                            "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(out)], check=True, timeout=600,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if out.stat().st_size <= limit:
+                return out.read_bytes()
+        raise RuntimeError("output too large")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+        raise RuntimeError("output too large") from e
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def isolate_workflow(wf, images, token):
@@ -237,7 +283,7 @@ def run_job(job):
     started = time.monotonic()
     token = uuid.uuid4().hex
     try:
-        wf, images = validate(job.get("input") or {})
+        wf, images, timeout = validate(job.get("input") or {})
         wf, images = isolate_workflow(wf, images, token)
     except (ValueError, TypeError, base64.binascii.Error) as e:
         return {"error": str(e)[:200]}
@@ -253,7 +299,7 @@ def run_job(job):
         prompt_id = http("POST", "/prompt", {"prompt": wf, "client_id": "studio"})["prompt_id"]
         if not isinstance(prompt_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", prompt_id):
             raise RuntimeError("invalid prompt id")
-        while time.monotonic() - started < JOB_TIMEOUT:
+        while time.monotonic() - started < timeout:
             hist = http("GET", "/history/" + prompt_id)
             entry = hist.get(prompt_id)
             if entry:

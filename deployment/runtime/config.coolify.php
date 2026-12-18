@@ -64,6 +64,10 @@ return array_replace(require '/app/config.example.php', [
     'smtp_host'=>(string)getenv('STUDIO_SMTP_HOST'), 'smtp_port'=>(int)(getenv('STUDIO_SMTP_PORT')?:0),
     'smtp_security'=>(string)getenv('STUDIO_SMTP_SECURITY'), 'smtp_user'=>(string)getenv('STUDIO_SMTP_USER'),
     'smtp_password'=>(string)getenv('STUDIO_SMTP_PASSWORD'),
+    // Only after the Wan 2.2 A14B weights (gpu-workers/comfyui/models-a14b.txt) are on the endpoint volume.
+    'neural_a14b_ready'=>getenv('STUDIO_NEURAL_A14B_READY')==='1',
+    // 16→24 fps motion-compensated interpolation on this server's CPU (minutes per clip); kept only if coherence does not degrade.
+    'neural_interpolation'=>getenv('STUDIO_NEURAL_INTERPOLATION')==='1',
     'runpod_api_key'=>(string)getenv('STUDIO_RUNPOD_API_KEY'),
     'voice_finetune_runtime_confirmed'=>getenv('STUDIO_VOICE_FINETUNE_RUNTIME_CONFIRMED')==='1',
     'avatar_speech_commercial_approved'=>getenv('STUDIO_AVATAR_SPEECH_COMMERCIAL_APPROVED')==='1',
