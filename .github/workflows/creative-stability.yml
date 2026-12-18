@@ -53,6 +53,14 @@ jobs:
           php tests/sequence_editorial.php
       - name: Advanced GPU installer syntax
         run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
+      - name: Install offline rendering dependencies
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! php -r 'exit(extension_loaded("gd") ? 0 : 1);'; then
+            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg php-gd
+          fi
+          ffmpeg -version
+          php -r 'exit(extension_loaded("gd") ? 0 : 1);'
       - name: Kandinsky and ComfyUI worker contracts
         run: |
           python3 gpu-workers/kandinsky/test_local.py
@@ -144,14 +152,6 @@ jobs:
           python3 -m py_compile deployment/zipvoice/server.py deployment/zipvoice/runtime_limits.py
           python3 deployment/zipvoice/test_runtime_limits.py
 
-      - name: Install offline rendering dependencies
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! php -r 'exit(extension_loaded("gd") ? 0 : 1);'; then
-            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
-            sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg php-gd
-          fi
-          ffmpeg -version
-          php -r 'exit(extension_loaded("gd") ? 0 : 1);'
       - name: Mixed video and image proposal montage
         run: php tests/proposal_montage.php
       - name: Editable motion graphics real MP4 export
@@ -159,6 +159,8 @@ jobs:
       - name: Neural output admission and temporal sampling
         run: |
           php tests/neural_quality.php
+          php tests/neural_video_shot.php
+          php tests/neural_motion.php
           php tests/reel_layers.php
           php tests/fictional_avatar.php
           php tests/office_avatar_assets.php
@@ -255,6 +257,10 @@ jobs:
         run: php tests/integration/auto_design_slots.php
       - name: Neural proposal quality and atomic job attachment
         run: php tests/integration/neural_proposal_quality.php
+      - name: Directed neural quality and job lifecycle
+        run: |
+          php tests/integration/neural_directed_quality.php
+          php tests/integration/neural_jobs.php
       - name: Campaign storyboard queue regression
         run: php tests/integration/campaign_reels.php
       - name: Provider quota and failover regression

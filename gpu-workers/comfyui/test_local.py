@@ -57,4 +57,34 @@ assert handler.handler({"input": {"workflow": wf}})["error"] == "input image not
 assert state["prompts"][0]["prompt"]["2"]["inputs"]["image"] != wf["2"]["inputs"]["image"]
 handler.MAX_OUTPUT_BYTES = 10
 assert handler.handler({"input": {"workflow": wf, "images": [{"name": "studio-" + "a" * 32 + ".png", "b64": img}]}})["error"] == "output too large"
+# Directed-shot nodes are allowed; anything else still is not. Timeout is bounded.
+directed = {"1": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "../evil.pth"}}}
+assert handler.handler({"input": {"workflow": directed}})["error"] == "invalid model name"
+for cls in ("WanCameraEmbedding", "WanCameraImageToVideo", "ImageFromBatch", "ImageBatch", "ImageUpscaleWithModel"):
+    assert cls in handler.ALLOWED_NODES, cls
+assert handler.handler({"input": {"workflow": wf, "timeout": 10}})["error"] == "invalid timeout"
+assert handler.handler({"input": {"workflow": wf, "timeout": 99999}})["error"] == "invalid timeout"
+assert handler.handler({"input": {"workflow": wf, "timeout": True}})["error"] == "invalid timeout"
+# Loader choices in the newer COMBO format are understood.
+assert handler.combo_choices(["COMBO", {"options": ["RealESRGAN_x2plus.pth"]}]) == ["RealESRGAN_x2plus.pth"]
+assert handler.combo_choices([["a.safetensors"], {}]) == ["a.safetensors"]
+assert handler.combo_choices("INT") is None
+handler.MAX_OUTPUT_BYTES = 18 * 1024 * 1024
+ok = handler.handler({"input": {"workflow": wf, "timeout": 1800, "images": [{"name": "studio-" + "a" * 32 + ".png", "b64": img}]}})
+assert "files" in ok, ok
+# Large results are re-encoded (same frames) to fit the response, never resized or silently dropped.
+import subprocess as _sp, tempfile as _tf
+with _tf.TemporaryDirectory() as d:
+    src = os.path.join(d, "noise.mp4")
+    _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "nullsrc=s=320x568:r=24,geq=random(1)*255:128:128", "-frames:v", "48", "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", src], check=True)
+    raw = open(src, "rb").read()
+    small = handler.fit_mp4(raw, len(raw) // 2)
+    assert len(small) <= len(raw) // 2 and small[4:8] == b"ftyp", len(small)
+    probe = _sp.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets,width", "-of", "csv=p=0", "-"], input=small, capture_output=True, check=True).stdout.decode().strip()
+    assert probe == "320,48", probe
+    try:
+        handler.fit_mp4(raw, 1000)
+        raise AssertionError("must refuse")
+    except RuntimeError as e:
+        assert str(e) == "output too large"
 print("comfyui worker contract OK")

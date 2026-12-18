@@ -26,10 +26,11 @@ function agent_media_owned_job(array $ctx,string $tool,int $id,string $table): v
 function agent_tool_create_video(array $ctx,array $in):array {
     require_once __DIR__.'/NeuralJobs.php';
     $brand=agent_media_brand($ctx);$preset=$in['preset']??'draft';
-    if($why=neural_video_blocker($ctx['db'],$ctx['config'],$preset))throw new RuntimeException($why);
-    $id=neural_job_enqueue($ctx['db'],$ctx['tenant'],$brand,(int)$ctx['user'],$in['prompt'],$preset,$in['reference']??null,'agent_run:'.$ctx['run']);
-    $quote=neural_video_quote($ctx['db'],$preset);
-    return ['result'=>['job_id'=>$id,'status'=>'queued','model'=>'Wan 2.2 TI2V 5B','max_estimated_micros'=>$quote['max_total']??null,'currency'=>$quote['currency']??null,'note'=>'En cola; no es un vídeo terminado. El worker exige autorización económica antes de enviar a la GPU.']];
+    $direction=neural_direction(array_filter(['camera'=>$in['camera']??null,'motion'=>$in['scene_motion']??null,'duration'=>$in['duration']??null],fn($v)=>$v!==null),$preset);
+    if($why=neural_video_blocker($ctx['db'],$ctx['config'],$preset,'wan22_ti2v',$direction))throw new RuntimeException($why);
+    $id=neural_job_enqueue($ctx['db'],$ctx['tenant'],$brand,(int)$ctx['user'],$in['prompt'],$preset,$in['reference']??null,'agent_run:'.$ctx['run'],'wan22_ti2v',$direction);
+    $quote=neural_video_quote($ctx['db'],$preset,'wan22_ti2v',$direction);
+    return ['result'=>['job_id'=>$id,'status'=>'queued','model'=>NEURAL_VIDEO_PROFILES[$preset]['engine']==='wan22_a14b'?'Wan 2.2 A14B':'Wan 2.2 TI2V 5B','direction'=>$direction,'max_estimated_micros'=>$quote['max_total']??null,'currency'=>$quote['currency']??null,'note'=>'En cola; no es un vídeo terminado. El worker exige autorización económica antes de enviar a la GPU.']];
 }
 function agent_tool_video_status(array $ctx,array $in):array {
     require_once __DIR__.'/NeuralJobs.php';

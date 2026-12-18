@@ -107,3 +107,26 @@ function neural_quality_inspect(array $config,string $path,string $kind,array $e
  if(!$report['passed'])throw new RuntimeException('Control neuronal: '.implode('; ',$report['failures']));
  return $report;
 }
+
+/**
+ * Three separate verdicts for a directed shot:
+ *  - technical: decodes, codec, resolution, duration and not frozen (neural_quality_inspect, throws on failure);
+ *  - motion: measured camera move, scene motion and temporal coherence (NeuralMotion);
+ *  - commercial: 'candidate' only if every requested property is measured in the clip, otherwise 'rejected'.
+ *    Never 'approved': realism, aesthetics and prompt meaning still need a person.
+ */
+function neural_quality_assess(array $config, string $path, array $clip, array $expect): array {
+ require_once __DIR__.'/NeuralMotion.php';
+ $technical = neural_quality_inspect($config, $path, 'video', ['width' => $clip['width'], 'height' => $clip['height'], 'frames' => $clip['frames'], 'fps' => $clip['fps']]);
+ $motion = neural_motion_report((string)($config['ffmpeg_binary'] ?? '/usr/bin/ffmpeg'), $path, $clip, $expect);
+ return ['technical' => ['status' => 'passed'] + $technical, 'motion' => $motion, 'commercial' => neural_quality_commercial($motion)];
+}
+function neural_quality_commercial(array $motion): array {
+ $failed = $motion['compliance']['failed'];
+ $labels = ['camera_zoom' => 'el acercamiento/alejamiento pedido no se aprecia', 'camera_pan_x' => 'el desplazamiento lateral pedido no se aprecia', 'camera_pan_y' => 'el movimiento vertical pedido no se aprecia',
+  'camera_roll' => 'el giro pedido no se aprecia', 'camera_static' => 'la cámara debía quedar fija y se mueve', 'camera_moves' => 'la cámara apenas se mueve', 'parallax' => 'no hay paralaje de órbita',
+  'handheld' => 'no hay movimiento de cámara en mano', 'scene_motion' => 'los elementos de la escena no se mueven por sí mismos', 'not_static' => 'es prácticamente una imagen fija',
+  'flicker' => 'parpadeo de exposición', 'no_cuts' => 'cortes bruscos', 'seamless' => 'la unión entre segmentos es visible'];
+ return ['status' => $failed ? 'rejected' : 'candidate', 'reasons' => array_values(array_map(static fn($k) => $labels[$k] ?? $k, $failed)),
+  'practically_static' => $motion['compliance']['practically_static'], 'human_review_required' => true, 'approved' => false];
+}
