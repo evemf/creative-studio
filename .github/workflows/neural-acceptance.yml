@@ -4,7 +4,7 @@ name: Neural acceptance (real voice generation)
 # inference, no GPU provider, no customer recordings (the cloning reference is synthetic Piper).
 on:
   push:
-    branches: [develop, main, production, 'feature/**']
+    branches: [develop, main, production, 'feature/**', 'fix/**']
     paths:
       - 'deployment/speech/**'
       - 'deployment/zipvoice/**'
