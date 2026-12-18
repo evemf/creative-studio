@@ -60,6 +60,15 @@ $engine = new IntelligenceEngine($db, $cost, $config, function (array $p, array 
 check($engine->run($tenant, 'copy', ['brief' => 'uno', 'no_cache' => true], 'g:1', 'Respond JSON', $validate)['headline'] === 'Titular', 'Groq result accepted');
 check(count($sent) === 1 && ($sent[0]['reasoning_effort'] ?? '') === 'low' && ($sent[0]['response_format']['type'] ?? '') === 'json_object', 'Groq payload sent');
 
+// Data minimisation: contact data and secrets in brand documents never reach the external provider.
+$sent = [];
+$engine = new IntelligenceEngine($db, $cost, $config, function (array $p, array $payload) use (&$sent, $ok) { $sent[] = $payload; return $ok; });
+$engine->run($tenant, 'copy', ['brief' => 'Contacto: ana.perez@example.org, +34 612 345 678, clave gsk_abcdefghijklmnopqrstuvwxyz; @marca en https://marca.example/2024', 'no_cache' => true], 'g:pii', 'Respond JSON', $validate);
+$user = $sent[0]['messages'][1]['content'];
+check(!str_contains($user, 'ana.perez@') && !str_contains($user, '612 345 678') && !str_contains($user, 'gsk_abc'), 'personal data and secrets redacted for Groq');
+$brief = json_decode($user, true)["brief"] ?? "";
+check(str_contains($brief, "@marca") && str_contains($brief, "https://marca.example/2024"), "public handles and URLs kept");
+
 // Tokens-per-minute 429 with a short reset: one wait and retry on the same route, no failover.
 $sent = [];
 $engine = new IntelligenceEngine($db, $cost, $config, function (array $p, array $payload) use (&$sent, $ok) {

@@ -164,7 +164,8 @@ final class IntelligenceEngine {
 
             $payload = ['model' => $m['model'], 'messages' => [
                 ['role' => 'system', 'content' => $system],
-                ['role' => 'user', 'content' => $userContent],
+                // Data minimisation: personal contact data and secrets never leave for a third-party provider.
+                ['role' => 'user', 'content' => $m['provider'] === 'ollama' ? $userContent : intelligence_redact($userContent)],
             ], 'max_tokens' => $maxTokens];
             if ($m['provider'] === 'openrouter' && $m['cost_class'] === 'free_quota') $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0]];
             if ($m['provider'] === 'groq') $payload = groq_chat_payload($m, $payload);
@@ -297,6 +298,22 @@ if(getenv('DBG_DUMP'))file_put_contents(getenv('DBG_DUMP'),json_encode(['req'=>$
         $body = is_string($raw) ? json_decode($raw, true) : null;
         return ['status' => $status, 'body' => is_array($body) ? $body : [], 'headers' => $headers];
     }
+}
+
+/**
+ * Removes what a creative task never needs from text sent to an external model: e-mail addresses, phone
+ * numbers, IBANs and credential-looking tokens (API keys, bearer tokens). Public handles (@name) and URLs stay.
+ */
+function intelligence_redact(string $text): string {
+    $rules = [
+        '/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/u' => '[correo]',
+        '/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/u' => '[IBAN]',
+        '/\b(?:sk|gsk|pk|rk|xox[abp]|ghp|gho|glpat|AKIA)[-_A-Za-z0-9]{16,}\b/u' => '[secreto]',
+        '/\bBearer\s+[A-Za-z0-9._\-]{16,}/u' => 'Bearer [secreto]',
+        '/(?<![\w\/.])(?:\+|00)?\d{1,3}?[ .\-]?(?:\(?\d{2,4}\)?[ .\-]?){2,4}\d{2,4}(?![\w\/])/u' => static fn(array $m) => preg_match_all('/\d/', $m[0]) >= 9 ? '[teléfono]' : $m[0],
+    ];
+    foreach ($rules as $re => $to) $text = is_callable($to) ? (preg_replace_callback($re, $to, $text) ?? $text) : (preg_replace($re, $to, $text) ?? $text);
+    return $text;
 }
 
 /** auto | free | self_hosted. Unknown values fail closed to self_hosted. */
