@@ -203,7 +203,6 @@ final class IntelligenceEngine {
                 if ($status !== 200) throw new ProviderError($status === 429 ? 'rate_limited' : ($status >= 500 || $status === 0 ? 'unavailable' : 'rejected'), $status);
                 $body = $resp['body'] ?? [];
                 $raw = trim((string)($body['choices'][0]['message']['content'] ?? ''));
-if(getenv('DBG_DUMP'))file_put_contents(getenv('DBG_DUMP'),json_encode(['req'=>$payload,'raw'=>$raw],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT)."\n----\n",FILE_APPEND);
                 $raw = (string)preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $raw);
                 $out = json_decode($raw, true);
                 if (!is_array($out)) throw new ProviderError('invalid_output', 200);
@@ -239,7 +238,11 @@ if(getenv('DBG_DUMP'))file_put_contents(getenv('DBG_DUMP'),json_encode(['req'=>$
         }
         if ($pendingAuth) throw $pendingAuth;
         // Every route answered and the caller's own rule refused the content: return that rule's reason, not a transport error.
-        if ($rejection !== null && !array_diff(array_unique($reasons), ['invalid_output', 'attempt_limit'])) throw $rejection;
+        if ($rejection !== null && !array_diff(array_unique($reasons), ['invalid_output', 'attempt_limit'])) {
+            // Editorial review carries per-slot reasons its caller repairs; other callers classify by the usual prefix.
+            if ($rejection instanceof EditorialRejected) throw $rejection;
+            throw new RuntimeException('Ningún proveedor autorizado devolvió un resultado válido (invalid_output: '.mb_substr(preg_replace('/\s+/u', ' ', $rejection->getMessage()) ?? '', 0, 200).')', 0, $rejection);
+        }
         throw new RuntimeException('Ningún proveedor autorizado devolvió un resultado válido ('.($reasons ? implode(', ', array_unique($reasons)) : 'sin modelos habilitados para esta tarea').')');
     }
 
