@@ -10,8 +10,8 @@ $rev = isset($user['revision_request']) ? ' (revisado: '.$user['revision_request
 $out = match (true) {
     str_contains($system, 'objectives, audience, pillars') => ['objectives' => ['Captar reservas'], 'audience' => 'Familias', 'pillars' => ['Producto'], 'calendar' => [['title' => 'Reel 1', 'type' => 'reel', 'date' => '2030-01-10', 'platforms' => ['instagram'], 'caption' => 'Hola']]],
     str_contains($system, 'hook, scenes') => ['hook' => 'Gancho', 'cta' => 'Reserva', 'scenes' => [['duration_seconds' => 4, 'narration' => 'Bon dia', 'visual' => 'Fachada', 'shot' => 'general', 'on_screen_text' => 'Hola', 'transition' => 'corte']]],
-    str_contains($system, 'caption, headline') => ['caption' => 'Texto de prueba'.$rev, 'headline' => 'Titular', 'cta' => 'Reserva', 'hashtags' => ['#prueba']],
-    str_contains($system, 'palette, typography') => ['palette' => ['#ffffff', '#c9a227'], 'typography' => 'Serif', 'composition' => 'Centrada'],
+    (str_contains($system, 'caption, headline') || str_contains($system, '"caption":"post text"')) => ['caption' => 'Texto de prueba'.$rev, 'headline' => 'Titular', 'cta' => 'Reserva', 'hashtags' => ['#prueba']],
+    (str_contains($system, 'palette, typography') || str_contains($system, '"palette":["#hex"]')) => ['palette' => ['#ffffff', '#c9a227'], 'typography' => ['heading' => 'Serif', 'body' => 'Sans'], 'composition' => 'Centrada', 'scenes' => []],
     default => null,
 };
 header('Content-Type: application/json');
