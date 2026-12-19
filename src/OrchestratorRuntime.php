@@ -74,7 +74,10 @@ function orch_executors(PDO $db, array $config): array {
             $c['task_ref'] = $ctx['task_ref'];
             $c['reserve_attempt'] = fn() => reserve_call($db, $tenant, $config);
             $c['engine'] = intelligence_engine($db, $tenant, $c);
-            $agentCtx = ['brand' => $ctx['brand'], 'context' => $ctx['context'], 'brief' => $ctx['brief'], 'previous' => $ctx['previous'],
+            // Later stages need the plan, not every reel's shot list: keeps requests inside free-tier token limits.
+            $previous = $ctx['previous'];
+            if ($stage !== 'strategy' && is_array($previous['strategy']['calendar'] ?? null)) $previous['strategy']['calendar'] = array_map(static fn($e) => is_array($e) ? array_intersect_key($e, array_flip(['title', 'type', 'date', 'platforms', 'caption'])) : $e, array_slice($previous['strategy']['calendar'], 0, 14));
+            $agentCtx = ['brand' => $ctx['brand'], 'context' => $ctx['context'], 'brief' => $ctx['brief'], 'previous' => $previous,
                 'brand_identity' => brand_profile($db,$tenant,(int)$ctx['brand_id']), 'approved_preferences' => learning_notes($db, $tenant, (int)$ctx['brand_id'], $stage)];
             $agentCtx['knowledge_sources'] = StudioKnowledge::retrieve($db,$tenant,(int)$ctx['brand_id'],(string)$ctx['brief']);
             if ($agentCtx['knowledge_sources']) {
@@ -93,6 +96,9 @@ function orch_executors(PDO $db, array $config): array {
                 $agentCtx['observed_metrics'] = learning_observations($db, $tenant, (int)$ctx['brand_id']);
                 $agentCtx['metrics_instruction'] = 'Observaciones históricas, no causalidad. No inventes datos ni deduzcas preferencias sin evidencia.';
             }
+            // The model does not know today's date: without it a "one month" plan lands in its training year.
+            if ($stage === 'strategy') $agentCtx['planning_window'] = ['today' => (new DateTimeImmutable('now', new DateTimeZone('Europe/Madrid')))->format('Y-m-d'), 'timezone' => 'Europe/Madrid',
+                'instruction' => 'Date every calendar entry from tomorrow onward, within the period the brief asks for (default: the next 30 days). Never use past dates.'];
             if ($ctx['feedback'] !== '') { $agentCtx['revision_request'] = $ctx['feedback']; $agentCtx['previous_version'] = $ctx['previous_output']; $agentCtx['no_cache'] = true; }
             if ($stage === 'creative') {
                 require_once __DIR__.'/CreativeMaterialManifest.php';

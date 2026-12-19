@@ -69,6 +69,15 @@ check(!str_contains($user, 'ana.perez@') && !str_contains($user, '612 345 678') 
 $brief = json_decode($user, true)["brief"] ?? "";
 check(str_contains($brief, "@marca") && str_contains($brief, "https://marca.example/2024"), "public handles and URLs kept");
 
+// Invented offer: one repair naming the claim, then a clean answer; the grounding source is the original context.
+$sent = [];
+$invented = ['status' => 200, 'body' => ['choices' => [['message' => ['content' => '{"caption":"Reserva una consulta gratuïta de 15 min","headline":"Automatitza","cta":"Reserva","hashtags":["#a"]}']]], 'usage' => ['prompt_tokens' => 100, 'completion_tokens' => 20]]];
+$engine = new IntelligenceEngine($db, $cost, $config, function (array $p, array $payload) use (&$sent, $ok, $invented) { $sent[] = $payload; return str_contains($payload['messages'][1]['content'], '"repair"') ? $ok : $invented; });
+$out = intelligence_run('copy', ['brief' => 'Automatitzar tasques', 'no_cache' => true], ['allow_api' => true, 'engine' => $engine, 'tenant' => $tenant, 'task_ref' => 'g:offer']);
+$repairs = array_values(array_filter($sent, static fn($x) => str_contains($x['messages'][1]['content'], '"repair"')));
+check($out['caption'] === 'Hola' && count($repairs) === 1, 'invented offer repaired with one bounded repair request');
+check(str_contains(json_decode($repairs[0]['messages'][1]['content'], true)['repair'], 'consulta gratuïta'), 'repair names the invented claim');
+
 // Tokens-per-minute 429 with a short reset: one wait and retry on the same route, no failover.
 $sent = [];
 $engine = new IntelligenceEngine($db, $cost, $config, function (array $p, array $payload) use (&$sent, $ok) {

@@ -4,7 +4,7 @@ require_once __DIR__.'/Agents/Skills.php';
 require_once __DIR__.'/Agents/Academy.php';
 function stage_prompt(string $stage): string {
  return professional_instruction($stage)."\n".academy_instruction($stage)."\n".match($stage){
- 'strategy'=>'Return objectives, audience, pillars, calendar and platform strategy as JSON. Calendar entries must have title, type, ISO date, platforms, caption, script and visuals. Each reel entry must additionally contain its own scenes array with 3–8 distinct moving shots, each having visual, shot, duration_seconds (2–10), narration and on_screen_text; total <=60 seconds. Each shot advances a coherent narrative, with a strong hook and payoff, not the same image animated repeatedly. Never invent statistics, customer cases or names.',
+ 'strategy'=>'Return objectives, audience, pillars, calendar and platform strategy as JSON. Calendar entries must have title, type, ISO date, platforms, caption, script and visuals. Each reel entry must additionally contain its own scenes array with 3–8 distinct moving shots, each having visual, shot, duration_seconds (2–10), narration and on_screen_text; total <=60 seconds. Each shot advances a coherent narrative, with a strong hook and payoff, not the same image animated repeatedly. Spread the calendar over the whole requested period (for a month, 8–12 entries on different days), alternating formats, platforms and pillars; every entry needs its own title and angle, never a reworded repeat. Never invent statistics, customer cases or names.',
  'script'=>'Use the research evidence and remove unsupported claims. Return hook, scenes (each with duration_seconds between 1 and 30, narration, visual, shot, on_screen_text, transition), and CTA as JSON. Total duration at most 180 seconds. Match the requested language and dialect; separate spoken words from visual instructions.',
  'copy'=>'Avoid unsupported statistics and invented testimonials. Return one flat JSON object for the whole campaign, not one per platform: {"caption":"post text","headline":"short headline","cta":"short call to action","hashtags":["#tag"]}.',
  'creative'=>'Return one flat JSON object with top-level keys {"palette":["#hex"],"typography":{"heading":"","body":""},"composition":"","scenes":[]} plus the visual instructions below, not nested per concept or platform. Include a shot-by-shot visual plan, reference resource IDs only from the supplied inventory, character consistency notes, image prompts and negative prompts. Do not claim assets were generated.',
@@ -18,7 +18,19 @@ function stage_result(string $stage,array $result):array {
  foreach($keys as $key)if(!isset($result[$key])||$result[$key]===''||$result[$key]===[])throw new RuntimeException('Missing output field: '.$key);
  if($stage==='script'){if(!is_array($result['scenes'])||count($result['scenes'])>60)throw new RuntimeException('Invalid scenes');foreach($result['scenes'] as $s){if(!is_array($s)||!is_numeric($s['duration_seconds']??null)||$s['duration_seconds']<=0||$s['duration_seconds']>180||!is_string($s['narration']??null)||!is_string($s['visual']??null))throw new RuntimeException('Invalid scene');}}
  foreach(academy_check($stage,$result) as $check) if(!$check['pass']) throw new RuntimeException($check['detail']);
+ if($stage==='strategy'&&is_array($result['calendar']))$result['calendar']=stage_calendar_plan($result['calendar']);
  return $result;
+}
+/** Monthly plan hygiene: repeated titles are refused; a plan dated in the past keeps its rhythm from tomorrow on. */
+function stage_calendar_plan(array $calendar,?DateTimeImmutable $today=null):array {
+ $seen=[];foreach($calendar as $e){if(!is_array($e))continue;$t=trim(mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u',' ',(string)($e['title']??''))));if($t!==''&&isset($seen[$t]))throw new RuntimeException('Repeated calendar entry: '.mb_substr($t,0,60));$seen[$t]=true;}
+ $today??=new DateTimeImmutable('today',new DateTimeZone('Europe/Madrid'));$tomorrow=$today->modify('+1 day');
+ $dates=[];foreach($calendar as $i=>$e){$d=is_array($e)&&is_string($e['date']??null)?DateTimeImmutable::createFromFormat('!Y-m-d',substr($e['date'],0,10),$today->getTimezone()):false;if($d)$dates[$i]=$d;}
+ if(!$dates)return $calendar;
+ $first=min($dates);if($first>=$tomorrow)return $calendar;
+ $shift=(int)$first->diff($tomorrow)->days;
+ foreach($dates as $i=>$d){$calendar[$i]['date']=$d->modify("+$shift days")->format('Y-m-d');$calendar[$i]['date_adjusted']=true;}
+ return $calendar;
 }
 function stage_result_unwrap(array $value,array $keys,int $depth=0):?array {
  if($depth>3)return null;

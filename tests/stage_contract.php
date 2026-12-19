@@ -10,4 +10,11 @@ sc_check(stage_result('copy',['instagram'=>$copy])['headline']===$copy['headline
 $fail=null;try{stage_result('copy',['instagram'=>['reel'=>['caption'=>'x','cta'=>'y']]]);}catch(RuntimeException $e){$fail=$e->getMessage();}
 sc_check($fail==='Missing output field: caption'||str_starts_with((string)$fail,'Missing output field'),'partial nested output still rejected');
 sc_check(stage_result('copy',$copy)===$copy,'flat contract unchanged');
+$today=new DateTimeImmutable('2026-12-19',new DateTimeZone('Europe/Madrid'));
+$plan=stage_calendar_plan([['title'=>'Reel: introducció','date'=>'2024-11-05'],['title'=>'Carrusel pas a pas','date'=>'2024-11-10'],['title'=>'Story mini-guia','date'=>'2024-11-12']],$today);
+sc_check(array_column($plan,'date')===['2026-12-20','2026-12-25','2026-12-27'],'past plan re-anchored from tomorrow keeping its rhythm');
+sc_check(stage_calendar_plan([['title'=>'A','date'=>'2026-12-28']],$today)[0]['date']==='2026-12-28','future dates untouched');
+$fail=null;try{stage_calendar_plan([['title'=>'Automatitza sense codi'],['title'=>'automatitza, sense codi!']],$today);}catch(RuntimeException $e){$fail=$e->getMessage();}
+sc_check(str_starts_with((string)$fail,'Repeated calendar entry'),'repeated entry titles refused');
+sc_check(str_contains(stage_prompt('strategy'),'8–12 entries'),'strategy prompt asks for a full month');
 echo "Stage contract OK\n";
