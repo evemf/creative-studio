@@ -267,12 +267,17 @@ jobs:
         run: |
           php tests/integration/provider_quota_routing.php
           php tests/integration/intelligence_engine.php
+          php tests/integration/groq_free_engine.php
       - name: Agent execution and delegation
         run: php tests/integration/agents.php
       - name: Office real operations and tenant isolation
         run: php tests/integration/office_operations.php
-      - name: Campaign orchestration
-        run: php tests/integration/orchestrator.php
+      - name: Campaign orchestration and editorial contracts
+        run: |
+          php tests/stage_contract.php
+          php tests/offer_grounding.php
+          php tests/integration/orchestrator.php
+          php tests/http/campaign_flow.php
       - name: Personal voice and consent regression (local test transport)
         run: |
           if ! command -v ffmpeg >/dev/null; then
