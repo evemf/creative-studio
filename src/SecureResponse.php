@@ -94,6 +94,8 @@ function studio_send_corpus(int $version):void {
 }
 function studio_cached_png(string $key,callable $render):string {
  if(!preg_match('/^[a-f0-9]{64}\.png$/D',$key))throw new InvalidArgumentException('Clave inválida');
+ // This helper is also used by endpoints that do not load media modules.
+ require_once __DIR__.'/Assets.php';
  $root=asset_root().'/previews';
  $cache=!is_link($root)&&(is_dir($root)||@mkdir($root,0700,true)||is_dir($root));
  if($cache){
