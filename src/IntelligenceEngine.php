@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/SpendGuard.php';
 require_once __DIR__.'/ComputeSafety.php';
 require_once __DIR__.'/OllamaRuntime.php';
+require_once __DIR__.'/GroqSafety.php';
 
 /**
  * Intelligence Engine: picks the best authorized model for each task, falls
@@ -83,7 +84,9 @@ final class IntelligenceEngine {
             // A ChatGPT subscription is not an API free tier. Never route OpenAI through a zero-price label.
             if ($m['provider'] === 'openai' && ($m['cost_class'] !== 'paid' || (int)($m['input_micros_per_mtok'] ?? 0) <= 0 || (int)($m['output_micros_per_mtok'] ?? 0) <= 0)) continue;
             if (!spend_free_quota_allowed($m)) continue;
-            if ($this->keyFor($m['provider'], $m['model']) === '') continue;
+            $key = $this->keyFor($m['provider'], $m['model']);
+            if ($key === '') continue;
+            if ($m['provider'] === 'groq' && $m['cost_class'] === 'free_quota' && !groq_free_route_allowed($this->config, $m, $key)) continue;
             $langs = $m['languages'] ? json_decode($m['languages'], true) : [];
             $m['language_match'] = !$language || !$langs || in_array(strtolower(substr($language, 0, 2)), $langs, true);
             // These are account-wide ceilings, not independent allowances for each model.

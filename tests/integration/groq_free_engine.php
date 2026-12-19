@@ -34,7 +34,7 @@ $db->exec("UPDATE ai_models SET enabled=0 WHERE provider<>'groq' OR id<>$groqId"
 $ollama = test_model($db, 'self_hosted', ['provider' => 'ollama', 'model' => 'local-a', 'quality' => 4, 'priority' => 90]);
 $ollama2 = test_model($db, 'self_hosted', ['provider' => 'ollama', 'model' => 'local-b', 'quality' => 3, 'priority' => 80]);
 $paid = test_model($db, 'paid', ['provider' => 'deepseek', 'model' => 'deepseek-chat', 'input_micros_per_mtok' => 300_000, 'output_micros_per_mtok' => 1_200_000, 'quality' => 5]);
-$config = ['generation_free_only' => false, 'ai_execution_policy' => 'free', 'ollama_role' => 'fallback', 'provider_keys' => ['groq' => 'k-groq', 'deepseek' => 'k-ds'],
+$config = ['generation_free_only' => false, 'ai_execution_policy' => 'free', 'ollama_role' => 'fallback', 'groq_free_key_sha256' => hash('sha256', 'k-groq'), 'provider_keys' => ['groq' => 'k-groq', 'deepseek' => 'k-ds'],
     'ollama_url' => 'http://eveliax-ollama:11434', 'ollama_owned_hardware_confirmed' => true, 'ollama_private_docker_confirmed' => true];
 $engine = new IntelligenceEngine($db, $cost, $config, fn() => $ok);
 $ids = array_column($engine->candidates($tenant, 'copy'), 'id');
@@ -43,11 +43,18 @@ check(!in_array((int)$paid['id'], $ids, true), 'free policy never offers a paid 
 
 $probes = 0;
 $free = function (string $key) use (&$probes) { $probes++; return ['status' => 200, 'headers' => ['x-ratelimit-limit-requests' => '1000', 'x-ratelimit-limit-tokens' => '8000']]; };
-check(groq_free_tier_refresh($db, $config, false, $free)['state'] === 'free', 'probe confirms free plan');
+$unconfirmed = array_replace($config, ['groq_free_key_sha256' => '']);
+check(groq_free_tier_refresh($db, $unconfirmed, true, $free)['state'] === 'unconfirmed' && $probes === 0, 'unconfirmed key cannot make even a probe');
+check(groq_free_tier_refresh($db, $config, false, $free)['state'] === 'free', 'probe confirms free-plan quota after operator confirmation');
 $row = $db->query("SELECT billing_attestation,daily_request_limit,billing_evidence FROM ai_models WHERE id=$groqId")->fetch();
 check($row['billing_attestation'] === 'provider_hard_limit' && (int)$row['daily_request_limit'] === 1000 && str_contains($row['billing_evidence'], '8000'), 'attestation and provider ceiling recorded');
 check(groq_free_tier_refresh($db, $config, false, $free)['state'] === 'skipped' && $probes === 1, 'probe runs at most once per interval');
 check(!str_contains((string)$row['billing_evidence'], 'k-groq'), 'the key never reaches stored evidence');
+$blocked = new IntelligenceEngine($db, $cost, $unconfirmed, fn() => $ok);
+check(!in_array($groqId, array_column($blocked->candidates($tenant, 'copy'), 'id'), true), 'old quota evidence cannot bypass explicit confirmation');
+$rotated = array_replace($config, ['provider_keys' => ['groq' => 'rotated-test-key'], 'groq_free_key_sha256' => hash('sha256', 'rotated-test-key')]);
+$blocked = new IntelligenceEngine($db, $cost, $rotated, fn() => $ok);
+check(!in_array($groqId, array_column($blocked->candidates($tenant, 'copy'), 'id'), true), 'old quota evidence does not authorize a new key');
 
 $ids = array_column($engine->candidates($tenant, 'copy'), 'id');
 check($ids === [$groqId, (int)$ollama['id'], (int)$ollama2['id']], 'Groq first, Ollama as fallback: '.json_encode($ids));

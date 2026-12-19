@@ -47,6 +47,8 @@ return array_replace(require '/app/config.example.php', [
     'ai_execution_policy'=>match (getenv('STUDIO_AI_EXECUTION_POLICY')) { 'auto' => 'auto', 'self_hosted' => 'self_hosted', default => 'free' },
     // The VPS Ollama runs on CPU: keep it as the fallback text engine unless the operator promotes it.
     'ollama_role'=>getenv('STUDIO_OLLAMA_ROLE') === 'primary' ? 'primary' : 'fallback',
+    // Set only after verifying the exact Groq key belongs to a non-billable account.
+    'groq_free_key_sha256'=>(string)getenv('STUDIO_GROQ_FREE_KEY_SHA256'),
     'generation_free_only'=>getenv('STUDIO_GENERATION_FREE_ONLY') !== '0', 'allow_publish'=>getenv('STUDIO_ALLOW_PUBLISH') === '1',
     'meta_instagram_config_id'=>(string)getenv('STUDIO_META_INSTAGRAM_CONFIG_ID'),
     'meta_app_id'=>(string)(getenv('STUDIO_META_APP_ID')),

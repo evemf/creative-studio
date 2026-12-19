@@ -105,7 +105,7 @@ try { trivia_tick($db,$config); } catch (Throwable $e) { error_log('trivia: '.ge
 try { if (!studio_free_only($config) && ($key=service_key($db,$config,'runpod'))!=='') (new SpendGuard($db))->refreshRunPodBalance(static fn()=>(new RunPod($key))->accountSnapshot()); }
 catch (Throwable $e) { error_log('RunPod balance refresh unavailable'); }
 // Free text engine: confirm (at most daily) that the Groq key is still on the free plan, or block it.
-try { require_once __DIR__.'/../src/GroqFreeTier.php'; $g=groq_free_tier_refresh($db,$config); if($g['state']!=='skipped')error_log('groq free tier: '.$g['state']); }
+try { require_once __DIR__.'/../src/GroqFreeTier.php'; $g=groq_free_tier_refresh($db,$config); if(!in_array($g['state'],['skipped','unconfirmed','no_key'],true))error_log('groq free tier: '.$g['state']); }
 catch (Throwable $e) { error_log('groq free tier check failed: '.get_class($e)); }
 // Housekeeping: reservations left by crashed processes and expired cache.
 try { (new CostEngine($db))->releaseStale(30); $sg=new SpendGuard($db);$sg->expireGrants();$sg->renewBudgets(); (new CostEngine($db))->expirePendingGpuAuthorizations(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
