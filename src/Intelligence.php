@@ -31,9 +31,9 @@ function intelligence_run(string $stage,array $context,array $c,?callable $trans
   try{return $run($context,(string)$c['task_ref']);}
   catch(RuntimeException $e){
    // One bounded repair naming the invented claims; the grounding evidence stays the original context.
-   $claim=null;for($x=$e;$x;$x=$x->getPrevious())if(str_starts_with($x->getMessage(),'Unsupported commercial claim: ')){$claim=substr($x->getMessage(),30);break;}
+   $claim=null;for($x=$e;$x;$x=$x->getPrevious())if(str_starts_with($x->getMessage(),'Unsupported commercial claim: ')){$claim=substr($x->getMessage(),strlen('Unsupported commercial claim: '));break;}
    if($claim===null)throw $e;
-   return $run($context+['repair'=>'The previous answer was rejected because it invented commercial claims the brand never stated ('.$claim.'). Rewrite without any offer, free session, discount, price, percentage, promotion, event or testimonial the context does not state; use neutral calls to action such as follow, comment, save or ask.','no_cache'=>true],(string)$c['task_ref'].':repair');
+   return $run(array_replace($context,['repair'=>'The previous answer was rejected because it invented commercial claims the brand never stated ('.$claim.'). Rewrite without any offer, free session, discount, price, percentage, promotion, event or testimonial the context does not state; use neutral calls to action such as follow, comment, save or ask.','no_cache'=>true]),(string)$c['task_ref'].':repair');
   }
  }
  $reserve=$c['reserve_attempt']??null;if(!is_callable($reserve))throw new RuntimeException('Quota guard missing');
