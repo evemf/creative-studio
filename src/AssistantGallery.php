@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+/** A media layer alone does not establish that a graphic is ready for publication. */
+function assistant_gallery_design_ready(array $entry):bool {
+    return empty($entry['pending'])&&(int)($entry['quality_errors']??1)===0&&(int)($entry['quality_score']??0)>=70;
+}
+
 /**
  * A content idea and its design alternatives are not separate editorial ideas.
  * Group only graphic proposals; independent production items and drafts are

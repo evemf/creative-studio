@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/AssistantGallery.php';
 $base=['source'=>'design','brand_id'=>1,'kind'=>'story','title'=>'¿Qué es la IA para tu negocio?','brief_id'=>1,'pending'=>0,'quality_errors'=>0,'quality_score'=>80,'publication'=>0,'updated'=>'2026-12-10 10:00:00'];
+if(!assistant_gallery_design_ready($base)||assistant_gallery_design_ready(['has_media'=>true,'quality_errors'=>2]+$base)||assistant_gallery_design_ready(['has_media'=>true,'quality_score'=>40]+$base)||assistant_gallery_design_ready(['has_media'=>true,'pending'=>1]+$base))throw new RuntimeException('An image layer does not make an unreviewed graphic ready');
 $rows=[
  ['id'=>1]+$base,
  ['id'=>2,'quality_score'=>98,'pending'=>1]+$base,
