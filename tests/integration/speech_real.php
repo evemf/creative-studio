@@ -58,7 +58,8 @@ foreach (['ca' => ['Benvinguts a Sakura. Avui parlem del caldo.', 'Quantes hores
     $heard = mb_strtolower(implode(' ', array_column(speech_transcribe($svc, $mp3, $lang)['segments'], 'text')));
     @unlink($mp3);
     check($secs > 4 && count($tr) === 4 && $tr[1]['voice'] !== $tr[0]['voice'], "$lang podcast with two real voices ($secs s)");
-    check((bool)preg_match('/sakura|caldo|broth|dotze|doce|twelve/u', $heard), "$lang podcast intelligible: $heard");
+    // Whisper writes spoken numbers as digits: "12" is the same word as dotze/doce/twelve.
+    check((bool)preg_match('/sakura|caldo|broth|dotze|doce|twelve|\b12\b/u', $heard), "$lang podcast intelligible: $heard");
     echo "Pódcast $lang: ".round($secs, 1)." s · $heard\n";
 }
 exec('rm -rf '.escapeshellarg($tmp));
