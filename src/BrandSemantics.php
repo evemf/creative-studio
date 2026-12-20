@@ -147,7 +147,7 @@ function brand_semantic_editor_context(array $sem,int $budget=12000):array {
 /** Signature invalidates ONLY unsaved automatic content when the actual editorial profile changes. */
 function brand_editorial_signature(array $brand,array $profile,array $kit):string {
  $semantic=brand_semantic($profile);ksort($semantic);
- return hash('sha256',json_encode(['name'=>$brand['name'],'description'=>$brand['context'],'semantic'=>$semantic,'language'=>$profile['content_language']??'','hashtags'=>$profile['editorial_hashtags']??[],'slogans'=>$profile['slogans']??[],'accounts'=>$profile['accounts']??[],'creative_dna'=>$profile['creative_dna']??[],'scene_logo'=>!empty($profile['brand_scene_logo']),'palette'=>$kit['colors'],'fonts'=>[$kit['heading_font'],$kit['body_font']],'logo'=>$kit['logo'],'handle'=>$kit['handle']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+ return hash('sha256',json_encode(['name'=>$brand['name'],'description'=>$brand['context'],'semantic'=>$semantic,'language'=>$profile['content_language']??'','hashtags'=>$profile['editorial_hashtags']??[],'slogans'=>$profile['slogans']??[],'accounts'=>$profile['accounts']??[],'creative_dna'=>$profile['creative_dna']??[],'scene_logo'=>!empty($profile['brand_scene_logo']),'logo_variants'=>$profile['logos']??[],'sources'=>$profile['creative_sources']??[],'narration'=>$profile['proposal_narration']??null,'palette'=>$kit['colors'],'fonts'=>[$kit['heading_font'],$kit['body_font']],'logo'=>$kit['logo'],'handle'=>$kit['handle']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
 }
 
 /** Fraction of the semantic profile a person has filled (guidance only, not a quality score). */

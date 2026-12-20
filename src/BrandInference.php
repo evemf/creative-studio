@@ -9,8 +9,11 @@ function brand_inference_request(PDO $db,int $tenant,int $brand,int $actor):void
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT name,context FROM brands WHERE tenant_id=? AND id=? FOR UPDATE');$q->execute([$tenant,$brand]);$b=$q->fetch(PDO::FETCH_ASSOC);
   if(!$b||workspace_is_catalogue($b))throw new InvalidArgumentException('Marca no disponible.');
-  $profile=brand_profile($db,$tenant,$brand);
-  $profile['inference']=['status'=>'queued','token'=>bin2hex(random_bytes(16)),'actor'=>$actor,'signature'=>brand_editorial_signature($b,$profile,brand_kit($db,$tenant,$brand)),'requested_at'=>gmdate('c')];
+  $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$actor]);$user=$auth->fetch(PDO::FETCH_ASSOC);
+  if(!$user||(!$user['platform_admin']&&((int)$user['tenant_id']!==$tenant||(ROLES[$user['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitud no autorizada.');
+  $profile=brand_profile($db,$tenant,$brand);$signature=brand_editorial_signature($b,$profile,brand_kit($db,$tenant,$brand));
+  if(($profile['inference']['status']??'')==='queued'&&($profile['inference']['signature']??'')===$signature){$db->commit();return;}
+  $profile['inference']=['status'=>'queued','token'=>bin2hex(random_bytes(16)),'actor'=>$actor,'signature'=>$signature,'requested_at'=>gmdate('c')];
   $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,json_encode($profile,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}

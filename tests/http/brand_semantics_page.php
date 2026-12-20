@@ -11,12 +11,12 @@ $brand=$ins('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$t,'Web 
 $foreign=$ins('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)',[$other,'Aliena','x']);
 $c=new HttpClient($env);$c->login('owner@sem.test',$pw);
 $page=$c->get('brand.php?brand='.$brand.'&section=semantic');
-check($page['status']===200&&str_contains($page['body'],'Perfil semántico')&&str_contains($page['body'],'name="keywords_primary"'),'semantic section renders');
-$r=$c->post('brand.php',['brand'=>(string)$brand,'semantic_profile'=>'1','keywords_primary'=>'accessibilitat, WordPress','niche'=>'Frontend accessible','audiences'=>'Petites empreses','photo_style'=>'Llum natural "daurada"','semantic_suggest'=>'1']);
+check($page['status']===200&&str_contains($page['body'],'Qué debe saber la IA de tu negocio')&&str_contains($page['body'],'name="keywords_primary"'),'semantic section renders');
+$r=$c->post('brand.php',['brand'=>(string)$brand,'semantic_profile'=>'1','keywords_primary'=>'accessibilitat, WordPress','niche'=>'Frontend accessible','audiences'=>'Petites empreses','photo_style'=>'Llum natural "daurada"','content_types'=>['tips','quiz'],'semantic_suggest'=>'1']);
 check(in_array($r['status'],[302,303],true),'save redirects ('.$r['status'].': '.mb_substr(strip_tags($r['body']),0,200).')');
 $p=brand_profile($db,$t,$brand);
 check($p['editorial_interests']===['accessibilitat','WordPress']&&$p['semantic']['niche']==='Frontend accessible','profile saved over HTTP');
-check(!empty($p['semantic_suggestions']),'suggestions computed on request');
+check(!empty($p['semantic_suggestions'])&&($p['inference']['status']??'')==='queued'&&$p['semantic']['content_types']===['tips','quiz'],'suggestions queued and content choices persisted without model execution');
 $page=$c->get('brand.php?brand='.$brand.'&section=semantic')['body'];
 check(str_contains($page,'Sugerencias pendientes')&&str_contains($page,'Llum natural &quot;daurada&quot;'),'suggestions listed and values escaped');
 $idx=array_search('desenvolupament web',array_column($p['semantic_suggestions'],'value'),true);

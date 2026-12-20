@@ -38,7 +38,7 @@ $assert(in_array('Contenido 1',array_column($airportDoc['pages'][0]['layers'],'n
 $b=creative_pack_brief(creative_pack_examples()['whiteboard'],'whiteboard','instagram','carousel');
 $p=creative_pack_auto_plan($b,'ca',true);$assert($p['items'][0]['voice']==='ca-personal'&&$p['items'][0]['style']==='white'&&count($p['items'][0]['steps'])===3,'Narrated worker plan');
 try{creative_pack_auto_plan($b,'es',true);throw new RuntimeException('Invalid language accepted');}catch(InvalidArgumentException){}
-foreach(AUTO_STOCK_TOPICS as $topic=>$label)foreach(AUTO_PROPOSAL_CHANNELS as $channel)$assert(mb_strlen(auto_visual_hook($topic,$channel))>4,'Topic-specific hooks');
+foreach(AUTO_STOCK_TOPICS as $topic=>$label){$slot=auto_proposal_plan(['id'=>1,'topic'=>$topic,'platform'=>'instagram','mode'=>'neural','shared'=>1,'requested_kind'=>'post'],[])['items'][0];$assert(!isset($slot['visual_hook'])&&!isset($slot['social_caption']),'Planning never manufactures static social copy');}
 $dir=sys_get_temp_dir().'/studio-pack-test-'.bin2hex(random_bytes(6));mkdir($dir,0700);
 try{
  $im=imagecreatetruecolor(720,1280);imagefill($im,0,0,imagecolorallocate($im,20,110,170));imagejpeg($im,$dir.'/still.jpg');imagedestroy($im);

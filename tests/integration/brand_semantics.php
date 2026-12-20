@@ -6,7 +6,7 @@ require_once TEST_ROOT.'/src/BrandOnboarding.php';
 require_once TEST_ROOT.'/src/ProposalContext.php';
 require_once TEST_ROOT.'/src/OrchestratorRuntime.php';
 $db=test_db_fresh();$a=test_tenant($db,'Agency');$b=test_tenant($db,'Other');
-$db->prepare("INSERT INTO users(tenant_id,email,password) VALUES(?,?,?)")->execute([$a,'sem@example.test','x']);$actor=(int)$db->lastInsertId();
+$db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'owner')")->execute([$a,'sem@example.test','x']);$actor=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'Web personal','Desenvolupament web accessible per a petites empreses. Desenvolupament web amb WordPress i Vue.']);$brand=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$b,'Foreign','Foreign brand']);$foreign=(int)$db->lastInsertId();
 brand_profile_update_group($db,$a,$brand,'identity',['slogans'=>[['text'=>'El projecte més estable d’una vida en fase beta.','language'=>'ca']]],$actor);
@@ -38,7 +38,7 @@ expect(InvalidArgumentException::class,fn()=>brand_semantic_refresh_suggestions(
 
 $ctx=proposal_context($db,$a,$brand,$actor);
 check(($ctx['semantic']['niche']??'')==='Frontend accessible'&&in_array('accessibilitat',$ctx['semantic']['keywords_primary'],true),'proposal context carries semantic digest');
-check(($ctx['semantic_visual']['photo_style']??'')==='Llum natural, accents daurats'&&!isset($ctx['semantic']['photo_style']),'visual direction separated from strategy digest');
+check(($ctx['semantic_visual']['photo_style']??'')==='Llum natural, accents daurats'&&isset($ctx['editorial_profile']['photo_style']),'full editorial profile carries visual direction');
 $identity=orch_brand_identity(brand_profile($db,$a,$brand),'copy');
 check(!isset($identity['semantic_suggestions'])&&!isset($identity['semantic_rejected'])&&isset($identity['semantic']['slogans'])&&!isset($identity['semantic']['photo_style']),'orchestrator receives a copy-specific digest without bookkeeping');
 check(isset(orch_brand_identity(brand_profile($db,$a,$brand),'creative')['semantic']['photo_style']),'creative stage receives photography direction');
@@ -52,4 +52,20 @@ $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?
 check((brand_profile($db,$a,$legacy)['content_language']??'')==='ca','legacy implicit language persisted');
 check(brand_profile($db,$b,$foreign)['content_language']==='en','explicit language never overwritten');
 check(!isset(brand_profile($db,$a,$brand)['content_language']),'unrelated profiles untouched');
+require_once TEST_ROOT.'/src/BrandInference.php';
+$before=brand_profile($db,$a,$brand);
+brand_inference_request($db,$a,$brand,$actor);
+$queued=brand_profile($db,$a,$brand)['inference'];
+brand_inference_request($db,$a,$brand,$actor);
+check(brand_profile($db,$a,$brand)['inference']['token']===$queued['token'],'duplicate suggestion request is idempotent');
+expect(InvalidArgumentException::class,fn()=>brand_inference_request($db,$b,$foreign,$actor),'foreign inference denied');
+check(brand_inference_tick($db,[],static function($context){return ['suggestions'=>[['field'=>'values','value'=>'Claredat'],['field'=>'content_types','value'=>'tips'],['field'=>'palette','value'=>'#526B3D, #F5EFE1, #BD6344'],['field'=>'products','value'=>'Un producte inventat']]];})===1,'queued inference processed through mock model');
+$review=brand_profile($db,$a,$brand);
+check($review['inference']['status']==='ready'&&empty($review['semantic']['values'])&&!brand_kit($db,$a,$brand)['configured'],'inferred values and palette not applied before review');
+$accept=[];foreach($review['semantic_suggestions'] as $i=>$item)if(($item['source']??'')==='model_suggestion')$accept[]=$i;
+check(count($accept)===3,'only safe suggestions available for review');
+brand_semantic_review_suggestions($db,$a,$brand,$accept,[],$actor);
+$profile=brand_profile($db,$a,$brand);
+check(($profile['semantic']['values']??[])===['Claredat']&&($profile['semantic']['content_types']??[])===['tips']&&brand_kit($db,$a,$brand)['colors']===['#526b3d','#f5efe1','#bd6344'],'explicit acceptance updates normalized profile and visual kit');
+check(!isset(orch_brand_identity($profile,'creative')['inference']),'inference bookkeeping never reaches content models');
 echo 'Brand semantics checks: '.test_checks().PHP_EOL;
