@@ -15,11 +15,7 @@ function content_language_validate(mixed $value): string {
 function content_language_resolve(array $profile, string $brandName='', string $previous='', string $detected='es'): string {
     $explicit=$profile['content_language']??'';
     if (is_string($explicit)&&isset(STUDIO_CONTENT_LANGUAGES[$explicit])) return $explicit;
-    // The personal social account is distinct from the Creative Studio product.
-    foreach(($profile['accounts']??[]) as $account){
-        if(!is_array($account)||($account['platform']??'')!=='instagram'||!is_string($account['name']??null))continue;
-        if(strcasecmp(ltrim(trim($account['name']),'@'),'evelia__x')===0)return 'ca';
-    }
+    // Brand-specific preferences live in the brand profile (see migration zz_20261220_explicit_content_language).
     return STUDIO_CONTENT_DEFAULT_LOCALE;
 }
 function content_language_explicit_request(string $request): ?string {

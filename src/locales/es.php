@@ -19,7 +19,7 @@ return [
     'workspace.admin' => 'Administración global',
     'brand.content_language' => 'Idioma del contenido',
     'brand.content_language.auto' => 'Predeterminado (castellano)',
-    'brand.content_language.help' => 'Idioma de generación de esta marca, independiente de la interfaz. Sin una preferencia, se usa castellano; la cuenta personal @evelia__x usa catalán.',
+    'brand.content_language.help' => 'Idioma de generación de esta marca, independiente de la interfaz. Sin una preferencia, se usa castellano.',
     'brand.content_language.save' => 'Guardar idioma',
 
     'proposal.ready_review' => 'Lista para revisar',

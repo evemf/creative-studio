@@ -25,3 +25,25 @@ function studio_detect_language(string $text): ?string {
     $vals = array_values($score);
     return $vals[0] > 0 && $vals[0] > $vals[1] ? $top : null;
 }
+
+/**
+ * Sentences written in the confusable sibling language (ca <-> es) inside text meant for one
+ * language, e.g. "¿Sabes que pots…". A sentence is flagged only when it carries an orthographic
+ * marker of the other language AND its words lean that way, so proper nouns alone never trigger it.
+ * Hashtags, mentions, URLs and quoted material are ignored. Returns the offending sentences.
+ */
+function studio_language_mixing(string $text, string $expected): array {
+    $markers = ['es' => '/[ñ¿¡]|ción\b|ciones\b/u', 'ca' => '/[èòà]|l·l|ció\b|cions\b/u'];
+    $other = ['ca' => 'es', 'es' => 'ca'][$expected] ?? null;
+    if ($other === null) return [];
+    $clean = preg_replace(['/https?:\/\/\S+/u', '/[#@][\p{L}\p{N}_]+/u', '/[«"“][^»"”]*[»"”]/u'], ' ', $text) ?? $text;
+    $out = [];
+    foreach (preg_split('/(?<=[.!?…])\s+|\n+/u', $clean, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $sentence) {
+        $s = trim($sentence);
+        if ($s === '' || !preg_match($markers[$other], mb_strtolower($s))) continue;
+        // Inverted marks are Spanish punctuation regardless of the word balance.
+        if ($other === 'es' && preg_match('/[¿¡]/u', $s)) { $out[] = $s; continue; }
+        if (studio_detect_language($s) === $other) $out[] = $s;
+    }
+    return array_slice($out, 0, 5);
+}

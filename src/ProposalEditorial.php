@@ -46,6 +46,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  if($visualDuplicate){$fail[]='near_duplicate_visual';$points['originality']=0;}
  $language=studio_detect_language($caption.' '.$title.' '.$cta);
  if($language!==$memory['language'])$fail[]='content_language';
+ if($language===$memory['language']&&studio_language_mixing($title."\n".$caption."\n".$cta,$memory['language'])){$fail[]='mixed_language';$language=null;}
  $points['language']=$language===$memory['language']?15:0;
  if(mb_strlen($angle)<12)$fail[]='missing_angle';
  $points['angle']=mb_strlen($angle)>=12?10:0;

@@ -44,4 +44,12 @@ check(!isset($identity['semantic_suggestions'])&&!isset($identity['semantic_reje
 check(isset(orch_brand_identity(brand_profile($db,$a,$brand),'creative')['semantic']['photo_style']),'creative stage receives photography direction');
 $fit=brand_editorial_profile($db,$a,$brand);
 check(($fit['semantic']['services']??[])===["Auditories d'accessibilitat"],'editorial ranking profile carries declared services');
+// Migration: a profile that relied on the removed engine rule keeps its language explicitly.
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'Legacy personal','x']);$legacy=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?)')->execute([$a,$legacy,json_encode(['accounts'=>[['platform'=>'instagram','name'=>'@Evelia__X']]])]);
+$db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$b,$foreign,json_encode(['content_language'=>'en','accounts'=>[['platform'=>'instagram','name'=>'@evelia__x']]])]);
+(require TEST_ROOT.'/migrations/zz_20261220_explicit_content_language.php')($db);
+check((brand_profile($db,$a,$legacy)['content_language']??'')==='ca','legacy implicit language persisted');
+check(brand_profile($db,$b,$foreign)['content_language']==='en','explicit language never overwritten');
+check(!isset(brand_profile($db,$a,$brand)['content_language']),'unrelated profiles untouched');
 echo 'Brand semantics checks: '.test_checks().PHP_EOL;
