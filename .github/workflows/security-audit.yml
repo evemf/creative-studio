@@ -96,7 +96,7 @@ jobs:
             rc=0
             docker run --rm --user "$(id -u):$(id -g)" \
               -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/secret-audit:/audit" \
-              "$image" "$mode" --redact=100 --no-banner --report-format=json \
+              "$image" "$mode" --redact=100 --no-banner --gitleaks-ignore-path=/repo/.gitleaksignore --report-format=json \
               --report-path="/audit/$mode.json" "${args[@]}" /repo \
               >"$RUNNER_TEMP/secret-audit/$mode.log" 2>&1 || rc=$?
             python3 - "$RUNNER_TEMP/secret-audit/$mode.json" "$rc" "$mode" <<'PY'
