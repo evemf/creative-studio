@@ -28,6 +28,10 @@ $db->prepare('UPDATE publications SET caption=? WHERE id=?')->execute(['Nova col
 $r=$c->get('publish-review.php?id='.$draft);
 check($r['status']===200&&str_contains($r['body'],'Instagram rechaza más de 30 hashtags; hay 31.')&&str_contains($r['body'],'Los enlaces no son clicables'),'review blocks the hashtag cap and warns about unclickable links');
 $db->prepare('UPDATE publications SET caption=? WHERE id=?')->execute(['Texto de prueba',$draft]);
+$rev=(string)$db->query("SELECT updated_at FROM publications WHERE id=$draft")->fetchColumn();
+$r=$c->post('publish-review.php?id='.$draft,['action'=>'adapt','revision'=>$rev,'caption'=>'Texto de prueba']);
+check($r['status']===200&&str_contains($r['body'],'No se pudo adaptar el texto')&&$db->query("SELECT caption FROM publications WHERE id=$draft")->fetchColumn()==='Texto de prueba','adaptation without a free engine explains and changes nothing');
+
 $r=$c->get('content-variant.php?source=publication&id='.$draft.'&language=ca&then=https://evil.test');
 check($r['status']===200&&!str_contains($r['body'],'evil.test')&&!str_contains($r['body'],'Continuar con el texto original'),'continuation never follows an arbitrary target');
 check($asset&&$asset!==$file['filename']&&is_file($env->dir.'/assets/'.$asset),'draft independent of saved copy');
