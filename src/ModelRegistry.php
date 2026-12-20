@@ -116,21 +116,23 @@ function model_evidence_summary(array $keys,array $evals,string $metric='technic
     return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed===0&&in_array('failed',$states,true)?'error':'configured'),'detail'=>implode(' · ',$labels)];
 }
 /** Piper/Whisper round-trip evidence belongs to the actual voice, not the last language tested. */
-function model_speech_voice_evidence(array $evaluations,string $voice):array {
+function model_speech_voice_evidence(array $evaluations,string $voice,?string $profile=null):array {
     $lang=SPEECH_VOICES[$voice][0]??null;
     if($lang===null)return [];
-    return array_values(array_filter($evaluations['piper']??[],static function($e)use($voice,$lang){
+    return array_values(array_filter($evaluations['piper']??[],static function($e)use($voice,$lang,$profile){
         if(($e['metric']??'')!=='roundtrip_wer_v4')return false;
-        if(($e['task']??'')==='voice:'.$lang.':'.$voice)return true;
-        if(($e['task']??'')!=='voice:'.$lang)return false;
+        // A changed synthesis profile requires fresh evidence for that exact voice.
         $detail=json_decode((string)($e['detail']??''),true);
         $samples=$detail['samples']??[];
+        if($profile!==null&&(!$samples||array_filter($samples,static fn($s)=>($s['voice']??null)!==$voice||($s['synthesis_profile']??null)!==$profile)))return false;
+        if(($e['task']??'')==='voice:'.$lang.':'.$voice)return true;
+        if(($e['task']??'')!=='voice:'.$lang)return false;
         return $samples&&count(array_filter($samples,static fn($s)=>($s['voice']??null)===$voice))===count($samples);
     }));
 }
-function model_speech_summary(array $evaluations):array {
+function model_speech_summary(array $evaluations,array $profiles=[]):array {
     $keys=[];$per=[];
-    foreach(SPEECH_VOICES as $id=>$v){$keys[$id]=$v[1].' ('.$v[0].')';$per[$id]=model_speech_voice_evidence($evaluations,$id);}
+    foreach(SPEECH_VOICES as $id=>$v){$keys[$id]=$v[1].' ('.$v[0].')';$per[$id]=model_speech_voice_evidence($evaluations,$id,$profiles[$id]??null);}
     return model_evidence_summary($keys,$per,'roundtrip_wer_v4');
 }
 
@@ -169,8 +171,19 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     };
     $out = [];
     $evaluations=model_latest_evaluations($db);
+    $speechProfiles=[];
     try { $svc = speech_service($config); } catch (RuntimeException $e) { $svc = null; $out['speech'] = ['ok' => false, 'state'=>'error','detail' => $e->getMessage()]; }
-    if ($svc) { [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]); $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st]; }
+    if ($svc) {
+        [$st, $body] = $get($svc['url'].'/health',['Authorization: Bearer '.$svc['token']]);
+        $out['speech'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Voces y Whisper instalados' : 'HTTP '.$st];
+        if($st===200){
+            $metadata=json_decode($body,true);
+            foreach(SPEECH_VOICES as $id=>$v){
+                $profile=speech_profile_id($metadata['voices'][$id]['synthesis_profile']??null);
+                if($profile!==null)$speechProfiles[$id]=$profile;
+            }
+        }
+    }
     elseif (!isset($out['speech'])) $out['speech'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_SPEECH_URL o STUDIO_SPEECH_TOKEN'];
     require_once __DIR__.'/CatalanVoiceAccess.php';
     $zip = catalan_voice_service();
@@ -179,19 +192,28 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $out['zipvoice'] = ['ok' => $st === 200, 'state'=>$st===200?'configured':'error','detail' => $st === 200 ? 'Pesos disponibles; inferencia real pendiente de verificar' : 'HTTP '.$st];
     } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
     if(!empty($out['speech']['ok'])){
-        $ev=model_speech_summary($evaluations);
+        $ev=model_speech_summary($evaluations,$speechProfiles);
         $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (Piper + Whisper, por voz)';
         $out['speech']['voice_evidence']=[];
         foreach(SPEECH_VOICES as $id=>$v){
-            $rows=model_speech_voice_evidence($evaluations,$id);
+            $rows=model_speech_voice_evidence($evaluations,$id,$speechProfiles[$id]??null);
             usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
-            $out['speech']['voice_evidence'][$id]=['label'=>$v[1].' ('.$v[0].')','state'=>model_evidence_state($rows,'roundtrip_wer_v4'),'wer'=>isset($rows[0]['value'])?(float)$rows[0]['value']:null];
+            $out['speech']['voice_evidence'][$id]=['label'=>$v[1].' ('.$v[0].')','state'=>model_evidence_state($rows,'roundtrip_wer_v4'),'wer'=>isset($rows[0]['value'])?(float)$rows[0]['value']:null,'synthesis_profile'=>$speechProfiles[$id]??null];
         }
     }
     if(!empty($out['zipvoice']['ok'])){
-        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],$evaluations,'synthetic_reference_wer_v2');
+        $zipEvidence=$evaluations['zipvoice-ca']??[];
+        if(isset($speechProfiles['ca-ona'])){
+            $zipEvidence=array_values(array_filter($zipEvidence,static function($row)use($speechProfiles){
+                $detail=json_decode((string)($row['detail']??''),true);
+                // Current failures are still visible. Successful evidence must
+                // have been generated using the active synthetic reference profile.
+                return isset($detail['stage'])||($detail['reference_profile']??null)===$speechProfiles['ca-ona'];
+            }));
+        }
+        $ev=model_evidence_summary(['zipvoice-ca'=>'ZipVoice-CA'],['zipvoice-ca'=>$zipEvidence],'synthetic_reference_wer_v2');
         $out['zipvoice']['state']=$ev['state'];$out['zipvoice']['detail']=$ev['detail'].' · inteligibilidad con referencia sintética; no verifica parecido';
-        $latest=array_values(array_filter($evaluations['zipvoice-ca']??[],static fn($e)=>$e['metric']==='synthetic_reference_wer_v2'));
+        $latest=array_values(array_filter($zipEvidence,static fn($e)=>$e['metric']==='synthetic_reference_wer_v2'));
         usort($latest,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
         $last=json_decode((string)($latest[0]['detail']??''),true);
         if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(speech_safe_recorded_failure($reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}elseif(isset($latest[0]['value']))$out['zipvoice']['detail'].=' · WER '.round((float)$latest[0]['value']*100,1).' %';
@@ -318,7 +340,7 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
             $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];
             $words+=$d['words'];$edits+=$d['edits'];$duration+=$r['duration'];$synth+=$elapsed;
-            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'raw_edits'=>$raw['edits']]+$d;
+            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'synthesis_profile'=>$r['synthesis_profile'],'raw_edits'=>$raw['edits']]+$d;
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
         $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_wer'=>$rawEdits/max(1,$words),'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
@@ -368,7 +390,7 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         if(!$streams['audio']||$streams['video']||$duration<0.5||$duration>120)throw new RuntimeException('Duración o formato incorrectos');
         $stage='transcription';$tr=speech_transcribe($svc,$out,'ca',$http);$heard=implode(' ',array_column($tr['segments'],'text'));
         $raw=speech_eval_distance($text,$heard);$distance=speech_eval_distance($text,$heard,'ca');$wer=$distance['edits']/max(1,$distance['words']);
-        $detail=['protocol'=>'synthetic-reference-v2','reference_voice'=>'ca-ona (sintética)','samples'=>[['reference'=>$text,'heard'=>$heard,'raw_edits'=>$raw['edits']]+$distance],'raw_wer'=>$raw['edits']/max(1,$raw['words']),'duration'=>$duration,'similarity_tested'=>false];
+        $detail=['protocol'=>'synthetic-reference-v2','reference_voice'=>'ca-ona (sintética)','reference_profile'=>$r['synthesis_profile'],'samples'=>[['reference'=>$text,'heard'=>$heard,'raw_edits'=>$raw['edits']]+$distance],'raw_wer'=>$raw['edits']/max(1,$raw['words']),'duration'=>$duration,'similarity_tested'=>false];
         $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
         $json=json_encode($detail,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $db->beginTransaction();try{

@@ -12,6 +12,7 @@ $targets = ['cloudflare-klein','cloudflare-schnell','image-worker','zipvoice',..
 foreach (array_keys(SPEECH_VOICES) as $voice) $targets[] = 'speech:'.$voice;
 $groups=[
     'image'=>['cloudflare-klein','cloudflare-schnell','image-worker'],
+    'catalan'=>['speech:ca-ona','speech:ca-pau','zipvoice'],
     'voice'=>[...array_map(static fn($v)=>'speech:'.$v,array_keys(SPEECH_VOICES)),'zipvoice'],
     'text'=>['qwen3.5:9b','qwen3-embedding:0.6b','qwen3-embedding:4b'],
     'text-fallback'=>['qwen3.5:2b','qwen3.5:0.8b'],
@@ -19,7 +20,7 @@ $groups=[
 $groups['core']=array_merge($groups['image'],$groups['voice'],$groups['text']);
 $options = getopt('', ['run:','group:','actor:','probe-runpod','repair-runpod','probe-neural','benchmark','help']);
 if (isset($options['help'])) {
-    echo "php bin/model-acceptance.php [--probe-runpod] [--repair-runpod] [--probe-neural] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|text|text-fallback|core]\n";
+    echo "php bin/model-acceptance.php [--probe-runpod] [--repair-runpod] [--probe-neural] [--run=TARGET,TARGET --actor=ADMIN_ID] [--benchmark] [--group=image|voice|catalan|text|text-fallback|core]\n";
     echo "--repair-runpod: refresh already authorized balance and synchronize existing verified tariffs; no paid jobs or new grants.\n";
     echo "Without --run: read-only configuration/health diagnostic.\n";
     echo "--benchmark: two consecutive chat inferences, no forced unload, with detailed timing.\n";

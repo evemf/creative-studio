@@ -20,6 +20,7 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import models
+import voice_profiles
 
 TOKEN = os.environ.get("SPEECH_TOKEN", "")
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("SPEECH_SLOTS", "1")))
@@ -90,7 +91,7 @@ def health():
     wdir = os.path.join(models.ROOT, "whisper-" + os.environ.get("WHISPER_MODEL", "small"))
     if missing or not os.path.isdir(wdir):
         raise HTTPException(503, {"missing_voices": missing, "whisper": os.path.isdir(wdir)})
-    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5]} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small")}
+    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": voice_profiles.profile_for(k).name} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2"}
 
 
 @app.post("/tts")
@@ -111,12 +112,13 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
     try:
         from piper import SynthesisConfig
         v = voice(voice_id)
-        cfg = SynthesisConfig(length_scale=1.0 / req.speed, speaker_id=models.VOICES[voice_id][4])
+        profile = voice_profiles.profile_for(voice_id)
+        cfg = SynthesisConfig(**voice_profiles.synthesis_options(voice_id, req.speed, models.VOICES[voice_id][4]))
         rate = v.config.sample_rate
         pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
         for sentence in sentences(text):
-            chunk = b"".join(c.audio_int16_bytes for c in v.synthesize(sentence, syn_config=cfg))
+            chunk = b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
             if not chunk or not any(chunk):
                 raise HTTPException(502, "empty voice output")
             seconds = len(chunk) / 2 / rate
@@ -130,7 +132,8 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
             w.setframerate(rate)
             w.writeframes(bytes(pcm))
         return {"audio_b64": base64.b64encode(buf.getvalue()).decode(), "sample_rate": rate, "duration": round(len(pcm) / 2 / rate, 3),
-                "segments": segments, "voice": voice_id, "model": os.path.basename(models.VOICES[voice_id][1]), "licence": models.VOICES[voice_id][3]}
+                "segments": segments, "voice": voice_id, "model": os.path.basename(models.VOICES[voice_id][1]), "licence": models.VOICES[voice_id][3],
+                "synthesis_profile": profile.name, "audio_protocol": "piper-pcm-v2"}
     finally:
         SLOTS.release()
 

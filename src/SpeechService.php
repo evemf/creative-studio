@@ -79,6 +79,10 @@ const SPEECH_VOICES = [
     'en-lj' => ['en', 'Linda', 'F'], 'en-joe' => ['en', 'Joe', 'M'],
 ];
 
+/** Safe provenance from the owned speech worker; older deployments remain compatible. */
+function speech_profile_id(mixed $profile): ?string {
+    return is_string($profile)&&preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D',$profile)?$profile:null;
+}
 function speech_tts(array $svc, string $text, string $language, float $speed = 1.0, ?callable $http = null, ?string $voice = null): array {
     if ($voice !== null && (SPEECH_VOICES[$voice][0] ?? null) !== $language) throw new InvalidArgumentException('Voz no disponible para este idioma');
     $text = trim($text);
@@ -95,7 +99,7 @@ function speech_tts(array $svc, string $text, string $language, float $speed = 1
         if (!is_array($s) || !is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null) || !is_string($s['text'] ?? null)) throw new RuntimeException('Tiempos de locución no válidos');
         $segments[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => $s['text']];
     }
-    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? '')];
+    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? ''), 'synthesis_profile'=>speech_profile_id($d['synthesis_profile']??null)];
 }
 
 /** Whisper transcription of an audio or video file with word timings. */

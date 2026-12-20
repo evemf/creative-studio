@@ -10,6 +10,8 @@ on:
       - 'deployment/zipvoice/**'
       - 'gpu-workers/zipvoice-finetune/**'
       - 'src/SpeechService.php'
+      - 'src/SpeechEvaluation.php'
+      - 'bin/model-acceptance.php'
       - 'src/ModelRegistry.php'
       - 'src/Podcast.php'
       - 'src/CatalanVoiceAccess.php'
@@ -79,6 +81,12 @@ jobs:
       - name: Service contract (Piper ca/es/en, Whisper)
         id: speech_contract
         run: docker exec -e SPEECH_TOKEN="$STUDIO_TEST_SPEECH_TOKEN" eveliax-speech python test_contract.py
+      - name: Independent Catalan CPU quality calibration
+        if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' && (startsWith(github.ref, 'refs/heads/fix/catalan-voice-quality') || github.event_name == 'workflow_dispatch') }}
+        run: |
+          docker exec eveliax-speech python -m unittest test_voice_profiles
+          docker exec eveliax-speech python benchmark_catalan.py
+          docker cp eveliax-speech:/tmp/catalan-calibration.json "$STUDIO_TEST_AUDIO_DIR/catalan-calibration.json"
       - name: Ona through the platform evaluator
         if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
         env:
