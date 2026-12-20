@@ -25,6 +25,9 @@ function review_blockers(PDO $db,array $c,array $p,array $assets):array {
    else facebook_media_plan($p,$a,$assets);
   }else throw new InvalidArgumentException('Red no compatible.');
  });
+ // Network caption rules the API would reject: hashtag/mention caps, length and unfilled placeholders.
+ require_once __DIR__.'/SocialCopy.php';
+ if(isset(SOCIAL_COPY_RULES[$p['platform']]))array_push($r,...social_copy_blockers($p['platform'],(string)$p['caption'],$p['format']==='story'?'story':'feed'));
  return array_values(array_unique($r));
 }
 
