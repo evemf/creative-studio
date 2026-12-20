@@ -8,6 +8,7 @@ class VoiceProfilesTest(unittest.TestCase):
             self.assertEqual(profile_for(voice), BASELINE)
             self.assertEqual(synthesis_options(voice, 1.25, 1), {"length_scale": 0.8, "speaker_id": 1})
         self.assertEqual(set(ACTIVE), {"ca-ona", "ca-pau"})
+        self.assertTrue(all(name in PROFILES for name in ACTIVE.values()), "active profiles must exist")
 
     def test_profile_never_changes_meaning_or_voice(self):
         p = PROFILES["catalan-clear-v1"]

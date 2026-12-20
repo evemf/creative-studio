@@ -27,7 +27,13 @@ PROFILES = {
     )
 }
 # Changed only after measured calibration and an independent holdout.
-ACTIVE = {"ca-ona": BASELINE.name, "ca-pau": BASELINE.name}
+# 2026-12-20, benchmark_catalan.py on CPU with Whisper small, no ASR prompting:
+#   ca-ona: baseline best on calibration (7.7 % WER; every profile worse) -> stays baseline.
+#   ca-pau: catalan-steady-v1 15.4 % vs baseline 23.1 % on calibration; held-out (2 runs,
+#   164 words) 10.4 % vs 18.9 % WER, strict 11.6 % vs 19.5 %, RTF 0.064 vs 0.080.
+#   Repeated A/B, all 16 sentences x3 (480 words): 12.9 % vs 18.1 %, strict 15.2 % vs 20.2 %.
+#   Naturalness still needs a human listening check.
+ACTIVE = {"ca-ona": BASELINE.name, "ca-pau": "catalan-steady-v1"}
 
 
 def profile_for(voice_id: str) -> Profile:
