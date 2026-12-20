@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
+require_once __DIR__.'/../src/CustomerWorkspace.php';
 session_boot();
 $db=db();
 $ctx=auth_context($db);
@@ -10,8 +11,9 @@ $canEdit=!empty($ctx['user']['platform_admin']) || (ROLES[$ctx['user']['role']]?
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
 $brandsQuery=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql().' ORDER BY name');
 $brandsQuery->execute([$tenant]);$brands=$brandsQuery->fetchAll();
-$brand=max(0,(int)($_GET['brand']??0));
-if($brand && !in_array($brand,array_map('intval',array_column($brands,'id')),true)){http_response_code(404);exit('Marca no encontrada');}
+$brand=customer_workspace_brand($brands,$_GET['brand']??0);
+if(isset($_GET['brand'])&&!in_array($_GET['brand'],[0,'0',''],true)&&!$brand){http_response_code(404);exit('Marca no encontrada');}
+$contentLink=static fn(string $url):string=>customer_workspace_link($url,$brand);
 $search=is_string($_GET['q']??null)?mb_substr(trim($_GET['q']),0,120):'';
 $type=is_string($_GET['type']??null)?$_GET['type']:'';
 if(!in_array($type,['','image','video','audio','pending'],true))$type='';
@@ -46,18 +48,18 @@ $formats=['feed'=>'Post','carousel'=>'Carrusel','story'=>'Story','reel'=>'Reel',
 function gallery_page(int $page,int $brand,string $search,string $type,string $state=''): string{return 'contents.php?'.http_build_query(['page'=>$page,'brand'=>$brand,'q'=>$search,'type'=>$type,'state'=>$state]);}
 $madrid=new DateTimeZone('Europe/Madrid');$when=static fn(?string $v):string=>$v?(new DateTimeImmutable($v,new DateTimeZone('UTC')))->setTimezone($madrid)->format('d/m/Y H:i'):'';
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mis contenidos · Eveliax Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=1"><link rel="stylesheet" href="creation-flow.css?v=1"><script src="studio.js?v=contrast20261216" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body>
-<main class="content-library" id="workspace-main"><?=auth_banner($db)?>
-<header class="content-heading"><div><p class="content-eyebrow">Tu estudio creativo</p><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Borradores, publicaciones programadas y publicadas de tus marcas.</p></div><?php if($canEdit):?><a class="button" href="assistant.php">+ Crear contenido</a><?php endif;?></header>
-<?php $productionView=$canEdit&&($_GET['view']??'')==='production';?><nav class="content-view-tabs" aria-label="Mis contenidos"><a href="contents.php" <?=$productionView?'':'aria-current="page"'?>>Mis publicaciones</a><?php if($canEdit):?><a href="contents.php?view=production" <?=$productionView?'aria-current="page"':''?>>En preparación</a><?php endif;?></nav>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css?v=10"><link rel="stylesheet" href="navigation-v2.css"><link rel="stylesheet" href="contents.css?v=20261221brand"><link rel="stylesheet" href="creation-flow.css?v=1"><script src="studio.js?v=20261221brand" defer></script><link rel="stylesheet" href="platform-badges.css?v=1"></head><body>
+<main class="content-library" id="workspace-main" data-workspace-brand="<?=$brand?>"><?=auth_banner($db)?>
+<header class="content-heading"><div><h1>Mis contenidos</h1><?php if($canEdit):?><p><a href="drafts.php">Gestionar borradores y papelera</a></p><?php endif;?><p>Borradores, publicaciones programadas y publicadas de tus marcas.</p></div><?php if($canEdit):?><a class="button" href="<?=h($contentLink('assistant.php'))?>">+ Crear contenido</a><?php endif;?></header>
+<?php $productionView=$canEdit&&($_GET['view']??'')==='production';?><nav class="content-view-tabs" aria-label="Mis contenidos"><a href="<?=h($contentLink('contents.php'))?>" <?=$productionView?'':'aria-current="page"'?>>Mis publicaciones</a><?php if($canEdit):?><a href="<?=h($contentLink('contents.php?view=production'))?>" <?=$productionView?'aria-current="page"':''?>>En preparación</a><?php endif;?></nav>
 <?php if($productionView){require __DIR__.'/partials/content-production.php';echo '</main></body></html>';exit;}?>
-<nav class="content-links" aria-label="Acciones de publicación"><a href="calendar.php">Calendario</a><a href="publications.php">Historial y gestión de envíos</a></nav>
+<nav class="content-links" aria-label="Acciones de publicación"><a href="<?=h($contentLink('calendar.php'))?>">Calendario</a><a href="publications.php">Historial y gestión de envíos</a></nav>
 <form method="get" class="content-filters" role="search"><label>Marca<select name="brand"><option value="0">Todas las marcas</option><?php foreach($brands as $b):?><option value="<?=(int)$b['id']?>" <?=$brand===(int)$b['id']?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label>
 <label>Buscar<input type="search" name="q" value="<?=h($search)?>" placeholder="Texto, formato o marca"></label>
-<label>Estado<select name="state"><?php foreach([''=>'Todos','draft'=>'Borradores','scheduled'=>'Programadas','published'=>'Publicadas','attention'=>'Requieren atención'] as $k=>$label):?><option value="<?=h($k)?>" <?=$state===$k?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><label>Archivo<select name="type"><?php foreach([''=>'Todos','image'=>'Imágenes','video'=>'Vídeos','audio'=>'Audio','pending'=>'Sin archivo disponible'] as $k=>$label):?><option value="<?=h($k)?>" <?=$type===$k?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><button>Filtrar</button><a href="contents.php">Limpiar</a></form>
+<label>Estado<select name="state"><?php foreach([''=>'Todos','draft'=>'Borradores','scheduled'=>'Programadas','published'=>'Publicadas','attention'=>'Requieren atención'] as $k=>$label):?><option value="<?=h($k)?>" <?=$state===$k?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><label>Archivo<select name="type"><?php foreach([''=>'Todos','image'=>'Imágenes','video'=>'Vídeos','audio'=>'Audio','pending'=>'Sin archivo disponible'] as $k=>$label):?><option value="<?=h($k)?>" <?=$type===$k?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><button>Filtrar</button><a href="<?=h($contentLink('contents.php'))?>">Limpiar filtros</a></form>
 <?php if($unavailable):?><p role="alert">No se pudo consultar la colección. Comprueba que las migraciones estén aplicadas.</p>
 <?php else:?><p class="content-count" role="status"><?=$total?> registros · más recientes primero</p>
-<?php if(!$rows):?><section class="content-empty"><h2>No hay contenidos en esta selección</h2><p><?=($search!==''||$type!==''||$state!==''||$brand)?'Prueba otros filtros.':'Guarda una propuesta como borrador o publica contenido para verlo aquí.'?></p></section><?php endif;?>
+<?php if(!$rows):?><section class="content-empty"><h2>No hay contenidos en esta selección</h2><p><?=($search!==''||$type!==''||$state!=='')?'Prueba otros filtros.':'Guarda una propuesta como borrador o crea una publicación para verla aquí.'?></p><div class="content-empty-actions"><?php if($search!==''||$type!==''||$state!==''):?><a href="<?=h($contentLink('contents.php'))?>">Limpiar filtros</a><?php else:?><a class="button" href="<?=h($contentLink('proposals.php'))?>">Explorar propuestas</a><?php if($canEdit):?><a href="<?=h($contentLink('assistant.php'))?>">Crear contenido</a><?php endif;?><?php endif;?></div></section><?php endif;?>
 <section class="content-grid" aria-label="Colección de contenidos"><?php foreach($rows as $r):
 $direct=$r['origin']==='order';$asset=(int)$r['asset_id'];$mime=(string)$r['mime'];
 $url=$direct?'resources.php?file='.$asset:'assets.php?id='.$asset;

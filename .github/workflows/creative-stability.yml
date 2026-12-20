@@ -85,6 +85,7 @@ jobs:
       - name: Home hero translations and shared brand pattern
         run: |
           php tests/home_hero_i18n.php
+          php tests/customer_workspace.php
           php tests/proposal_composition.php
       - name: Brand studio, viral radar and learning contracts
         run: |

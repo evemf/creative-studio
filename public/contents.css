@@ -4,3 +4,7 @@
 .content-library .content-status[data-state=published]{background:#e3f2e8;color:#1d5a35}
 .content-library .content-status[data-state=failed],.content-library .content-status[data-state=error],.content-library .content-status[data-state=uncertain]{background:#fbe7e3;color:#8a2a1b}
 .content-library .content-when{margin:4px 0;font-size:13px;font-weight:600;color:#26357a}
+
+.content-library .content-empty-actions{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.content-library .content-empty-actions a{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:8px 12px}
+@media(min-width:1051px){.content-library .content-filters{grid-template-columns:minmax(120px,1fr) minmax(140px,1.5fr) minmax(120px,1fr) minmax(120px,1fr) auto auto}}
