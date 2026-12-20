@@ -12,6 +12,7 @@ require_once TEST_ROOT.'/src/LibraryCatalog.php';
 require_once TEST_ROOT.'/src/LibraryAgent.php';
 require_once TEST_ROOT.'/src/CatalogueDraft.php';
 require_once TEST_ROOT.'/src/OfficeSnapshot.php';
+require_once TEST_ROOT.'/src/AutoProposals.php';
 
 $db = test_db_fresh();
 $work = sys_get_temp_dir().'/libint-'.bin2hex(random_bytes(3)); mkdir("$work/src/ambient/sub", 0700, true); mkdir("$work/src/no_bg");
@@ -90,7 +91,9 @@ foreach(library_recipe_targets(reusable_background_rows($db),$derived) as $signa
  $raw=['recipes'=>[['genre'=>'reflection','title'=>$isVideo?'El valor de una pausa consciente':'Cómo separar lo urgente de lo importante','body'=>$isVideo?'Al terminar una tarea, reserva un instante para decidir qué merece tu atención después.':'Antes de empezar otra tarea, distingue las decisiones reversibles de los compromisos que requieren tiempo.','cta'=>'Revisa tu siguiente decisión.']]];
  $recipes=library_recipe_validate($raw,$target);
  check(count($recipes)===1,'model recipe fixture is admissible');
- resource_tag_patch($db,'starter_assets',$target['anchor'],'editorial_recipes',['signature'=>$signature,'version'=>LIBRARY_RECIPE_VERSION,'status'=>'ready','recipes'=>$recipes]);
+ $record=['signature'=>$signature,'version'=>LIBRARY_RECIPE_VERSION,'status'=>'ready','recipes'=>$recipes];
+ if($isVideo)resource_tag_patch($db,'starter_assets',$target['anchor'],'editorial_recipes',$record); // compatibility with previous release
+ else library_recipe_store($db,$target,0,$record);
 }
 $made = library_editorial_refresh($db, 20);
 check($made >= 2, "editorial proposals rendered ($made)");
@@ -149,6 +152,32 @@ check(!array_filter(array_merge(...array_map(static fn($p) => $p['layers'], $cdo
 $titles = array_map(static fn($c) => $c['title'], $catalogue);
 check(!preg_grep('/\.png|_|IMG/i', $titles), 'no file names in proposal titles');
 
+// An explicit editorial request uses the independent recipe store, without modifying original metadata.
+$operatorTenant=test_tenant($db,'Operador editorial');
+$db->prepare("INSERT INTO users(tenant_id,email,password,role,platform_admin) VALUES(?,?,?,?,1)")->execute([$operatorTenant,'editorial@operator.test',password_hash('test',PASSWORD_DEFAULT),'owner']);
+$operator=(int)$db->lastInsertId();
+$originalsBefore=array_column(reusable_background_rows($db),'provenance','id');
+$request=auto_catalogue_generate($db,$operator,'post','mixed','ca','cafè','instagram','library');
+$batchQuery=$db->prepare('SELECT * FROM auto_proposal_batches WHERE id=?');$batchQuery->execute([$request['batch']]);$batch=$batchQuery->fetch();
+check($batch['mode']==='auto'&&$batch['content_language']==='ca','shared library request retains explicit format and language');
+$generated=0;
+$generate=static function(array $target)use(&$generated):array{
+ $generated++;
+ check($target['brief']==='cafè'&&$target['language']==='ca'&&$target['requested_kind']==='post','model receives intent independently from visual metadata');
+ return library_recipe_validate(['recipes'=>[['genre'=>'reflection','title'=>'Una pausa per revisar les prioritats','body'=>'Quan acabes el cafè, pren un moment per distingir allò que pots decidir ara del que necessita més informació.','cta'=>'Revisa la teva pròxima decisió.']]],$target);
+};
+library_recipe_batch($db,$cfg,$batch,$generate);
+check($generated===1,'manual library generation invokes the model once');
+check(array_column(reusable_background_rows($db),'provenance','id')===$originalsBefore,'manual editorial generation does not mutate original resource metadata');
+$stored=library_recipe_records($db);$manual=[];
+foreach($stored as $signature=>$groups)if(isset($groups[$request['batch']]))$manual=$groups[$request['batch']]['recipes'];
+check(count($manual)===1&&$manual[0]['lang']==='ca'&&$manual[0]['requested_kind']==='post','independent recipe persisted in Catalan with explicit format');
+$afterManual=library_editorial_catalogue($db);
+check((bool)array_filter($afterManual,static fn($e)=>$e['title']==='Una pausa per revisar les prioritats'&&$e['kind']==='post'&&$e['language']==='ca'),'new editorial plan projects to the catalogue with its requested format and language');
+$batchQuery->execute([$request['batch']]);check($batchQuery->fetch()['status']==='completed','processed library request reports completion of recipes');
+check((int)$db->query('SELECT COUNT(*) FROM spend_operations')->fetchColumn()===0,'library generation has no paid spend authorization');
+$targets=library_recipe_targets(reusable_background_rows($db),library_derived_rows($db));
+check(!library_recipe_rank($targets,'reel','xyzunrelatedtopic',$stored),'unrelated footage not used for an explicit topic');
 // Retire an original: its proposals are retired, files and drafts kept.
 $before = (int)$db->query("SELECT COUNT(*) FROM starter_assets WHERE concept LIKE 'lib-%' AND status='accepted'")->fetchColumn();
 library_shared_retire($db, [(int)$byTitle['platja estiu']['id']]);

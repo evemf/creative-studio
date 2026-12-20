@@ -64,34 +64,37 @@ function auto_catalogue_refresh(PDO $db,int $operator):array {
 /** An operator can add image-only or reel-only collections independently.
  * Tenant row serializes all manual requests; no grant, charge or publication.
  * A stuck video cannot starve the still-image queue. */
-function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $theme='mixed',string $language='es',string $searchBrief='',string $network='all'):array {
+function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $theme='mixed',string $language='es',string $searchBrief='',string $network='all',string $source='neural'):array {
  if($searchBrief!=='')$searchBrief=creative_discovery_brief($searchBrief);
  if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
  if($kind==='story'&&!in_array($network,['all','instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
  $language=content_language_validate($language)?:STUDIO_CONTENT_DEFAULT_LOCALE;
  if(!in_array($theme,['mixed','culture'],true))throw new InvalidArgumentException('Temática de colección no válida.');
- if(!in_array($kind,['post','story','reel'],true))throw new InvalidArgumentException('Formato de colección no válido.');
+ if(!in_array($source,['library','neural'],true))throw new InvalidArgumentException('Origen creativo no válido.');
+ $mode=$source==='library'?'auto':'neural';
+ if(!in_array($kind,$source==='library'?['post','story','reel','carousel']:['post','story','reel'],true))throw new InvalidArgumentException('Formato no disponible para el origen seleccionado.');
+ if($kind==='carousel'&&!in_array($network,['all','instagram','facebook','linkedin'],true))throw new InvalidArgumentException('Elige una red compatible con carruseles.');
  $q=$db->prepare('SELECT tenant_id FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);$tenant=(int)$q->fetchColumn();
  if(!$tenant)throw new InvalidArgumentException('Solo administración puede generar el catálogo global.');
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio interno no disponible.');
   $q=$db->prepare('SELECT id FROM brands WHERE tenant_id=? AND name=? AND context=? LIMIT 1');$q->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$q->fetchColumn();
   if(!$brand){$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$tenant,AUTO_CATALOGUE_NAME,AUTO_CATALOGUE_CONTEXT]);$brand=(int)$db->lastInsertId();}
-  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=1 AND a.requested_kind=? AND a.content_language=? AND (?='mixed' OR a.topic='culture') AND COALESCE(a.search_brief,'')=? AND (?='all' OR a.platform=?) AND (a.status='queued' OR i.status IN ('pending','waiting')) ORDER BY a.id DESC LIMIT 1");
-  $q->execute([$tenant,$brand,$kind,$language,$theme,$searchBrief,$network,$network]);if($existing=(int)$q->fetchColumn()){$db->commit();return ['batch'=>$existing,'created'=>false,'message'=>'Ya hay una colección de este formato en preparación.'];}
+  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=1 AND a.mode=? AND a.requested_kind=? AND a.content_language=? AND (?='mixed' OR a.topic='culture') AND COALESCE(a.search_brief,'')=? AND (?='all' OR a.platform=?) AND (a.status='queued' OR i.status IN ('pending','waiting')) ORDER BY a.id DESC LIMIT 1");
+  $q->execute([$tenant,$brand,$mode,$kind,$language,$theme,$searchBrief,$network,$network]);if($existing=(int)$q->fetchColumn()){$db->commit();return ['batch'=>$existing,'created'=>false,'message'=>'Ya hay una colección de este formato en preparación.'];}
   $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=1 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$seq]=$q->fetch(PDO::FETCH_NUM);
   if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro colecciones adicionales del catálogo por día alcanzado.');
-  $seq=(int)$seq+1;$channels=$kind==='story'?['instagram','facebook']:AUTO_PROPOSAL_CHANNELS;
+  $seq=(int)$seq+1;$channels=match($kind){'story'=>['instagram','facebook'],'carousel'=>['instagram','facebook','linkedin'],default=>AUTO_PROPOSAL_CHANNELS};
   // Rotate across independent editorial domains with local fallback coverage.
   $topics=['technology','nature','craft','design','work','coffee','culture'];
   $seed=(int)floor(time()/86400)+$seq;
-  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language,search_brief) VALUES(?,?,?,UTC_DATE(),?,?,'neural',1,?,?,?,?)")->execute([$tenant,$brand,$operator,$network==='all'?$channels[$seed%count($channels)]:$network,$searchBrief!==''?'design':($theme==='culture'?'culture':$topics[$seed%count($topics)]),$seq,$kind,$language,$searchBrief!==''?$searchBrief:null]);
+  $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language,search_brief) VALUES(?,?,?,UTC_DATE(),?,?,?,1,?,?,?,?)")->execute([$tenant,$brand,$operator,$network==='all'?$channels[$seed%count($channels)]:$network,$searchBrief!==''?'design':($theme==='culture'?'culture':$topics[$seed%count($topics)]),$mode,$seq,$kind,$language,$searchBrief!==''?$searchBrief:null]);
   $id=(int)$db->lastInsertId();$db->commit();
-  return ['batch'=>$id,'created'=>true,'message'=>'Colección solicitada: hasta 4 '.match($kind){'post'=>'publicaciones de imagen','story'=>'historias de imagen','reel'=>'vídeos neuronales'}.'. Las piezas validadas aparecerán aquí.'];
+  return ['batch'=>$id,'created'=>true,'message'=>$source==='library'?'Encargo editorial solicitado: hasta 3 propuestas con recursos aprobados. Solo aparecerán las composiciones validadas.':'Colección solicitada: hasta 4 '.match($kind){'post'=>'publicaciones de imagen','story'=>'historias de imagen','reel'=>'vídeos neuronales'}.'. Las piezas validadas aparecerán aquí.'];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function auto_catalogue_operator_rows(PDO $db,int $operator):array {
- $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.search_brief,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
+ $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.mode,a.requested_kind,a.search_brief,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
 }
 /** Clear a catalogue admission verdict so the admission tick reviews the item again.
@@ -341,6 +344,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
     $auth=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$auth->execute([$u]);$actor=$auth->fetch();
     if(!$actor||($row['shared']&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$t||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('Solicitante ya no autorizado');
     if(!$row['shared']){$channels=proposal_brand_channels($db,$cfg,$t,$b);if($channels&&!in_array($row['platform'],$channels,true)&&$row['platform']!=='all')throw new InvalidArgumentException('La red de esta solicitud ya no pertenece a los perfiles de la marca.');}
+    if($row['shared']&&$row['mode']==='auto'){require_once __DIR__.'/LibraryEditorial.php';library_recipe_batch($db,$cfg,$row);return 1;}
     if($row['mode']==='ideas'){require_once __DIR__.'/ExplorationIdeas.php';exploration_idea_batch($db,$cfg,$row);return 1;}
     $plan=auto_proposal_plan($row,$cfg);
     if(!$row['shared']){

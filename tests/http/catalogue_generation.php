@@ -28,5 +28,9 @@ $story=$db->query("SELECT * FROM auto_proposal_batches WHERE requested_kind='sto
 check(count($plan['items'])===4&&array_unique(array_column($plan['items'],'kind'))===['story_image'],'story collection generates still images only');
 check(shared_proposal_copy(['subject'=>'Una mirada creativa a woodworking tools'],'craft')['title']==='Herramientas de taller','legacy search keywords not displayed as Spanish titles');
 check(shared_proposal_copy(['title'=>'Una idea original','subject'=>'Old'],'craft')['title']==='Una idea original','real editorial title preserved');
+$library=$admin->post('catalogue-admin.php',['action'=>'generate_format','kind'=>'carousel','theme'=>'mixed','creative_source'=>'library','content_language'=>'ca']);
+check($library['status']===302,'operator may queue a library carousel');
+$car=$db->query("SELECT * FROM auto_proposal_batches WHERE requested_kind='carousel'")->fetch();
+check($car&&$car['mode']==='auto'&&$car['content_language']==='ca'&&(int)$car['shared']===1,'library source separate from neural batches');
 check((int)$db->query('SELECT COUNT(*) FROM spend_operations')->fetchColumn()===0,'requests do not create spend operations');
 echo "Brandless catalogue generation and separate format queues OK (".test_checks()." checks)\n";
