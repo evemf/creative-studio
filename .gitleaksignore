@@ -1,0 +1,3 @@
+# Reviewed historical false positive: initial .env.example line 22 is the empty POSTIZ_API_KEY assignment.
+# Suppress only this immutable commit/path/rule/line fingerprint; no path or rule is excluded.
+4d02c2ce0e09e909b61a3b065da65349841e2c9a:.env.example:generic-api-key:22

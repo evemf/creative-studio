@@ -81,6 +81,22 @@ $invisible=$thin;
 $invisible['pages'][0]['layers'][0]['bg']='#225588';
 $invisible['pages'][0]['layers'][0]['color']='#225588';
 check(!design_preview_has_visible_text($invisible,0,$resolve),'a coloured label with invisible ink cannot pass');
+// Carousel visual choices come from the editorial direction, never the array index.
+check(proposal_carousel_style(['title'=>'CSS','editorial_visual_concept'=>'Dark chalkboard with chalk diagrams'])==='chalkboard','a requested board is a visual format, not a subject');
+check(proposal_carousel_style(['title'=>'Aviation facts','editorial_visual_concept'=>'Minimal editorial photography of clouds'])==='editorial_series','subject does not force the airport layout');
+check(proposal_carousel_style(['editorial_visual_concept'=>'Newspaper front page composition'])==='newspaper','explicit newspaper visual intent');
+$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),'instagram','craft','auto',0,99,'carousel','es')")->execute([$A,$brand,$user]);
+$carouselId=(int)$db->lastInsertId();
+$q=$db->prepare('SELECT * FROM auto_proposal_batches WHERE id=?');$q->execute([$carouselId]);$carousel=$q->fetch();
+$carouselPlan=['language'=>'es','items'=>[
+ ['title'=>'Taller abierto de cerámica','social_caption'=>'Selecciona una pieza que permita practicar el control del espesor. Trabaja el borde con movimientos suaves para evitar marcas al secar.','editorial_cta'=>'Prueba las dos técnicas.','editorial_visual_concept'=>'Editorial photography of a taller de cerámica, with a photograph and clean type.'],
+ ['title'=>'Cómo revisar una idea','social_caption'=>'Distingue los elementos esenciales de los detalles que pueden cambiar. Define una condición que te permita decidir cuándo revisar el resultado.','editorial_cta'=>'Ponlo en práctica.','editorial_visual_concept'=>'Dark chalkboard with chalk typography and empty writing space.']
+]];
+check(proposal_carousel_store($db,$carousel,$carouselPlan)===2,'two complete brand carousels composed from actual visual intent');
+$q=$db->prepare('SELECT p.concept,p.meta,p.document FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.tenant_id=? AND d.brand_id=? AND d.variation=? ORDER BY p.id');$q->execute([$A,$brand,$carouselId]);$actual=$q->fetchAll();
+check(array_column($actual,'concept')===['editorial_series','chalkboard'],'visual intent drives persisted template selection');
+$meta=json_decode($actual[0]['meta'],true);check((int)($meta['selected_source']['resource']??0)===$photos['manual_upload'][0],'carousel uses subject-relevant brand photo');
+
 
 if($dir=getenv('STUDIO_TEST_RENDER_DIR'))foreach($db->query('SELECT p.id,p.concept,p.document FROM design_proposals p') as $r)imagepng((new DesignRenderer(design_media_resolver($db,$A,$brand)))->page(json_decode($r['document'],true),0,400),$dir.'/design-'.$r['id'].'-'.$r['concept'].'.png');
 echo "Automatic batches mix self-made designs with neural production OK (".test_checks()." checks)\n";
