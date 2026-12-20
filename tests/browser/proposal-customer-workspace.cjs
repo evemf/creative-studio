@@ -26,6 +26,8 @@ const assert=require('node:assert/strict');
    await page.goto(base+'/contents.php?brand='+brand);
    assert.equal(await page.locator('main').getAttribute('data-workspace-brand'),brand);
    const preparation=page.getByRole('link',{name:'En preparación',exact:true});
+   await preparation.waitFor({state:'visible'});
+   assert.equal(await page.locator('.content-links').isVisible(),true,'Publication actions must be visible');
    const destination=new URL(await preparation.getAttribute('href'),base);
    assert.equal(destination.searchParams.get('brand'),brand);
    await preparation.click();

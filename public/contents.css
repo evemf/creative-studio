@@ -8,3 +8,8 @@
 .content-library .content-empty-actions{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 .content-library .content-empty-actions a{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:8px 12px}
 @media(min-width:1051px){.content-library .content-filters{grid-template-columns:minmax(120px,1fr) minmax(140px,1.5fr) minmax(120px,1fr) minmax(120px,1fr) auto auto}}
+
+/* Legacy studio.css hides main > nav; these are functional page controls, not the old global menu. */
+body.app-layout main.content-library > nav.content-view-tabs,
+body.app-layout main.content-library > nav.content-links,
+body.app-layout main.content-library > nav.content-pagination{display:flex;flex-wrap:wrap}
