@@ -25,13 +25,17 @@ $db->prepare('INSERT INTO users(tenant_id,email,password,platform_admin) VALUES(
 $actor = (int)$db->lastInsertId();
 $keep = (string)getenv('STUDIO_TEST_AUDIO_DIR');
 $summary = [];
+$selected=(string)(getenv('STUDIO_TEST_VOICE_ENGINE')?:'all');
+if(!in_array($selected,['all','ca-ona','ca-pau','zipvoice-ca'],true))throw new InvalidArgumentException('Unknown voice acceptance target');
+$qualityFailures=[];
 
 foreach (['ca-ona', 'ca-pau'] as $voice) {
+    if($selected!=='all'&&$selected!==$voice)continue;
     $r = model_evaluate_speech($db, $cfg, $actor, null, 'ca', $voice)['ca'];
     $n = (int)$db->query("SELECT COUNT(*) FROM model_evaluations WHERE task='voice:ca:$voice' AND metric='roundtrip_wer_v4'")->fetchColumn();
     check($n === 2, "$voice: evaluation recorded for Piper and Whisper");
     check(count($r['samples']) >= 2 && !array_filter($r['samples'], static fn($s) => $s['voice'] !== $voice), "$voice: every sample synthesised with that voice");
-    check($r['wer'] <= 0.25, "$voice: Whisper understands the Catalan synthesis (WER {$r['wer']}): {$r['heard']}");
+    if($r['wer']>0.25)$qualityFailures[]="$voice: Whisper WER {$r['wer']}: {$r['heard']}";
     $summary[] = sprintf('%s · WER %.1f %% · RTF %s · barra de producto (≤5 %%): %s · oído: %s', $voice, $r['wer'] * 100, $r['rtf'] ?? '—', $r['passed'] ? 'sí' : 'no', $r['heard']);
     if ($keep !== '') {
         $a = speech_tts(speech_service($cfg), 'Hola, sóc '.($voice === 'ca-ona' ? 'l\'Ona' : 'en Pau').'. Aquesta veu s\'ha generat de veritat per a Creative Studio.', 'ca', 1.0, null, $voice);
@@ -39,6 +43,7 @@ foreach (['ca-ona', 'ca-pau'] as $voice) {
     }
 }
 
+if(in_array($selected,['all','zipvoice-ca'],true)){
 if (catalan_voice_service() === null) {
     echo "BLOCKED: ZipVoice no configurado (STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000 y STUDIO_ZIPVOICE_TOKEN)\n".implode("\n", $summary)."\n";
     exit(77);
@@ -49,7 +54,7 @@ $seconds = (hrtime(true) - $t0) / 1e9;
 $rows = $db->query("SELECT metric,passed FROM model_evaluations WHERE model_key='zipvoice-ca' ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
 check(isset($rows['technical_inference_v1'], $rows['synthetic_reference_wer_v2'], $rows['synthesis_real_time_factor']), 'ZipVoice evaluation recorded');
 check($z['duration'] > 1.5 && $z['duration'] < 30, 'ZipVoice returned real Catalan audio ('.round($z['duration'], 2).' s)');
-check($z['wer'] <= 0.25, 'ZipVoice clone is intelligible (WER '.round($z['wer'], 3).'): '.$z['heard']);
+if($z['wer']>0.25)$qualityFailures[]='ZipVoice WER '.round($z['wer'],3).': '.$z['heard'];
 $summary[] = sprintf('zipvoice-ca · %.1f s de audio en %.1f s (RTF %.2f) · WER %.1f %% · barra de producto (≤5 %%): %s · oído: %s',
     $z['duration'], $seconds, $z['rtf'], $z['wer'] * 100, $z['passed'] ? 'sí' : 'no', $z['heard']);
 if ($keep !== '') {
@@ -58,9 +63,12 @@ if ($keep !== '') {
     $ref = speech_tts($svc, $prompt, 'ca', 1.0, null, 'ca-ona');
     file_put_contents("$keep/zipvoice-reference.wav", $ref['wav']);
     $d = speech_call(catalan_voice_service(), '/clone', ['text' => 'La Fundació presenta avui una nova campanya en català, feta amb veu clonada.', 'prompt_text' => $prompt,
-        'file' => new CURLFile("$keep/zipvoice-reference.wav", 'audio/wav', 'reference.wav')], false, 300, null);
+        'file' => new CURLFile("$keep/zipvoice-reference.wav", 'audio/wav', 'reference.wav')], false, 610, null);
     file_put_contents("$keep/zipvoice-clone.wav", base64_decode((string)$d['audio_b64'], true));
+}
 }
 echo implode("\n", $summary)."\n";
 if ($s = getenv('GITHUB_STEP_SUMMARY')) file_put_contents($s, "### Voz real en catalán\n\n- ".implode("\n- ", $summary)."\n", FILE_APPEND);
-echo 'Voice engines real OK ('.test_checks()." checks; Piper, faster-whisper y ZipVoice-CA reales en CPU)\n";
+foreach($qualityFailures as $failure)fwrite(STDERR,"FAIL: ".$failure."\n");
+if($qualityFailures)exit(1);
+echo 'Voice engine acceptance OK: '.$selected.' ('.test_checks()." checks)\n";

@@ -358,7 +358,7 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         if($r['duration']<1||$r['duration']>25||strlen($r['wav'])>5*1024*1024)throw new RuntimeException('Referencia sintética no válida');
         if(file_put_contents($ref,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Referencia temporal incompleta');
         $stage='clone';$start=microtime(true);
-        $d=speech_call($zip,'/clone',['text'=>$text,'prompt_text'=>$prompt,'file'=>new CURLFile($ref,'audio/wav','reference.wav')],false,300,$http);
+        $d=speech_call($zip,'/clone',['text'=>$text,'prompt_text'=>$prompt,'file'=>new CURLFile($ref,'audio/wav','reference.wav')],false,610,$http);
         $elapsed=microtime(true)-$start;
         $wav=base64_decode((string)($d['audio_b64']??''),true);
         if(!is_string($wav)||strlen($wav)>20*1024*1024||!str_starts_with($wav,'RIFF')||substr($wav,8,4)!=='WAVE'||($d['model']??'')!=='ebellob/ZipVoice-CA')throw new RuntimeException('ZipVoice no devolvió un WAV válido del modelo esperado');

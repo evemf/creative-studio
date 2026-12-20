@@ -27,6 +27,8 @@ $throws(InvalidArgumentException::class, fn() => speech_tts($svc, 'hola', 'fr', 
 $throws(InvalidArgumentException::class, fn() => speech_tts($svc, "x\x01", 'es', 1.0, $http), 'control chars refused');
 $throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [200, json_encode(['audio_b64' => base64_encode('ID3...')])]), 'non-WAV refused');
 $throws(RuntimeException::class, fn() => speech_tts($svc, 'hola', 'es', 1.0, fn() => [503, '']), 'busy reported');
+$ok(speech_failure_reason(502,'{"detail":"output_audio_invalid"}')==='output_audio_invalid','fixed output diagnostic retained');
+$ok(speech_failure_reason(422,'{"detail":"reference_audio_invalid"}')==='reference_audio_invalid','invalid reference distinguishable from runtime failure');
 $ok(speech_failure_reason(502,'{"detail":"inference_dependency"}')==='inference_dependency','fixed ZipVoice cause retained');
 $ok(speech_failure_reason(502,'{"detail":"private token or arbitrary server path"}')==='','arbitrary remote details never propagated');
 $ok(speech_failure_reason(502,str_repeat('x',4097))==='','oversize detail ignored');

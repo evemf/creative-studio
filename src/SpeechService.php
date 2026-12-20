@@ -39,7 +39,7 @@ final class SpeechRuntimeException extends RuntimeException {
     }
 }
 function speech_failure_codes():array {
-    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio','voice model missing','voice model integrity failure','voice model load failure','empty voice output'];
+    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','inference_output_missing','reference_conversion_failed','output_conversion_failed','reference_audio_invalid','output_audio_invalid','invalid output duration','reference duration must be 1–25 seconds','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio','voice model missing','voice model integrity failure','voice model load failure','empty voice output'];
 }
 function speech_failure_reason(int $status,string $raw):string {
     if(strlen($raw)>4096)return '';

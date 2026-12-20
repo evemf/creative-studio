@@ -36,3 +36,28 @@ Real acceptance: from the running worker, copy an authorized reference to its pr
 
 ## CPU resource profile
 The image installs the official pinned k2 CPU wheel for Python 3.11 / torch 2.6.0 and requires real CPU Swoosh activation checks at build time. Do not replace the live image if the build fails. The runtime keeps a single inference slot, bounds threads by the cgroup CPU quota, limits batch duration (25 s by default), keeps 25 sampling steps, and stops inference at 90% of the finite cgroup working-set limit (best effort, not a guarantee against OOM). Docker's 5 GiB hard memory limit remains. CPU quota and threads default to 2; benchmark before raising both. Model weights stay read-only and no personal corpus is modified. Rebuild only the zipvoice service to reuse the existing model volume; do not run the provision profile unless model files are missing. Actual synthesis quality and peak memory must be checked on the authorized host.
+
+## Updating an existing service (PCM audio fix, 2026-12-20)
+
+The web app deployment does **not** rebuild this independent service. On the existing
+Contabo checkout that owns the running Compose project, after receiving the validated
+release, run:
+
+```bash
+sudo bash deployment/zipvoice/upgrade.sh
+```
+
+This checks for the existing project and private .env, preserves the old local image,
+builds only ZipVoice, runs offline regression tests, then recreates just its service
+using the current model volumes. It restores the previous image if authenticated
+readiness fails. It never runs the provision profile or trains a model. The new
+authenticated health response must advertise `audio_protocol: pcm-v1`. Run the Ona,
+Pau and ZipVoice model evaluations in the platform afterwards; readiness is not proof
+of successful inference. The evaluation uses synthetic text, not a customer's recording.
+
+The PCM fix converts the model's float WAV to 24 kHz mono signed 16-bit PCM, validates
+signal and duration, and retains fixed stage-specific error codes. The CPU profile
+remains unchanged. The previous branch's real acceptance passed all three engines;
+Ona/Pau did not yet meet the strict 5% WER quality bar, and ZipVoice CPU generation
+was much slower than real time. Do not mark the deployed engines verified on that
+historical evidence alone.
