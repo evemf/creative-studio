@@ -216,8 +216,6 @@ jobs:
         run: php tests/http/editorial_preview.php
       - name: Agent multimedia and brand isolation
         run: php tests/integration/agent_media.php
-      - name: Dynamic library recipes, original reuse and editable compositions
-        run: php tests/integration/library_agent.php
       - name: Spend overview and live account privacy
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
@@ -247,6 +245,8 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg
           fi
           test -x /usr/bin/ffmpeg && test -x /usr/bin/ffprobe
+      - name: Dynamic library recipes, original reuse and editable compositions
+        run: php tests/integration/library_agent.php
       - name: GPU gateway transport and quota accounting
         run: php tests/integration/gpu_gateway.php
       - name: TikTok dispatch lifecycle (simulated provider)
