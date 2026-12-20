@@ -23,9 +23,15 @@ Recovered the interrupted overnight session and integrated it into develop, main
 - Caption rules per network (restored SocialCopy): Instagram 30 hashtags / 20 mentions, network
   length and unfilled placeholders block publication in `review_blockers`. Unclickable links,
   hooks beyond the fold and excess hashtags show as advice on publish-review.
-- Upstream a48ba14 moved legacy library pieces to the templates view as "Ejemplo" without
-  updating `tests/http/starter_library.php`, and dropped their AI label there. The label is
-  restored and the test follows the new contract.
+- Upstream a48ba14/bca00a4 (another agent) retired legacy library examples from both proposal
+  views and admit shared catalogue pieces only with editorial review plus a proven on-screen
+  render. Two tests still expected the old behaviour: `tests/http/starter_library.php` and the
+  `catalogue_layered_draft.php` fixture now follow the new contract.
+- Caption adaptation: publish-review offers "Adaptar a <red>" (`social_copy_adapt`, free routes
+  only). It proposes text in the editor without saving it, and outputs with invented figures or
+  links are rejected (integration test through the real engine with a simulated transport).
+- `speech_real.php` podcast check accepts Whisper's "12" for spoken dotze/doce/twelve, the same
+  equivalence the calibration benchmark uses.
 
 ## Real voice measurements (CPU, Piper + Whisper small, no ASR prompting)
 - `benchmark_catalan.py` locally: Ona's baseline was best (7.7 % WER; every profile worse), so it is
@@ -37,6 +43,11 @@ Recovered the interrupted overnight session and integrated it into develop, main
   repeated runs.
 - CI on 86b2b57 (main/production): Ona, Pau and ZipVoice evaluator steps passed with the new
   profile. Neither voice meets the 5 % product bar. Naturalness still needs a human listening check.
+- Spanish es-dave: A/B of baseline vs steady settings, 14 original sentences x4 (496 words):
+  3.23 % vs 3.23 % WER, no change. In 2 of 6 local runs, `speech_real.php` heard "hacer pan de
+  masa madre" as "cepar de más a madre" (31 % WER on that sample). That is a real, rare
+  mis-synthesis, and it explains the intermittent CI failure of the narration step. The check is
+  left as it is.
 
 ## Blocked (needs the owner)
 - The production speech and ZipVoice services run outside Coolify. Rebuilding them (to pick up
@@ -51,4 +62,5 @@ Recovered the interrupted overnight session and integrated it into develop, main
 
 ## Pending
 - Low variety in reel-only batches (handoff item 8): not reproduced without a text engine.
-- `social_copy_adapt` (AI adaptation of a caption to a network) has a validated contract but no UI yet.
+- Rare Spanish mis-synthesis by es-dave (above): to evaluate, `es-sharvard-f` (CC BY 3.0,
+  needs attribution) or a newer Spanish Piper voice, measured the same way.
