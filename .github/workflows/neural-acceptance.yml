@@ -86,7 +86,8 @@ jobs:
         run: |
           docker exec eveliax-speech python -m unittest test_voice_profiles
           docker exec eveliax-speech python benchmark_catalan.py
-          docker cp eveliax-speech:/tmp/catalan-calibration.json "$STUDIO_TEST_AUDIO_DIR/catalan-calibration.json"
+          # /tmp is a tmpfs mount, which docker cp cannot read: stream the report out instead.
+          docker exec eveliax-speech cat /tmp/catalan-calibration.json > "$STUDIO_TEST_AUDIO_DIR/catalan-calibration.json"
       - name: Ona through the platform evaluator
         if: ${{ !cancelled() && steps.speech_contract.outcome == 'success' }}
         env:
