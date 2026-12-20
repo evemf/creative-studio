@@ -52,7 +52,7 @@ function reusable_background_import_pack(PDO $db,string $directory):array {
  }return $out;}finally{$db->query("SELECT RELEASE_LOCK('studio_reusable_backgrounds')");}
 }
 /** Rank shared originals by subject, multilingual concepts, and crop fit. No external requests. */
-function reusable_background_rank(array $rows,array $piece,string $kind='image',int $w=1080,int $h=1350,array $excludedIds=[],array $brandExclusions=[]):array {
+function reusable_background_rank(array $rows,array $piece,string $kind='image',int $w=1080,int $h=1350,array $excludedIds=[],array $brandExclusions=[],array $brandSemantic=[]):array {
  if(!in_array($kind,['image','video'],true)||min($w,$h)<1)return [];
  $query=implode(' ',array_filter([$piece['title']??'', $piece['visuals']??'', $piece['topic']??''],'is_string'));
  $noise=['editorial','cinematic','photography','realistic','natural','light','lighting','composition','vertical','portrait','frame','framing','shot','scene','style','color','colors','colour','text','background','subject','clear','focus','high','quality','image','photo','visual','camera','motion','contrast','details','detail','space','safe','focal','watermark','logo','logos','close','foreground','depth','bold','palette','intentional','design','material','materials','backgrounds','without','with','no','avoid','texture','textures','render'];
@@ -73,7 +73,9 @@ function reusable_background_rank(array $rows,array $piece,string $kind='image',
   $literal=array_values(array_unique(array_intersect($words,explode(' ',library_fold($profile['index'])))));
   if(!$matches&&count($literal)<2)continue;
   if(brand_editorial_exclusions(['exclusions'=>$brandExclusions],['title'=>$profile['title'],'description'=>$profile['index']]))continue;
-  $ranked[]=['id'=>$id,'score'=>count($matches)*6+count($literal)*2+2*$crop+($profile['analyzed']?1:0),'row'=>$r,'concepts'=>array_values($matches)];
+  // Declared brand keywords break ties between resources that already fit the piece; they never admit an unrelated one.
+  $brandFit=0.0;if($brandSemantic&&function_exists('brand_semantic_relevance')){$rel=brand_semantic_relevance($brandSemantic,$profile['title'].' '.$profile['index']);if($rel['avoided'])continue;$brandFit=3*max(0.0,$rel['score']);}
+  $ranked[]=['id'=>$id,'score'=>count($matches)*6+count($literal)*2+2*$crop+($profile['analyzed']?1:0)+$brandFit,'brand_fit'=>round($brandFit,2),'row'=>$r,'concepts'=>array_values($matches)];
  }
  usort($ranked,static fn($a,$b)=>($b['score']<=>$a['score'])?:($a['id']<=>$b['id']));
  return $ranked;
@@ -84,8 +86,8 @@ function reusable_background_pick(PDO $db,int $tenant,int $brand,int $actor,arra
   $q->execute([$tenant,$brand]);
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if(isset($used[(int)$r['id']])&&preg_match('/^starter:(\\d+)$/D',(string)$r['source_ref'],$match))$excluded[(int)$match[1]]=true;
  }
- $profile=brand_profile($db,$tenant,$brand);
- foreach(array_slice(reusable_background_rank(reusable_background_rows($db),$piece,$kind,$w,$h,$excluded,$profile['editorial_exclusions']??[]),0,5) as $candidate){
+ $profile=brand_profile($db,$tenant,$brand);require_once __DIR__.'/BrandSemantics.php';
+ foreach(array_slice(reusable_background_rank(reusable_background_rows($db),$piece,$kind,$w,$h,$excluded,$profile['editorial_exclusions']??[],brand_semantic($profile)),0,5) as $candidate){
   try{$resource=starter_library_import($db,$tenant,$brand,$candidate['id'],$actor);if(isset($used[$resource]))continue;
    return ['resource'=>$resource,'source'=>'library','origin'=>'starter','global_asset'=>$candidate['id'],'review_required'=>true,'mime'=>$candidate['row']['mime'],'match_score'=>$candidate['score']];
   }catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;error_log('Shared original skipped: '.get_class($e));}

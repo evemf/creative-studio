@@ -7,6 +7,7 @@ require_once __DIR__.'/LanguageDetect.php';
 require_once __DIR__.'/CreativeEvidence.php';
 require_once __DIR__.'/SocialCuration.php';
 require_once __DIR__.'/EditorialInterests.php';
+require_once __DIR__.'/BrandSemantics.php';
 
 /** Bounded, live brand memory: no credentials, cross-tenant activity or browsing history. */
 function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
@@ -30,7 +31,10 @@ function proposal_context(PDO $db,int $tenant,int $brand,int $actor):array {
  $interests=editorial_interests_normalize($profile['editorial_interests']??[]);
  // Without declared interests, read the themes the description itself names (never invented ones).
  $interestsDerived=false;if(!$interests){$interests=editorial_interests_from_description($description,$language);$interestsDerived=(bool)$interests;}
- return ['name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'interests_derived'=>$interestsDerived,'preferred_hashtags'=>editorial_hashtags_normalize($profile['editorial_hashtags']??[]),'exclusions'=>editorial_interests_normalize($profile['editorial_exclusions']??[]),'language'=>$language,'identity'=>['palette'=>$kit['configured']?$kit['colors']:[],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'has_logo'=>!empty($kit['logo']),'handle'=>$kit['handle'],'slogans'=>$profile['slogans']??[],'creative_dna'=>$profile['creative_dna']??[],'accounts'=>$profile['accounts']??[]],'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
+ $semantic=brand_semantic($profile);
+ // Secondary keywords extend declared interests (bounded) so ranking and prompts use them.
+ if(!$interestsDerived)$interests=array_slice(array_values(array_unique(array_merge($interests,$semantic['keywords_secondary']??[]))),0,24);
+ return ['semantic'=>brand_semantic_digest($semantic,'strategy',1400),'semantic_visual'=>array_intersect_key(brand_semantic_digest($semantic,'visual',700),array_flip(['photo_style','editorial_style','visual_references','creative_preferences','creative_restrictions'])),'name'=>(string)$b['name'],'description'=>$description,'interests'=>$interests,'interests_derived'=>$interestsDerived,'preferred_hashtags'=>editorial_hashtags_normalize($profile['editorial_hashtags']??[]),'exclusions'=>editorial_interests_normalize($profile['editorial_exclusions']??[]),'language'=>$language,'identity'=>['palette'=>$kit['configured']?$kit['colors']:[],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'has_logo'=>!empty($kit['logo']),'handle'=>$kit['handle'],'slogans'=>$profile['slogans']??[],'creative_dna'=>$profile['creative_dna']??[],'accounts'=>$profile['accounts']??[]],'favorites'=>$favorites,'recent_publications'=>$recent,'recent_proposals'=>$ideas,'performance_evidence'=>creative_evidence_brand($db,$tenant,$brand),'curated_observations'=>curation_agent_notes($db,$tenant,$brand)];
 }
 
 /** Neutral localized fallback, never presenting invented facts about a brand. */

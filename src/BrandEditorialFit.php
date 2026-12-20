@@ -9,6 +9,9 @@ function brand_editorial_profile(PDO $db,int $tenant,int $brand):array {
  if(!$r)throw new InvalidArgumentException('Marca no disponible.');
  $p=brand_profile($db,$tenant,$brand);
  $out=['name'=>$r['name'],'description'=>mb_substr((string)$r['context'],0,1800),'interests'=>editorial_interests_normalize($p['editorial_interests']??[]),'preferred_hashtags'=>editorial_hashtags_normalize($p['editorial_hashtags']??[]),'exclusions'=>editorial_interests_normalize($p['editorial_exclusions']??[])];
+ require_once __DIR__.'/BrandSemantics.php';$sem=brand_semantic($p);
+ // Only the declared fields relevant to ranking/retrieval travel with the profile.
+ $out['semantic']=array_intersect_key($sem,array_flip(['niche','subniches','products','services','specialties','keywords_secondary','keywords_related','topics_priority','competencies','knowledge_areas']));
  // Optional historical signals, independently bounded. Missing metrics must not prevent use of the catalogue.
  try{$q=$db->prepare('SELECT title,caption,kind,network FROM saved_proposals WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 8');$q->execute([$tenant,$brand]);$out['favorites']=$q->fetchAll(PDO::FETCH_ASSOC);}catch(PDOException){$out['favorites']=[];}
  try{$out['performance_evidence']=creative_evidence_brand($db,$tenant,$brand);}catch(PDOException){$out['performance_evidence']=[];}
@@ -80,26 +83,30 @@ function brand_editorial_fit(array $profile,array $entry):array {
   if($kind!==($p['format']??null))continue;
   $performance=max($performance,(int)round(3*brand_editorial_similarity_hint($text,(string)($p['caption']??''))));
  }
+ $semantic=0;$semanticMatched=[];
+ if(!empty($profile['semantic'])&&function_exists('brand_semantic_relevance')){$rel=brand_semantic_relevance($profile['semantic'],$text);$semantic=(int)round(8*max(0,$rel['score']));$semanticMatched=$rel['matched'];}
  $excluded=brand_editorial_exclusions($profile,$entry);
- return ['score'=>$score+$taste+$performance-($excluded?1000:0),'matched'=>$matched,'related'=>$related,'taste'=>$taste,'performance'=>$performance,'excluded'=>$excluded,'method'=>'multilingual_concept_and_observed_signals_v2'];
+ return ['semantic'=>$semantic,'semantic_matched'=>$semanticMatched,'score'=>$score+$taste+$performance+$semantic-($excluded?1000:0),'matched'=>$matched,'related'=>$related,'taste'=>$taste,'performance'=>$performance,'excluded'=>$excluded,'method'=>'multilingual_concept_declared_semantic_and_observed_signals_v3'];
 }
 function brand_editorial_score(array $profile,array $entry):int{return brand_editorial_fit($profile,$entry)['score'];}
 /** Compute once per entry; preserve stable ordering on ties and never hide owned work. */
 function brand_editorial_rank(array $entries,array $profile):array {
- if(!$profile||(!trim($profile['description']??'')&&empty($profile['interests'])&&empty($profile['exclusions'])&&empty($profile['favorites'])&&empty($profile['performance_evidence'])))return $entries;
+ if(!$profile||(!trim($profile['description']??'')&&empty($profile['interests'])&&empty($profile['semantic'])&&empty($profile['exclusions'])&&empty($profile['favorites'])&&empty($profile['performance_evidence'])))return $entries;
  $scores=[];$i=0;foreach($entries as $key=>$entry)$scores[$key]=['score'=>brand_editorial_score($profile,$entry),'owned'=>(int)!empty($entry['brand_id']),'index'=>$i++];
  uksort($entries,static fn($a,$b)=>($scores[$b]['owned']<=>$scores[$a]['owned'])?:($scores[$b]['score']<=>$scores[$a]['score'])?:($scores[$a]['index']<=>$scores[$b]['index']));
  return $entries;
 }
 /** A short, targeted query for private indexed brand knowledge, never a public stock query. */
 function brand_editorial_retrieval_query(array $profile,array $focus=[],string $topic=''):string {
- $terms=array_values(array_unique(array_filter(array_merge($focus,$profile['interests']??[]),'is_string')));
+ $semanticTerms=[];if(!empty($profile['semantic'])&&function_exists('brand_semantic_query_terms'))$semanticTerms=brand_semantic_query_terms($profile['semantic'],12);
+ $terms=array_values(array_unique(array_filter(array_merge($focus,$profile['interests']??[],$semanticTerms),'is_string')));
  return mb_substr(implode('; ',array_filter([implode(', ',array_slice($terms,0,24)),mb_substr($topic,0,500),mb_substr((string)($profile['description']??''),0,1000)],static fn($s)=>trim($s)!=='')),0,3900);
 }
 /** Only explicit topic matches or related concepts are explained; no invented metrics or reasons. */
 function brand_editorial_reason(array $fit):string {
  if($fit['excluded']??[])return 'Tema que has indicado que prefieres evitar';
  if($fit['matched']??[])return 'Tus intereses: '.implode(', ',array_slice($fit['matched'],0,2));
+ if($fit['semantic_matched']??[])return 'Tu nicho: '.implode(', ',array_slice($fit['semantic_matched'],0,2));
  if($fit['related']??[])return 'Relacionado con: '.implode(', ',array_slice($fit['related'],0,2));
  return '';
 }

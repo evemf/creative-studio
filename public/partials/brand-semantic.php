@@ -1,0 +1,39 @@
+<?php
+/** Brand semantic profile editor. Expects $b, $profile, $csrf, $canManage, $selected from brand.php. */
+declare(strict_types=1);
+require_once __DIR__.'/../../src/BrandSemantics.php';
+$semDraft=$saveError&&isset($_POST['semantic_profile'])&&(int)($_POST['brand']??0)===$selected?$_POST:[];
+$sem=brand_semantic($profile);
+$fieldsSpec=brand_semantic_fields();
+$fieldValue=static function(string $f) use($sem,$semDraft):string{
+ if(array_key_exists($f,$semDraft)&&is_string($semDraft[$f]))return $semDraft[$f];
+ $v=$sem[$f]??'';
+ if(is_array($v))return implode($f==='approved_messages'?"\n":', ',$v);
+ return (string)$v;
+};
+$groups=[
+ 'Negocio y nicho'=>['sector','industry','niche','subniches','products','services','specialties','competencies'],
+ 'Palabras clave y temáticas'=>['keywords_primary','keywords_secondary','keywords_related','topics_priority','topics_avoid','knowledge_areas'],
+ 'Público y objetivos'=>['audiences','objectives_business','objectives_communication','value_proposition','differentiators','location','reach'],
+ 'Voz y lenguaje'=>['tone','personality','languages','language_notes','approved_messages'],
+ 'Dirección creativa'=>['photo_style','video_style','editorial_style','visual_references','creative_preferences','creative_restrictions'],
+];
+$extra=['keywords_primary'=>['list',24,'Palabras clave principales'],'topics_avoid'=>['list',24,'Temáticas que deben evitarse']];
+$hints=['keywords_primary'=>'Separadas por comas. Intervienen en estrategias, textos, imágenes, búsquedas en la biblioteca y planificación.','topics_avoid'=>'Límite estricto: las propuestas que los mencionen se descartan.','products'=>'Solo productos reales. La IA no añadirá otros.','services'=>'Solo servicios reales. La IA no añadirá otros.','approved_messages'=>'Un mensaje por línea. Se reproducen literalmente cuando se utilizan.','languages'=>'Códigos de dos letras: ca, es, en…','photo_style'=>'Ejemplo: luz natural lateral, plano medio, fondos neutros, grano fino.','reach'=>''];
+$completeness=brand_semantic_completeness($sem);
+$suggestions=array_values(array_filter((array)($profile['semantic_suggestions']??[]),'is_array'));
+?><section id="semantic" class="brand-section"><header class="brand-section-head"><div><h3>Perfil semántico</h3><p>Lo que el estudio debe saber de tu marca para proponer contenido relevante para tu nicho. Solo se envía a cada agente la parte que necesita.</p></div><p class="brand-semantic-meter" aria-label="Campos principales completados"><strong><?=$completeness['filled']?>/<?=$completeness['total']?></strong> campos principales</p></header>
+<?php if($suggestions):?><form method="post" class="brand-semantic-suggestions"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="brand" value="<?=$selected?>"><input type="hidden" name="semantic_review" value="1">
+<fieldset><legend>Sugerencias pendientes de tu revisión</legend><p class="muted">Calculadas a partir de tu descripción y tus documentos. No se aplican hasta que las aceptes.</p>
+<?php foreach($suggestions as $i=>$s):?><div class="brand-semantic-suggestion"><span><strong><?=h((string)$s['value'])?></strong> <small><?=h($fieldsSpec[$s['field']][2]??$s['field'])?></small></span><?php if($canManage):?><label><input type="radio" name="decision[<?=$i?>]" value="accept"> Aceptar</label><label><input type="radio" name="decision[<?=$i?>]" value="reject"> Descartar</label><?php endif;?></div><?php endforeach;?>
+<?php if($canManage):?><div class="brand-save-actions"><button>Aplicar decisiones</button></div><?php endif;?></fieldset></form><?php endif;?>
+<form method="post" class="brand-semantic" data-brand-edit><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="brand" value="<?=$selected?>"><input type="hidden" name="semantic_profile" value="1">
+<?php $first=true;foreach($groups as $legend=>$fields):?><details class="brand-semantic-group" <?=$first?'open':''?>><summary><?=h($legend)?></summary><div class="brand-semantic-fields">
+<?php foreach($fields as $f):$spec=$fieldsSpec[$f]??$extra[$f];$id='sem-'.$f;$value=$fieldValue($f);?>
+<label for="<?=$id?>"><?=h($spec[2])?><?php if(($hints[$f]??'')!==''):?><small><?=h($hints[$f])?></small><?php endif;?>
+<?php if($spec[0]==='enum'):?><select id="<?=$id?>" name="<?=$f?>" <?=$canManage?'':'disabled'?>><?php foreach($spec[1] as $opt):?><option value="<?=h($opt)?>" <?=$value===$opt?'selected':''?>><?=h(['' =>'Sin indicar','local'=>'Local','regional'=>'Regional','national'=>'Nacional','international'=>'Internacional'][$opt])?></option><?php endforeach;?></select>
+<?php elseif($spec[0]==='text'&&$spec[1]<=160):?><input id="<?=$id?>" name="<?=$f?>" maxlength="<?=$spec[1]?>" value="<?=h($value)?>" <?=$canManage?'':'readonly'?>>
+<?php else:?><textarea id="<?=$id?>" name="<?=$f?>" rows="<?=$f==='approved_messages'||$spec[0]==='text'?3:2?>" <?=$canManage?'':'readonly'?>><?=h($value)?></textarea><?php endif;?></label>
+<?php endforeach;?></div></details><?php $first=false;endforeach;?>
+<?php if($canManage):?><div class="brand-save-actions"><button>Guardar perfil semántico</button><button name="semantic_suggest" value="1" class="secondary">Guardar y sugerir palabras clave</button></div><?php endif;?></form>
+</section>
