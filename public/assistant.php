@@ -103,7 +103,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $carousel=source_transform_carousel_input($source);$design=design_brief_create($db,studio_config(),$tenant,$brand,(int)$ctx['user']['id'],$carousel['input']);
   source_transform_attach_design($db,$tenant,$design,source_transform_trace($source)+['omitted_units'=>$carousel['omitted_units']]);
   audit($db,(int)$ctx['user']['id'],$tenant,'source.carousel_created','design_brief:'.$design,['mode'=>$source['mode']]);
-  header('Location: graphic-create.php?brief='.$design);exit;
+  studio_local_redirect('graphic-create.php',['brief'=>(int)$design]);
  }
  $cfg['_user']=(int)$ctx['user']['id'];$plan=production_plan($db,$cfg,$tenant,$brand,$request,$refine,$source);
  if(isset($_POST['campaign_origin'])){require_once __DIR__.'/../src/Campaigns.php';$o=$_POST['campaign_origin'];if(!is_array($o))throw new InvalidArgumentException('Origen inválido');$cid=(int)($o['job']??0);$pi=(int)($o['piece']??-1);$p=campaign_origin($db,$tenant,$brand,$cid,$pi);$reels=array_values(array_filter($plan['items'],fn($v)=>$v['kind']==='reel_video'));if(!$reels)throw new InvalidArgumentException('El plan debe contener un reel para esta pieza.');$item=$reels[0];$item['campaign_origin']=['job'=>$cid,'piece'=>$pi];$item['social_caption']=mb_substr($p['caption'],0,2200);$item['preferred_resource']=(int)($p['video_id']??$p['image_id']??0);$plan['items']=[$item];}
