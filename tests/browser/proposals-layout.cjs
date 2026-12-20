@@ -2,7 +2,7 @@
 const { chromium }=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
- const browser=await chromium.launch({});
+ const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{} );
  const base=process.env.STUDIO_URL||'http://127.0.0.1:8099';const shots=process.env.STUDIO_SHOTS||'/tmp';
  try{
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){

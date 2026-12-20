@@ -78,7 +78,7 @@ if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
 // A finished vector/typographic design (no placeholder slot, reviewed without errors)
 // is a real proposal; only incomplete or unreviewed designs stay as editable ideas.
-$designReady=static fn($e)=>empty($e['pending'])&&(int)($e['quality_errors']??1)===0&&(int)($e['quality_score']??0)>=70;
+$designReady='assistant_gallery_design_ready';
 $actual=array_values(array_filter($gallery,static fn($e)=>$e['source']!=='design'||$designReady($e)));
 $templates=array_values(array_filter($gallery,static fn($e)=>$e['source']==='design'&&!$designReady($e)));
 $actual=array_merge(assistant_gallery_ideas($actual,'all',PHP_INT_MAX),$shared,$starterReal);
