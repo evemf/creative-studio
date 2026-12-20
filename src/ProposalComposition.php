@@ -67,6 +67,34 @@ function proposal_headline_useful(string $text,string $brand=''):bool {
 function proposal_copy_key(string $text): string {
  return trim(preg_replace('/[^\p{L}\p{N}]+/u',' ',mb_strtolower(trim($text),'UTF-8'))??'');
 }
+/** Screen copy is a distinct editorial deliverable: a full insight, never a clipped caption. */
+function proposal_screen_body(array $spec):string {
+ $title=proposal_copy_key((string)($spec['visual_hook']??$spec['title']??''));
+ $cta=proposal_copy_key((string)($spec['cta']??$spec['editorial_cta']??''));
+ $raw=trim((string)($spec['screen_body']??''));
+ $caption=trim((string)($spec['social_caption']??''));
+ $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[];
+ $options=array_merge([$raw],$sentences);
+ // A long sentence may introduce a self-contained explanation after a colon. Keep that whole clause, never clip words.
+ foreach($sentences as $sentence)if(mb_strlen($sentence)>140&&preg_match('/[:;]\s+(.+[.!?])$/u',$sentence,$m))$options[]=mb_strtoupper(mb_substr($m[1],0,1)).mb_substr($m[1],1);
+ foreach($options as $option){
+  $option=trim(preg_replace('/\s+/u',' ',$option)??'');$key=proposal_copy_key($option);
+  if(mb_strlen($option)<36||mb_strlen($option)>140||count(preg_split('/\s+/u',$key,-1,PREG_SPLIT_NO_EMPTY))<6||$key===$title||$key===$cta||str_contains($option,'#')||preg_match('~https?://~i',$option))continue;
+  if(!preg_match('/[.!?]$/u',$option))continue;
+  return $option;
+ }
+ return '';
+}
+/** Model/verified cultural copy plus evidence that the actual export contains text. */
+function proposal_screen_ready(array $spec,array $qa):bool {
+ if(empty($spec['editorial_quality']['passed'])||!in_array($spec['editorial_origin']??'',['model','model_repair','curated_fact','public_source_discovery'],true))return false;
+ if(!proposal_complete_copy((string)($spec['title']??''),(string)($spec['social_caption']??''),'')||count(preg_split('/\s+/u',proposal_copy_key((string)$spec['social_caption']),-1,PREG_SPLIT_NO_EMPTY))<15)return false;
+ $proof=$qa['editorial_screen']??[];
+ if(($proof['revision']??0)!==1)return false;
+ if(!empty($spec['engagement_meme']))return !empty($proof['meme'])&&trim((string)($spec['meme_caption']['top']??''))!==''&&trim((string)($spec['meme_caption']['bottom']??''))!=='';
+ $body=proposal_screen_body($spec);
+ return $body!==''&&($proof['title']??null)===($spec['visual_hook']??null)&&($proof['body']??null)===$body;
+}
 /** A render is not a complete proactive proposal without usable copy.
  * Drafts and manually requested assets may be edited independently. */
 function proposal_complete_copy(string $title,string $caption,string $brand):bool {
@@ -182,13 +210,14 @@ function proposal_choose_image_layout(GdImage $im,string $preferred):string {
 }
 /** Rebuild the design from the unflattened original and editable headline/scrim layers. */
 /** $tone: ['color'=>hex,'opacity'=>0..1] measured on the original, so the editable scrim matches the raster. */
-function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower',array $tone=[]):array {
+function proposal_image_document(int $resource,int $w,int $h,string $hook,array $kit,string $style='lower',array $tone=[],string $body=''):array {
  require_once __DIR__.'/DesignStudio.php';
  require_once __DIR__.'/CreativeDirector.php';
  $format=$h/$w>1.5?'story':($h>$w?'portrait':($w>$h?'wide':'square'));
  [$W,$H]=DESIGN_FORMATS[$format];$g=proposal_editorial_geometry($W,$H,$style);
  $roles=cd_brand_roles($kit);
  $layers=[['type'=>'image','name'=>'image:original','resource'=>$resource,'x'=>0,'y'=>0,'w'=>$W,'h'=>$H,'fit'=>'cover']];
+ if(trim($body)!==''&&trim($hook)!=='')return proposal_publication_document($resource,$format,$hook,$body,$kit,$style,$tone);
  if(trim($hook)!==''&&$style!=='photo'){
   if($panel=proposal_editorial_panel($W,$H,$style,$g)){
    $layers[]=cd_rect('editorial-panel',$panel['x'],$panel['y'],$panel['w'],$panel['h'],$roles['dark']);
@@ -205,6 +234,31 @@ function proposal_image_document(int $resource,int $w,int $h,string $hook,array 
  }
  return studio_document(['format'=>$format,'pages'=>[['background'=>$roles['dark'],'layers'=>$layers]]]);
 }
+/** A real editorial composition, reused for the preview, export and editable draft. */
+function proposal_publication_document(int $resource,string $format,string $title,string $body,array $kit,string $style,array $tone=[]):array {
+ [$w,$h]=DESIGN_FORMATS[$format];$vertical=$h/$w>1.5;
+ $roles=cd_brand_roles($kit);$upper=in_array($style,['upper','poster'],true);$light=$style==='paper';
+ $x=(int)round($w*.075);$width=(int)round($w*($vertical?.77:.85));
+ $top=(int)round($h*($upper?($vertical?.14:.05):($vertical?.52:.55)));
+ $bottom=(int)round($h*($upper?($vertical?.40:.47):($vertical?.79:.96)));
+ $height=$bottom-$top;$gap=(int)round($w*.019);
+ $titleHeight=(int)round($height*.42);
+ $ink=$light?cd_ensure_contrast($roles['dark'],$roles['light'],7.0):'#ffffff';
+ $background=$light?$roles['light']:(!empty($kit['colors'])?$roles['dark']:($tone['color']??'#202020'));
+ $titleLayer=cd_fit(cd_text('headline',$title,$x,$top,$width,$titleHeight,$kit['heading_font']??'modern',700,$ink,['lineHeight'=>1.08]),48,80);
+ $titleMetrics=DesignRenderer::textBlock($titleLayer);
+ $bodyY=$top+(int)ceil($titleMetrics['height'])+$gap;
+ $bodyLayer=cd_fit(cd_text('editorial-body',$body,$x,$bodyY,$width,$bottom-$bodyY,$kit['body_font']??'modern',400,$ink,['lineHeight'=>1.16]),40,52);
+ $bodyMetrics=DesignRenderer::textBlock($bodyLayer);
+ if($titleMetrics['height']>$titleHeight+1||$titleMetrics['widest']>$width+1||$bodyY+$bodyMetrics['height']>$bottom+1||$bodyMetrics['widest']>$width+1)throw new RuntimeException('Texto editorial demasiado largo para la zona segura.');
+ $pad=(int)round($w*.036);
+ $panelY=$upper?0:$top-$pad;$panelH=$upper?$bottom+$pad:$h-$panelY;
+ $layers=[['type'=>'image','name'=>'image:original','resource'=>$resource,'x'=>0,'y'=>0,'w'=>$w,'h'=>$h,'fit'=>'cover']];
+ $layers[]=cd_rect('editorial-panel',0,$panelY,$w,$panelH,$background);
+ $layers[]=$titleLayer;$layers[]=$bodyLayer;
+ return studio_document(['format'=>$format,'pages'=>[['background'=>$background,'layers'=>$layers]]]);
+}
+
 /** Read the verified original, never the flattened composite, when making a draft editable. */
 function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $publication,array $provenance):void {
  $id=(int)($provenance['image_resource']??0);if(!$id)return;
@@ -218,7 +272,7 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  $hook=trim((string)($provenance['visual_hook']??''));if(!proposal_headline_useful($hook,$brandName))$hook='';
  $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
- $layout=(string)($provenance['editorial_layout']??'lower');$doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),$layout,proposal_file_tone(asset_root().'/'.$name,(int)$dim[0],(int)$dim[1],$layout));
+ $layout=(string)($provenance['editorial_layout']??'lower');$doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),$layout,proposal_file_tone(asset_root().'/'.$name,(int)$dim[0],(int)$dim[1],$layout),(string)($provenance['screen_body']??''));
  if(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
   $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],'',brand_kit($db,$tenant,$brand),'photo');
   [$W,$H]=DESIGN_FORMATS[$doc['format']];

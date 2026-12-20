@@ -8,10 +8,11 @@ function proposal_feed_needed(int $inventory,int $daily,bool $recent):bool {
  return $inventory<6&&$daily<4&&!$recent;
 }
 function proposal_feed_inventory(PDO $db,int $tenant,int $brand,string $mode,string $kind,?string $language=null):int {
+ require_once __DIR__.'/BrandEditorialFit.php';$profile=brand_editorial_profile($db,$tenant,$brand);
  if($mode==='ideas'){
   $q=$db->prepare("SELECT i.title,i.caption,a.content_language FROM exploration_ideas i JOIN auto_proposal_batches a ON a.id=i.batch_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id WHERE i.tenant_id=? AND i.brand_id=? AND i.created_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (?='all' OR i.kind=?)");
   $q->execute([$tenant,$brand,$kind,$kind]);$n=0;
-  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if($language===null||content_language_identify($r['content_language'],$r['title'].' '.$r['caption'])===$language)++$n;
+  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)if(brand_editorial_current($profile,$r)&&($language===null||content_language_identify($r['content_language'],$r['title'].' '.$r['caption'])===$language))++$n;
   return $n;
  }
  $q=$db->prepare("SELECT i.spec,i.status,i.source_resource_id,i.result_sha256,i.publication_id,r.id resource_id,r.provenance,b.name brand_name,p.caption pub_caption,p.content_language pub_language FROM production_items i JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id LEFT JOIN publications p ON p.id=i.publication_id AND p.tenant_id=i.tenant_id AND p.brand_id=i.brand_id WHERE i.tenant_id=? AND i.brand_id=? AND i.status IN ('review','approved') AND i.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND r.mime IN ('image/jpeg','image/png','video/mp4') AND (i.publication_id IS NULL OR p.status='draft') AND (?='all' OR CASE WHEN i.kind IN ('story_image','story_video') THEN 'story' WHEN r.mime='video/mp4' THEN 'reel' ELSE 'post' END=?)");
@@ -20,13 +21,15 @@ function proposal_feed_inventory(PDO $db,int $tenant,int $brand,string $mode,str
   $spec=json_decode((string)$row['spec'],true)?:[];
   if($language!==null&&content_language_identify($row['pub_language']??$spec['content_language']??null,($spec['title']??'').' '.($row['pub_caption']??$spec['social_caption']??''))!==$language)continue;
   if(empty($spec['auto_proposal'])||!empty($row['publication_id'])){$n++;continue;}
+  if(!brand_editorial_current($profile,['title'=>$spec['title']??'','caption'=>$spec['social_caption']??'','brand_signature'=>$spec['brand_signature']??null,'explicit_topic'=>!empty($spec['explicit_topic'])]))continue;
   $prov=json_decode((string)($row['provenance']??''),true)?:[];
   if(!proposal_auto_ready($spec,$prov,$row['brand_name'],(string)($row['pub_caption']??$spec['social_caption']??''),$row['status']==='approved'))continue;
   $key=proposal_original_identity($row,$prov);if(!isset($unique[$key])){$unique[$key]=true;$n++;}
  }
- $q=$db->prepare("SELECT d.id,d.brief,pub.content_language pub_language,pub.caption pub_caption FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND d.brand_id=? AND p.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (p.publication_id IS NULL OR pub.status='draft') AND p.doc_pending=0 AND (p.doc_media=1 OR p.concept IN ('whiteboard','promo_series','chalkboard') OR JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_carousel'))='true' OR JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_design'))='true') AND (?='all' OR CASE WHEN p.doc_pages>1 THEN 'carousel' WHEN JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.format'))='story' THEN 'story' ELSE 'post' END=?)");
+ $q=$db->prepare("SELECT d.id,d.brief,p.publication_id,pub.content_language pub_language,pub.caption pub_caption FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id AND d.tenant_id=p.tenant_id LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id AND pub.brand_id=d.brand_id WHERE p.tenant_id=? AND d.brand_id=? AND p.updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY AND (p.publication_id IS NULL OR pub.status='draft') AND p.doc_pending=0 AND (p.doc_media=1 OR p.concept IN ('whiteboard','promo_series','chalkboard') OR JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_carousel'))='true' OR JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_design'))='true') AND (?='all' OR CASE WHEN p.doc_pages>1 THEN 'carousel' WHEN JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.format'))='story' THEN 'story' ELSE 'post' END=?)");
  $q->execute([$tenant,$brand,$kind,$kind]);$designs=[];
  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){$brief=json_decode((string)$r['brief'],true)?:[];$copy=($brief['headline']??'').' '.($r['pub_caption']??$brief['social_caption']??$brief['body']??'').' '.implode(' ',(array)($brief['points']??[])).' '.($brief['cta']??'');
+  if(empty($r['publication_id'])&&(!empty($brief['auto_carousel'])||!empty($brief['auto_design']))&&!brand_editorial_current($profile,['title'=>$brief['headline']??'','caption'=>$copy,'brand_signature'=>$brief['brand_signature']??null,'explicit_topic'=>!empty($brief['explicit_topic'])]))continue;
   if($language===null||content_language_identify($r['pub_language']??$brief['content_language']??null,$copy)===$language)$designs[(int)$r['id']]=true;
  }
  return $n+count($designs);

@@ -11,7 +11,7 @@ function brand_editorial_profile(PDO $db,int $tenant,int $brand):array {
  $out=['name'=>$r['name'],'description'=>mb_substr((string)$r['context'],0,1800),'interests'=>editorial_interests_normalize($p['editorial_interests']??[]),'preferred_hashtags'=>editorial_hashtags_normalize($p['editorial_hashtags']??[]),'exclusions'=>editorial_interests_normalize($p['editorial_exclusions']??[])];
  require_once __DIR__.'/BrandSemantics.php';$sem=brand_semantic($p);
  // Only the declared fields relevant to ranking/retrieval travel with the profile.
- $out['semantic']=array_intersect_key($sem,array_flip(['niche','subniches','products','services','specialties','keywords_secondary','keywords_related','topics_priority','competencies','knowledge_areas']));
+ $out['semantic']=$sem;$out['signature']=brand_editorial_signature($r,$p,brand_kit($db,$tenant,$brand));
  // Optional historical signals, independently bounded. Missing metrics must not prevent use of the catalogue.
  try{$q=$db->prepare('SELECT title,caption,kind,network FROM saved_proposals WHERE tenant_id=? AND brand_id=? ORDER BY id DESC LIMIT 8');$q->execute([$tenant,$brand]);$out['favorites']=$q->fetchAll(PDO::FETCH_ASSOC);}catch(PDOException){$out['favorites']=[];}
  try{$out['performance_evidence']=creative_evidence_brand($db,$tenant,$brand);}catch(PDOException){$out['performance_evidence']=[];}
@@ -28,6 +28,7 @@ function brand_editorial_concepts():array {
  'accessibility'=>['accesibilidad','accessibilitat','accessibility','contraste','contrast','lectura facil','lectura facil','easy read','subtitulos','subtitles'],
  'design'=>['diseno','disseny','design','tipografia','typography','composicion','layout','identidad visual'],
  'food'=>['cocina','cuina','cooking','gastronomia','gastronomy','restaurant','restaurante','alimentacion','alimentacio','food','recetas','receptes','recipes'],
+ 'localproduce'=>['fruteria','fruiteria','agricultura','pagesia','hort','huerto','huertos','hortalizas','hortalisses','temporada','km 0','quilometre zero','kilometro cero','proximitat','proximidad','petits productors','pequenos productores','fruit','fruita','fruta','verdura','verdures','tomate','tomates','tomaquet','tomaquets','poma','pomes','manzana','manzanas','pera','peras','peres','mandarina','mandarines','mandarinas','enciam','lechuga','calabacin','carbasso','patata','patates','patatas','cistell','cesta','collita','cosecha'],
  'plantfood'=>['veganismo','veganisme','vegan','vegano','plant based','vegetal','vegetales','verdura','fruta','fruita','legumbres','llegums'],
  'cue_sports'=>['billar','billiards','blackball','pool','snooker','bola blanca','cue ball','taco de billar'],
  'sport'=>['deporte','esport','sport','sports','entrenamiento','entrenament','training','tecnica deportiva'],
@@ -57,7 +58,7 @@ function brand_editorial_entry_text(array $entry):string {
 }
 function brand_editorial_exclusions(array $profile,array $entry):array {
  $text=brand_editorial_entry_text($entry);
- return array_values(array_filter($profile['exclusions']??[],static fn($term)=>is_string($term)&&brand_editorial_phrase($text,$term)));
+ return array_values(array_filter(array_merge($profile['exclusions']??[],$profile['semantic']['topics_avoid']??[],$profile['semantic']['avoid_words']??[]),static fn($term)=>is_string($term)&&brand_editorial_phrase($text,$term)));
 }
 function brand_editorial_similarity_hint(string $a,string $b):float {
  $a=brand_editorial_words($a);$b=brand_editorial_words($b);
@@ -83,10 +84,23 @@ function brand_editorial_fit(array $profile,array $entry):array {
   if($kind!==($p['format']??null))continue;
   $performance=max($performance,(int)round(3*brand_editorial_similarity_hint($text,(string)($p['caption']??''))));
  }
- $semantic=0;$semanticMatched=[];
- if(!empty($profile['semantic'])&&function_exists('brand_semantic_relevance')){$rel=brand_semantic_relevance($profile['semantic'],$text);$semantic=(int)round(8*max(0,$rel['score']));$semanticMatched=$rel['matched'];}
+ $semantic=0;$semanticMatched=[];$semanticRelated=[];
+ if(!empty($profile['semantic'])&&function_exists('brand_semantic_relevance')){$rel=brand_semantic_relevance($profile['semantic'],$text);$semantic=(int)round(8*max(0,$rel['score']));$semanticMatched=$rel['matched'];$semanticRelated=$rel['related'];}
  $excluded=brand_editorial_exclusions($profile,$entry);
- return ['semantic'=>$semantic,'semantic_matched'=>$semanticMatched,'score'=>$score+$taste+$performance+$semantic-($excluded?1000:0),'matched'=>$matched,'related'=>$related,'taste'=>$taste,'performance'=>$performance,'excluded'=>$excluded,'method'=>'multilingual_concept_declared_semantic_and_observed_signals_v3'];
+ return ['semantic'=>$semantic,'semantic_matched'=>$semanticMatched,'semantic_related'=>$semanticRelated,'score'=>$score+$taste+$performance+$semantic-($excluded?1000:0),'matched'=>$matched,'related'=>$related,'taste'=>$taste,'performance'=>$performance,'excluded'=>$excluded,'method'=>'multilingual_concept_declared_semantic_and_observed_signals_v3'];
+}
+/** New automatic work must follow the current profile rather than historic taste. */
+function brand_editorial_requires_relevance(array $profile):bool {
+ if(!empty($profile['interests']))return true;
+ return function_exists('brand_semantic_query_terms')&&boolval(brand_semantic_query_terms($profile['semantic']??[]));
+}
+function brand_editorial_current(array $profile,array $entry):bool {
+ $fit=brand_editorial_fit($profile,$entry);
+ if($fit['excluded'])return false;
+ if(!empty($entry['brand_signature'])&&!empty($profile['signature'])&&!hash_equals($profile['signature'],(string)$entry['brand_signature']))return false;
+ if(!empty($entry['explicit_topic']))return true;
+ if(!brand_editorial_requires_relevance($profile))return true;
+ return (bool)($fit['matched']||$fit['related']||$fit['semantic_matched']||$fit['semantic_related']);
 }
 function brand_editorial_score(array $profile,array $entry):int{return brand_editorial_fit($profile,$entry)['score'];}
 /** Compute once per entry; preserve stable ordering on ties and never hide owned work. */

@@ -48,9 +48,10 @@ lib_verify(!library_editorial_copy_admissible(['title'=>'El verano nos espera','
 lib_verify(library_editorial_copy_admissible(['title'=>'Un paseo junto al mar','body'=>'Camina por la orilla al atardecer.'], $row), 'accept editorial copy');
 lib_verify(!library_editorial_render_current(['quality'=>'{"errors":0}']), 'legacy render must not enter catalogue');
 lib_verify(library_editorial_render_current(['quality'=>json_encode(['errors'=>0,'editorial_render_revision'=>LIBRARY_EDITORIAL_RENDER_REVISION])]), 'current render eligible');
-$longCopy = ['genre'=>'reflection','body'=>'Una primera frase clara. '.str_repeat('El contenido ampliado se conserva en el texto social. ', 5)];
-lib_verify(library_photo_overlay_entry($longCopy)['body'] === 'Una primera frase clara.', 'long reflection stays in caption');
+$longCopy = ['genre'=>'reflection','body'=>'Antes de cambiar un proceso, comprueba dónde se pierde más tiempo. '.str_repeat('El contenido ampliado se conserva en el texto social. ', 5)];
+lib_verify(library_photo_overlay_entry($longCopy)['body'] === 'Antes de cambiar un proceso, comprueba dónde se pierde más tiempo.', 'a complete useful sentence stays visible while the long reflection remains in the caption');
 lib_verify(mb_strlen($longCopy['body'])>150, 'original caption remains intact');
+lib_verify(library_photo_overlay_entry(['genre'=>'reflection','body'=>str_repeat('Una explicación extensa sin cortes. ',6)])['body']!=='','never turn a real reflection into an empty photo');
 // Runtime recipes are independent of visual filenames, and never fall back to static copy.
 $dynamic=$rankRow;$meta=json_decode($dynamic['provenance'],true);$meta['semantic']=['status'=>'ready','description'=>'Pizarra verde vacía','concepts'=>['board']];
 $meta['display_title']='Pizarra verde';$meta['visual']['panel']=['area'=>0.55,'luminance'=>48,'x'=>0.1,'y'=>0.1,'w'=>0.8,'h'=>0.7];$dynamic['provenance']=json_encode($meta);

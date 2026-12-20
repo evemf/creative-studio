@@ -395,7 +395,7 @@ function library_photo_overlay_entry(array $e): array {
     if (mb_strlen($body) <= 150 || !in_array($e['genre'] ?? '', ['question','reflection','greeting','challenge'], true)) return $e;
     $sentences = preg_split('/(?<=[.!?])\s+/u', $body, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $first = $sentences[0] ?? '';
-    $e['body'] = mb_strlen($first) <= 150 ? $first : '';
+    $e['body'] = mb_strlen($first) <= 150 && mb_strlen($first)>=36 ? $first : $body;
     return $e;
 }
 
@@ -622,7 +622,7 @@ function library_editorial_destination(PDO $db, string $id, string $network): ar
 function library_editorial_refresh(PDO $db, int $limit = 6,array $onlyKeys=[]): int {
     if (!$db->query("SELECT GET_LOCK('studio_library_editorial',0)")->fetchColumn()) return 0;
     try {
-        $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db),library_recipe_records($db));
+        $plans = library_recipe_plans(reusable_background_rows($db), library_derived_rows($db),library_recipe_records($db));
         // Retire deficient or superseded compositions from the active catalogue (files are kept).
         $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role IN ('composite','video') AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
         $stale = array_values(array_diff($active, array_keys($plans)));

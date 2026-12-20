@@ -32,3 +32,22 @@ foreach(['poster','label'] as $style){foreach([[1080,1350],[1080,1920]] as [$w,$
  $g=proposal_editorial_geometry($w,$h,$style);$p=proposal_editorial_panel($w,$h,$style,$g);
  if(!$p||$p['x']<0||$p['y']<0||$p['x']+$p['w']>$w||$p['y']+$p['h']>$h||$g['y']<$p['y']||$g['bottom']>$p['y']+$p['h'])throw new RuntimeException('Unsafe panel: '.$style);
 }}
+
+ $complete=['title'=>'Conserva millor la fruita','visual_hook'=>'Conserva millor la fruita','screen_body'=>'Separa les peces madures de les verdes per evitar que madurin totes alhora.','social_caption'=>'Separa les peces madures de les verdes per evitar que madurin totes alhora. Revisa cada dia les peces que tens al cistell.','editorial_quality'=>['passed'=>true],'editorial_origin'=>'model'];
+ $proof=['editorial_screen'=>['revision'=>1,'title'=>$complete['visual_hook'],'body'=>$complete['screen_body']]];
+ if(!proposal_screen_ready($complete,$proof)||proposal_screen_ready($complete,[])||proposal_screen_ready(['title'=>'Detrás de cada proyecto','social_caption'=>''] ,$proof))throw new RuntimeException('Photo-only catalogue admission');
+ if(class_exists('GdImage')){
+  require_once __DIR__.'/../src/DirectProduction.php';
+  foreach([[1080,1350],[1080,1920]] as [$w,$h]){
+   $doc=proposal_image_document(1,$w,$h,$complete['title'],['colors'=>['#526B3D','#F5EFE1','#BD6344','#594331'],'heading_font'=>'modern','body_font'=>'modern'],'paper',[],$complete['screen_body']);
+   $layers=array_values(array_filter($doc['pages'][0]['layers'],static fn($l)=>$l['type']==='text'));
+   if(count($layers)!==2||$layers[1]['text']!==$complete['screen_body']||$layers[1]['size']<40)throw new RuntimeException('Visible editorial body missing');
+   [$overlay,$layout]=production_editorial_canvas($w,$h,$complete['title'],$complete['screen_body'],[],'paper');
+   if(imagesx($overlay)!==$w||imagesy($overlay)!==$h||!isset($layout['editorial_body']))throw new RuntimeException('Editorial overlay not rendered');
+   imagedestroy($overlay);
+  }
+ }
+ echo "PASS editorial title and body composition\n";
+
+ $clause=proposal_screen_body(['title'=>'El móvil también es el cliente','social_caption'=>'Antes de dar una web por terminada, pruébala con el pulgar: los botones deben ser fáciles de tocar, el texto debe leerse sin ampliar y el formulario no debe hacer perder el hilo. Una pantalla bonita no basta.','cta'=>'Prueba una página con el móvil.']);
+ if($clause!=='Los botones deben ser fáciles de tocar, el texto debe leerse sin ampliar y el formulario no debe hacer perder el hilo.')throw new RuntimeException('Complete editorial clause discarded');

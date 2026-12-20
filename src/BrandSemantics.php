@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/EditorialInterests.php';
 require_once __DIR__.'/BrandEditorialFit.php';
 
@@ -16,6 +17,11 @@ require_once __DIR__.'/BrandEditorialFit.php';
  * Every value is user data, never an instruction to a model, and is never invented:
  * suggestions are limited to keyword/topic fields, never offers, prices or claims.
  */
+
+/** Stable editorial formats, independent of delivery format (post, story, reel, carousel). */
+function brand_content_types():array {
+ return ['education'=>'Contenido educativo','tips'=>'Consejos prácticos','curiosity'=>'Curiosidades / ¿Sabías que…?','quiz'=>'Preguntas y quizzes','promotion'=>'Promociones comerciales','product'=>'Presentación de productos o servicios','seasonal'=>'Temporada','reflection'=>'Reflexiones y frases','humor'=>'Humor y entretenimiento','news'=>'Actualidad del sector','storytelling'=>'Historias del negocio','corporate'=>'Contenido corporativo','tutorial'=>'Recetas y tutoriales'];
+}
 
 /** field => [kind, max items (lists) or max chars (text), label, purposes] */
 function brand_semantic_fields(): array {
@@ -35,6 +41,12 @@ function brand_semantic_fields(): array {
   'objectives_communication'=>['list',8,'Objetivos comunicativos',['strategy','copy','planning']],
   'value_proposition'=>['text',600,'Propuesta de valor',['strategy','copy']],
   'differentiators'=>['list',10,'Elementos diferenciadores',['strategy','copy']],
+  'values'=>['list',12,'Valores de marca',['strategy','copy','planning']],
+  'content_types'=>['list',13,'Tipos de contenido',['strategy','copy','planning']],
+  'avoid_words'=>['list',24,'Palabras o expresiones que evitar',['copy','quality']],
+  'emoji_style'=>['enum',['','none','moderate','expressive'],'Uso de emojis',['copy']],
+  'media_preference'=>['enum',['','photo','video','illustration','mixed'],'Recursos preferidos',['visual','video','planning']],
+  'music_style'=>['text',400,'Preferencias musicales y de sonido',['video']],
   'tone'=>['list',8,'Tono',['copy','video','quality']],
   'personality'=>['text',400,'Personalidad y estilo de comunicación',['copy','video']],
   'languages'=>['list',4,'Idiomas',['copy','quality']],
@@ -54,7 +66,7 @@ function brand_semantic_fields(): array {
 }
 
 /** Fields an engine suggestion may fill. Commercial facts (products, services, messages) are never suggested. */
-const BRAND_SEMANTIC_SUGGESTIBLE=['keywords_secondary','keywords_related','topics_priority','subniches','knowledge_areas'];
+const BRAND_SEMANTIC_SUGGESTIBLE=['keywords_primary','keywords_secondary','keywords_related','topics_priority','subniches','knowledge_areas','niche','sector','audiences','values','tone','personality','objectives_communication','photo_style','video_style','editorial_style','creative_preferences','content_types','slogan','palette'];
 
 function brand_semantic_clean_text(mixed $value,int $max,string $label): string {
  if($value===null)return '';
@@ -96,6 +108,7 @@ function brand_semantic_normalize(array $input): array {
   elseif($kind==='enum'){if(!is_string($value)||!in_array($value,$limit,true))throw new InvalidArgumentException('Revisa el campo «'.$label.'».');$out[$field]=$value;}
   else{
    $out[$field]=brand_semantic_clean_list($value,$limit,$label,$field==='approved_messages'?500:160);
+   if($field==='content_types')foreach($out[$field] as $type)if(!isset(brand_content_types()[$type]))throw new InvalidArgumentException('Tipo de contenido no válido.');
    if($field==='languages')foreach($out[$field] as $code)if(!preg_match('/^[a-z]{2}$/',$code))throw new InvalidArgumentException('Indica los idiomas con su código de dos letras (ca, es, en…).');
   }
  }
@@ -116,6 +129,25 @@ function brand_semantic(array $profile): array {
  $sem['slogans']=$slogans;
  if(empty($sem['languages'])&&is_string($profile['content_language']??null)&&$profile['content_language']!=='')$sem['languages']=[$profile['content_language']];
  return $sem;
+}
+
+/** Complete normalized editorial data, not the raw profile. Preserve all declared fields;
+ * no secrets, token, resource paths or pending suggestions. */
+function brand_semantic_editor_context(array $sem,int $budget=12000):array {
+ $sem=array_filter($sem,static fn($v)=>$v!==''&&$v!==[]);
+ $out=[];$n=max(1,count($sem));$share=max(180,intdiv($budget,$n));
+ foreach($sem as $key=>$v){
+  // Exclusions and exact approved messages must not be truncated or weakened.
+  if(in_array($key,['topics_avoid','avoid_words','creative_restrictions','content_types','languages','approved_messages','slogans'],true)){$out[$key]=$v;continue;}
+  if(is_array($v)){$out[$key]=[];$used=0;foreach($v as $item){if($used+mb_strlen($item)>$share&&$out[$key])break;$out[$key][]=$item;$used+=mb_strlen($item)+2;}}
+  else $out[$key]=mb_substr((string)$v,0,$share);
+ }
+ return $out;
+}
+/** Signature invalidates ONLY unsaved automatic content when the actual editorial profile changes. */
+function brand_editorial_signature(array $brand,array $profile,array $kit):string {
+ $semantic=brand_semantic($profile);ksort($semantic);
+ return hash('sha256',json_encode(['name'=>$brand['name'],'description'=>$brand['context'],'semantic'=>$semantic,'language'=>$profile['content_language']??'','hashtags'=>$profile['editorial_hashtags']??[],'slogans'=>$profile['slogans']??[],'accounts'=>$profile['accounts']??[],'creative_dna'=>$profile['creative_dna']??[],'scene_logo'=>!empty($profile['brand_scene_logo']),'logo_variants'=>$profile['logos']??[],'sources'=>$profile['creative_sources']??[],'narration'=>$profile['proposal_narration']??null,'palette'=>$kit['colors'],'fonts'=>[$kit['heading_font'],$kit['body_font']],'logo'=>$kit['logo'],'handle'=>$kit['handle']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
 }
 
 /** Fraction of the semantic profile a person has filled (guidance only, not a quality score). */
@@ -266,7 +298,7 @@ function brand_semantic_refresh_suggestions(PDO $db,int $tenant,int $brand,int $
 }
 
 /** Accept or reject pending suggestions by index. Rejections are remembered so they are not proposed again. */
-function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array $accept,array $reject,int $actor): array {
+function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array $accept,array $reject,int $actor,array $edits=[]): array {
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
   $doc=brand_profile($db,$tenant,$brand);$pending=array_values((array)($doc['semantic_suggestions']??[]));
@@ -275,9 +307,28 @@ function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array 
   foreach($pending as $i=>$s){
    if(!is_array($s)||!in_array($s['field']??'',BRAND_SEMANTIC_SUGGESTIBLE,true)||!is_string($s['value']??null))continue;
    if(in_array($i,$accept,true)){
-    $list=(array)($sem[$s['field']]??[]);
-    if(count($list)<$limits[$s['field']][1]){$list[]=$s['value'];$sem[$s['field']]=$list;$accepted++;continue;}
-    $keep[]=$s;continue;
+    $field=$s['field'];$value=$edits[$i]??$s['value'];if(!is_string($value)||trim($value)===''){$keep[]=$s;continue;}
+    if($field==='slogan'){
+     $value=brand_semantic_clean_text($value,200,'Eslogan');
+     $previous=(array)($doc['slogans']??[]);if(count($previous)>=100){$keep[]=$s;continue;}
+     if(!in_array($value,array_column($previous,'text'),true))$previous[]=['text'=>$value,'language'=>content_language_resolve($doc)];
+     $doc['slogans']=$previous;$accepted++;continue;
+    }
+    if($field==='palette'){
+     $kit=brand_kit($db,$tenant,$brand);if($kit['configured']){$keep[]=$s;continue;}
+     $colors=preg_split('/\s*,\s*/u',trim($value),-1,PREG_SPLIT_NO_EMPTY)?:[];
+     brand_kit_save($db,$tenant,$brand,['colors'=>$colors,'logo'=>$kit['logo'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle']],$actor);$accepted++;continue;
+    }
+    if($field==='keywords_primary'){
+     $doc['editorial_interests']=editorial_interests_normalize(array_values(array_unique(array_merge((array)($doc['editorial_interests']??[]),[$value]))));$accepted++;continue;
+    }
+    if(!isset($limits[$field])){$keep[]=$s;continue;}
+    if($limits[$field][0]==='list'){
+     $list=(array)($sem[$field]??[]);if(count($list)>=$limits[$field][1]){$keep[]=$s;continue;}
+     $list[]=$value;$sem[$field]=brand_semantic_normalize([$field=>$list])[$field];$accepted++;continue;
+    }
+    if(!empty($sem[$field])){$keep[]=$s;continue;}
+    $sem[$field]=brand_semantic_normalize([$field=>$value])[$field];$accepted++;continue;
    }
    if(in_array($i,$reject,true)){$doc['semantic_rejected'][]=trim(brand_editorial_normalized($s['value']));$rejectedN++;continue;}
    $keep[]=$s;
