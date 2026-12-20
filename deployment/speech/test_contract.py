@@ -16,6 +16,9 @@ for lang, text in samples.items():
     r = c.post("/tts", json={"text": text, "language": lang}, headers=H)
     assert r.status_code == 200, r.text
     d = r.json()
+    assert d["audio_protocol"] == "piper-pcm-v2"
+    assert d["synthesis_profile"] == server.voice_profiles.profile_for(d["voice"]).name
+    assert " ".join(segment["text"] for segment in d["segments"]) == text
     w = wave.open(io.BytesIO(base64.b64decode(d["audio_b64"])))
     assert w.getnframes() / w.getframerate() > 1.5 and len(d["segments"]) == 2 and d["segments"][1]["start"] > d["segments"][0]["end"]
     print(lang, "tts", round(d["duration"], 2), "s", d["voice"])
