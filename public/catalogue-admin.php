@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Global catalogue production (superadministration). Moved out of proposals.php:
- * it enqueues neural batches in the internal catalogue workspace, never in a
+ * it enqueues library or neural batches in the internal catalogue workspace, never in a
  * client brand, and admits results into shared_proposal_media after QA. */
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
@@ -18,7 +18,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
   $action=(string)($_POST['action']??'');
   if($action==='catalogue'){auto_catalogue_bootstrap($db,$uid);$_SESSION['catalogue_notice']='Colección inicial solicitada.';}
   elseif($action==='refresh_catalogue'){$r=auto_catalogue_refresh($db,$uid);$_SESSION['catalogue_notice']=$r['created']?'Nueva colección solicitada.':'La colección adicional de hoy ya está solicitada.';}
-  elseif($action==='generate_format'){$r=auto_catalogue_generate($db,$uid,(string)($_POST['kind']??''),(string)($_POST['theme']??'mixed'),(string)($_POST['content_language']??'es'));$_SESSION['catalogue_notice']=$r['message'];}
+  elseif($action==='generate_format'){$r=auto_catalogue_generate($db,$uid,(string)($_POST['kind']??''),(string)($_POST['theme']??'mixed'),(string)($_POST['content_language']??'es'),is_string($_POST['search_brief']??null)?trim($_POST['search_brief']):'', 'all', (string)($_POST['creative_source']??'neural'));$_SESSION['catalogue_notice']=$r['message'];}
   elseif($action==='retry_catalogue_validation'){$_SESSION['catalogue_notice']=auto_catalogue_retry_admission($db,$uid,(int)($_POST['item']??0))?'Se revisará de nuevo en el próximo ciclo.':'La muestra ya no necesita revisión.';}
   else throw new InvalidArgumentException('Acción no válida');
  }catch(InvalidArgumentException $e){$_SESSION['catalogue_notice']=$e->getMessage();}
@@ -31,10 +31,11 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
 }
 if(isset($_SESSION['catalogue_notice'])){$notice=(string)$_SESSION['catalogue_notice'];unset($_SESSION['catalogue_notice']);}
 $rows=[];try{$rows=auto_catalogue_operator_rows($db,$uid);}catch(PDOException $e){error_log('catalogue-admin rows: '.$e->getMessage());}
-$ready=[];$pending=[];$attention=[];
+$ready=[];$pending=[];$attention=[];$editorial=[];
 foreach($rows as $r){
  $state=$r['status']??$r['batch_status'];
- if(!empty($r['shared_id'])&&!empty($r['result_resource_id']))$ready[]=$r;
+ if(($r['mode']??'')==='auto'&&$state==='completed')$editorial[]=$r;
+ elseif(!empty($r['shared_id'])&&!empty($r['result_resource_id']))$ready[]=$r;
  elseif(($r['admission_state']??'')==='attention'||in_array($state,['failed','blocked','authorization'],true))$attention[]=$r;
  else $pending[]=$r;
 }
@@ -43,9 +44,10 @@ foreach($rows as $r){
 <body class="creative-workspace"><main><?=auth_banner($db)?><?=platform_navigation($db,'catalogue-admin.php')?>
 <header class="cw-header catalogue-admin-head"><div><h1>Producción creativa</h1><p class="landing-subtitle">Catálogo global de Studio · Los recursos validados aparecen automáticamente en la biblioteca compartida. Las propuestas incorporan además el texto editorial.</p><a href="resources.php?view=shared">Ver biblioteca compartida</a></div>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><button class="cw-primary" name="action" value="<?=$rows?'refresh_catalogue':'catalogue'?>"><?=$rows?'Nueva colección':'Generar colección inicial'?></button></form></header>
-<form method="post" class="proposal-generation-actions"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="generate_format"><label>Ampliar catálogo<select name="kind"><option value="post">Imágenes y posts</option><option value="story">Historias de imagen</option><option value="reel">Vídeos neuronales</option></select></label><label><span class="visually-hidden">Temática</span><select name="theme"><option value="culture">Cultura y curiosidades</option><option value="mixed">Temas variados</option></select></label><label>Idioma del contenido<select name="content_language"><?php foreach(STUDIO_CONTENT_LANGUAGES as $locale=>$label):?><option value="<?=h($locale)?>"><?=h($label)?></option><?php endforeach;?></select></label><button class="cw-primary">Generar hasta 4 propuestas</button></form>
+<form method="post" class="proposal-generation-actions"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="generate_format"><label>Ampliar catálogo<select name="kind"><option value="post">Imágenes y posts</option><option value="story">Historias de imagen</option><option value="reel">Reels</option><option value="carousel">Carruseles (biblioteca)</option></select></label><label>Recursos creativos<select name="creative_source"><option value="library">Reutilizar biblioteca aprobada</option><option value="neural">Generar recursos nuevos con IA</option></select></label><label><span class="visually-hidden">Temática</span><select name="theme"><option value="culture">Cultura y curiosidades</option><option value="mixed">Temas variados</option></select></label><label>Tema concreto (opcional)<input name="search_brief" maxlength="240" placeholder="Ej. aprendizaje, diseño, cultura"></label><label>Idioma del contenido<select name="content_language"><?php foreach(STUDIO_CONTENT_LANGUAGES as $locale=>$label):?><option value="<?=h($locale)?>"><?=h($label)?></option><?php endforeach;?></select></label><button class="cw-primary">Generar propuestas</button></form>
 <?php if($notice!==''):?><p role="status" class="catalogue-notice"><?=h($notice)?></p><?php endif;?>
 <nav class="catalogue-admin-counts" aria-label="Estado"><a href="#ready"><strong><?=count($ready)?></strong> disponibles</a><a href="#pending"><strong><?=count($pending)?></strong> en preparación</a><a href="#attention"><strong><?=count($attention)?></strong> para mejorar</a></nav>
+<?php if($editorial):?><section><h2>Encargos editoriales procesados</h2><ul class="catalogue-issues"><?php foreach($editorial as $r):?><li><div><strong><?=h(($r['search_brief']??'')?:($r['requested_kind']??'Encargo editorial'))?></strong><small><?=h((string)$r['batch_error'])?></small></div><a href="proposals.php?origin=shared&amp;language=all">Ver propuestas globales</a></li><?php endforeach;?></ul></section><?php endif;?>
 <section id="ready" aria-labelledby="ready-title"><h2 id="ready-title">Disponibles en la biblioteca compartida</h2>
 <?php if($ready):?><div class="catalogue-admin-grid">
 <?php foreach($ready as $r):

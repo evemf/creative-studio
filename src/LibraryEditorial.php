@@ -4,6 +4,7 @@ require_once __DIR__.'/ProductionBrandMark.php';
 require_once __DIR__.'/ReusableBackgrounds.php';
 require_once __DIR__.'/LibraryIntelligence.php';
 require_once __DIR__.'/LibraryContent.php';
+require_once __DIR__.'/LibraryRecipes.php';
 
 /**
  * Library → editorial proposals.
@@ -149,7 +150,7 @@ function library_sequence_metaphor(string $stem,int $count,int $variant=0):array
  else{$stages=$e['steps'];array_splice($stages,2,0,array_slice([['Busca apoyo','Pide una observación concreta a alguien de confianza.'],['Registra una señal','Compara el avance con tu punto de partida, no con el de otra persona.'],['Haz espacio','Reduce una exigencia secundaria para dedicar atención al cambio.']],0,$count-5));}
  return ['key'=>'metaphor-'.$name,'title'=>$e['title'],'intro'=>$e['intro'],'stages'=>$stages,'closing'=>$e['closing'],'source'=>'','concepts'=>['growth']];
 }
-function library_editorial_plans(array $rows, array $derived = []): array {
+function library_editorial_legacy_plans(array $rows, array $derived = []): array {
     usort($rows, static fn($a, $b) => (int)$a['id'] <=> (int)$b['id']);
     $plans = []; $used = []; $bank = library_content_bank();
     // Clean cut-outs replace their original in compositions; the original stays in the library.
@@ -239,6 +240,11 @@ function library_editorial_plans(array $rows, array $derived = []): array {
     return $plans;
 }
 
+/** Persisted model recipes come first. Legacy IDs remain resolvable for saved content and examples. */
+function library_editorial_plans(array $rows,array $derived=[],array $records=[]):array {
+    return library_recipe_plans($rows,$derived,$records)+library_editorial_legacy_plans($rows,$derived);
+}
+
 /** Social caption for a plan: complete, attributed and without internal names. */
 function library_editorial_caption(array $p): string {
     if (($p['layout'] ?? '') === 'sequence') {
@@ -253,7 +259,7 @@ function library_editorial_caption(array $p): string {
     $parts = [$e['title']];
     if (!empty($e['body'])) $parts[] = $e['body'];
     if (!empty($e['points'])) $parts[] = implode("\n", array_map(static fn($x, $i) => ($i + 1).'. '.$x, $e['points'], array_keys($e['points'])));
-    if ($e['genre'] === 'quiz') { $parts[] = implode("\n", array_map(static fn($o, $i) => chr(65 + $i).') '.$o, $e['options'], array_keys($e['options']))); $parts[] = 'Desliza para ver la respuesta.'; }
+    if ($e['genre'] === 'quiz') { $parts[] = implode("\n", array_map(static fn($o, $i) => chr(65 + $i).') '.$o, $e['options'], array_keys($e['options']))); $parts[] = library_recipe_labels($e['lang']??'es')['swipe'].'.'; }
     if ($e['genre'] === 'dilemma' && !empty($e['options'])) $parts[] = implode(' o ', $e['options']).': ¿con cuál te quedas?';
     if (!empty($e['credit'])) $parts[] = '— '.$e['credit'];
     if (!empty($e['source'])) $parts[] = 'Fuente: '.$e['source'];
@@ -263,13 +269,13 @@ function library_editorial_caption(array $p): string {
 
 function library_editorial_catalogue(PDO $db): array {
     $out = [];
-    foreach (library_editorial_plans(reusable_background_rows($db), library_derived_rows($db)) as $key => $p) {
+    foreach (library_editorial_plans(reusable_background_rows($db), library_derived_rows($db),library_recipe_records($db)) as $key => $p) {
         $e = $p['entry'] ?? [];
-        $out[$key] = ['kind' => $p['kind'], 'platform' => 'instagram', 'title' => $p['title'], 'headline' => $p['title'], 'body' => library_editorial_caption($p), 'cta' => (string)($e['cta'] ?? ''),
+        $out[$key] = ['kind' => $p['kind'], 'platform' => $p['platform']??'instagram', 'title' => $p['title'], 'headline' => $p['title'], 'body' => library_editorial_caption($p), 'cta' => (string)($e['cta'] ?? ''),
             'goal' => $p['goal'], 'style' => match ($p['layout']) { 'sign' => 'mockup', 'cutout', 'sequence' => 'illustration', default => 'photo' }, 'piece' => $p['kind'] === 'carousel' ? 'educational' : 'post',
             'format' => in_array($p['kind'], ['story', 'reel'], true) ? 'story' : ($p['kind'] === 'carousel' ? 'carousel' : 'portrait'), 'colors' => ['#29251f', '#b98b37', '#faf6ed'], 'tags' => $p['tags'],
             'points' => $p['layout'] === 'sequence' ? array_map(static fn($s) => $s[0], array_slice($p['sequence']['stages'], 0, count($p['rows']))) : ($e['points'] ?? []),
-            'language' => $e['lang'] ?? 'es', 'genre' => $p['genre'], 'agent_idea' => !empty($e['agent_idea'])];
+            'language' => $e['lang'] ?? 'es', 'genre' => $p['genre'], 'agent_idea' => !empty($e['agent_idea']), 'editorial_origin' => $p['editorial_origin'] ?? 'legacy_example'];
     }
     return $out;
 }
@@ -525,8 +531,8 @@ function library_editorial_pages(array $p, float $strength = 0.0, bool $fallback
     $pages = [$page];
     if (($e['genre'] ?? '') === 'quiz') {
         $opts = implode("\n", array_map(static fn($o, $i) => chr(65 + $i).'   '.$o, $e['options'], array_keys($e['options'])));
-        $question = ['kicker' => $e['kicker'], 'title' => $e['title'], 'genre' => 'quiz', 'cta' => 'Desliza para ver la respuesta'];
-        $answer = ['kicker' => 'Respuesta', 'title' => $e['answer'], 'body' => $e['explanation'] ?? '', 'source' => $e['source'] ?? '', 'genre' => 'answer'];
+        $question = ['kicker' => $e['kicker'], 'title' => $e['title'], 'body' => ($e['editorial_origin']??'')==='model_recipe'?$e['body']:'', 'genre' => 'quiz', 'cta' => library_recipe_labels($e['lang']??'es')['swipe']];
+        $answer = ['kicker' => library_recipe_labels($e['lang']??'es')['answer'], 'title' => $e['answer'], 'body' => $e['explanation'] ?? '', 'source' => $e['source'] ?? '', 'genre' => 'answer'];
         $optionItems = [['options', $opts, 'grotesk', 600, 26, 40, ['lineHeight' => 1.6]]];
         $surface = $layout === 'surface' ? [library_page_surface($r, $question, $f, $salt, $optionItems), library_page_surface($r, $answer, $f, $salt + 1)] : [null, null];
         $pages = $surface[0] && $surface[1] ? $surface : [library_page_photo($r, $question, $f, $salt, $strength, $optionItems), library_page_photo($r, $answer, $f, $salt + 1, max(0.08, $strength))];
@@ -558,7 +564,7 @@ function library_sequence_pages(array $p, array $f): array {
         $headline = $i === 0 ? $s['title'] : $stageTitle;
         $layers = [cd_rect('fondo', 0, 0, $W, $H, $base),
             cd_circle('acento', $W * (0.16 + 0.05 * ($i % 3)), $H * 0.2, $W * 0.68, cd_mix($base, $accent, 0.12), ['opacity' => 0.7])];
-        $head = library_stack([['kicker', 'ETAPA '.($i + 1).' DE '.$n, 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $headline, 'editorial', 800, 44, 76, ['lineHeight' => 1.05]]], $m, $W - 2 * $m, $f['top'], $f['top'] + 210, 'top', $ink);
+        $head = library_stack([['kicker', sprintf(library_recipe_labels($p['entry']['lang']??'es')['stage'],$i+1,$n), 'grotesk', 600, 24, 28, ['letterSpacing' => 2, 'color' => $accent]], ['headline', $headline, 'editorial', 800, 44, 76, ['lineHeight' => 1.05]]], $m, $W - 2 * $m, $f['top'], $f['top'] + 210, 'top', $ink);
         $bodyTop = $f['bottom'] - 270;
         $body = library_stack([['body', $stageText, 'modern', 400, 30, 40, ['lineHeight' => 1.3]]], $m, $W - 2 * $m, $bodyTop, $f['bottom'] - 40, 'bottom', $ink);
         $imgTop = end($head)['y'] + end($head)['h'] + 30; $imgBottom = $body[0]['y'] - 30;
@@ -597,7 +603,7 @@ function library_editorial_document(array $p, ?string $format = null): array {
 /** Shared composition contract for preview and delivery: the same plan recomposed for the destination network, quality-gated. */
 function library_editorial_destination(PDO $db, string $id, string $network): array {
     require_once __DIR__.'/NetworkProfiles.php';
-    $p = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db))[$id] ?? throw new InvalidArgumentException('Propuesta no disponible');
+    $p = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db),library_recipe_records($db))[$id] ?? throw new InvalidArgumentException('Propuesta no disponible');
     $target = studio_proposal_format($p['kind'], $network, $p['format'] ?? 'portrait');
     // Proposal formats map onto canvas sizes: carousels are 4:5 pages, vertical carousels 9:16.
     $canvas = ['carousel' => 'portrait', 'vertical_carousel' => 'story'][$target] ?? $target;
@@ -613,10 +619,10 @@ function library_editorial_destination(PDO $db, string $id, string $network): ar
  * Render pending plans and retire proposals that are no longer planned
  * (originals and client drafts are never touched). Returns rendered count.
  */
-function library_editorial_refresh(PDO $db, int $limit = 6): int {
+function library_editorial_refresh(PDO $db, int $limit = 6,array $onlyKeys=[]): int {
     if (!$db->query("SELECT GET_LOCK('studio_library_editorial',0)")->fetchColumn()) return 0;
     try {
-        $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db));
+        $plans = library_editorial_plans(reusable_background_rows($db), library_derived_rows($db),library_recipe_records($db));
         // Retire deficient or superseded compositions from the active catalogue (files are kept).
         $active = $db->query("SELECT DISTINCT concept FROM starter_assets WHERE concept LIKE 'lib-%' AND role IN ('composite','video') AND status='accepted'")->fetchAll(PDO::FETCH_COLUMN);
         $stale = array_values(array_diff($active, array_keys($plans)));
@@ -629,6 +635,7 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
         $failed = $db->prepare("SELECT COUNT(*) FROM library_agent_activity WHERE action='compose' AND target=? AND status='failed' AND created_at>UTC_TIMESTAMP()-INTERVAL 1 DAY");
         $resolve = starter_library_resolver($db);
         foreach ($plans as $key => $p) {
+            if (($p['editorial_origin']??'') !== 'model_recipe'||($onlyKeys&&!in_array($key,$onlyKeys,true))) continue;
             if ($done >= $limit) break;
             $q->execute([$key]); $existing = $q->fetchAll(PDO::FETCH_ASSOC);
             if ($existing && count(array_filter($existing, 'library_editorial_render_current')) === count($existing)) continue;
@@ -639,7 +646,7 @@ function library_editorial_refresh(PDO $db, int $limit = 6): int {
                 $composed = library_editorial_compose($p, $resolve);
                 if (!$composed) { library_agent_log($db, 0, 'compose', $key, 'failed', $p['title'].': ninguna composición superó la revisión de calidad.'); continue; }
                 [$doc, $quality] = $composed;
-                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout'], 'editorial_render_revision' => library_editorial_render_revision($p['layout'])];
+                $quality += ['concept' => 'library_'.$p['genre'], 'layout' => $p['layout'], 'editorial_render_revision' => library_editorial_render_revision($p['layout']), 'editorial_origin' => 'model_recipe'];
                 if ($p['kind'] === 'reel') {
                     $seconds = library_editorial_render_reel($db, $key, $p, $doc, $quality);
                     $done++;

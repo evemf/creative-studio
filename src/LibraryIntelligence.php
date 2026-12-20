@@ -488,6 +488,8 @@ function library_archetype(string $mime, array $visual, array $concepts, bool $t
     $panel = $visual['panel'] ?? null;
     if (($visual['cutout'] ?? $transparent) && $panel && $panel['area'] >= 0.06 && ($panel['luminance'] ?? 0) > 120) return 'sign';
     if ($visual['cutout'] ?? $transparent) return 'cutout';
+    // A genuinely blank dark chalkboard is a writable surface as well as a white page.
+    if ($panel && $panel['area'] >= 0.2 && in_array('board',$concepts,true)) return 'surface';
     if ($panel && $panel['area'] >= 0.2 && ($panel['luminance'] ?? 0) > 150 && (in_array('notebook', $concepts, true) || in_array('kings', $concepts, true) || in_array('sign', $concepts, true) || in_array('board', $concepts, true) || $panel['area'] >= 0.32)) return 'surface';
     if (!empty($visual['split']) && in_array('duality', $concepts, true)) return 'split';
     if (in_array('wall', $concepts, true) && (($panel && $panel['area'] >= 0.15) || (($visual['text_zones'][0]['calm'] ?? 0) >= 60))) return 'surface';

@@ -58,8 +58,9 @@ function library_derive_batch(PDO $db, int $limit = 3): int {
 
 /** One complete bounded pass of the agent (used by workers and the operator CLI). */
 function library_agent_tick(PDO $db, array $config, int $vision = 2, int $compose = 4): array {
-    $out = ['tagger' => resource_tag_batch($db, $config, $vision), 'derived' => 0, 'composed' => 0];
+    $out = ['tagger' => resource_tag_batch($db, $config, $vision), 'derived' => 0, 'recipes' => 0, 'composed' => 0];
     try { $out['derived'] = library_derive_batch($db, 3); } catch (Throwable $e) { error_log('library derive: '.get_class($e)); }
+    try { $out['recipes'] = library_recipe_tick($db, $config, 1); } catch (Throwable $e) { error_log('library recipes: '.get_class($e)); }
     try { $out['composed'] = library_editorial_refresh($db, $compose); } catch (Throwable $e) { error_log('library editorial: '.get_class($e)); }
     return $out;
 }
