@@ -16,8 +16,10 @@ Restored PCM normalization, separate real voice evaluator steps and corrected bu
 context. Added rejection of silent reference, accurate HTTP status and fixed
 reference/output error codes, longer evaluator timeout consistent with runtime
 limits, and an HTTP regression using real FFmpeg with mocked model execution.
-The CUDA fine-tuning build registers the NVTX shared library from the already
-pinned CUDA package in the system dynamic linker; real image build must verify.
+The first repair registered NVTX, then CI run 50564581448 exposed another missing
+shared library (libnvrtc.so.12). Register all the installed PyTorch CUDA wheel library
+directories in the dynamic linker, checking both expected runtime libraries.
+The full image build and training entry-point checks must pass before release.
 No GPU training or paid inference is involved.
 
 The production CPU services are outside the web app Coolify Compose file. Rebuild
