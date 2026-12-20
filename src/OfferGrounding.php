@@ -25,6 +25,22 @@ function offer_grounding_text(mixed $value, int $depth = 0): string {
     return implode("\n", array_filter($out, static fn($s) => $s !== ''));
 }
 
+/** Match the amount and its unit. A source containing "20 products" or "20 €"
+ * does not authorize "20%" off. No currency conversion or inferred rounding. */
+function offer_grounding_amounts(string $text):array {
+ $out=[];
+ if(preg_match_all('/(?:[€$£]\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?(?:€|eur\b|euros?\b|usd\b|\$|£|gbp\b|%|por ciento|per cent|percent))/iu',$text,$m))foreach($m[0] as $phrase){
+  if(!preg_match('/\d+(?:[.,]\d+)?/',$phrase,$n))continue;
+  $unit=mb_strtolower(trim(str_replace($n[0],'',$phrase)));
+  $unit=match($unit){'€','eur','euro','euros'=>'eur','$','usd'=>'usd','£','gbp'=>'gbp','%','por ciento','per cent','percent'=>'percent',default=>''};
+  if($unit==='')continue;
+  [$whole,$decimal]=array_pad(explode('.',str_replace(',','.',$n[0]),2),2,'');
+  $number=(ltrim($whole,'0')?:'0');$decimal=rtrim($decimal,'0');if($decimal!=='')$number.='.'.$decimal;
+  $out[]=['key'=>$unit.':'.$number,'phrase'=>mb_strtolower(trim($phrase))];
+ }
+ return $out;
+}
+
 /** @return list<string> unsupported phrases, at most 6 */
 function unsupported_offer_terms(mixed $output, mixed $evidence): array {
     $text = offer_grounding_text($output);
@@ -33,13 +49,7 @@ function unsupported_offer_terms(mixed $output, mixed $evidence): array {
     foreach (OFFER_FAMILIES as [$claim, $support]) {
         if (preg_match_all($claim, $text, $m) && !preg_match($support, $source)) foreach ($m[0] as $phrase) $found[] = mb_strtolower($phrase);
     }
-    // Prices and percentages: the exact figure must come from the supplied material.
-    if (preg_match_all('/(?:[€$£]\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?(?:€|eur\b|euros?\b|usd\b|\$|£|%|por ciento|per cent|percent))/iu', $text, $m)) {
-        foreach ($m[0] as $phrase) {
-            preg_match('/\d+(?:[.,]\d+)?/', $phrase, $n);
-            $number = $n[0] ?? '';
-            if ($number === '' || !preg_match('/(?<![\d.,])'.preg_quote($number, '/').'(?![\d])/', $source)) $found[] = mb_strtolower(trim($phrase));
-        }
-    }
+    $supported=array_column(offer_grounding_amounts($source),'key');
+    foreach(offer_grounding_amounts($text) as $amount)if(!in_array($amount['key'],$supported,true))$found[]=$amount['phrase'];
     return array_slice(array_values(array_unique($found)), 0, 6);
 }

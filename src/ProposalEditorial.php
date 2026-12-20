@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/ProposalComposition.php';
 require_once __DIR__.'/LanguageDetect.php';
 require_once __DIR__.'/ContentLanguage.php';
+require_once __DIR__.'/CarouselCopy.php';
 
 /** One editorial contract for model output, repair, local editorial concepts and admission. */
 function proposal_editorial_text(mixed $value,int $max):string {
@@ -27,6 +28,9 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $cta=proposal_editorial_text($candidate['cta']??null,140);
  $angle=proposal_editorial_text($candidate['angle']??null,180);
  $fail=[];$points=[];
+ $slides=carousel_copy_normalize($candidate['carousel_slides']??null);$slideText=carousel_copy_text($slides);
+ if($kind==='carousel'&&!empty($memory['require_carousel_slides'])&&(!$slides||mb_strlen($cta)>40))$fail[]='missing_carousel_slides';
+ if($slides){$hook=carousel_copy_key($title);$action=carousel_copy_key($cta);foreach($slides as $slide)if(in_array(carousel_copy_key($slide['title']),[$hook,$action],true)||carousel_copy_key($slide['body'])===$action)$fail[]='repeated_carousel_message';}
  if(!empty($memory['require_screen_copy'])&&proposal_screen_body($candidate)===''&&!proposal_meme_caption($candidate['meme_caption']??null))$fail[]='missing_screen_copy';
  $copyOk=proposal_fresh_copy($title,$caption,(string)$memory['name'],$seen);
  $words=count(preg_split('/\s+/u',proposal_copy_key($caption),-1,PREG_SPLIT_NO_EMPTY));
@@ -45,9 +49,9 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
     &&(proposal_copy_key($old)===proposal_copy_key($image)||proposal_editorial_similarity($image,$old)>=.90)){$visualDuplicate=true;break;}
  }
  if($visualDuplicate){$fail[]='near_duplicate_visual';$points['originality']=0;}
- $screen=proposal_screen_body($candidate);$language=studio_detect_language($caption.' '.$title.' '.$cta.' '.$screen);
+ $screen=proposal_screen_body($candidate);$language=studio_detect_language($caption.' '.$title.' '.$cta.' '.$screen.' '.$slideText);
  if($language!==$memory['language'])$fail[]='content_language';
- if($language===$memory['language']&&studio_language_mixing($title."\n".$caption."\n".$cta."\n".$screen,$memory['language'])){$fail[]='mixed_language';$language=null;}
+ if($language===$memory['language']&&studio_language_mixing($title."\n".$caption."\n".$cta."\n".$screen."\n".$slideText,$memory['language'])){$fail[]='mixed_language';$language=null;}
  $points['language']=$language===$memory['language']?15:0;
  if(mb_strlen($angle)<12)$fail[]='missing_angle';
  $points['angle']=mb_strlen($angle)>=12?10:0;
@@ -63,7 +67,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
- $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.(string)($candidate['hashtags']??''),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen))$fail[]='brand_emoji_preference';
+ $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText.' '.(string)($candidate['hashtags']??''),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen.' '.$slideText))$fail[]='brand_emoji_preference';
  if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
  if(!empty($memory['require_brand_relevance'])&&empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related']))$fail[]='brand_topic_unrelated';
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
@@ -105,6 +109,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
    $candidate[$field]=proposal_editorial_text($raw[$field]??$raw[$alias]??null,$max);
   }
+  if($slots[$slot]['kind']==='carousel')$candidate['carousel_slides']=carousel_copy_normalize($raw['carousel_slides']??null);
   if(in_array($slots[$slot]['kind'],['reel_video','story_video'],true))$candidate['narration']=proposal_editorial_text($raw['narration']??null,180);
   // Conservative image-first composition when layout is omitted; explicit invalid layouts still fail.
   $candidate['editorial_layout']=is_string($raw['editorial_layout']??null)?$raw['editorial_layout']:'photo';

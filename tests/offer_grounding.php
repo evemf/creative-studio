@@ -20,3 +20,9 @@ og_check(unsupported_offer_terms(['caption'=>'Feel free to ask. Sugar-free recip
 og_check(unsupported_offer_terms(['calendar'=>[['title'=>'Story – Recordatori del webinar setmanal'],['title'=>'Story – Testimoni animat (fictici)']]],$plain)===['webinar','testimoni'],'invented events and testimonials caught');
 og_check(unsupported_offer_terms(['title'=>'Recordatori del webinar'],['brand'=>['description'=>'Fem un webinar mensual obert']])===[],'a webinar the brand runs is allowed');
 echo "Offer grounding OK\n";
+
+og_check(unsupported_offer_terms(['caption'=>'Cada cesta cuesta 20 €'],['description'=>'Ofrecemos 20 variedades'])===['20 €'],'plain quantity cannot authorize a price');
+og_check(unsupported_offer_terms(['caption'=>'Descuento del 20%'],['description'=>'Descuento disponible. Precio 20 €'])===['20%'],'price cannot authorize a discount percentage');
+og_check(unsupported_offer_terms(['caption'=>'Tarifa 20 USD'],['description'=>'Tarifa 20 euros'])===['20 usd'],'currency cannot be silently changed');
+og_check(unsupported_offer_terms(['carousel_slides'=>[['body'=>'Precio de lanzamiento 19,90 €']]],['description'=>'Tarifa EUR: 19.9 euros'])===[],'equivalent decimal and explicit currency allowed');
+echo "Commercial amount and currency grounding OK\n";

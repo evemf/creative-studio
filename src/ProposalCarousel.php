@@ -21,11 +21,17 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  $row=design_brand_row($db,$tenant,$brand);$kit=brand_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);
  $ready=[];
  foreach($plan['items'] as $index=>$item){
-  $caption=trim((string)$item['social_caption']);$cta=mb_substr(trim((string)$item['editorial_cta']),0,40);
-  $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[];
-  $points=[];foreach($sentences as $sentence){$sentence=trim($sentence);if(mb_strlen($sentence)<15||proposal_copy_key($sentence)===proposal_copy_key($cta))continue;
-   if(mb_strlen($sentence)>140){$short=mb_substr($sentence,0,137);$sentence=rtrim(preg_replace('/\s+\S*$/u','',$short)?:$short).'…';}
-   $points[]=$sentence;if(count($points)>=4)break;
+  $caption=trim((string)$item['social_caption']);$cta=trim((string)$item['editorial_cta']);
+  if(mb_strlen($cta)<5||mb_strlen($cta)>40)continue;
+  $slides=carousel_copy_normalize($item['carousel_slides']??null);$points=[];
+  if($slides)$points=array_column($slides,'body');
+  elseif(!empty($item['fact_reference'])){
+   // Independently sourced cards may use their intact source sentences. Never promote a clipped sentence or source URL to a page.
+   foreach(preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $sentence){
+    $sentence=trim($sentence);
+    if(mb_strlen($sentence)<36||mb_strlen($sentence)>140||proposal_copy_key($sentence)===proposal_copy_key($cta)||preg_match('~(?:https?://|#)~u',$sentence))continue;
+    $points[]=$sentence;if(count($points)>=4)break;
+   }
   }
   if(count($points)<2)continue;
   $style=proposal_carousel_style($item);
@@ -35,7 +41,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
    $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
    if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title'],'visuals'=>$visual],'image',1080,1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Carousel source: '.get_class($e));}}
   }
-  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'visual'=>$visual,'image_mode'=>$photos?'brand':'none','photos'=>$photos,'pack_style'=>$style]);
+  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>in_array($style,['whiteboard','chalkboard','airport_board'],true)?'educational':'post','format'=>'carousel','headline'=>$item['title'],'body'=>proposal_screen_body($item),'points'=>$points,'cta'=>$cta,'visual'=>$visual,'image_mode'=>$photos?'brand':'none','photos'=>$photos,'pack_style'=>$style]+($slides?['carousel_slides'=>$slides]:[]));
   $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
@@ -44,6 +50,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
    $decorated=carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence);
    [$doc,$changes]=design_autofix($decorated,$resolve);$quality=design_quality($doc,$resolve);
    if(!empty($quality['errors']))continue;
+   foreach(array_keys($doc['pages']) as $page)if(!design_preview_has_visible_text($doc,$page,$resolve))continue 2;
    $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'sequence_resources'=>$sequence,'selected_source'=>$selectedSource,'editorial_style'=>$style];
    $ready[]=[$brief,$p,$doc,$meta];break;
   }
@@ -65,7 +72,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  * Neural mode and the shared catalogue keep every slot neural. */
 function proposal_design_slots(array $batch,array $plan):array {
  if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return [];
- $stills=[];foreach($plan['items'] as $i=>$item)if(in_array($item['kind']??'',['post','story_image'],true))$stills[]=$i;
+ $stills=[];foreach($plan['items'] as $i=>$item)if(in_array($item['kind']??'',['post','story_image'],true)&&!in_array($item['content_type']??'',['promotion','product','storytelling'],true)&&!in_array($item['media_preference']??'',['photo','video'],true))$stills[]=$i;
  if(!$stills)return [];
  $n=!empty($batch['search_brief'])?min(2,count($stills)):max(1,intdiv(count($stills),3));$offset=(int)$batch['id']%count($stills);$out=[];
  for($k=0;$k<$n;$k++)$out[]=$stills[($offset+$k*3)%count($stills)];
@@ -110,18 +117,22 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $photos=[];$selectedSource=null;
  $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
  if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title']??'','visuals'=>$item['editorial_visual_concept']??$item['image_prompt']??''],'image',1080,($item['kind']??'')==='story_image'?1920:1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Auto design library: '.get_class($e));}}
+ // Visual message is authored independently of the caption. Only explicitly instructional designs use a list.
+ $instructional=in_array($item['content_type']??null,['education','tips','tutorial','quiz','curiosity'],true);
+ if(!$instructional)$points=[];
  $piece=count($points)>=3?'infographic':(count($points)===2?'educational':'post');
  $headline=mb_substr(trim((string)($item['title']??'')),0,120);if(mb_strlen($headline)<2)return false;
  // Idempotent across batch retries: one design per batch and slot.
  $q=$db->prepare("SELECT 1 FROM design_briefs WHERE tenant_id=? AND brand_id=? AND variation=? AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_design'))='true' AND JSON_UNQUOTE(JSON_EXTRACT(brief,'$.auto_slot'))=? LIMIT 1");
  $q->execute([$tenant,$brand,$id,(string)$index]);if($q->fetchColumn())return true;
  // Single-message pieces carry the caption as body copy so the layout has real content.
- $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
+ $body=proposal_screen_body($item);if(count($points)<2){if($body==='')return false;$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'visual'=>mb_substr(trim((string)($item['editorial_visual_concept']??$item['image_prompt']??'')),0,500),'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
  $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
+ if($photos){$strategies=cd_concepts()['editorial_cover']['strategies'];$candidates=array_merge($candidates,cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'editorial_cover','strategy'=>$strategies[($id+$index)%count($strategies)]]]));}
  // Reserve a vector-first option for part of the automatic graphic slots; keep
  // regular candidates as fallback if the thematic composition fails QA.
  if(!$photos&&($id+$index)%2===1&&!cd_points_required($brief)){
@@ -138,6 +149,8 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  }
  foreach($candidates as $p){
   if($p['slots'])continue;
+  // If a real photograph was chosen, it must actually appear in the composition.
+  if($photos&&!array_filter($p['document']['pages'][0]['layers'],static fn($l)=>($l['type']??'')==='image'&&in_array((int)($l['resource']??0),$photos,true)))continue;
   [$doc,$changes]=design_autofix($p['document'],$resolve);$quality=design_quality($doc,$resolve);
   if(!empty($quality['errors']))continue;
   // Never persist an automatic still whose actual preview has no visible text.

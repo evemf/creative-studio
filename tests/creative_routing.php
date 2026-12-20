@@ -56,3 +56,18 @@ if(creative_route_select(media_generation_routes($cfg22),'video',true,'quality',
 echo "Opt-in native Wan 2.2 routes and graph contract OK\n";
 
 try{media_generation_graph($g22,'Valid prompt',-1);throw new LogicException('Invalid seed accepted');}catch(InvalidArgumentException $e){}
+
+$economy=[
+ 'fast-paid'=>['kind'=>'video','cost_class'=>'commercial','authorized'=>true,'available'=>true,'speed'=>100,'quality'=>100],
+ 'free'=>['kind'=>'video','cost_class'=>'free_api','authorized'=>true,'available'=>true,'speed'=>20,'quality'=>70],
+ 'unconfirmed-paid'=>['kind'=>'video','cost_class'=>'commercial','speed'=>100,'quality'=>100],
+];
+if(creative_route_select($economy,'video',false,'economy')!=='free')throw new RuntimeException('Economy preferred a billable route to a free available route');
+if(creative_route_select($economy,'video',false,'quality')!=='fast-paid')throw new RuntimeException('Explicit authorized commercial quality route lost');
+unset($economy['free'],$economy['fast-paid']);try{creative_route_select($economy,'video',false,'economy');throw new LogicException('Unconfirmed paid route selected');}catch(RuntimeException $e){}
+require_once __DIR__.'/../src/Campaigns.php';
+$produce=['title'=>'Tomates del huerto','visuals'=>'Editorial photography, natural lighting, tomato harvest, close camera, vertical composition'];
+$pool=[['id'=>1,'original_name'=>'Office editorial photography natural lighting vertical composition'],['id'=>2,'original_name'=>'Tomates del huerto cosecha','origin'=>'library'],['id'=>3,'original_name'=>'Tomates del huerto cosecha','origin'=>'brand']];
+if(campaign_resource_match($produce,[$pool[0]])!==null)throw new RuntimeException('Decorative style mistaken for subject relevance');
+if(campaign_resource_match($produce,$pool)!==3)throw new RuntimeException('Relevant own-brand material did not win the metadata tie');
+echo "Economy cost preference and subject-first reuse OK\n";

@@ -8,9 +8,13 @@ function creative_route_select(array $routes,string $kind,bool $reference,string
  foreach($routes as $id=>$r){
   if(($r['kind']??null)!==$kind||($r['reference']??false)!==$reference)continue;
   if(($r['authorized']??true)!==true||($r['available']??true)!==true)continue;
+  $costClass=$r['cost_class']??null;
+  if($costClass==='commercial'&&(($r['authorized']??false)!==true||($r['available']??false)!==true))continue;
   if($execution!=='auto'&&(($r['cost_class']??null)!==$execution||($r['authorized']??false)!==true||($r['available']??false)!==true))continue;
   $quality=max(0,min(100,(int)($r['quality']??50)));$speed=max(0,min(100,(int)($r['speed']??50)));
-  $eligible[$id]=match($profile){'economy'=>2*$speed+$quality,'quality'=>3*$quality+$speed,default=>2*$quality+$speed};
+  // Economy prioritizes known non-billable routes, not merely fast routes. Actual quota and spending are still checked by the worker.
+  $costPriority=$profile==='economy'&&in_array($costClass,['self_hosted','free_api'],true)&&($r['authorized']??false)===true&&($r['available']??false)===true?1000:0;
+  $eligible[$id]=$costPriority+match($profile){'economy'=>2*$speed+$quality,'quality'=>3*$quality+$speed,default=>2*$quality+$speed};
  }
  if(!$eligible)throw new RuntimeException('No hay motor autorizado compatible con este encargo. No se realizará ningún cargo ni se sustituirá el formato.');
  ksort($eligible);arsort($eligible,SORT_NUMERIC);return (string)array_key_first($eligible);

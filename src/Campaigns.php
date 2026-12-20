@@ -45,18 +45,20 @@ function campaign_resource_tokens(string $text): array {
  $text=mb_strtolower($text,'UTF-8');
  $text=strtr($text,['á'=>'a','à'=>'a','é'=>'e','è'=>'e','í'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ú'=>'u','ü'=>'u','ç'=>'c']);
  $words=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY)?:[];
- return array_values(array_unique(array_filter($words,fn($w)=>mb_strlen($w)>=4&&!in_array($w,['para','como','amb','with','from','image','imagen','imatge','foto','photo','jpeg','webp','png','junt','sobre','esta','este','dels','les','the','logo','avatar','recurso','resource','visual','post','story'],true))));
+ return array_values(array_unique(array_filter($words,fn($w)=>mb_strlen($w)>=4&&!in_array($w,['para','como','amb','with','from','image','imagen','imatge','foto','photo','jpeg','webp','png','junt','sobre','esta','este','dels','les','the','logo','avatar','recurso','resource','visual','post','story','editorial','cinematic','fotografia','photography','realistic','realista','natural','light','lighting','iluminacion','composition','composicion','enquadrament','framing','portrait','vertical','horizontal','camera','frame','shot','scene','focus','depth','color','colors','colour','palette','paleta','material','materials','contrast','contraste','detail','details','negative','space','clean','clear','soft','warm','neutral','background','subject','watermark','logos','close','style','estilo','estil','quality','image','typography','text','texto','luz','fondo','backgrounds'],true))));
 }
 function campaign_resource_match(array $piece,array $resources,array $used=[]): ?int {
- $wanted=campaign_resource_tokens(($piece['title']??'').' '.($piece['visuals']??''));
+ $title=campaign_resource_tokens((string)($piece['title']??''));$visual=campaign_resource_tokens((string)($piece['visuals']??''));
+ $wanted=array_values(array_unique(array_merge($title,$visual)));
  if(!$wanted)return null;
  $best=null;$score=0;
  foreach($resources as $resource){
   $name=(string)$resource['original_name'];
   if(preg_match('/(?:^|[^\p{L}])(?:logo|avatar|sprite|icon|icono|icona)(?:[^\p{L}]|$)/iu',$name))continue;
-  $matches=count(array_intersect($wanted,campaign_resource_tokens($name)));
+  $words=campaign_resource_tokens($name);$matches=count(array_intersect($wanted,$words));
   if($matches<2)continue;
-  $rank=$matches*2-(isset($used[(int)$resource['id']])?1:0);
+  // Match the described subject before the aesthetic. Brand-owned material wins a relevance tie.
+  $rank=$matches*3+2*count(array_intersect($title,$words))+(($resource['origin']??'')==='brand'?1:0)-(isset($used[(int)$resource['id']])?1:0);
   if($rank>$score || ($rank===$score && $best!==null && (int)$resource['id']<$best)){$score=$rank;$best=(int)$resource['id'];}
  }
  return $best;

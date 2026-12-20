@@ -92,3 +92,18 @@ echo "Proposal narration and spending opt-in contracts OK\n";
 $strictMemory=['name'=>'Example','language'=>'es','interests'=>['tecnología','programación web'],'require_brand_relevance'=>true];
 $coffee=proposal_editorial_library('coffee','es')[0];
 editorial_assert(in_array('brand_topic_unrelated',proposal_editorial_quality($coffee,$strictMemory,[],'post')['failures'],true),'Unrelated brand content admitted');
+
+$carouselSlots=['c'=>['kind'=>'carousel']];
+$carouselMemory=$memory+['require_carousel_slides'=>true];
+$car=['slot'=>'c','kind'=>'carousel']+$local[0];
+editorial_assert(!proposal_editorial_select(['items'=>[$car]],$carouselSlots,$carouselMemory,[])['accepted'],'Caption alone admitted as carousel');
+$car['carousel_slides']=[['title'=>'Botons fàcils de tocar','body'=>'Comprova si pots tocar els botons amb una sola mà.'],['title'=>'Text que es llegeixi bé','body'=>'Augmenta la mida del text si has de fer zoom.']];
+$checked=proposal_editorial_select(['items'=>[$car]],$carouselSlots,$carouselMemory,[]);
+editorial_assert(isset($checked['accepted']['c'])&&$checked['accepted']['c']['candidate']['carousel_slides']===$car['carousel_slides'],'Authored Catalan slides lost or rejected');
+$bad=$car;$bad['carousel_slides'][1]=$bad['carousel_slides'][0];
+editorial_assert(!proposal_editorial_select(['items'=>[$bad]],$carouselSlots,$carouselMemory,[])['accepted'],'Repeated carousel slide accepted');
+$bad=$car;$bad['carousel_slides'][0]['body']=str_repeat('Text tallat ',25);
+editorial_assert(!proposal_editorial_select(['items'=>[$bad]],$carouselSlots,$carouselMemory,[])['accepted'],'Oversized carousel text clipped instead of rejected');
+$bad=$car;$bad['carousel_slides'][0]['title']=$car['title'];
+editorial_assert(!proposal_editorial_select(['items'=>[$bad]],$carouselSlots,$carouselMemory,[])['accepted'],'Cover copied onto an interior page');
+echo "Authored carousel page validation OK\n";

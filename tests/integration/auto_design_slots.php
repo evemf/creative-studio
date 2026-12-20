@@ -20,6 +20,7 @@ check(count(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],$plan))==
 check(proposal_design_slots(['id'=>7,'mode'=>'neural','shared'=>0],$plan)===[],'neural mode keeps every slot neural');
 check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>1],$plan)===[],'shared catalogue keeps original generation');
 check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],['items'=>[['kind'=>'reel_video']]])===[],'video-only batch untouched');
+check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],['items'=>[['kind'=>'post','content_type'=>'product'],['kind'=>'story_image','media_preference'=>'photo']]])===[],'photographic and product slots remain in the visual production path');
 $four=['items'=>array_fill(0,4,['kind'=>'post'])];$seen=[];for($b=1;$b<=8;$b++)foreach(proposal_design_slots(['id'=>$b,'mode'=>'auto','shared'=>0],$four) as $s)$seen[$s]=true;
 check(count($seen)===4,'designed position rotates across batches');
 
@@ -89,12 +90,14 @@ $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_k
 $carouselId=(int)$db->lastInsertId();
 $q=$db->prepare('SELECT * FROM auto_proposal_batches WHERE id=?');$q->execute([$carouselId]);$carousel=$q->fetch();
 $carouselPlan=['language'=>'es','items'=>[
- ['title'=>'Taller abierto de cerámica','social_caption'=>'Selecciona una pieza que permita practicar el control del espesor. Trabaja el borde con movimientos suaves para evitar marcas al secar.','editorial_cta'=>'Prueba las dos técnicas.','editorial_visual_concept'=>'Editorial photography of a taller de cerámica, with a photograph and clean type.'],
- ['title'=>'Cómo revisar una idea','social_caption'=>'Distingue los elementos esenciales de los detalles que pueden cambiar. Define una condición que te permita decidir cuándo revisar el resultado.','editorial_cta'=>'Ponlo en práctica.','editorial_visual_concept'=>'Dark chalkboard with chalk typography and empty writing space.']
+ ['title'=>'Taller abierto de cerámica','carousel_slides'=>[['title'=>'Controla el espesor','body'=>'Selecciona una pieza que permita practicar el control del espesor.'],['title'=>'Cuida el borde','body'=>'Trabaja el borde con movimientos suaves para evitar marcas al secar.']],'social_caption'=>'Selecciona una pieza que permita practicar el control del espesor. Trabaja el borde con movimientos suaves para evitar marcas al secar.','editorial_cta'=>'Prueba las dos técnicas.','editorial_visual_concept'=>'Editorial photography of a taller de cerámica, with a photograph and clean type.'],
+ ['title'=>'Cómo revisar una idea','carousel_slides'=>[['title'=>'Lo que no cambia','body'=>'Distingue los elementos esenciales de los detalles que pueden cambiar.'],['title'=>'Decide cuándo revisar','body'=>'Define una condición que te permita decidir cuándo revisar el resultado.']],'social_caption'=>'Distingue los elementos esenciales de los detalles que pueden cambiar. Define una condición que te permita decidir cuándo revisar el resultado.','editorial_cta'=>'Ponlo en práctica.','editorial_visual_concept'=>'Dark chalkboard with chalk typography and empty writing space.']
 ]];
 check(proposal_carousel_store($db,$carousel,$carouselPlan)===2,'two complete brand carousels composed from actual visual intent');
 $q=$db->prepare('SELECT p.concept,p.meta,p.document FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.tenant_id=? AND d.brand_id=? AND d.variation=? ORDER BY p.id');$q->execute([$A,$brand,$carouselId]);$actual=$q->fetchAll();
 check(array_column($actual,'concept')===['editorial_series','chalkboard'],'visual intent drives persisted template selection');
+$first=json_decode($actual[0]['document'],true);check(count($first['pages'])===4,'authored cover, two interior pages and close');
+check(str_contains($actual[0]['document'],'Controla el espesor')&&str_contains($actual[0]['document'],'Trabaja el borde con movimientos suaves'),'authored titles and full body are editable');
 $meta=json_decode($actual[0]['meta'],true);check((int)($meta['selected_source']['resource']??0)===$photos['manual_upload'][0],'carousel uses subject-relevant brand photo');
 
 

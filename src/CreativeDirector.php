@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/DesignRender.php';
 require_once __DIR__.'/Text.php';
 require_once __DIR__.'/NewspaperLayout.php';
+require_once __DIR__.'/CarouselCopy.php';
 
 /**
  * Art director of the graphic department.
@@ -112,6 +113,12 @@ function cd_brief(array $in): array {
     if (count($points) > 8) throw new InvalidArgumentException('Hasta 8 puntos o datos');
     foreach ($points as $p) if (studio_text_length($p) > 140) throw new InvalidArgumentException('Cada punto admite hasta 140 caracteres');
     $b['points'] = $points;
+    if(isset($in['carousel_slides'])){
+        $slides=carousel_copy_normalize($in['carousel_slides']);
+        if(!$slides||!in_array($format,['carousel','vertical_carousel'],true))throw new InvalidArgumentException('Páginas interiores del carrusel no válidas');
+        $b['carousel_slides']=$slides;
+        $b['points']=$points=array_column($slides,'body');
+    }
     // Quiz carousel: cover with the question and its options, one solution page, a closing call to answer.
     if(isset($in['quiz'])){
         $qz=$in['quiz'];$opts=is_array($qz['options']??null)?array_values(array_map(static fn($o)=>trim((string)$o),$qz['options'])):[];
@@ -474,6 +481,11 @@ function cd_pages_copy(array $brief): array {
             ['role'=>'close','kicker'=>'','headline'=>$brief['cta']!==''?$brief['cta']:'¿Lo sabías?','body'=>(string)($qz['credit']??''),'cta'=>'','offer'=>'']];
     }
     $pages = [array_merge($base, ['role' => 'cover', 'cta' => '', 'body' => $brief['points'] ? $brief['body'] : ''])];
+    if(!empty($brief['carousel_slides'])){
+        foreach($brief['carousel_slides'] as $i=>$slide)$pages[]=['role'=>'point','n'=>$i+1,'kicker'=>(string)($i+1),'headline'=>$slide['title'],'body'=>$slide['body'],'cta'=>'','offer'=>'','stat'=>false];
+        $pages[]=['role'=>'close','kicker'=>'','headline'=>$brief['cta'],'body'=>'','cta'=>'','offer'=>''];
+        return $pages;
+    }
     $points = $brief['points'] ?: array_values(array_filter(array_map('trim', preg_split('/(?<=[.!?])\s+/u', $brief['body']) ?: [])));
     foreach ($points as $i => $p) {
         $stat = $brief['stats'][$i] ?? null;
@@ -1108,7 +1120,7 @@ function cd_proposals(array $brief, array $ctx): array {
         $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'logo_aspect' => (float)($kit['logo_aspect'] ?? 2.4),
             'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)($ctx['brand']['name']??''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
         $pages = [];
-        foreach ($pagesCopy as $i => $pc) { $c['copy'] = $pc; $pages[] = cd_build_page($concept, $c, $i, count($pagesCopy)); }
+        foreach ($pagesCopy as $i => $pc) { $c['copy'] = $pc; if(!empty($brief['carousel_slides']))$c['points']=[]; $pages[] = cd_build_page($concept, $c, $i, count($pagesCopy)); }
         $doc = studio_document(['format' => $frame['format'], 'pages' => $pages]);
         $slots = [];
         foreach ($images as $slot => $img) if (($img['resource'] ?? 0) === 0) {
