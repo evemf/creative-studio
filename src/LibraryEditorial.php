@@ -395,7 +395,7 @@ function library_photo_overlay_entry(array $e): array {
     if (mb_strlen($body) <= 150 || !in_array($e['genre'] ?? '', ['question','reflection','greeting','challenge'], true)) return $e;
     $sentences = preg_split('/(?<=[.!?])\s+/u', $body, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $first = $sentences[0] ?? '';
-    $e['body'] = mb_strlen($first) <= 150 ? $first : '';
+    $e['body'] = mb_strlen($first) <= 150 && mb_strlen($first)>=36 ? $first : $body;
     return $e;
 }
 

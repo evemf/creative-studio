@@ -141,7 +141,7 @@ function reusable_background_state(array $r):string {
  $p=json_decode((string)$r['provenance'],true)?:[];
  if(($r['status']??'')!=='accepted')return 'inactive';
  if(!in_array($r['mime']??'',['image/png','image/jpeg','video/mp4'],true))return 'excluded';
- if(!in_array($p['origin']??'',['chatgpt-generated','operator-upload'],true)||($p['scope']??'')!=='shared-approved'||studio_license_state($r['license']??'')==='blocked')return 'excluded';
+ if(!in_array($p['origin']??'',['chatgpt-generated','operator-upload','catalogue-generated'],true)||($p['scope']??'')!=='shared-approved'||studio_license_state($r['license']??'')==='blocked')return 'excluded';
  try{$path=starter_library_path($r);}catch(RuntimeException $e){return 'missing';}
  return !is_link($path)&&is_file($path)&&filesize($path)===(int)$r['bytes']?'available':'missing';
 }

@@ -53,7 +53,7 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
    $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");$q->execute([$oid,(int)$resource['tenant_id'],(int)$resource['brand_id']]);
    if(($o=$q->fetch(PDO::FETCH_ASSOC))&&preg_match('/^[a-f0-9]{48}$/D',(string)$o['filename'])&&is_file(asset_root().'/'.$o['filename'])){studio_license_assert_sources([studio_license_resource($o)]);
     $hook=trim((string)($prov['visual_hook']??$spec['visual_hook']??''));
-    $original=['resource'=>$o,'license'=>$rights['license'],'hook'=>$hook,'layout'=>(string)($spec['editorial_layout']??'lower'),'meme'=>is_array($prov['meme_caption']??null)?$prov['meme_caption']:null];}
+    $original=['resource'=>$o,'license'=>$rights['license'],'hook'=>$hook,'body'=>(string)($prov['screen_body']??$spec['screen_body']??''),'layout'=>(string)($spec['editorial_layout']??'lower'),'meme'=>is_array($prov['meme_caption']??null)?$prov['meme_caption']:null];}
   }
   return ['kind'=>studio_proposal_kind($kind,$r['platform'],$r['mime']),'title'=>$copy['title'],'caption'=>$copy['caption'],'shared_original'=>$original,'files'=>[['path'=>asset_root().'/'.$r['filename'],'mime'=>$r['mime'],'hash'=>$r['result_sha256'],'license'=>$rights['license'],'provenance'=>['ai_generated'=>true,'shared_item'=>(int)$id,'rights_review_required'=>true]]]];
  }
@@ -136,7 +136,7 @@ function catalogue_shared_document(PDO $db,int $tenant,int $brand,int $actor,str
  $layout=in_array($source['layout'],proposal_editorial_styles(),true)?$source['layout']:'lower';
  if($hook!==''&&!$source['meme'])$layout=proposal_file_layout($from,$w,$h,$layout);
  // Keep the catalogue's typography and colour until the brand layer below decides what to change.
- $doc=proposal_image_document($resource,$w,$h,$source['meme']?'':$hook,empty($kit['configured'])?[]:$kit,$source['meme']?'photo':$layout,proposal_file_tone($from,$w,$h,$layout));
+ $doc=proposal_image_document($resource,$w,$h,$source['meme']?'':$hook,empty($kit['configured'])?[]:$kit,$source['meme']?'photo':$layout,proposal_file_tone($from,$w,$h,$layout),(string)($source['body']??''));
  if($source['meme']){[$W,$H]=DESIGN_FORMATS[$doc['format']];foreach(['top'=>.06,'bottom'=>.76] as $band=>$y){$text=mb_substr(trim((string)($source['meme'][$band]??'')),0,80);if($text==='')continue;
   $doc['pages'][0]['layers'][]=cd_fit(cd_text('meme-'.$band,$text,(int)($W*.07),(int)($H*$y),(int)($W*.86),(int)($H*.17),'modern',700,'#ffffff',['shadow'=>true,'lineHeight'=>1.1]),32,(int)($W*.075));}$doc=studio_document($doc);}
  $resolve=design_media_resolver($db,$tenant,$brand);

@@ -68,3 +68,15 @@ bs_assert(!array_filter($s,static fn($r)=>$r['value']==='2024'),'numeric titles 
 $fit=brand_editorial_fit(['interests'=>[],'semantic'=>['services'=>['Auditories d’accessibilitat'],'keywords_secondary'=>['SEO']]],['title'=>'Com preparar una auditories d’accessibilitat','caption'=>'SEO i accessibilitat van de la mà']);
 bs_assert($fit['semantic']>0&&$fit['semantic_matched'],'editorial fit adds semantic score');
 echo "PASS brand semantics\n";
+
+ // Two completely different businesses, same generator and not a hardcoded brand map.
+ $fresh=brand_semantic(['content_language'=>'ca','editorial_interests'=>['fruita','producte de proximitat','temporada'],'editorial_exclusions'=>['apostes'],'semantic'=>['niche'=>'Fruiteria de proximitat','products'=>['Fruita i verdura'],'values'=>['Honestedat'],'tone'=>['proper'],'content_types'=>['tips','quiz','seasonal'],'avoid_words'=>['miracle'],'video_style'=>'Mans dels pagesos, llum natural','music_style'=>'Acústica suau','photo_style'=>'Mediterrània']]);
+ $freshProfile=['name'=>'LaDeSempre','semantic'=>$fresh,'interests'=>$fresh['keywords_primary'],'exclusions'=>$fresh['topics_avoid'],'signature'=>'new-profile'];
+ bs_assert(!brand_editorial_current($freshProfile,['title'=>'Què és una API?','caption'=>'Aprèn com funciona el backend i les API de JavaScript.']),'a web proposal leaked into a fruit shop');
+ bs_assert(brand_editorial_current($freshProfile,['title'=>'La fruita de temporada','caption'=>'Com conservar la fruita i verdura de proximitat.']),'fruit shop proposal rejected');
+ bs_assert(!brand_editorial_current($freshProfile,['title'=>'La fruita de temporada','caption'=>'Descobreix el miracle de la fruita.']),'forbidden expression allowed');
+ bs_assert(!brand_editorial_current($freshProfile,['title'=>'Verdura de temporada','caption'=>'Tria verdura de temporada.','brand_signature'=>'old-profile']),'stale brand identity accepted');
+ $full=brand_semantic_editor_context($fresh);
+ foreach(['niche','products','values','tone','content_types','avoid_words','video_style','music_style','photo_style','topics_avoid'] as $field)bs_assert(isset($full[$field]),'field lost in editorial context: '.$field);
+ try{brand_semantic_normalize(['content_types'=>['made-up']]);throw new LogicException('invalid type accepted');}catch(InvalidArgumentException){}
+ echo "PASS brand change, editorial preferences and exclusions\n";

@@ -27,6 +27,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $cta=proposal_editorial_text($candidate['cta']??null,140);
  $angle=proposal_editorial_text($candidate['angle']??null,180);
  $fail=[];$points=[];
+ if(!empty($memory['require_screen_copy'])&&proposal_screen_body($candidate)===''&&!proposal_meme_caption($candidate['meme_caption']??null))$fail[]='missing_screen_copy';
  $copyOk=proposal_fresh_copy($title,$caption,(string)$memory['name'],$seen);
  $words=count(preg_split('/\s+/u',proposal_copy_key($caption),-1,PREG_SPLIT_NO_EMPTY));
  $generic=preg_match('/^(descubre|descobreix|discover|conoce|coneix|unlock|transforma|revoluciona)\b/u',proposal_copy_key($title))===1;
@@ -62,8 +63,8 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
- $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption,'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if($fit['excluded'])$fail[]='brand_topic_excluded';
- if(!empty($memory['require_brand_relevance'])&&empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched']))$fail[]='brand_topic_unrelated';
+ $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.proposal_screen_body($candidate),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
+ if(!empty($memory['require_brand_relevance'])&&empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related']))$fail[]='brand_topic_unrelated';
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
 
@@ -99,7 +100,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
   // The slot's own kind drives the quality review; a kind only identifies the slot when the ID is missing.
   if(!isset($raw['slot'])&&isset($raw['kind'])&&$raw['kind']!==$slots[$slot]['kind'])continue;
   $candidate=[];
-  foreach(['title'=>60,'social_caption'=>2200,'image_prompt'=>1300,'video_prompt'=>900,'cta'=>140,'angle'=>180] as $field=>$max){
+  foreach(['title'=>60,'social_caption'=>2200,'image_prompt'=>1300,'video_prompt'=>900,'cta'=>140,'angle'=>180,'screen_body'=>140] as $field=>$max){
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
    $candidate[$field]=proposal_editorial_text($raw[$field]??$raw[$alias]??null,$max);
   }

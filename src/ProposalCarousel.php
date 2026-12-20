@@ -36,7 +36,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
    if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title'],'visuals'=>$visual],'image',1080,1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Carousel source: '.get_class($e));}}
   }
   $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'visual'=>$visual,'image_mode'=>$photos?'brand':'none','photos'=>$photos,'pack_style'=>$style]);
-  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
+  $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
   foreach($ps as $p){
@@ -119,7 +119,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'visual'=>mb_substr(trim((string)($item['editorial_visual_concept']??$item['image_prompt']??'')),0,500),'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
- $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
+ $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
  // Reserve a vector-first option for part of the automatic graphic slots; keep

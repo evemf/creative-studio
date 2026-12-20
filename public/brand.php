@@ -59,7 +59,7 @@ if(!in_array($selected,$ids,true)){
  $selected=isset($_POST['brand'])?0:(in_array((int)($_SESSION['brand_selection'][$tenant]??0),$ids,true)?(int)$_SESSION['brand_selection'][$tenant]:(int)($brands[0]['id']??0));
 }
 if($selected)$_SESSION['brand_selection'][$tenant]=$selected;else unset($_SESSION['brand_selection'][$tenant]);
-$sections=['business'=>'1. Negocio','semantic'=>'Perfil semántico','visual'=>'2. Identidad visual','networks'=>'3. Redes sociales','verbal'=>'Logos y eslóganes','library'=>'Recursos y conocimiento'];
+$sections=['business'=>'1. Negocio','semantic'=>'Preferencias de contenido','visual'=>'2. Identidad visual','networks'=>'3. Redes sociales','verbal'=>'Logos y eslóganes','library'=>'Recursos y conocimiento'];
 $section=is_string($_GET['section']??null)?$_GET['section']:'';
 if($_SERVER['REQUEST_METHOD']==='POST')$section=isset($_POST['semantic_profile'])||isset($_POST['semantic_review'])?'semantic':(isset($_POST['business'])?'business':match($_POST['profile_group']??''){'accounts'=>'networks','sources'=>'library','identity'=>'verbal','language'=>'business','interests'=>'business',default=>isset($_POST['profile'])?'verbal':'visual'});
 if(!isset($sections[$section]))$section='';
