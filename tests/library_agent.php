@@ -51,6 +51,19 @@ lib_verify(library_editorial_render_current(['quality'=>json_encode(['errors'=>0
 $longCopy = ['genre'=>'reflection','body'=>'Una primera frase clara. '.str_repeat('El contenido ampliado se conserva en el texto social. ', 5)];
 lib_verify(library_photo_overlay_entry($longCopy)['body'] === 'Una primera frase clara.', 'long reflection stays in caption');
 lib_verify(mb_strlen($longCopy['body'])>150, 'original caption remains intact');
+// Runtime recipes are independent of visual filenames, and never fall back to static copy.
+$dynamic=$rankRow;$meta=json_decode($dynamic['provenance'],true);$meta['semantic']=['status'=>'ready','description'=>'Pizarra verde vacía','concepts'=>['board']];
+$meta['display_title']='Pizarra verde';$meta['visual']['panel']=['area'=>0.55,'luminance'=>48,'x'=>0.1,'y'=>0.1,'w'=>0.8,'h'=>0.7];$dynamic['provenance']=json_encode($meta);
+$targets=library_recipe_targets([$dynamic],[]);$target=reset($targets);
+lib_verify($target&&$target['layout']==='surface','dark board is a neutral writable surface');
+lib_verify(library_recipe_plans([$dynamic])===[],'unplanned asset does not create static posts');
+$raw=['recipes'=>[['genre'=>'tips','title'=>'Cómo dividir una decisión compleja','body'=>'Separa la decisión en pasos que puedas revisar sin comprometer todo el trabajo.','points'=>['Anota dos opciones y el coste de revertir cada una.','Define una condición que te haría cambiar de criterio.'],'cta'=>'Prueba el método en tu próximo proyecto.'],['genre'=>'quiz','title'=>'¿Qué opción reduce el riesgo?','body'=>'Debes probar un cambio en un sistema sin interrumpir el trabajo de todo el equipo.','options'=>['Cambiar todo a la vez','Probar en un entorno aislado','Eliminar la versión previa'],'answer'=>'Probar en un entorno aislado','explanation'=>'Permite observar las consecuencias sin alterar el entorno de trabajo del equipo.']]];
+$recipes=library_recipe_validate($raw,$target);lib_verify(count($recipes)===2,'different editorial formats for one neutral resource');
+$bad=$raw;$bad['recipes'][1]['answer']='Una respuesta inventada';lib_verify(count(library_recipe_validate($bad,$target))===1,'quiz rejects unmatched answers');
+$meta['editorial_recipes']=['signature'=>$target['signature'],'status'=>'ready','recipes'=>$recipes];$dynamic['provenance']=json_encode($meta);
+$rp=library_recipe_plans([$dynamic]);lib_verify(count($rp)===2&&count(array_filter($rp,static fn($p)=>$p['kind']==='carousel'))===1,'persisted recipes create post and two-page quiz');
+foreach($rp as $p)lib_verify($p['rows'][0]['id']===$dynamic['id'],'original is reused without repurposing its filename as copy');
+$meta['editorial_recipes']['signature']='wrong';$dynamic['provenance']=json_encode($meta);lib_verify(library_recipe_plans([$dynamic])===[],'stale source fingerprint cannot create proposals');
 $plans = library_editorial_plans([$row]);
 lib_verify(count($plans) >= 1 && count($plans) <= LIBRARY_EDITORIAL_PER_RESOURCE, 'plans for one resource');
 $titles = array_map(static fn($p) => $p['entry']['title'], $plans); lib_verify(count(array_unique($titles)) === count($titles), 'no repeated headline');

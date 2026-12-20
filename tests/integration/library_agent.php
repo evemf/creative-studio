@@ -83,10 +83,18 @@ check(count(reusable_background_rows($db)) === 4, 'derived images are not listed
 $videoRow = array_values(array_filter(reusable_background_rows($db), static fn($r) => $r['mime'] === 'video/mp4'))[0];
 check(isset($derived[(int)$videoRow['id']]['poster']), 'video gets a reference frame');
 
-// Editorial refresh: complete compositions in the catalogue, editable in a draft.
+// Editorial refresh uses persisted model response, not the fixed example bank.
+check(library_editorial_refresh($db,20)===0,'no static proposals rendered before recipes exist');
+foreach(library_recipe_targets(reusable_background_rows($db),$derived) as $signature=>$target){
+ $isVideo=$target['layout']==='video';
+ $raw=['recipes'=>[['genre'=>'reflection','title'=>$isVideo?'El valor de una pausa consciente':'Cómo separar lo urgente de lo importante','body'=>$isVideo?'Al terminar una tarea, reserva un instante para decidir qué merece tu atención después.':'Antes de empezar otra tarea, distingue las decisiones reversibles de los compromisos que requieren tiempo.','cta'=>'Revisa tu siguiente decisión.']]];
+ $recipes=library_recipe_validate($raw,$target);
+ check(count($recipes)===1,'model recipe fixture is admissible');
+ resource_tag_patch($db,'starter_assets',$target['anchor'],'editorial_recipes',['signature'=>$signature,'version'=>LIBRARY_RECIPE_VERSION,'status'=>'ready','recipes'=>$recipes]);
+}
 $made = library_editorial_refresh($db, 20);
 check($made >= 2, "editorial proposals rendered ($made)");
-$catalogue = library_editorial_catalogue($db);
+$catalogue = array_filter(library_editorial_catalogue($db),static fn($e)=>($e['editorial_origin']??'')==='model_recipe');
 check(count($catalogue) >= 2, 'proposals listed in the catalogue');
 $reels = array_keys(array_filter($catalogue, static fn($c) => $c['kind'] === 'reel'));
 check(count($reels) >= 1, 'neutral video planned as a reel');

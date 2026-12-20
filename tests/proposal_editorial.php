@@ -88,3 +88,7 @@ editorial_assert(!proposal_narration_enabled($voiceSpec+['shared_editorial'=>tru
 editorial_assert(!proposal_narration_enabled($voiceSpec,['proposal_narration'=>true],['brand']),'AI source preference bypassed');
 editorial_assert(!proposal_narration_enabled($voiceSpec+['audio_declined'=>true],['proposal_narration'=>true],['ai']),'Audio refusal ignored');
 echo "Proposal narration and spending opt-in contracts OK\n";
+
+$strictMemory=['name'=>'Example','language'=>'es','interests'=>['tecnología','programación web'],'require_brand_relevance'=>true];
+$coffee=proposal_editorial_library('coffee','es')[0];
+editorial_assert(in_array('brand_topic_unrelated',proposal_editorial_quality($coffee,$strictMemory,[],'post')['failures'],true),'Unrelated brand content admitted');
