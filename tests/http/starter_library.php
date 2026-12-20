@@ -30,13 +30,12 @@ $add('ig-team-behind', 'shot', $jpg.'  ', 'image/jpeg');
 $guest = new HttpClient($env);
 check($guest->get('starter-asset.php?id='.$hero)['status'] === 403, 'library files need a session');
 $a = new HttpClient($env); $a->login('owner-a@example.test', $pwA);
-// Legacy library pieces (not persisted model recipes) are editable examples, never finished proposals.
+// Legacy library pieces (not persisted model recipes) stay in the library: they are neither
+// finished proposals nor templates, because content is created for each request.
 $r = $a->get('proposals.php');
 check($r['status'] === 200 && !str_contains($r['body'], 'starter-asset.php?id='.$comp), 'finished gallery excludes legacy library examples');
-$r = $a->get('proposals.php?templates=1&page=999'); // the page is clamped to the last one, where library examples follow the bundled templates
-check($r['status'] === 200 && str_contains($r['body'], 'starter-asset.php?id='.$comp) && str_contains($r['body'], 'El ritual de cada mañana') && str_contains($r['body'], '>Ejemplo<'), 'templates show the library piece as an example before any brand');
-check(str_contains($r['body'], 'Fotografía IA') && str_contains($r['body'], 'Montaje · imágenes IA') && !str_contains($r['body'], 'Vídeo con animación IA'), 'examples keep the AI photo and AI-image montage disclosure (no neural motion declared)');
-check(str_contains($r['body'], 'starter-preview.php?id=01'), 'bundled templates stay available next to library examples');
+$r = $a->get('proposals.php?templates=1&page=999'); // the page is clamped to the last one
+check($r['status'] === 200 && !str_contains($r['body'], 'starter-asset.php?id='.$comp) && str_contains($r['body'], 'starter-preview.php?id=01'), 'templates list bundled templates, not legacy library media');
 $f = $a->get('starter-asset.php?id='.$hero);
 check($f['status'] === 200 && $f['body'] === $jpg && str_contains($f['headers'], 'image/jpeg'), 'library file served intact');
 $range = $a->request('GET', 'starter-asset.php?id='.$video);
