@@ -30,11 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $fields=array_merge(array_keys(brand_semantic_fields()),['keywords_primary','topics_avoid']);
             brand_semantic_save($db,$tenant,$target,array_intersect_key($_POST,array_flip($fields)),(int)$ctx['user']['id']);
             $semanticFlash='Perfil semántico guardado.';
-            if(isset($_POST['semantic_suggest'])){$n=count(brand_semantic_refresh_suggestions($db,$tenant,$target,(int)$ctx['user']['id']));$semanticFlash.=$n?' Tienes '.$n.' sugerencias para revisar.':' No hay sugerencias nuevas.';}
+            if(isset($_POST['semantic_suggest'])){require_once __DIR__.'/../src/BrandInference.php';$n=count(brand_semantic_refresh_suggestions($db,$tenant,$target,(int)$ctx['user']['id']));brand_inference_request($db,$tenant,$target,(int)$ctx['user']['id']);$semanticFlash.=' Solicitud de sugerencias IA en cola, sin gasto. '.($n?'Hay '.$n.' palabras clave para revisar mientras tanto.':'');}
         }elseif(isset($_POST['semantic_review'])){
             require_once __DIR__.'/../src/BrandSemantics.php';
             $accept=[];$reject=[];foreach((array)($_POST['decision']??[]) as $i=>$d){if(!is_numeric($i))continue;if($d==='accept')$accept[]=(int)$i;elseif($d==='reject')$reject[]=(int)$i;}
-            $r=brand_semantic_review_suggestions($db,$tenant,$target,$accept,$reject,(int)$ctx['user']['id']);
+            $r=brand_semantic_review_suggestions($db,$tenant,$target,$accept,$reject,(int)$ctx['user']['id'],(array)($_POST['suggestion_value']??[]));
             $semanticFlash=$r['accepted'].' aceptadas, '.$r['rejected'].' descartadas.';
         }elseif(isset($_POST['business'])){
             brand_save_business($db,$tenant,$target,$_POST,(int)$ctx['user']['id']);

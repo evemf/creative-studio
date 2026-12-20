@@ -105,26 +105,6 @@ function auto_catalogue_retry_admission(PDO $db,int $operator,int $item):bool {
  $q=$db->prepare("UPDATE production_items SET qa=JSON_REMOVE(qa,'$.catalogue_admission') WHERE id=? AND JSON_UNQUOTE(JSON_EXTRACT(qa,'$.catalogue_admission.state'))='attention'");
  $q->execute([$item]);return $q->rowCount()>0;
 }
-/** Original, topic-specific opening lines. No invented numbers, claims or offers. */
-function auto_visual_hook(string $topic,string $platform):string {
- $hooks=[
-  'culture'=>['Una historia que merece ser contada','Descubrimientos que cambiaron nuestra perspectiva'],
-  'nature'=>['Mira más allá del primer plano','La naturaleza, en detalle'],
-  'coffee'=>['Antes del primer sorbo','El café empieza aquí'],
-  'food'=>['El color también cuenta','De la tierra a la mesa'],
-  'work'=>['Así empieza una buena idea','Detrás de cada proyecto'],
-  'travel'=>['Otra forma de mirar el paisaje','El camino empieza aquí'],
-  'sport'=>['Todo empieza con un paso','El esfuerzo que no se ve'],
-  'education'=>['Una idea puede cambiar tu perspectiva','Aprender es mirar de nuevo'],
-  'craft'=>['Lo que hay detrás del acabado','El valor de cada detalle'],
-  'technology'=>['Más allá de la pantalla','El detalle detrás de la tecnología'],
-  'wellness'=>['Un momento para ti','Vuelve a lo esencial'],
-  'design'=>['El diseño empieza con una decisión','Una idea, muchas formas'],
-  'sea'=>['Detente y mira el movimiento','El ritmo del mar']
- ];
- $h=$hooks[$topic]??throw new InvalidArgumentException('Tema no válido');
- return $h[in_array($platform,['linkedin','facebook'],true)?1:0];
-}
 /** Stable on retries, different across batches and formats. Art direction, not a random style label. */
 function auto_proposal_art_direction(int $batchId,string $kind):string {
  $directions=[
@@ -149,14 +129,9 @@ function auto_proposal_plan(array $batch,array $cfg):array {
  if(!empty($batch['shared']))$types=match($batch['requested_kind']??'all'){'post'=>array_fill(0,4,'post'),'story'=>array_fill(0,4,'story_image'),'reel'=>array_fill(0,4,'reel_video'),default=>in_array($platform,['instagram','facebook'],true)?['post','story_image','reel_video']:['post','reel_video']};else{$requested=$batch['requested_kind']??'all';$types=match($requested){'post'=>array_fill(0,4,'post'),'reel'=>array_fill(0,4,'reel_video'),'story'=>['story_image','story_video','story_image','story_video'],'carousel'=>array_fill(0,4,'carousel'),default=>$types};}
  foreach($types as $position=>$kind){
   $video=in_array($kind,['reel_video','story_video'],true);$vertical=$video||$kind==='story_image'||$platform==='tiktok';
-  $subject=($video?'Descubre el proceso · ':($kind==='story_image'?'Una novedad visual · ':'Una mirada creativa a ')).$topic;
-  $direction=!empty($batch['search_brief'])?'Original editorial visual interpretation of the requested subject: '.$topic:match($batch['topic']){
-   'coffee'=>'macro still life of coffee beans and ceramic espresso cup, warm side light, tactile surface, authentic café editorial',
-   'nature'=>'layered forest landscape, morning mist, atmospheric depth, sun filtering through trees',
-   'craft'=>'close-up of handmade ceramic objects on a workshop bench, natural material textures, editorial product photography',
-   'work'=>'minimal modern workspace with notebook and laptop, elegant architectural lighting, professional lifestyle photography',
-   default=>'editorial photograph of '.$topic.', intentional lighting, realistic textures and a clear visual focal point',
-  };
+  // A planning slot is not a publication: copy and subject direction come exclusively from the editor.
+  $subject=$topic;
+  $direction='Create an original editorial visual interpretation of the selected topic: '.$topic;
   if($kind==='story_image')$direction.=', asymmetrical composition, generous negative space at the top for typography';
   if($video)$direction.=', immediate visually distinctive action, cinematic establishing shot, subject suitable for continuous natural motion';
   $art=auto_proposal_art_direction((int)$batch['id']+$position,$kind);
@@ -166,7 +141,7 @@ function auto_proposal_plan(array $batch,array $cfg):array {
   $i=['editorial_slot'=>$position,'kind'=>$kind,'platform'=>$platform,'subject'=>$subject,'title'=>$subject,'width'=>1080,'height'=>$vertical?1920:1350,
    'image_prompt'=>"$direction. Consistent visual style, intentional color harmony, convincing materials, no watermark, no text, no logos, no recognizable people. ".($vertical?'Vertical framing.':'Portrait framing.'),
    'auto_proposal'=>true,'editorial_multichannel'=>true,'stock_topic'=>$batch['mode']==='auto'?$batch['topic']:null,
-   'shared_editorial'=>(bool)$batch['shared'],'visual_hook'=>auto_visual_hook($batch['topic'],$platform),'social_caption'=>auto_visual_hook($batch['topic'],$platform).'.'];
+   'shared_editorial'=>(bool)$batch['shared']];
   $i['editorial_layout']=proposal_editorial_layout((int)$batch['id']+$position,$kind);
   $i['image_prompt'].=' '.proposal_editorial_direction($i['editorial_layout']);
   if($video){$i['seconds']=$kind==='story_video'?6:8;$i['motion']='neural';$i['video_route']=production_video_route($cfg);$i['video_prompt']="A single coherent shot about $topic with a clear subject action and natural secondary movement; controlled camera motion, consistent identity, lighting and geometry throughout, no abrupt cuts, morphing, flicker, added text or logos.";}
@@ -423,13 +398,9 @@ function shared_proposal_rows(PDO $db,?int $id=null):array {
  $q=$db->prepare("SELECT i.id,i.spec,i.qa,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform,a.topic,a.content_language FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC,i.id DESC".($id!==null?" LIMIT 1":""));
  $q->execute($id!==null?[$id]:[]);return $q->fetchAll();
 }
-/** Keep historical fallback search keywords out of customer-facing Spanish copy.
- * Do not rewrite real editorial titles or captions in other languages. */
+/** Exact stored copy; never invent a title from a stock category. Legacy saved references remain readable. */
 function shared_proposal_copy(array $spec,string $topic=''):array {
  $title=trim((string)($spec['title']??$spec['subject']??''));$caption=trim((string)($spec['social_caption']??''));
- $labels=['culture'=>'Historias de cultura y ciencia','nature'=>'La profundidad de un bosque','coffee'=>'Texturas y aromas del café','food'=>'Colores de la cocina fresca','work'=>'Detalles de un espacio de trabajo','travel'=>'Perspectivas de montaña','sport'=>'El ritmo de la pista','education'=>'Descubrimientos entre libros','craft'=>'Herramientas de taller','technology'=>'Detalles de la tecnología cotidiana','wellness'=>'Formas y texturas naturales','design'=>'Composición de formas y texturas','sea'=>'El movimiento del mar'];
- $keyword=AUTO_STOCK_TOPICS[$topic]??'';
- if($keyword!==''&&in_array($title,['Una mirada creativa a '.$keyword,'Una novedad visual · '.$keyword,'Descubre el proceso · '.$keyword],true))$title=$labels[$topic]??$title;
  return ['title'=>$title!==''?$title:'Inspiración visual','caption'=>$caption];
 }
 function shared_proposal_entries(PDO $db):array {
@@ -437,8 +408,8 @@ function shared_proposal_entries(PDO $db):array {
  $out=[];$titles=[];foreach(shared_proposal_rows($db) as $r){
   if(!preg_match('/^[a-f0-9]{48}$/D',(string)$r['filename'])||!is_file($path=asset_root().'/'.$r['filename'])||filesize($path)!==(int)$r['bytes'])continue;
   $spec=json_decode($r['spec'],true)?:[];if(!proposal_screen_ready($spec,json_decode((string)$r['qa'],true)?:[]))continue;$copy=shared_proposal_copy($spec,(string)$r['topic']);
-  // Older catalogue pieces share one fallback title per topic; their own headline tells them apart.
-  $hook=trim((string)($spec['visual_hook']??''));if(isset($titles[proposal_copy_key($copy['title'])])&&$hook!==''&&!isset($titles[proposal_copy_key($hook)]))$copy['title']=$hook;$titles[proposal_copy_key($copy['title'])]=true;$kind=studio_proposal_kind(in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post'),$r['platform'],$r['mime']);
+  // Accepted copy cannot be rewritten by gallery presentation.
+  if(isset($titles[proposal_copy_key($copy['title'])]))continue;$titles[proposal_copy_key($copy['title'])]=true;$kind=studio_proposal_kind(in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post'),$r['platform'],$r['mime']);
   $out[]=['source'=>'shared_neural','content_language'=>$spec['content_language']??$r['content_language']??'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>$copy['title'],'caption'=>$copy['caption'],'search_keywords'=>$spec['search_keywords']??'','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Publicación editorial'];
  }
  return $out;

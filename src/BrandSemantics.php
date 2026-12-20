@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/EditorialInterests.php';
 require_once __DIR__.'/BrandEditorialFit.php';
 
@@ -65,7 +66,7 @@ function brand_semantic_fields(): array {
 }
 
 /** Fields an engine suggestion may fill. Commercial facts (products, services, messages) are never suggested. */
-const BRAND_SEMANTIC_SUGGESTIBLE=['keywords_secondary','keywords_related','topics_priority','subniches','knowledge_areas'];
+const BRAND_SEMANTIC_SUGGESTIBLE=['keywords_primary','keywords_secondary','keywords_related','topics_priority','subniches','knowledge_areas','niche','sector','audiences','values','tone','personality','objectives_communication','photo_style','video_style','editorial_style','creative_preferences','content_types','slogan','palette'];
 
 function brand_semantic_clean_text(mixed $value,int $max,string $label): string {
  if($value===null)return '';
@@ -297,7 +298,7 @@ function brand_semantic_refresh_suggestions(PDO $db,int $tenant,int $brand,int $
 }
 
 /** Accept or reject pending suggestions by index. Rejections are remembered so they are not proposed again. */
-function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array $accept,array $reject,int $actor): array {
+function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array $accept,array $reject,int $actor,array $edits=[]): array {
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible');
   $doc=brand_profile($db,$tenant,$brand);$pending=array_values((array)($doc['semantic_suggestions']??[]));
@@ -306,9 +307,28 @@ function brand_semantic_review_suggestions(PDO $db,int $tenant,int $brand,array 
   foreach($pending as $i=>$s){
    if(!is_array($s)||!in_array($s['field']??'',BRAND_SEMANTIC_SUGGESTIBLE,true)||!is_string($s['value']??null))continue;
    if(in_array($i,$accept,true)){
-    $list=(array)($sem[$s['field']]??[]);
-    if(count($list)<$limits[$s['field']][1]){$list[]=$s['value'];$sem[$s['field']]=$list;$accepted++;continue;}
-    $keep[]=$s;continue;
+    $field=$s['field'];$value=$edits[$i]??$s['value'];if(!is_string($value)||trim($value)===''){$keep[]=$s;continue;}
+    if($field==='slogan'){
+     $value=brand_semantic_clean_text($value,200,'Eslogan');
+     $previous=(array)($doc['slogans']??[]);if(count($previous)>=100){$keep[]=$s;continue;}
+     if(!in_array($value,array_column($previous,'text'),true))$previous[]=['text'=>$value,'language'=>content_language_resolve($doc)];
+     $doc['slogans']=$previous;$accepted++;continue;
+    }
+    if($field==='palette'){
+     $kit=brand_kit($db,$tenant,$brand);if($kit['configured']){$keep[]=$s;continue;}
+     $colors=preg_split('/\s*,\s*/u',trim($value),-1,PREG_SPLIT_NO_EMPTY)?:[];
+     brand_kit_save($db,$tenant,$brand,['colors'=>$colors,'logo'=>$kit['logo'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle']],$actor);$accepted++;continue;
+    }
+    if($field==='keywords_primary'){
+     $doc['editorial_interests']=editorial_interests_normalize(array_values(array_unique(array_merge((array)($doc['editorial_interests']??[]),[$value]))));$accepted++;continue;
+    }
+    if(!isset($limits[$field])){$keep[]=$s;continue;}
+    if($limits[$field][0]==='list'){
+     $list=(array)($sem[$field]??[]);if(count($list)>=$limits[$field][1]){$keep[]=$s;continue;}
+     $list[]=$value;$sem[$field]=brand_semantic_normalize([$field=>$list])[$field];$accepted++;continue;
+    }
+    if(!empty($sem[$field])){$keep[]=$s;continue;}
+    $sem[$field]=brand_semantic_normalize([$field=>$value])[$field];$accepted++;continue;
    }
    if(in_array($i,$reject,true)){$doc['semantic_rejected'][]=trim(brand_editorial_normalized($s['value']));$rejectedN++;continue;}
    $keep[]=$s;

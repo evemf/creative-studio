@@ -1,5 +1,24 @@
-# Propuestas proactivas
-La galería consulta el endpoint POST autenticado al abrirse y mientras permanece visible. El worker también repone marcas activas desde la base de datos, aunque no haya una pestaña abierta. Se puede desactivar esta reposición en segundo plano con proposals_auto_refill=false. Los lotes privados tienen prioridad sobre el catálogo interno. No renderiza ni llama modelos durante la petición HTML. Si faltan seis piezas recientes de la marca (14 días), puede solicitar un lote, con una pausa de 30 minutos, máximo cuatro lotes adicionales diarios y un único encargo activo por marca. La transacción y el bloqueo de marca existentes coordinan pestañas y trabajadores. El filtro de marca se respeta; en la vista global se rota entre las marcas visibles del espacio autenticado. Sin marca se conserva la inspiración compartida. Los filtros de arte/estilo/objetivo no generan automáticamente material fuera de su alcance.
-El worker reutiliza las señales persistentes de favoritos, publicaciones recientes y el idioma del último encargo explícito de ese usuario y marca, además del contexto, kit y conocimiento ya disponibles. La inferencia textual respeta la política configurada (propia por defecto). El vídeo puede usar RunPod cuando el modo gratuito está desactivado y el control de gasto y presupuesto permite la operación. El worker ligero procesa solo trabajos de vídeo vinculados a propuestas. No cambia ninguna autorización existente; las búsquedas de stock externas solo reciben temas genéricos de una lista cerrada, nunca los textos de clientes. Las conexiones y cuentas declaradas orientan el canal automático; las piezas privadas aparecen antes del catálogo compartido. No se publica automáticamente. Sin modelo de texto se registra una propuesta base localizada pendiente de personalización. Sin motores o recursos compatibles se conservan los bloqueos reales.
-Las ideas originales admiten carrusel; la producción automática de carruseles terminados sigue requiriendo el flujo gráfico existente. No se necesita una nueva migración para este cambio, pero las migraciones existentes de propuestas guardadas e ideas son necesarias.
-Prueba local: ejecutar `php tests/proposal_feed.php`, `php tests/proposal_context.php` y mantener activo `bash bin/dev-worker.sh --proposals --watch`. Abrir propuestas con una marca, observar un lote, recargar varias veces y verificar que no se duplica. Los tests unitarios no crean contenedores.
+# Flujo editorial de Creative Studio
+
+## Separación de responsabilidades
+
+- **Recursos**: originales de biblioteca (fotografías, ilustraciones, clips, sonidos, fondos, secuencias) con derechos, procedencia, metadatos y huella. No constituyen una publicación.
+- **Plantillas**: documentos editables de composición, tipografía y movimiento. Los datos de muestra sirven para entender el diseño, no para alimentar las propuestas de los clientes.
+- **Propuestas globales**: recetas editoriales generadas a partir de originales autorizados o de producción neuronal aislada. Copy, mensaje visible y resultado renderizado forman una unidad. Las imágenes decorativas antiguas no se admiten como publicaciones; el worker puede recuperar sus originales cuando ha verificado el origen y los derechos.
+- **Propuestas privadas**: se planifican desde la descripción, los campos semánticos, los intereses, exclusiones, idioma, recursos, objetivos, preferencias y kit de la marca. Se prioriza la información actual frente a los favoritos históricos. Los borradores/guardados no se alteran.
+
+## Contrato de generación
+
+1. Un lote determina formato, plataforma, foco y, si se ha seleccionado, tipo editorial. No genera titulares ni captions estáticos.
+2. El editor textual genera una idea concreta, caption, titular, mensaje visible, dirección fotográfica y audiovisual; se comprueba idioma, exclusiones, relación con el nicho y duplicados. Sin motor o copy válido, el lote conserva sus diagnósticos y solo continúa con las piezas admitidas.
+3. Los recursos se seleccionan por relevancia y aislamiento o se generan con los motores autorizados. El documento de composición conserva el original, el titular y el cuerpo como capas separadas. Vídeo real requiere movimiento; no se sustituye por una foto con zoom.
+4. La admisión global exige prueba de renderizado de texto editorial, además de origen, derechos y QA audiovisual. No se publica automáticamente. La revisión humana continúa siendo necesaria para derechos, afirmaciones y calidad estética.
+5. Cada pieza privada automática lleva la firma de los datos editoriales de la marca. Al cambiar la marca se retiran del inventario y galería las sugerencias automáticas desactualizadas; los contenidos guardados y utilizados se preservan.
+
+## Configuración e inferencia
+
+Los campos de negocio, voz y estilo dependen de BrandSemantics; la identidad visual vive en el kit y los perfiles sociales en el perfil. El trabajador de inferencia procesa únicamente solicitudes explícitas, con un motor de texto propio o gratuito autorizado. Las sugerencias nunca modifican la marca sin aceptar una decisión; las afirmaciones comerciales no son inferibles. Si la marca cambia durante la solicitud, se descarta la inferencia desactualizada.
+
+El worker mantiene una reserva limitada de propuestas por formato, con un único lote activo por marca y límites diarios. La política de gasto no cambia: los modelos facturables siguen sujetos a las autorizaciones y presupuestos existentes; la inferencia de identidad nunca usa una ruta facturable. Búsqueda externa de stock limitada a categorías públicas, no a datos privados.
+
+Pruebas: `php tests/brand_semantics.php`, `php tests/proposal_context.php`, `php tests/proposal_editorial.php`, `php tests/proposal_composition.php`, `php tests/catalogue_admission.php`. La CI ejecuta además pruebas de base de datos, navegador y seguridad. La prueba visual de un lote real de cada marca es independiente de las fixtures de CI.

@@ -80,3 +80,8 @@ echo "PASS brand semantics\n";
  foreach(['niche','products','values','tone','content_types','avoid_words','video_style','music_style','photo_style','topics_avoid'] as $field)bs_assert(isset($full[$field]),'field lost in editorial context: '.$field);
  try{brand_semantic_normalize(['content_types'=>['made-up']]);throw new LogicException('invalid type accepted');}catch(InvalidArgumentException){}
  echo "PASS brand change, editorial preferences and exclusions\n";
+
+ require_once __DIR__.'/../src/BrandInference.php';
+ $ai=brand_inference_validate(['suggestions'=>[['field'=>'niche','value'=>'Comercio local de fruta'],['field'=>'values','value'=>'Proximidad'],['field'=>'photo_style','value'=>'Luz natural mediterránea'],['field'=>'slogan','value'=>'De l’hort al teu cistell.'],['field'=>'palette','value'=>'#526B3D, #F5EFE1, #BD6344, #594331'],['field'=>'products','value'=>'Falso producto'],['field'=>'content_types','value'=>'invalid']]],[],['configured'=>false]);
+ bs_assert(count($ai)===5&&!in_array('products',array_column($ai,'field'),true),'review-only inference accepts creative suggestions, not product claims');
+ echo "PASS brand AI suggestion validation\n";

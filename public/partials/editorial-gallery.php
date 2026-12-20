@@ -44,7 +44,7 @@ $galleryTr=static fn(string $key):string=>h(studio_translate($key));
 $galleryTemplates=($_GET['templates']??'')==='1';
 $galleryMode=$galleryTemplates?'concepts':'media';
 $collectionKey=$galleryTemplates?'ideas':$galleryOrigin;
-$collectionCopy=['all'=>['Todas las propuestas','Publicaciones completas, no archivos de biblioteca. Explora, personaliza o prepara un borrador.'],'mine'=>['Propuestas de marca','Contenido exclusivo de tus marcas. Selecciona la marca para trabajar en sus publicaciones.'],'shared'=>['Propuestas globales','Publicaciones completas para adaptar a cualquier marca. Los recursos originales están en Biblioteca.'],'ideas'=>['Ideas y plantillas','Las ideas definen qué comunicar; las plantillas definen cómo presentarlo. Los ejemplos anteriores son referencias editables, no nuevas propuestas.']];
+$collectionCopy=['all'=>['Todas las propuestas','Publicaciones completas, no archivos de biblioteca. Explora, personaliza o prepara un borrador.'],'mine'=>['Propuestas de marca','Contenido exclusivo de tus marcas. Selecciona la marca para trabajar en sus publicaciones.'],'shared'=>['Propuestas globales','Publicaciones completas para adaptar a cualquier marca. Los recursos originales están en Biblioteca.'],'ideas'=>['Ideas y plantillas','Las ideas definen qué comunicar; las plantillas definen cómo presentarlo. El contenido se crea para cada encargo.']];
 $galleryCanGenerateBrand=$galleryCanEdit&&$brandOptions&&$galleryOrigin!=='shared';
 require_once __DIR__.'/../../src/SavedProposals.php';
 $favoriteIndex=[];$favoritesAvailable=true;
@@ -72,7 +72,7 @@ $shared=[];if(!$galleryTemplates&&$galleryOrigin!=='mine')try{$shared=shared_pro
 $starter=$galleryOrigin!=='mine'?starter_entries($db,$tenant):[];
 $starterReal=assistant_gallery_ideas(array_values(array_filter($starter,static fn($e)=>!empty($e['library'])&&($e['editorial_origin']??'')==='model_recipe')),'all',PHP_INT_MAX);
 // Bundled typographic reels remain templates, even if a rendered MP4 preview exists.
-$starterTpl=$galleryTemplates?array_merge(starter_template_entries(),array_values(array_filter($starter,static fn($e)=>!empty($e['library'])&&($e['editorial_origin']??'')!=='model_recipe'))):[];
+$starterTpl=$galleryTemplates?starter_template_entries():[];
 // Bundled demo videos are editable templates, not finished commercial proposals.
 if($galleryBrand&&$starterReal){require_once __DIR__.'/../../src/StarterLibrary.php';$q=$db->prepare('SELECT context FROM brands WHERE id=? AND tenant_id=?');$q->execute([$galleryBrand,$tenant]);$starterReal=starter_library_rank_for_brand($starterReal,(string)$q->fetchColumn());}
 if($galleryDirection!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>($e['art_concept']??'')===$galleryDirection));
