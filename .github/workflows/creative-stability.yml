@@ -216,6 +216,8 @@ jobs:
         run: php tests/http/editorial_preview.php
       - name: Agent multimedia and brand isolation
         run: php tests/integration/agent_media.php
+      - name: Dynamic library recipes, original reuse and editable compositions
+        run: php tests/integration/library_agent.php
       - name: Spend overview and live account privacy
         run: php tests/http/spend_overview.php
       - name: Rechargeable provider budget and spend guard
