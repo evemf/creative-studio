@@ -77,6 +77,18 @@ expect(InvalidArgumentException::class, fn() => catalogue_prepare_draft($db, $t,
 $q = $db->prepare('SELECT COUNT(*) FROM brand_resources WHERE brand_id=?'); $q->execute([$foreign]);
 check((int)$q->fetchColumn() === 0, 'nothing copied into a foreign brand');
 
+// Language: only an explicit brand setting different from the draft's text asks for a translated variant.
+check(catalogue_language_mismatch($db, $t, $brand, $pub) === null, 'no explicit brand language: no translation prompt');
+$setLanguage = static function (string $lang) use ($db, $t, $brand): void {
+    $db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')
+        ->execute([$t, $brand, json_encode(['content_language' => $lang] + brand_profile($db, $t, $brand))]);
+};
+$setLanguage('ca');
+check(catalogue_language_mismatch($db, $t, $brand, $pub) === 'ca', 'Spanish draft for a Catalan brand: suggest Catalan');
+check(catalogue_language_mismatch($db, $other, $brand, $pub) === null, 'foreign tenant never sees the draft');
+$setLanguage('es');
+check(catalogue_language_mismatch($db, $t, $brand, $pub) === null, 'same language: publish directly');
+
 // Emoji never reach a raster: the bundled fonts would draw empty boxes.
 $d = studio_document(['format' => 'square', 'pages' => [['background' => '#ffffff', 'layers' => [['type' => 'text', 'text' => 'Hola 🤖💡 equipo ✓', 'x' => 0, 'y' => 0, 'w' => 500, 'h' => 100]]]]]);
 check($d['pages'][0]['layers'][0]['text'] === 'Hola equipo ✓', 'pictographs removed from image text, supported check mark kept');

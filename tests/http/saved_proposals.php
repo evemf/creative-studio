@@ -19,7 +19,14 @@ check($d->get('proposal-favorite.php?file='.$file['id'])['status']===404,'foreig
 check($d->post('proposal-favorite.php',array_replace($fields,['brand'=>$other]))['status']===422,'foreign source denied');
 check($c->get('saved-proposals.php?brand='.$brand)['status']===200,'saved collection loads');
 $r=$c->post('catalogue-prepare.php',['source'=>'saved','id'=>(string)$sid,'brand'=>$brand,'network'=>'instagram','op'=>'edit']);check($r['status']===302&&str_contains($r['headers'],'design.php?id='),'saved draft opens design: '.$r['body']);
-$asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColumn();check($asset&&$asset!==$file['filename']&&is_file($env->dir.'/assets/'.$asset),'draft independent of saved copy');
+$asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColumn();
+preg_match('/design\.php\?id=(\d+)/',$r['headers'],$m);$draft=(int)($m[1]??0);
+$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$draft,$a,json_encode(['format'=>'portrait','pages'=>[['background'=>'#ffffff','layers'=>[['type'=>'text','text'=>'Texto de prueba','x'=>0,'y'=>0,'w'=>500,'h'=>100]]]]])]);
+$r=$c->get('content-variant.php?source=publication&id='.$draft.'&language=ca&then=schedule');
+check($r['status']===200&&str_contains($r['body'],'value="ca" selected')&&str_contains($r['body'],'href="publish-review.php?id='.$draft.'#schedule"'),'language suggestion keeps the original draft reachable');
+$r=$c->get('content-variant.php?source=publication&id='.$draft.'&language=ca&then=https://evil.test');
+check($r['status']===200&&!str_contains($r['body'],'evil.test')&&!str_contains($r['body'],'Continuar con el texto original'),'continuation never follows an arbitrary target');
+check($asset&&$asset!==$file['filename']&&is_file($env->dir.'/assets/'.$asset),'draft independent of saved copy');
 $r=$c->post('proposal-favorite.php',array_replace($fields,['save'=>'0']));check($r['status']===200&&!is_file($copy)&&is_file($env->dir.'/assets/'.$asset)&&is_file($path),'unlike removes only saved copy');
 $r=$c->post('assistant.php',['action'=>'gallery','source'=>'item','id'=>(string)$item,'network'=>'instagram','op'=>'edit']);check($r['status']===302&&str_contains($r['headers'],'design.php?id='),'direct image editor without prior approval');
 check($db->query("SELECT status FROM production_items WHERE id=$item")->fetchColumn()==='review','edit does not approve');

@@ -10,6 +10,8 @@ try{
  $brand=filter_var($_POST['brand']??null,FILTER_VALIDATE_INT);if(!$brand)throw new InvalidArgumentException('Selecciona una marca.');
  $pub=catalogue_prepare_draft($db,(int)$ctx['tenant'],$brand,(int)$ctx['user']['id'],$_POST['source'],$_POST['id'],$_POST['network'],is_string($_POST['caption_override']??null)?$_POST['caption_override']:null);
  if($op==='edit'){require_once __DIR__.'/../src/PublicationVideo.php';header('Location: '.publication_direct_editor($db,(int)$ctx['tenant'],$pub));exit;}
+ // A piece in another language than the brand publishes in: offer the editable translation first.
+ if($language=catalogue_language_mismatch($db,(int)$ctx['tenant'],$brand,$pub)){header('Location: content-variant.php?'.http_build_query(['source'=>'publication','id'=>$pub,'language'=>$language,'then'=>$op]));exit;}
  header('Location: '.($op==='distribute'?'distribute.php':'publish-review.php').'?id='.$pub.($op==='schedule'?'#schedule':''));exit;
 }catch(Throwable $e){error_log('Catalogue preparation: '.get_class($e));$message=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo preparar la publicación. Comprueba los recursos y vuelve a intentarlo.';http_response_code(422);}
 recovery:

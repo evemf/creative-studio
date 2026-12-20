@@ -143,3 +143,18 @@ function catalogue_shared_document(PDO $db,int $tenant,int $brand,int $actor,str
  $doc=library_editorial_brand($doc,$kit+['name'=>$brandName],$resolve)??$doc;
  return [$doc,$doc,$resolve];
 }
+
+/**
+ * The brand's explicit content language when a prepared draft's text is in another
+ * language and its design can be translated as an editable variant; null otherwise.
+ * Never inferred: brands without an explicit language setting are not redirected.
+ */
+function catalogue_language_mismatch(PDO $db,int $tenant,int $brand,int $pub):?string {
+ require_once __DIR__.'/BrandKit.php';require_once __DIR__.'/ContentLanguage.php';
+ $explicit=brand_profile($db,$tenant,$brand)['content_language']??null;
+ if(!is_string($explicit)||!isset(STUDIO_CONTENT_LANGUAGES[$explicit]))return null;
+ $q=$db->prepare('SELECT p.caption,p.content_language,EXISTS(SELECT 1 FROM studio_documents d WHERE d.publication_id=p.id AND d.tenant_id=p.tenant_id) has_doc FROM publications p WHERE p.id=? AND p.tenant_id=? AND p.brand_id=?');
+ $q->execute([$pub,$tenant,$brand]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r||!(int)$r['has_doc'])return null;
+ $current=content_language_identify($r['content_language'],(string)$r['caption']);
+ return $current!==null&&$current!==$explicit?$explicit:null;
+}
