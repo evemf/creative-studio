@@ -12,7 +12,8 @@ $fieldValue=static function(string $f) use($sem,$semDraft):string{
  return (string)$v;
 };
 $groups=[
- 'Negocio y nicho'=>['sector','industry','niche','subniches','products','services','specialties','competencies'],
+ 'Tu negocio'=>['sector','niche','products','services'],
+ 'Especialización (opcional)'=>['industry','subniches','specialties','competencies'],
  'Palabras clave y temáticas'=>['keywords_primary','keywords_secondary','keywords_related','topics_priority','topics_avoid','knowledge_areas'],
  'Público y objetivos'=>['audiences','objectives_business','objectives_communication','value_proposition','differentiators','location','reach'],
  'Voz y lenguaje'=>['values','tone','personality','languages','language_notes','approved_messages','avoid_words','emoji_style'],
@@ -38,5 +39,5 @@ $suggestions=array_values(array_filter((array)($profile['semantic_suggestions']?
 <?php elseif($spec[0]==='text'&&$spec[1]<=160):?><input id="<?=$id?>" name="<?=$f?>" maxlength="<?=$spec[1]?>" value="<?=h($value)?>" <?=$canManage?'':'readonly'?>>
 <?php else:?><textarea id="<?=$id?>" name="<?=$f?>" rows="<?=$f==='approved_messages'||$spec[0]==='text'?3:2?>" <?=$canManage?'':'readonly'?>><?=h($value)?></textarea><?php endif;?></label>
 <?php endforeach;?></div></details><?php $first=false;endforeach;?>
-<?php if($canManage):?><div class="brand-save-actions"><button>Guardar perfil semántico</button><button name="semantic_suggest" value="1" class="secondary">Guardar y pedir sugerencias a la IA</button></div><?php endif;?></form>
+<?php if($canManage):?><div class="brand-save-actions"><button>Guardar perfil de marca</button><button name="semantic_suggest" value="1" class="secondary">Guardar y pedir sugerencias</button></div><?php endif;?></form>
 </section>

@@ -16,6 +16,17 @@ const assert=require('node:assert/strict');
    const card=page.locator('[data-proposal-card]').filter({has:page.locator('[data-proposal-network][value=facebook]')}).filter({has:page.locator('[data-proposal-network][value=instagram]')}).first();
    await card.waitFor();
    await card.locator('[data-proposal-network][value=facebook]').check();
+   const copy=card.locator('[data-caption-summary]');
+   if(await copy.count()){
+    assert.ok(await copy.isVisible(),'publication copy visible by default');
+    const expected=await card.locator('[data-proposal-network]:checked').getAttribute('data-caption-suggestion');
+    assert.equal(await copy.textContent(),expected,'copy matches selected destination');
+    await card.locator('.proposal-copy-preview summary').click();
+    assert.ok(await card.locator('[data-caption-full]').isVisible(),'complete text accessible');
+    assert.equal(await card.locator('[data-caption-full]').textContent(),expected);
+    await card.locator('.proposal-copy-preview summary').click();
+   }
+   assert.ok(await page.locator('[data-caption-summary]').count()>0,'the template collection exposes example copy');
    assert.equal(await card.locator('[data-destination-name]').textContent(),'Facebook');
    assert.equal(await card.locator('[data-proposal-network]:checked').count(),1);
    await card.locator('[data-preview-open]').click();
