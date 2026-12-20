@@ -28,7 +28,7 @@ function brand_editorial_concepts():array {
  'accessibility'=>['accesibilidad','accessibilitat','accessibility','contraste','contrast','lectura facil','lectura facil','easy read','subtitulos','subtitles'],
  'design'=>['diseno','disseny','design','tipografia','typography','composicion','layout','identidad visual'],
  'food'=>['cocina','cuina','cooking','gastronomia','gastronomy','restaurant','restaurante','alimentacion','alimentacio','food','recetas','receptes','recipes'],
- 'localproduce'=>['fruteria','fruiteria','agricultura','pagesia','hort','huerto','huertos','hortalizas','hortalisses','temporada','km 0','quilometre zero','kilometro cero','proximitat','proximidad','petits productors','pequenos productores','fruit','fruita','fruta','verdura','verdures'],
+ 'localproduce'=>['fruteria','fruiteria','agricultura','pagesia','hort','huerto','huertos','hortalizas','hortalisses','temporada','km 0','quilometre zero','kilometro cero','proximitat','proximidad','petits productors','pequenos productores','fruit','fruita','fruta','verdura','verdures','tomate','tomates','tomaquet','tomaquets','poma','pomes','manzana','manzanas','pera','peras','peres','mandarina','mandarines','mandarinas','enciam','lechuga','calabacin','carbasso','patata','patates','patatas','cistell','cesta','collita','cosecha'],
  'plantfood'=>['veganismo','veganisme','vegan','vegano','plant based','vegetal','vegetales','verdura','fruta','fruita','legumbres','llegums'],
  'cue_sports'=>['billar','billiards','blackball','pool','snooker','bola blanca','cue ball','taco de billar'],
  'sport'=>['deporte','esport','sport','sports','entrenamiento','entrenament','training','tecnica deportiva'],

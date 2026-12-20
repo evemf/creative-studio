@@ -45,9 +45,9 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
     &&(proposal_copy_key($old)===proposal_copy_key($image)||proposal_editorial_similarity($image,$old)>=.90)){$visualDuplicate=true;break;}
  }
  if($visualDuplicate){$fail[]='near_duplicate_visual';$points['originality']=0;}
- $language=studio_detect_language($caption.' '.$title.' '.$cta);
+ $screen=proposal_screen_body($candidate);$language=studio_detect_language($caption.' '.$title.' '.$cta.' '.$screen);
  if($language!==$memory['language'])$fail[]='content_language';
- if($language===$memory['language']&&studio_language_mixing($title."\n".$caption."\n".$cta,$memory['language'])){$fail[]='mixed_language';$language=null;}
+ if($language===$memory['language']&&studio_language_mixing($title."\n".$caption."\n".$cta."\n".$screen,$memory['language'])){$fail[]='mixed_language';$language=null;}
  $points['language']=$language===$memory['language']?15:0;
  if(mb_strlen($angle)<12)$fail[]='missing_angle';
  $points['angle']=mb_strlen($angle)>=12?10:0;
@@ -63,7 +63,8 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $motionOk=!$isVideo||(mb_strlen($video)>=70&&count(proposal_editorial_words($video))>=10);
  if(!$motionOk)$fail[]='weak_motion_direction';
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
- $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.proposal_screen_body($candidate),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
+ $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.(string)($candidate['hashtags']??''),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen))$fail[]='brand_emoji_preference';
+ if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
  if(!empty($memory['require_brand_relevance'])&&empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related']))$fail[]='brand_topic_unrelated';
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }

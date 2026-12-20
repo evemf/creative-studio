@@ -73,7 +73,10 @@ function proposal_screen_body(array $spec):string {
  $cta=proposal_copy_key((string)($spec['cta']??$spec['editorial_cta']??''));
  $raw=trim((string)($spec['screen_body']??''));
  $caption=trim((string)($spec['social_caption']??''));
- $options=array_merge([$raw],preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[]);
+ $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[];
+ $options=array_merge([$raw],$sentences);
+ // A long sentence may introduce a self-contained explanation after a colon. Keep that whole clause, never clip words.
+ foreach($sentences as $sentence)if(mb_strlen($sentence)>140&&preg_match('/[:;]\s+(.+[.!?])$/u',$sentence,$m))$options[]=mb_strtoupper(mb_substr($m[1],0,1)).mb_substr($m[1],1);
  foreach($options as $option){
   $option=trim(preg_replace('/\s+/u',' ',$option)??'');$key=proposal_copy_key($option);
   if(mb_strlen($option)<36||mb_strlen($option)>140||count(preg_split('/\s+/u',$key,-1,PREG_SPLIT_NO_EMPTY))<6||$key===$title||$key===$cta||str_contains($option,'#')||preg_match('~https?://~i',$option))continue;

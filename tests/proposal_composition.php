@@ -48,3 +48,6 @@ foreach(['poster','label'] as $style){foreach([[1080,1350],[1080,1920]] as [$w,$
   }
  }
  echo "PASS editorial title and body composition\n";
+
+ $clause=proposal_screen_body(['title'=>'El móvil también es el cliente','social_caption'=>'Antes de dar una web por terminada, pruébala con el pulgar: los botones deben ser fáciles de tocar, el texto debe leerse sin ampliar y el formulario no debe hacer perder el hilo. Una pantalla bonita no basta.','cta'=>'Prueba una página con el móvil.']);
+ if($clause!=='Los botones deben ser fáciles de tocar, el texto debe leerse sin ampliar y el formulario no debe hacer perder el hilo.')throw new RuntimeException('Complete editorial clause discarded');
