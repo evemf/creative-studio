@@ -123,7 +123,7 @@ function cd_brief(array $in): array {
         $b['quiz']=['options'=>$opts,'answer'=>$ans,'solution_label'=>$label,'explanation'=>$why,'credit'=>$credit];
     }
     if(isset($in['pack_style'])&&$in['pack_style']!==''){
-        if(!in_array($in['pack_style'],['whiteboard','promo_series','airport_board','newspaper','editorial_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
+        if(!in_array($in['pack_style'],['whiteboard','chalkboard','promo_series','airport_board','newspaper','editorial_series'],true))throw new InvalidArgumentException('Estilo de colección no válido');
         $b['pack_style']=$in['pack_style'];if(!in_array($b['pack_style'],['newspaper','editorial_series'],true))$b['image_mode']=$b['pack_style']==='promo_series'?'brand':'none';
     }
     if(!isset($b['pack_style']) && preg_match('/\b(newspaper|diario de papel|estilo peri[oó]dico|portada de peri[oó]dico|diari de paper|estil period[ií]stic|portada de diari|front page)\b/iu',$b['visual'])) $b['pack_style']='newspaper';
@@ -132,7 +132,7 @@ function cd_brief(array $in): array {
     if (in_array($format,['carousel','vertical_carousel'],true) && count($points) < 1 && studio_text_length($b['body']) < 1) throw new InvalidArgumentException('Un carrusel necesita contenido: añade puntos (uno por diapositiva)');
     $refs = array_values(array_unique(array_filter(array_map('intval', (array)($in['photos'] ?? [])))));
     if (count($refs) > 4) throw new InvalidArgumentException('Hasta 4 fotografías de la marca');
-    $b['photos'] = in_array($b['pack_style']??'',['whiteboard','airport_board'],true)?[]:$refs;
+    $b['photos'] = in_array($b['pack_style']??'',['whiteboard','chalkboard','airport_board'],true)?[]:$refs;
     if(isset($in['social_caption'])&&is_string($in['social_caption'])){if(mb_strlen($in['social_caption'])>2200)throw new InvalidArgumentException('Texto social demasiado largo');$b['social_caption']=trim($in['social_caption']);}
     if(in_array($in['content_language']??null,['es','ca','en','fr'],true))$b['content_language']=$in['content_language'];
     $b['stats'] = cd_parse_stats($points);

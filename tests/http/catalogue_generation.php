@@ -10,6 +10,8 @@ $r=$admin->get('proposals.php?origin=shared&language=all');
 check($r['status']===200&&substr_count($r['body'],'name="action" value="generate_format"')===1&&str_contains($r['body'],'Generar contenido genérico'),'brandless administrator can generate from one dedicated panel');
 $r=$client->get('proposals.php?origin=shared&language=all');
 check($r['status']===200&&!str_contains($r['body'],'name="action" value="generate_format"')&&str_contains($r['body'],'Configurar mi marca'),'brandless customer gets appropriate action');
+$templateView=$client->get('proposals.php?templates=1&concept_type=template&language=all');
+check($templateView['status']===200&&str_contains($templateView['body'],'Plantillas de diseño')&&!str_contains($templateView['body'],'data-concept-type="example"'),'template view filters out legacy examples');
 $client->post('catalogue-admin.php',['action'=>'generate_format','kind'=>'post']);
 check((int)$db->query('SELECT COUNT(*) FROM auto_proposal_batches')->fetchColumn()===0,'customer cannot queue shared work');
 $r=$admin->post('catalogue-admin.php',['action'=>'generate_format','kind'=>'post','theme'=>'culture','return'=>'proposals']);

@@ -4,6 +4,17 @@ require_once __DIR__.'/DesignProposals.php';
 require_once __DIR__.'/CarouselSequence.php';
 require_once __DIR__.'/CreativeSources.php';
 require_once __DIR__.'/DesignSvg.php';
+/** Interpret visual intent independently of editorial subject. A lesson about
+ * CSS does not become an airport board merely because it occupies slot three.
+ * These are supported layout capabilities, not a catalogue of finished posts. */
+function proposal_carousel_style(array $item):string {
+ $visual=mb_strtolower((string)($item['editorial_visual_concept']??$item['image_prompt']??''));
+ if(preg_match('/\b(?:newspaper|front page|portada de (?:diario|peri[oó]dico|diari)|estilo peri[oó]dico|estil period[ií]stic)\b/iu',$visual))return 'newspaper';
+ if(preg_match('/\b(?:airport (?:board|departures)|departure board|panel de aeropuerto|tauler de sortides)\b/iu',$visual))return 'airport_board';
+ if(preg_match('/\b(?:whiteboard|pizarra blanca|pissarra blanca)\b/iu',$visual))return 'whiteboard';
+ if(preg_match('/\b(?:chalkboard|blackboard|pizarra (?:negra|verde|de tiza)|pissarra (?:negra|verda|de guix))\b/iu',$visual))return 'chalkboard';
+ return 'editorial_series';
+}
 /** Build real, editable, multipage documents with the existing graphic engine. */
 function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
@@ -17,8 +28,14 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
    $points[]=$sentence;if(count($points)>=4)break;
   }
   if(count($points)<2)continue;
-  $style=['whiteboard','promo_series','airport_board','newspaper'][$index%4];
-  $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$style==='promo_series'?'promo':'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'image_mode'=>'none','pack_style'=>$style]);
+  $style=proposal_carousel_style($item);
+  $visual=mb_substr(trim((string)($item['editorial_visual_concept']??$item['image_prompt']??'')),0,500);
+  $selectedSource=null;$photos=[];
+  if(in_array($style,['editorial_series','newspaper'],true)){
+   $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+   if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title'],'visuals'=>$visual],'image',1080,1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Carousel source: '.get_class($e));}}
+  }
+  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>'educational','format'=>'carousel','headline'=>$item['title'],'points'=>$points,'cta'=>$cta,'visual'=>$visual,'image_mode'=>$photos?'brand':'none','photos'=>$photos,'pack_style'=>$style]);
   $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
@@ -27,7 +44,7 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
    $decorated=carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence);
    [$doc,$changes]=design_autofix($decorated,$resolve);$quality=design_quality($doc,$resolve);
    if(!empty($quality['errors']))continue;
-   $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'sequence_resources'=>$sequence];
+   $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'sequence_resources'=>$sequence,'selected_source'=>$selectedSource,'editorial_style'=>$style];
    $ready[]=[$brief,$p,$doc,$meta];break;
   }
  }
@@ -101,7 +118,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  // Single-message pieces carry the caption as body copy so the layout has real content.
  $body='';if(count($points)<2){$body=trim((string)preg_replace('/\s+/u',' ',$caption));if(mb_strlen($body)>220){$cut=mb_substr($body,0,217);$body=rtrim(preg_replace('/\s+\S*$/u','',$cut)?:$cut).'…';}if(proposal_copy_key($body)===proposal_copy_key($headline))$body='';$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
- $brief=cd_brief(['platform'=>$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
+ $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'visual'=>mb_substr(trim((string)($item['editorial_visual_concept']??$item['image_prompt']??'')),0,500),'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
  $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
