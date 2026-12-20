@@ -57,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $input = json_decode($b['brief'], true);
             $input['points'] = implode("\n", $input['points']);
             $id = design_brief_create($db, $config, $tenant, (int)$b['brand_id'], $uid, $input, (int)$b['variation'] + 1);
+            if (is_array($input['source_material'] ?? null)) { require_once __DIR__.'/../src/SourceTransform.php'; source_transform_attach_design($db, $tenant, $id, $input['source_material']); }
             studio_local_redirect('graphic-create.php',['brief'=>(int)$id]);
         }
         $proposal = (int)($_POST['proposal'] ?? 0);
@@ -117,7 +118,7 @@ $v = (string)filemtime(__FILE__);
 <?php endif; ?>
 
 <?php if ($brief): $b = json_decode($brief['brief'], true); ?>
-<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> <?=count($proposals)===1?'DISEÑO':'DISEÑOS'?></p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><h2><?= h($b['headline']) ?></h2></div>
+<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> <?=count($proposals)===1?'DISEÑO':'DISEÑOS'?></p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><?php if(is_array($b['source_material']??null)):$sm=$b['source_material'];?><small class="gx-source-trace">Basado en tu texto · <?=h((string)($sm['mode_label']??''))?><?=!empty($sm['omitted_units'])?' · '.(int)$sm['omitted_units'].' frases no caben en 8 diapositivas: revísalas en el editor':''?></small><?php endif;?><h2><?= h($b['headline']) ?></h2></div>
 <form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost"><?=isset($b['pack_style'])?'Crear otra versión':'Generar otros tres diseños'?></button></form>
 <?php if(isset($b['pack_style'])&&$b['pack_style']!=='newspaper'):?><a class="gx-btn ghost" href="creative-packs.php?brief=<?=$briefId?>">Convertir a reel u otro formato</a><?php endif;?><a class="gx-btn ghost" href="assistant.php?brand=<?=(int)$brief['brand_id']?>">Crear otra idea</a></section>
 <p class="gx-variant-explanation">Estas composiciones comparten el mismo mensaje y formato. Elige la que más te guste, edítala o prepara su publicación.</p><section class="gx-gallery" aria-label="Variantes visuales de la misma idea" data-brief="<?= $briefId ?>">
