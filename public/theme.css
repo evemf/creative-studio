@@ -7,7 +7,7 @@
   --studio-accent-border: #e8ba59;
   --studio-accent-focus: #34332e;
   --studio-accent-control: #ad8500;
-  --studio-scroll-thumb: var(--studio-accent-control);
+  --studio-scroll-thumb: var(--studio-accent);
   --studio-scroll-track: #f5f3ee;
   --studio-text-muted: #67645d;
   --studio-accent-on-dark: #f5cb5b;
@@ -21,6 +21,16 @@
   --gold: var(--studio-accent-border);
   --soft-gold: var(--studio-accent-soft);
   scrollbar-color: var(--studio-scroll-thumb) var(--studio-scroll-track);
+}
+
+/* Legacy WebKit fallback. Match the navigation's shared palette without changing
+   the native viewport scrollbar width or overriding forced colors. */
+@supports not (scrollbar-color: red blue) {
+  @media not (forced-colors: active) {
+    :root::-webkit-scrollbar-track { background: var(--studio-scroll-track); border-radius: 8px; }
+    :root::-webkit-scrollbar-thumb { background: var(--studio-scroll-thumb); border-radius: 8px; }
+    :root::-webkit-scrollbar-thumb:hover { background: var(--studio-accent-hover); }
+  }
 }
 
 /* Native controls remain usable with user-selected high contrast colors. */

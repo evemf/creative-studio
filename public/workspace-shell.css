@@ -44,7 +44,7 @@ body.app-layout .studio-sidebar .studio-nav a.nav-create{background:#29241e;colo
 body.app-layout .studio-sidebar,
 body.app-layout .studio-sidebar .studio-nav {
   scrollbar-width: thin;
-  scrollbar-color: var(--studio-accent) #f3eee4;
+  scrollbar-color: var(--studio-scroll-thumb) var(--studio-scroll-track);
 }
 body.app-layout .studio-sidebar::-webkit-scrollbar,
 body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar {
@@ -53,12 +53,12 @@ body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar {
 }
 body.app-layout .studio-sidebar::-webkit-scrollbar-track,
 body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-track {
-  background: #f3eee4;
+  background: var(--studio-scroll-track);
   border-radius: 8px;
 }
 body.app-layout .studio-sidebar::-webkit-scrollbar-thumb,
 body.app-layout .studio-sidebar .studio-nav::-webkit-scrollbar-thumb {
-  background: var(--studio-accent);
+  background: var(--studio-scroll-thumb);
   border-radius: 8px;
 }
 body.app-layout .studio-sidebar::-webkit-scrollbar-thumb:hover,

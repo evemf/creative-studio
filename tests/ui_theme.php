@@ -20,6 +20,17 @@ foreach(['style.css','studio.css','identity.css','workspace-shell.css','creative
  verify_theme((bool)preg_match('/theme\\.css\\?v=\\d+/',$s),'Shared theme missing: '.$name);
  verify_theme(!preg_match('/--(?:accent|cw-accent|studio-ui-accent|studio-nav-accent|brand-accent|cal-accent|cm-accent):\s*#[a-f0-9]{3,8}\b/i',$s),'Local accent override: '.$name);
 }
+// The page and the sidebar must use the same live accent token, not a darker
+// control color or a hard-coded gold. Keep the WebKit fallback in sync too.
+verify_theme((bool)preg_match('/--studio-scroll-thumb:\\s*var\\(--studio-accent\\)\\s*;/',$theme),'Scroll thumb follows primary accent');
+verify_theme(str_contains($theme,'scrollbar-color: var(--studio-scroll-thumb) var(--studio-scroll-track)'),'Viewport scrollbar palette');
+verify_theme(str_contains($theme,':root::-webkit-scrollbar-thumb { background: var(--studio-scroll-thumb);'),'Viewport WebKit palette');
+$shell=file_get_contents($root.'workspace-shell.css');
+verify_theme(str_contains($shell,'scrollbar-color: var(--studio-scroll-thumb) var(--studio-scroll-track)'),'Navigation scrollbar palette');
+verify_theme(str_contains($shell,'background: var(--studio-scroll-thumb);'),'Navigation WebKit thumb palette');
+verify_theme(str_contains($shell,'background: var(--studio-scroll-track);'),'Navigation WebKit track palette');
+$nav=file_get_contents($root.'navigation-v2.css');
+verify_theme(str_contains($nav,'scrollbar-color:var(--studio-scroll-thumb) var(--studio-scroll-track)'),'Navigation override uses shared palette');
 $guard=file_get_contents($root.'ui-contrast.css');
 verify_theme(str_contains($guard,'background:#fff3cc!important;color:#302a24!important'),'Light hover pair');
 verify_theme(contrast('40372b','ffffff')>=4.5,'Dark navigation hover pair');
