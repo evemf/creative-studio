@@ -73,7 +73,7 @@ def measure(client, voice, profile, corpus, repeats):
         for iteration in range(repeats):
             for text in corpus:
                 t = time.monotonic()
-                r = client.post("/tts", json={"text": text, "language": "ca", "voice": voice},
+                r = client.post("/tts", json={"text": text, "language": "ca", "voice": voice, "quality_check": False},
                                 headers={"Authorization": "Bearer " + server.TOKEN})
                 r.raise_for_status()
                 result = r.json()

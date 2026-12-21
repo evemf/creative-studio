@@ -1,0 +1,38 @@
+name: Catalan speech real CPU check
+on:
+  push:
+    branches: ['fix/catalan-voice-reliability-*']
+    paths:
+      - 'deployment/speech/**'
+      - '.github/workflows/catalan-voice-quick.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  piper-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build owned speech service
+        run: docker build -t studio-speech:quick deployment/speech
+      - name: Verify bounded pronunciation repair
+        run: docker run --rm --entrypoint python studio-speech:quick -m unittest test_voice_quality test_voice_profiles test_matxa_text
+      - name: Provision pinned real models
+        run: |
+          docker volume create quick-voice-models
+          docker run --rm -u 0 -v quick-voice-models:/models --entrypoint sh studio-speech:quick -ec "python -c 'import models; [models.fetch_voice(v) for v in models.VOICES]; models.fetch_matxa(); models.fetch_whisper(\"small\")' && chown -R 10010 /models"
+      - name: Generate and verify real Ona and Pau audio
+        run: |
+          docker run --rm -v quick-voice-models:/models:ro --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 3g --entrypoint python studio-speech:quick test_contract.py
+      - name: Save real A/B Catalan audio and measured transcription errors
+        run: |
+          mkdir -p voice-audio
+          chmod 0777 voice-audio
+          docker run --rm -v quick-voice-models:/models:ro -v "$PWD/voice-audio:/out" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --memory 3g --entrypoint python studio-speech:quick benchmark_repair.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalan-voice-ab-audio
+          path: voice-audio
+          if-no-files-found: warn

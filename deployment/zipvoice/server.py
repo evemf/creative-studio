@@ -68,9 +68,9 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                     f.write(chunk)
             stage="reference"
             try:
-                normalize_pcm(raw,ref,26)
+                normalize_pcm(raw,ref,21)
                 duration=pcm_duration(ref, require_signal=True)
-                if not 1<=duration<=25: raise HTTPException(422,"reference duration must be 1–25 seconds")
+                if not 1<=duration<=20: raise HTTPException(422,"reference duration must be 1–20 seconds")
                 cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step",str(STEPS),"--num-thread",str(THREADS),"--max-duration",str(MAX_BATCH_SECONDS)]
                 stage="inference"
                 diagnostic=p/"inference.stderr"

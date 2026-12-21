@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 import models
 import voice_profiles
+from voice_quality import RepairBudget, repair
 
 TOKEN = os.environ.get("SPEECH_TOKEN", "")
 SLOTS = threading.BoundedSemaphore(int(os.environ.get("SPEECH_SLOTS", "1")))
@@ -130,6 +131,7 @@ class TtsRequest(BaseModel):
     language: str
     speed: float = 1.0
     voice: str | None = None
+    quality_check: bool = True
 
 
 @app.get("/health")
@@ -140,7 +142,22 @@ def health():
     wdir = os.path.join(models.ROOT, "whisper-" + os.environ.get("WHISPER_MODEL", "small"))
     if missing or not os.path.isdir(wdir):
         raise HTTPException(503, {"missing_voices": missing, "whisper": os.path.isdir(wdir)})
-    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": profile_name(k), "engine": "matxa-v2" if uses_matxa(k) else "piper"} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2"}
+    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": profile_name(k), "engine": "matxa-v2" if uses_matxa(k) else "piper"} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2", "quality_check": "local-unprompted-asr-v1"}
+
+
+def recognize_catalan_pcm(pcm, rate):
+    """Unprompted, local verification of a candidate waveform at Whisper's rate."""
+    import numpy as np
+    # FFmpeg uses raw stdin/stdout only; no files, network or user-controlled arguments.
+    result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", str(rate),
+                             "-ac", "1", "-i", "pipe:0", "-ar", "16000", "-f", "s16le", "pipe:1"],
+                            input=pcm, capture_output=True, check=True, timeout=8)
+    samples = np.frombuffer(result.stdout, dtype="<i2").astype(np.float32) / 32768.0
+    if len(samples) == 0:
+        raise ValueError("empty verification audio")
+    segs, _ = whisper().transcribe(samples, language="ca", vad_filter=False,
+                                  condition_on_previous_text=False, beam_size=3)
+    return " ".join(s.text.strip() for s in segs)
 
 
 @app.post("/tts")
@@ -172,10 +189,14 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
             synth = lambda sentence: b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
         pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
+        budget = RepairBudget.for_text(text, req.language == "ca" and req.quality_check)
         for sentence in sentences(text):
-            chunk = synth(sentence)
-            if not chunk or not any(chunk):
+            def synthesize():
+                return synth(sentence)
+            chunk = synthesize()
+            if not chunk or len(chunk) % 2 or not any(chunk):
                 raise HTTPException(502, "empty voice output")
+            chunk = repair(sentence, chunk, rate, synthesize, recognize_catalan_pcm, budget)
             seconds = len(chunk) / 2 / rate
             segments.append({"text": sentence, "start": round(t, 3), "end": round(t + seconds, 3)})
             pcm += chunk + pause
@@ -190,7 +211,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
                 "segments": segments, "voice": voice_id, "engine": engine,
                 "model": models.MATXA["file"] if engine == "matxa-v2" else os.path.basename(models.VOICES[voice_id][1]),
                 "licence": models.MATXA["licence"] if engine == "matxa-v2" else models.VOICES[voice_id][3],
-                "synthesis_profile": profile_name(voice_id), "audio_protocol": "piper-pcm-v2"}
+                "synthesis_profile": profile_name(voice_id), "audio_protocol": "piper-pcm-v2", "quality_check": budget.report()}
     finally:
         SLOTS.release()
 

@@ -19,6 +19,9 @@ for lang, text in samples.items():
     assert d["audio_protocol"] == "piper-pcm-v2"
     assert d["synthesis_profile"] == server.profile_name(d["voice"])
     assert " ".join(segment["text"] for segment in d["segments"]) == text
+    if lang == "ca":
+        assert d["quality_check"]["checked_segments"] >= 1, d["quality_check"]
+        print("Ona local pronunciation repair:", d["quality_check"])
     w = wave.open(io.BytesIO(base64.b64decode(d["audio_b64"])))
     assert w.getnframes() / w.getframerate() > 1.5 and len(d["segments"]) == 2 and d["segments"][1]["start"] > d["segments"][0]["end"]
     print(lang, "tts", round(d["duration"], 2), "s", d["voice"])
@@ -26,6 +29,9 @@ for lang, text in samples.items():
     r2 = c.post("/tts", json={"text": text, "language": lang, "voice": alt}, headers=H)
     assert r2.status_code == 200 and r2.json()["voice"] == alt, r2.text
     print(lang, "second voice", alt, round(r2.json()["duration"], 2), "s")
+    if lang == "ca":
+        assert r2.json()["quality_check"]["checked_segments"] >= 1, r2.json()["quality_check"]
+        print("Pau local pronunciation repair:", r2.json()["quality_check"])
     if lang == "es":
         wav = base64.b64decode(d["audio_b64"])
 r = c.post("/transcribe", files={"file": ("a.wav", wav, "audio/wav")}, data={"language": "es"}, headers=H)
