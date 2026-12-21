@@ -22,7 +22,7 @@ check($v->get('billing.php')['status'] === 403, 'viewer cannot open billing');
 
 $root = new HttpClient($env); $root->login('root@example.test', $pwR);
 $root->post('billing.php', ['action' => 'tax', 'code' => 'ES_IVA21', 'label' => 'IVA 21 %', 'rate' => '21', 'note' => '']);
-$r = $root->post('billing.php', ['action' => 'plan', 'code' => 'starter', 'name' => 'Starter', 'currency' => 'EUR', 'price' => '49', 'interval' => '1', 'ent_campaigns_per_month' => '1', 'ent_brands' => '*']);
+$r = $root->post('billing.php', ['action' => 'plan', 'code' => 'starter', 'name' => 'Starter', 'currency' => 'EUR', 'price' => '49', 'interval' => '1', 'ent_campaigns_per_month' => '1', 'ent_brands' => '2']);
 check(str_contains($r['body'], 'Plan creado'), 'root creates plan');
 
 $a = new HttpClient($env); $a->login('owner-a@example.test', $pwA);
@@ -65,5 +65,11 @@ $r = $a->post('index.php', ['action' => 'job', 'formats' => ['carousel'], 'langu
 check($r['status'] < 400 && (int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 1, 'first campaign allowed by plan');
 $r = $a->post('index.php', ['action' => 'job', 'formats' => ['carousel'], 'language' => 'es', 'brand' => (string)$brandA, 'brief' => 'Segunda campaña']);
 check($r['status'] === 402 && str_contains($r['body'], 'límite') && (int)$db->query('SELECT COUNT(*) FROM jobs')->fetchColumn() === 1, 'second campaign blocked by plan limit');
+$brandCount = fn() => (int)$db->query("SELECT COUNT(*) FROM brands WHERE tenant_id=$A")->fetchColumn();
+$r = $a->post('index.php', ['action' => 'brand', 'name' => 'Segunda marca', 'context' => '']);
+check(in_array($r['status'], [302, 303], true) && $brandCount() === 2, 'second brand allowed by plan (2)');
+$r = $a->post('index.php', ['action' => 'brand', 'name' => 'Tercera marca', 'context' => '']);
+check($r['status'] === 402 && str_contains($r['body'], 'límite de marcas') && $brandCount() === 2, 'third brand blocked by plan limit');
+check(str_contains(visible_text($a->get('billing.php')['body']), 'Marcas: 2 de 2 · límite alcanzado'), 'plan usage shown to the client');
 check(!str_contains($env->log(), 'Fatal'), 'no fatal errors: '.substr($env->log(), -300));
 echo 'HTTP billing OK ('.test_checks()." checks)\n";
