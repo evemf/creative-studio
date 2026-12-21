@@ -21,6 +21,9 @@ $http = function (string $m, string $url, array $h, mixed $body, int $t) use (&$
     return [200, json_encode(['language' => 'es', 'duration' => 4.0, 'segments' => [['start' => 0.2, 'end' => 3.9, 'text' => ' Hola a todos y bienvenidos a esta clase sobre pan de masa madre hecho en casa con calma']]])];
 };
 $r = speech_tts($svc, 'Bon dia. Avui fem pa.', 'ca', 1.0, $http);
+$ok($r['quality_check']===null,'legacy worker with no quality metadata remains compatible');
+$ok(speech_quality_report(['method'=>'local-unprompted-asr-v1','status'=>'checked','checked_segments'=>1,'repaired_segments'=>1,'attempted_repairs'=>1,'word_errors'=>0,'reference_words'=>5])['repaired_segments']===1,'bounded repair metadata retained');
+$ok(speech_quality_report(['status'=>'checked','method'=>'external'])===null,'untrusted quality labels rejected');
 $ok($r['synthesis_profile']===null,'legacy worker with no profile remains compatible');
 $ok(speech_profile_id('catalan-clear-v1')==='catalan-clear-v1'&&speech_profile_id('secret path /token')===null,'profile labels are safe and bounded');
 $ok($r['wav'] === $wav && count($r['segments']) === 2 && $r['segments'][1]['start'] === 1.28, 'wav and sentence timings returned');
