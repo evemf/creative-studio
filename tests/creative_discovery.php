@@ -18,3 +18,10 @@ discovery_assert(count($global['items'])===4);
 discovery_assert($global['subject']==='Inteligencia artificial y refranes');
 foreach($global['items'] as $piece){discovery_assert($piece['shared_editorial']&&$piece['stock_topic']===null&&str_contains($piece['image_prompt'],'Inteligencia artificial y refranes'));}
 echo "Global keyword collection plan OK\n";
+
+$reelBatch=['id'=>9,'topic'=>'design','platform'=>'instagram','shared'=>1,'mode'=>'neural','requested_kind'=>'reel'];
+$reels=auto_proposal_plan($reelBatch,[])['items'];
+discovery_assert(count($reels)===4&&count(array_unique(array_column($reels,'motion_direction')))===4);
+discovery_assert($reels===auto_proposal_plan($reelBatch,[])['items']);
+foreach($reels as $reel)discovery_assert(str_contains($reel['video_prompt'],$reel['motion_direction'])&&str_contains($reel['image_prompt'],$reel['motion_direction']));
+echo "Reel batch stable distinct shot directions OK\n";

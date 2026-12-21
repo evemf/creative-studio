@@ -114,5 +114,19 @@
     return new Blob([ftyp, moov, mdatHeader, ...m.video.map(c => c.data), ...m.audio.map(c => c.data)], { type: 'video/mp4' });
   }
 
-  window.ReelEncoder = { config, encode, mux };
+  /** A playable picture, not just container metadata. A timeout is a failed
+   * verification, never evidence of a valid export. No autoplay or network. */
+  function hasDecodedPicture(blob, timeout=8000) {
+    if (!(blob instanceof Blob) || !blob.size) return Promise.resolve(false);
+    return new Promise(resolve=>{
+      const video=document.createElement('video');const url=URL.createObjectURL(blob);
+      let settled=false;let timer;
+      const finish=ok=>{if(settled)return;settled=true;clearTimeout(timer);video.onloadedmetadata=video.onloadeddata=video.onerror=null;video.removeAttribute('src');video.load();URL.revokeObjectURL(url);resolve(ok);};
+      video.muted=true;video.preload='auto';video.playsInline=true;
+      video.onloadedmetadata=()=>{if(!video.videoWidth||!video.videoHeight)finish(false);};
+      video.onloadeddata=()=>finish(video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0);
+      video.onerror=()=>finish(false);timer=setTimeout(()=>finish(false),timeout);video.src=url;
+    });
+  }
+  window.ReelEncoder = { config, encode, mux, hasDecodedPicture };
 })();

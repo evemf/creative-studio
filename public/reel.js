@@ -603,8 +603,6 @@ async function save() {
 }
 
 // ---------- export (real time, audio mixed with WebAudio)
-/** True when the recorded file decodes with a picture (MediaRecorder can silently drop the video track). */
-function blobHasPicture(blob){return new Promise(resolve=>{const v=document.createElement('video'),url=URL.createObjectURL(blob);let settled=false;const end=ok=>{if(settled)return;settled=true;clearTimeout(timer);URL.revokeObjectURL(url);v.removeAttribute('src');resolve(ok);};const timer=setTimeout(()=>end(true),8000);v.muted=true;v.preload='metadata';v.onloadedmetadata=()=>end(v.videoWidth>0&&v.videoHeight>0);v.onerror=()=>end(false);v.src=url;});}
 let exportNoPicture=false;
 /** Export once more, automatically, when the recorder returned a file without picture (busy machine). */
 async function exportVideoReliable(download=true){exportNoPicture=false;let ok=await exportVideo(download);if(!ok&&exportNoPicture){exportNoPicture=false;status('Reintentando la exportación…');ok=await exportVideo(download);}return ok;}
@@ -693,12 +691,15 @@ async function exportVideo(download=true) {
     lastExport = new Blob(chunks, { type: mime.split(';')[0] });
     }
     if(!lastExport.size||lastExport.size>50*1024*1024){lastExport=null;throw new Error('El vídeo está vacío o supera 50 MB. Reduce la duración.');}
-    if(!await blobHasPicture(lastExport)){lastExport=null;exportSnapshot=null;exportNoPicture=true;throw new Error('El vídeo exportado no contiene imagen. Vuelve a exportar; si se repite, usa Chrome o Edge actualizados.');}
+    status('Verificando imagen del vídeo…');
+    const validPicture=await window.ReelEncoder.hasDecodedPicture(lastExport);
+    if(!exporting){lastExport=null;exportSnapshot=null;return status('Exportación cancelada');}
+    if(!validPicture){lastExport=null;exportSnapshot=null;exportNoPicture=true;throw new Error('No se pudo verificar una imagen reproducible en el vídeo exportado. Vuelve a exportar; si se repite, usa Chrome o Edge actualizados.');}
     if(download){const a = el('a', { href: URL.createObjectURL(lastExport), download: `${($('#title').value || 'video').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9\- ]+/g, '').trim() || 'video'}.${mime.includes('mp4') ? 'mp4' : 'webm'}` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);}
     $('#draft-export').disabled = !D.canEdit;
     status(`Vídeo preparado (${(lastExport.size / 1048576).toFixed(1)} MB).`);return true;
-  } catch (e) { status('No se pudo exportar: ' + e.message); }
+  } catch (e) { lastExport=null;exportSnapshot=null;status('No se pudo exportar: ' + e.message); }
   finally { if(rec&&rec.state!=='inactive')rec.stop();stream?.getTracks().forEach(tr=>tr.stop()); frozen.forEach(e=>e.disabled=false); $('#draft-export').disabled=!D.canEdit||preparing;$('#go-publish').disabled=!D.canEdit||preparing; exporting = false; $('#render').textContent = 'Exportar vídeo'; if (ac) ac.close(); draw(); }
 }
 async function draftExport() {
