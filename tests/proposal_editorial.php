@@ -107,3 +107,24 @@ editorial_assert(!proposal_editorial_select(['items'=>[$bad]],$carouselSlots,$ca
 $bad=$car;$bad['carousel_slides'][0]['title']=$car['title'];
 editorial_assert(!proposal_editorial_select(['items'=>[$bad]],$carouselSlots,$carouselMemory,[])['accepted'],'Cover copied onto an interior page');
 echo "Authored carousel page validation OK\n";
+
+// A different title and image with the same moving shot must not be a new reel.
+$reels=['a'=>['kind'=>'reel_video'],'b'=>['kind'=>'reel_video']];
+$motionCopy=$local[1];$motionCopy['video_prompt']=$local[0]['video_prompt'];
+$motionSelection=proposal_editorial_select(['items'=>[['slot'=>'a']+$local[0],['slot'=>'b']+$motionCopy]],$reels,$memory,[]);
+editorial_assert(isset($motionSelection['accepted']['a'])&&!isset($motionSelection['accepted']['b'])&&in_array('near_duplicate_motion',$motionSelection['diagnostics']['b'],true),'Copied motion passed as a different reel');
+$motionRepair=proposal_editorial_resolve($reels,$memory,[],static function($pending,$attempt,$diagnostics,$history)use($local,$motionCopy){
+ if(!$attempt)return ['items'=>[['slot'=>'a']+$local[0],['slot'=>'b']+$motionCopy]];
+ editorial_assert(array_keys($pending)===['b']&&in_array('near_duplicate_motion',$diagnostics['b'],true),'Repair did not isolate duplicate motion');
+ editorial_assert($history[0]['video_prompt']===$local[0]['video_prompt'],'Repair lost accepted moving shot');
+ return ['items'=>[['slot'=>'b']+$local[1]]];
+},[]);
+editorial_assert(count($motionRepair['accepted'])===2&&$motionRepair['accepted']['b']['origin']==='model_repair','Distinct moving shot was not repaired');
+$history=[];for($i=24;$i>=1;$i--)$history[]=['title'=>'Idea '.$i,'video_prompt'=>'Motion '.$i];
+$seen=proposal_editorial_history(['recent_proposals'=>$history,'recent_publications'=>[['caption'=>'Last publication']]]);
+$seen[]=['title'=>'Accepted sibling','video_prompt'=>'Distinct sibling motion'];$prompt=proposal_editorial_prompt_history($seen);
+editorial_assert(count($prompt)===8&&$prompt[6]['title']==='Idea 24'&&$prompt[7]['motion_concept']==='Distinct sibling motion','Prompt missed most recent reel or accepted sibling');
+$record=proposal_editorial_history_entry(['title'=>'Saved reel','editorial_visual_concept'=>'Original visual','editorial_motion_concept'=>'Original motion','video_prompt'=>'Renderer boilerplate']);
+editorial_assert($record['video_prompt']==='Original motion'&&$record['image_prompt']==='Original visual','Saved history stored renderer boilerplate instead of creative brief');
+editorial_assert(proposal_editorial_history_entry(['video_prompt'=>'Old renderer boilerplate'])['video_prompt']==='','Legacy motion is not a reliable original brief');
+echo "Reel motion diversity, selective repair and latest-first history OK\n";
