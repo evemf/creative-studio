@@ -70,5 +70,6 @@ $r = $a->post('index.php', ['action' => 'brand', 'name' => 'Segunda marca', 'con
 check(in_array($r['status'], [302, 303], true) && $brandCount() === 2, 'second brand allowed by plan (2)');
 $r = $a->post('index.php', ['action' => 'brand', 'name' => 'Tercera marca', 'context' => '']);
 check($r['status'] === 402 && str_contains($r['body'], 'límite de marcas') && $brandCount() === 2, 'third brand blocked by plan limit');
+check(str_contains(visible_text($a->get('billing.php')['body']), 'Marcas: 2 de 2 · límite alcanzado'), 'plan usage shown to the client');
 check(!str_contains($env->log(), 'Fatal'), 'no fatal errors: '.substr($env->log(), -300));
 echo 'HTTP billing OK ('.test_checks()." checks)\n";

@@ -289,6 +289,16 @@ final class Billing {
         if ((int)$s->fetchColumn() >= $ent[$key]) throw new EntitlementExceeded('Has alcanzado el límite de '.mb_strtolower(BILLING_ENTITLEMENTS[$key]).' de tu plan ('.$ent[$key].')');
     }
 
+    /** @return array<string,int> current use of each entitlement (monthly counters for this month, live counts for capacity) */
+    public function usage(int $tenant): array {
+        $q = $this->db->prepare('SELECT entitlement, used FROM billing_usage WHERE tenant_id=? AND period=?');
+        $q->execute([$tenant, $this->now()->format('Y-m')]);
+        $out = array_map('intval', $q->fetchAll(PDO::FETCH_KEY_PAIR));
+        $q = $this->db->prepare('SELECT COUNT(*) FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql()); $q->execute([$tenant]); $out['brands'] = (int)$q->fetchColumn();
+        $q = $this->db->prepare('SELECT COUNT(*) FROM users WHERE tenant_id=? AND active=1 AND platform_admin=0'); $q->execute([$tenant]); $out['seats'] = (int)$q->fetchColumn();
+        return $out;
+    }
+
     // ------------------------------------------------------------ reads
 
     public function currentSubscription(int $tenant, bool $lock): ?array {
