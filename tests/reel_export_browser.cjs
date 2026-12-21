@@ -1,11 +1,14 @@
 // Exercise actual Chromium decoding of a generated short MP4, audio-only MP4,
 // corrupt data and the timeout path. No application, accounts or providers.
 const assert=require('node:assert/strict');
-const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');
 const {chromium}=require('playwright-core');
 const path=require('node:path');
-const video=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=red:s=64x64:r=10:d=0.5','-c:v','libx264','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
-const audio=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.5','-c:a','aac','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
+// Generated locally with FFmpeg (no external assets). Reproduce with:
+// ffmpeg -f lavfi -i color=c=red:s=64x64:r=10:d=0.5 -c:v libx264 -pix_fmt yuv420p -movflags frag_keyframe+empty_moov -f mp4 pipe:1 | base64
+// ffmpeg -f lavfi -i sine=frequency=440:duration=0.5 -c:a aac -movflags frag_keyframe+empty_moov -f mp4 pipe:1 | base64
+const fixture=name=>Buffer.from(fs.readFileSync(path.join(__dirname,'fixtures/media',name),'utf8'),'base64');
+const video=fixture('export-picture.mp4.b64'),audio=fixture('export-audio-only.mp4.b64');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
  try{
