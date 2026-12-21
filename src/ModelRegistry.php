@@ -340,7 +340,7 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
             $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];
             $words+=$d['words'];$edits+=$d['edits'];$duration+=$r['duration'];$synth+=$elapsed;
-            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'synthesis_profile'=>$r['synthesis_profile'],'raw_edits'=>$raw['edits']]+$d;
+            $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'synthesis_profile'=>$r['synthesis_profile'],'quality_check'=>$r['quality_check']??null,'raw_edits'=>$raw['edits']]+$d;
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
         $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_wer'=>$rawEdits/max(1,$words),'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);

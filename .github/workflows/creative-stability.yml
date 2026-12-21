@@ -194,6 +194,7 @@ jobs:
           bash -n deployment/zipvoice/install.sh
           python3 -m py_compile deployment/zipvoice/server.py deployment/zipvoice/runtime_limits.py
           python3 deployment/zipvoice/test_runtime_limits.py
+          (cd deployment/speech && python3 -m unittest test_voice_quality test_voice_profiles)
 
       - name: Mixed video and image proposal montage
         run: php tests/proposal_montage.php

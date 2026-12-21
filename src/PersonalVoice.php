@@ -138,6 +138,65 @@ function personal_voice_synthesize(PDO $db, int $tenant, int $user, string $text
     return voice_synthesize_reference($db,$tenant,$user,$text,$opt,$resolve,PERSONAL_VOICE_ID,$clone);
 }
 
+/** Choose a short, complete, transcribed prefix of this same reference. Only
+ * exact word alignment can shorten a recording: never pair a clipped waveform
+ * with the full transcript or substitute somebody else's voice. */
+function catalan_voice_reference_excerpt(string $transcript,array $segments,float $duration):?array {
+    if(!is_finite($duration)||$duration<=10||$duration>35)return null;
+    $source=preg_split('/\s+/u',trim($transcript),-1,PREG_SPLIT_NO_EMPTY)?:[];
+    $key=static fn(string $word):string=>preg_replace('/[^\p{L}\p{N}]+/u','',mb_strtolower($word))??'';
+    $heard=[];$last=0.;
+    foreach($segments as $segment)foreach($segment['words']??[] as $word){
+        $text=$word['word']??null;$start=$word['start']??null;$end=$word['end']??null;
+        if(!is_string($text)||!is_numeric($start)||!is_numeric($end))return null;
+        $start=(float)$start;$end=(float)$end;
+        if(!is_finite($start)||!is_finite($end)||$start<0||$end<=$start||$start<$last-.04||$end>$duration+.05)return null;
+        if($key($text)!=='')$heard[]=['key'=>$key($text),'start'=>$start,'end'=>min($duration,$end)];
+        $last=$end;
+    }
+    if(count($heard)<4||count($source)<4)return null;
+    $start=max(0.,$heard[0]['start']-.15);$fallback=null;$index=0;
+    foreach($source as $i=>$word){
+        $k=$key($word);if($k==='')continue;
+        if(!isset($heard[$index])||$k!==$heard[$index]['key'])break;
+        $end=$heard[$index]['end'];$next=$heard[$index+1]['start']??$duration;
+        ++$index;
+        // Never clip into the next word. Complete sentences win over clauses.
+        $clipEnd=max($end,min($end+.15,$next-.025,$duration));$length=$clipEnd-$start;
+        if($length>9.0)break;
+        if($length<3.0||$index<4||$next<$end+.06)continue;
+        $result=['start'=>$start,'end'=>$clipEnd,'text'=>implode(' ',array_slice($source,0,$i+1))];
+        if(preg_match('/[.!?…][\x{201D}\x{00BB}\x{2019}]?$/u',$word))return $result;
+        if(preg_match('/[,;:]$/u',$word)&&$next-$end>=.15)$fallback=$result;
+    }
+    return $fallback;
+}
+
+/** Prepare once per request. Keep the approved original if no exact alignment
+ * is available, provided it fits ZipVoice's safe reference window. */
+function personal_voice_prepare_reference(array $model,string $dir):array {
+    $source=voice_root().'/'.$model['ref_file'];$text=(string)$model['ref_text'];
+    $probe=media_streams('/usr/bin/ffprobe',$source);$duration=(float)($probe['duration']??0);
+    if(empty($probe['audio'])||!is_finite($duration)||$duration<1||$duration>30.1)throw new RuntimeException('Referència de veu no vàlida');
+    if($duration>10){
+        try{
+            $speech=speech_service();
+            if($speech&&$speech['url']==='http://eveliax-speech:8000'){
+                $tr=speech_transcribe($speech,$source,'ca');
+                $clip=catalan_voice_reference_excerpt($text,$tr['segments'],$duration);
+                if($clip){
+                    $path=$dir.'/reference-excerpt.wav';
+                    media_ffmpeg('/usr/bin/ffmpeg',['-i',$source,'-ss',sprintf('%.3f',$clip['start']),'-t',sprintf('%.3f',$clip['end']-$clip['start']),'-vn','-ac','1','-ar','24000','-c:a','pcm_s16le',$path],30);
+                    $check=media_streams('/usr/bin/ffprobe',$path);
+                    if(!empty($check['audio'])&&($check['duration']??0)>=2.9&&$check['duration']<=9.1)return ['path'=>$path,'text'=>$clip['text']];
+                }
+            }
+        }catch(Throwable $e){error_log('Voice reference alignment unavailable: '.get_class($e));}
+    }
+    if($duration>20)throw new RuntimeException('La referència supera 20 segons i no s’ha pogut alinear una frase curta. Selecciona una presa de 3–9 segons amb la transcripció exacta.');
+    return ['path'=>$source,'text'=>$text];
+}
+
 /** Shared synthesis pipeline; the caller provides a scoped, revocation-aware model resolver. */
 function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,array $opt,callable $resolve,string $voiceId,?callable $clone=null):array {
     $text = trim($text);
@@ -147,7 +206,6 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
     $model = $resolve() ?? throw new InvalidArgumentException('La veu personal no té cap versió activa');
     $svc = catalan_voice_service();
     if (!$clone && !$svc) throw new RuntimeException('Servei privat ZipVoice-CA no disponible: no es genera cap locució');
-    $clone ??= static fn(string $chunk, array $m): string => personal_voice_service_clone($svc, $chunk, $m);
     $lexicon = personal_voice_lexicon($db, (int)$model['tenant_id'], (int)$model['brand_id']) + (array)($opt['lexicon'] ?? []);
     $chunks = personal_voice_chunks($text,(int)($opt['chunk_chars']??180));
     if (count($chunks) > 120) throw new InvalidArgumentException('Text massa llarg per a una sola locució');
@@ -157,10 +215,15 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
     if (!mkdir($dir, 0700)){$db->query("SELECT RELEASE_LOCK('studio_zipvoice')");throw new RuntimeException('Temporal no disponible');}
     $t0 = hrtime(true);
     try {
+        $reference=null;
+        if(!$clone){
+            $reference=personal_voice_prepare_reference($model,$dir);
+            $clone=static fn(string $chunk,array $m):string=>personal_voice_service_clone($svc,$chunk,$m,$reference);
+        }
         $inputs = []; $filters = []; $segments = []; $t = 0.0;
         foreach ($chunks as $i => $c) {
             $current = $resolve();   // revocation or version change stops the job
-            if (!$current || (int)$current['id'] !== (int)$model['id']) throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
+            if (!$current || (int)$current['id'] !== (int)$model['id'] || ($current['ref_file']??null)!==($model['ref_file']??null) || ($current['ref_text']??null)!==($model['ref_text']??null)) throw new InvalidArgumentException('Autorització o referència de veu modificada durant la generació');
             $spoken=catalan_text_for_speech($c['text'], $lexicon);
             if(mb_strlen($spoken)>500)throw new InvalidArgumentException('Fragment massa llarg després de normalitzar la pronunciació');
             $wav = $clone($spoken, $model);
@@ -178,7 +241,7 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
         $result = ['wav' => (string)file_get_contents("$dir/out.wav"), 'duration' => (float)media_streams($ffprobe, "$dir/out.wav")['duration'], 'segments' => $segments,
             'voice' => $voiceId, 'model' => 'ebellob/ZipVoice-CA', 'version' => (int)$model['id'], 'version_kind' => $model['kind'], 'chunks' => $n, 'speed' => $speed];
         if (!empty($opt['mp3'])) { media_ffmpeg($ffmpeg, ['-i', "$dir/out.wav", '-c:a', 'libmp3lame', '-b:a', '160k', "$dir/out.mp3"], 120); $result['mp3'] = (string)file_get_contents("$dir/out.mp3"); }
-        $current=$resolve();if(!$current||(int)$current['id']!==(int)$model['id'])throw new InvalidArgumentException('Autorització de veu revocada durant la generació');
+         $current=$resolve();if(!$current||(int)$current['id']!==(int)$model['id']||($current['ref_file']??null)!==($model['ref_file']??null)||($current['ref_text']??null)!==($model['ref_text']??null))throw new InvalidArgumentException('Autorització o referència de veu modificada durant la generació');
         $result['srt'] = speech_segments_srt($segments);
         $result['seconds'] = round((hrtime(true) - $t0) / 1e9, 1);
         audit($db, $user, $tenant, 'voice.ca_personal_used', 'voice_model:'.$model['id'], ['chars' => mb_strlen($text), 'chunks' => $n, 'duration' => $result['duration']]);
@@ -189,8 +252,8 @@ function voice_synthesize_reference(PDO $db,int $tenant,int $user,string $text,a
     }
 }
 
-function personal_voice_service_clone(array $svc, string $chunk, array $model): string {
-    $body = ['text' => $chunk, 'prompt_text' => (string)$model['ref_text'], 'file' => new CURLFile(voice_root().'/'.$model['ref_file'], 'application/octet-stream', 'reference')];
+function personal_voice_service_clone(array $svc, string $chunk, array $model, ?array $reference=null): string {
+    $body = ['text' => $chunk, 'prompt_text' => (string)($reference['text']??$model['ref_text']), 'file' => new CURLFile($reference['path']??voice_root().'/'.$model['ref_file'], 'application/octet-stream', 'reference')];
     if ($model['kind'] === 'finetune') $body['checkpoint'] = (string)$model['artifact'];
     $r = speech_call($svc, '/clone', $body, false, 600, null);
     $wav = base64_decode((string)($r['audio_b64'] ?? ''), true);
