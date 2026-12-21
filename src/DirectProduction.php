@@ -401,6 +401,10 @@ function production_step(PDO $db, array $config, array $row): bool {
             $configured=brand_profile($db,$tenant,$brand);
             $pickSources=(!empty($spec['auto_proposal'])||isset($configured['creative_sources'])||$kind==='meme')?$sources:array_values(array_diff($sources,['stock']));
             $fresh=!empty($spec['auto_proposal']);$used=$fresh?production_recent_visuals($db,$tenant,$brand,$id):[];
+            // The art director's treatment decides which permitted sources fit: abstract library
+            // backgrounds never replace a photograph, and an illustration is generated, not stocked.
+            if(!empty($spec['art_direction'])){require_once __DIR__.'/ArtDirector.php';$treatment=$spec['art_direction']['treatment']??'';
+                $pickSources=$treatment==='illustrated'&&in_array('ai',$sources,true)&&$kindMedia==='image'?[]:art_director_sources($spec['art_direction'],$pickSources);}
             try{
                 $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources,$used,$fresh);
                 // Brand-owned material first; a relevant image can condition a new video.
@@ -413,7 +417,7 @@ function production_step(PDO $db, array $config, array $row): bool {
                     if($neuralReady&&$kindMedia==='video')$neuralReady=production_video_route($config)!==null||neural_video_blocker($db,$config,'draft')===null;
                 }
                 if(!$picked&&$publicStockAllowed&&!empty($piece['meme']))$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,true);
-                if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
+                if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])&&!in_array($spec['art_direction']['treatment']??'',['typographic','geometric','illustrated'],true)){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}
             }catch(RuntimeException|InvalidArgumentException $e){error_log('Creative source selection: '.get_class($e));}

@@ -224,6 +224,11 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $culturePath=$searchBrief===''&&$row['topic']==='culture'&&!$brandCulture;
  $resolved=$culturePath?cultural_editorial_resolve($slots,array_replace($memory,['require_carousel_slides'=>false]),$seen,$id,$discovered):proposal_editorial_resolve($slots,$memory,$seen,$editor??$generate,$fallback);
  $plan['items']=[];
+ // Art direction per piece from brand, message, format, available sources and recent looks.
+ require_once __DIR__.'/ArtDirector.php';require_once __DIR__.'/CreativeSources.php';
+ $artCapabilities=art_director_capabilities($db,$cfg,$tenant,$brand,creative_sources($db,$tenant,$brand));
+ $artHistory=art_director_history($db,$tenant,$brand);$artBatch=[];
+ $artBrandText=trim($memory['description'].' '.implode(' ',array_filter(array_map(static fn($v)=>is_array($v)?implode(' ',array_filter($v,'is_string')):(is_string($v)?$v:''),(array)($memory['semantic']??[])))));
  foreach($slots as $slot=>$base){
   if(!isset($resolved['accepted'][$slot]))continue;
   $accepted=$resolved['accepted'][$slot];$c=$accepted['candidate'];
@@ -234,9 +239,16 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
   if(!empty($c['carousel_slides']))$base['carousel_slides']=$c['carousel_slides'];
   $base['media_preference']=$memory['semantic']['media_preference']??'';
   $base['editorial_layout']=$layout;$base['editorial_angle']=$c['angle'];$base['engagement_angle']=$slots[$slot]['engagement_angle'];$base['editorial_cta']=$c['cta'];
-  $art=auto_proposal_art_direction((int)$row['id']+array_search($slot,array_keys($slots),true),$base['kind']);
-  $declaredArt=!empty($memory['semantic']['photo_style'])||!empty($memory['semantic']['editorial_style'])||!empty($memory['semantic']['visual_references'])||!empty($memory['semantic']['media_preference']);if($declaredArt)$art='Keep the medium, art direction and visual priorities selected by the editorial planner for this specific brand; no conflicting default aesthetic.';
-  elseif(in_array($base['content_type']??'',['product','promotion','storytelling'],true))$art='Use premium commercial editorial photography or the concrete visual medium chosen for this product or service. Show its use, a relevant detail or an authentic customer situation; avoid generic decoration. Any synthesized or stock scene is representative, not documentary evidence of the business or its actual inventory.';
+  $c0=$resolved['accepted'][$slot]['candidate'];
+  $artChoice=art_director_choose(['kind'=>$base['kind'],'platform'=>$row['platform'],'content_type'=>$base['content_type']??null,
+   'text'=>implode(' ',array_filter([$c0['title']??'',$c0['angle']??'',$c0['screen_body']??''],'is_string')),'brand_text'=>$artBrandText,
+   'media_preference'=>(string)($memory['semantic']['media_preference']??''),'capabilities'=>$artCapabilities,'history'=>$artHistory,'batch'=>$artBatch,'seed'=>$row['id'].'|'.$slot]);
+  $artBatch[]=$artChoice['treatment'];
+  $base['art_direction']=array_intersect_key($artChoice,array_flip(['treatment','label','sources','reasons']));
+  if(!in_array($base['kind'],['reel_video','story_video'],true)&&in_array($artChoice['treatment'],['typographic','geometric'],true)){$layout=$artChoice['treatment']==='typographic'?'poster':($layout==='photo'?'paper':$layout);$base['editorial_layout']=$layout;}
+  $art=$artChoice['direction'];
+  $declaredArt=!empty($memory['semantic']['photo_style'])||!empty($memory['semantic']['editorial_style'])||!empty($memory['semantic']['visual_references']);if($declaredArt)$art.=' Stay consistent with the visual style the brand declared; no conflicting default aesthetic.';
+  if(in_array($base['content_type']??'',['product','promotion','storytelling'],true)&&in_array($artChoice['treatment'],['photographic','mixed'],true))$art.=' Show its use, a relevant detail or an authentic customer situation; avoid generic decoration. Any synthesized or stock scene is representative, not documentary evidence of the business or its actual inventory.';
   // Apply art direction to the final prompt, not just to the initial planning placeholder.
   // Videos need a physically coherent first frame; stills can use other media.
   $direction=in_array($base['kind'],['reel_video','story_video'],true)?'Cinematic action-ready first frame with the subject in the act of doing something, not a posed product still.':$art;
