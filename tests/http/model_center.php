@@ -30,6 +30,10 @@ check(str_contains($page['body'],'models-action-card')&&str_contains($page['body
 check(str_contains($page['body'],'Crear fondo con IA')&&str_contains($page['body'],'video-director.php'),'creation routes visible from the model centre');
 check(str_contains($page['body'],'Resultados GPU conservados')&&str_contains($page['body'],'Catálogo técnico')&&str_contains($page['body'],'Configuración y comprobaciones'),'operational overview separates evidence from configuration');
 check(str_contains($page['body'], 'disabled>Evaluar voz'), 'speech evaluation disabled without the service');
+check(str_contains($page['body'],'disabled>Evaluar todas las voces')&&str_contains($page['body'],'Actualizar resultados'),'background voice queue controls visible and disabled without service');
+$db->exec("INSERT INTO voice_acceptance_runs(target,requested_by,status,samples_total,created_at) VALUES('speech:ca-pau',1,'queued',8,UTC_TIMESTAMP())");
+$page=$r->get('models.php');
+check(str_contains($page['body'],'Últimos intentos')&&str_contains($page['body'],'En cola'),'queued attempt visible even if service is down');
 check(str_contains($page['body'],'disabled>Evaluar ZipVoice-CA')&&str_contains($page['body'],'más de 24 horas')&&str_contains($page['body'],'base de datos de este entorno'),'local voice controls and evaluation freshness explained');
 check(str_contains($page['headers'], "default-src 'self'"), 'CSP');
 

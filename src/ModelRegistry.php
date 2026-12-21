@@ -338,7 +338,7 @@ function model_check_updates(PDO $db, ?callable $get = null): array {
  * Real evaluation of the speech stack: Piper narration in ca/es/en and Whisper round trip.
  * Metric: word recall of the reference sentence in the transcription (0–1) and synthesis time.
  */
-function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=null,?string $only=null,?string $voice=null):array {
+function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=null,?string $only=null,?string $voice=null,?callable $progress=null):array {
     $svc=speech_service($config)??throw new RuntimeException('Servicio de voz no configurado');
     $refs=speech_eval_corpus();
     if($voice!==null&&($only===null||(SPEECH_VOICES[$voice][0]??null)!==$only))throw new InvalidArgumentException('Voz no compatible con idioma');
@@ -348,12 +348,15 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
     foreach($refs as $lang=>$texts){
         $samples=[];$words=0;$edits=0;$rawEdits=0;$duration=0.0;$synth=0.0;
         foreach($texts as $text){
+            if($progress)$progress('tts',count($samples));
             $t0=hrtime(true);$r=speech_tts($svc,$text,$lang,1.0,$http,$voice);$elapsed=(hrtime(true)-$t0)/1e9;
+            if($progress)$progress('transcribe',count($samples));
             $tmp=tempnam(sys_get_temp_dir(),'eval-');if($tmp===false)throw new RuntimeException('No se pudo crear audio temporal');
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
             $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];
             $words+=$d['words'];$edits+=$d['edits'];$duration+=$r['duration'];$synth+=$elapsed;
             $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'synthesis_profile'=>$r['synthesis_profile'],'quality_check'=>$r['quality_check']??null,'raw_edits'=>$raw['edits']]+$d;
+            if($progress)$progress('transcribe',count($samples));
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
         $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_wer'=>$rawEdits/max(1,$words),'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
