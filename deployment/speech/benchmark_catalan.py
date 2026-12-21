@@ -15,6 +15,8 @@ import unicodedata
 from pathlib import Path
 
 os.environ.setdefault("SPEECH_TOKEN", "quality-test-only-" + "0" * 32)
+# Piper synthesis profiles are what this benchmark tunes.
+os.environ.setdefault("CATALAN_ENGINE", "piper")
 
 from fastapi.testclient import TestClient
 import server

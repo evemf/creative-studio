@@ -6,7 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY models.py server.py voice_profiles.py test_contract.py benchmark_catalan.py test_voice_profiles.py ./
+COPY models.py server.py voice_profiles.py test_contract.py benchmark_catalan.py test_voice_profiles.py test_matxa_text.py ./
+COPY matxa_text ./matxa_text
 USER speech
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=10s --start-period=120s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=8)"

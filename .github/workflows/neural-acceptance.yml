@@ -63,7 +63,7 @@ jobs:
         run: |
           docker volume create speech-models
           docker volume create zipvoice-models
-          docker run --rm -u 0 -v speech-models:/models --entrypoint sh studio-speech:ci -ec "python -c \"import models; [models.fetch_voice(v) for v in models.VOICES]; models.fetch_whisper('small')\" && chown -R 10010 /models"
+          docker run --rm -u 0 -v speech-models:/models --entrypoint sh studio-speech:ci -ec "python -c \"import models; [models.fetch_voice(v) for v in models.VOICES]; models.fetch_matxa(); models.fetch_whisper('small')\" && chown -R 10010 /models"
           docker run --rm -u 0 -e HF_HUB_OFFLINE=0 -e HF_HOME=/tmp/hf -v zipvoice-models:/models --entrypoint sh studio-zipvoice:ci -ec "python /app/fetch_models.py && chown -R 10011:10011 /models"
       - name: Start both services with the production hardening
         run: |

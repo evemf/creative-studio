@@ -54,6 +54,53 @@ def voice(voice_id):
     return _voices[voice_id]
 
 
+_matxa = None
+
+
+def matxa():
+    global _matxa
+    if _matxa is None:
+        import onnxruntime
+        path = models.matxa_path()
+        if not os.path.isfile(path):
+            raise HTTPException(503, "voice model missing")
+        if models.sha256(path) != models.MATXA["sha256"]:
+            raise HTTPException(503, "voice model integrity failure")
+        opts = onnxruntime.SessionOptions()
+        opts.intra_op_num_threads = int(os.environ.get("MATXA_THREADS", "4"))
+        try:
+            _matxa = onnxruntime.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+        except Exception:
+            raise HTTPException(503, "voice model load failure") from None
+    return _matxa
+
+
+def uses_matxa(voice_id):
+    return models.catalan_engine(voice_id) == "matxa"
+
+
+def profile_name(voice_id):
+    """Reported synthesis profile: evidence measured with another engine must not carry over."""
+    return "matxa-v2" if uses_matxa(voice_id) else voice_profiles.profile_for(voice_id).name
+
+
+def matxa_pcm(voice_id, sentence, speed):
+    import numpy as np
+    import matxa_text
+    ids = matxa_text.to_ids(sentence)
+    if len(ids) < 3:
+        return b""
+    x = np.array(ids, dtype=np.int64)[None]
+    wav = matxa().run(None, {"x": x, "x_lengths": np.array([x.shape[-1]], dtype=np.int64),
+                             "scales": np.array([0.667, 1.0 / speed], dtype=np.float32),
+                             "spks": np.array([models.MATXA["speakers"][voice_id]], dtype=np.int64)})[1]
+    wav = np.nan_to_num(np.asarray(wav, dtype=np.float32).reshape(-1))
+    peak = float(np.max(np.abs(wav))) if wav.size else 0.0
+    if peak > 0.98:
+        wav = wav * (0.98 / peak)
+    return (wav * 32767).astype("<i2").tobytes()
+
+
 def whisper():
     global _whisper
     if _whisper is None:
@@ -88,10 +135,12 @@ class TtsRequest(BaseModel):
 @app.get("/health")
 def health():
     missing = [v for v in models.VOICES if not all(os.path.isfile(p) for p in models.voice_files(v)[:2])]
+    if any(uses_matxa(v) for v in models.MATXA["speakers"]) and not os.path.isfile(models.matxa_path()):
+        missing += sorted(v for v in models.MATXA["speakers"] if uses_matxa(v))
     wdir = os.path.join(models.ROOT, "whisper-" + os.environ.get("WHISPER_MODEL", "small"))
     if missing or not os.path.isdir(wdir):
         raise HTTPException(503, {"missing_voices": missing, "whisper": os.path.isdir(wdir)})
-    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": voice_profiles.profile_for(k).name} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2"}
+    return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": profile_name(k), "engine": "matxa-v2" if uses_matxa(k) else "piper"} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2"}
 
 
 @app.post("/tts")
@@ -110,15 +159,21 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
     if not SLOTS.acquire(blocking=False):
         raise HTTPException(503, "busy")
     try:
-        from piper import SynthesisConfig
-        v = voice(voice_id)
-        profile = voice_profiles.profile_for(voice_id)
-        cfg = SynthesisConfig(**voice_profiles.synthesis_options(voice_id, req.speed, models.VOICES[voice_id][4]))
-        rate = v.config.sample_rate
+        engine = "matxa-v2" if uses_matxa(voice_id) else "piper"
+        if engine == "matxa-v2":
+            rate, profile = models.MATXA["sample_rate"], voice_profiles.BASELINE
+            synth = lambda sentence: matxa_pcm(voice_id, sentence, req.speed)
+        else:
+            from piper import SynthesisConfig
+            v = voice(voice_id)
+            profile = voice_profiles.profile_for(voice_id)
+            cfg = SynthesisConfig(**voice_profiles.synthesis_options(voice_id, req.speed, models.VOICES[voice_id][4]))
+            rate = v.config.sample_rate
+            synth = lambda sentence: b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
         pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
         for sentence in sentences(text):
-            chunk = b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
+            chunk = synth(sentence)
             if not chunk or not any(chunk):
                 raise HTTPException(502, "empty voice output")
             seconds = len(chunk) / 2 / rate
@@ -132,8 +187,10 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
             w.setframerate(rate)
             w.writeframes(bytes(pcm))
         return {"audio_b64": base64.b64encode(buf.getvalue()).decode(), "sample_rate": rate, "duration": round(len(pcm) / 2 / rate, 3),
-                "segments": segments, "voice": voice_id, "model": os.path.basename(models.VOICES[voice_id][1]), "licence": models.VOICES[voice_id][3],
-                "synthesis_profile": profile.name, "audio_protocol": "piper-pcm-v2"}
+                "segments": segments, "voice": voice_id, "engine": engine,
+                "model": models.MATXA["file"] if engine == "matxa-v2" else os.path.basename(models.VOICES[voice_id][1]),
+                "licence": models.MATXA["licence"] if engine == "matxa-v2" else models.VOICES[voice_id][3],
+                "synthesis_profile": profile_name(voice_id), "audio_protocol": "piper-pcm-v2"}
     finally:
         SLOTS.release()
 

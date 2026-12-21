@@ -99,7 +99,7 @@ function speech_tts(array $svc, string $text, string $language, float $speed = 1
         if (!is_array($s) || !is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null) || !is_string($s['text'] ?? null)) throw new RuntimeException('Tiempos de locución no válidos');
         $segments[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => $s['text']];
     }
-    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? ''), 'synthesis_profile'=>speech_profile_id($d['synthesis_profile']??null)];
+    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? ''), 'synthesis_profile'=>speech_profile_id($d['synthesis_profile']??null), 'engine'=>($d['engine']??'piper')==='matxa-v2'?'Matxa-TTS v2':'Piper'];
 }
 
 /** Whisper transcription of an audio or video file with word timings. */

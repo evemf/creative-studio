@@ -22,6 +22,51 @@ WHISPER = {"small": ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a0
            "base": ("Systran/faster-whisper-base", "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66")}
 
 
+# Matxa-TTS v2 central (BSC-LT, GPL-3.0; FestCat + OpenSLR69 data, commercial use allowed).
+# End-to-end ONNX (acoustic model + WaveNeXt vocoder, 22.05 kHz). The multiaccent v2 model is
+# excluded: its licence forbids commercial use. Same FestCat speakers as the Piper voices.
+MATXA = {
+    "url": "https://huggingface.co/BSC-LT/matxa-tts-v2-ca-central-graphemes/resolve/c4d30164239fbf9525b1fdc2adb3af637d2fe275/matxa_v2_graphemes_10_steps_wavenext.onnx",
+    "sha256": "38164ca12c0d4b1e8efc33494547442f81f2aa4ff437b0073144837e58cde47f",
+    "file": "matxa_v2_graphemes_10_steps_wavenext.onnx",
+    "licence": "GPL-3.0 (Matxa-TTS v2, BSC); data CC BY-SA (FestCat, OpenSLR69)",
+    "sample_rate": 22050,
+    "speakers": {"ca-ona": 5, "ca-pau": 39},
+}
+
+
+# Voices served by Matxa by default, chosen on measured A/B (2026-12-21, CPU, Whisper small, 160 words
+# per voice, calibration + held-out): Pau 5.0 % WER with Matxa vs 15.6 % with Piper x_low -> Matxa.
+# Ona 4.4 % vs 3.8 % (one word, within noise) -> stays on Piper until a repeated A/B favours Matxa.
+MATXA_DEFAULT_VOICES = "ca-pau"
+
+
+def catalan_engine(voice_id="ca-pau"):
+    """matxa or piper for one Catalan voice. CATALAN_ENGINE=piper disables Matxa for all voices;
+    MATXA_VOICES (comma list) overrides which voices use it."""
+    if os.environ.get("CATALAN_ENGINE", "matxa") != "matxa" or voice_id not in MATXA["speakers"]:
+        return "piper"
+    chosen = {v.strip() for v in os.environ.get("MATXA_VOICES", MATXA_DEFAULT_VOICES).split(",") if v.strip()}
+    return "matxa" if voice_id in chosen else "piper"
+
+
+def matxa_path():
+    return os.path.join(ROOT, "matxa", MATXA["file"])
+
+
+def fetch_matxa():
+    path = matxa_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.isfile(path) and sha256(path) == MATXA["sha256"]:
+        return
+    tmp = path + ".part"
+    urllib.request.urlretrieve(MATXA["url"], tmp)
+    if sha256(tmp) != MATXA["sha256"]:
+        os.unlink(tmp)
+        raise SystemExit("checksum mismatch for Matxa-TTS")
+    os.replace(tmp, path)
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -78,5 +123,6 @@ def fetch_whisper(size):
 if __name__ == "__main__":
     for voice in VOICES:
         fetch_voice(voice)
+    fetch_matxa()
     fetch_whisper(os.environ.get("WHISPER_MODEL", "small"))
     print("models ready")
