@@ -67,13 +67,23 @@ function voice_acceptance_tick(PDO $db,array $config,?callable $evaluate=null):b
         $progress=static function(string $stage,int $done)use($update,$id):void{$update->execute([$stage,$done,$id]);};
         $deadline=microtime(true)+720;$transport=speech_http();
         $http=static function(string $method,string $url,array $headers,mixed $body,int $timeout)use($deadline,$transport,$progress,$target):array{
-            $remaining=(int)floor($deadline-microtime(true));
-            if($remaining<1)throw new RuntimeException('Tiempo máximo de evaluación agotado.');
             if($target==='zipvoice'){
                 $path=basename((string)parse_url($url,PHP_URL_PATH));
                 $progress(match($path){'clone'=>'clone','transcribe'=>'transcribe',default=>'tts'},0);
             }
-            return $transport($method,$url,$headers,$body,min($timeout,$remaining));
+            // The owned speech server rejects concurrent work with 503 "busy"
+            // before starting inference. Retry only that explicit response;
+            // other 503s, timeouts and model errors remain visible.
+            for($retry=0;;$retry++){
+                $remaining=(int)floor($deadline-microtime(true));
+                if($remaining<1)throw new RuntimeException('Tiempo máximo de evaluación agotado.');
+                $response=$transport($method,$url,$headers,$body,min($timeout,$remaining));
+                if($response[0]!==503)return $response;
+                $detail=json_decode($response[1],true)['detail']??null;
+                $wait=5*(2**$retry);
+                if($detail!=='busy'||$retry>=3||$remaining<=$wait+1)return $response;
+                sleep($wait);
+            }
         };
         try{
             if(!voice_acceptance_admin($db,$actor))throw new RuntimeException('Superadministración no válida.');
@@ -90,6 +100,7 @@ function voice_acceptance_tick(PDO $db,array $config,?callable $evaluate=null):b
             // Do not store URLs, secrets, raw HTTP responses or stack traces.
             $reason=speech_safe_failure($e);
             if(microtime(true)>=$deadline-1)$reason='Tiempo máximo de evaluación agotado.';
+            elseif($e->getMessage()==='Tiempo máximo de evaluación agotado.')$reason=$e->getMessage();
             elseif($e instanceof SpeechRuntimeException&&$e->httpStatus===0)$reason='Sin respuesta del servicio (conexión o tiempo de espera).';
             elseif(in_array($e->getMessage(),['Superadministración no válida.','Voz no válida.','Servicio de voz no configurado','Falta el servicio propio de Piper y Whisper','Falta configurar ZipVoice-CA'],true))$reason=$e->getMessage();
             elseif(preg_match('/^ZipVoice-CA: (reference|clone|transcription) · (.+)$/D',$e->getMessage(),$m)&&speech_safe_recorded_failure($m[2]))$reason='ZipVoice · '.$m[2];

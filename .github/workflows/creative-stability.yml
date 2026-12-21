@@ -256,6 +256,10 @@ jobs:
           coverage: none
       - name: Start disposable database
         run: docker compose -p creative-studio-ci -f docker-compose.test.yml up -d --wait --wait-timeout 180
+      - name: Background voice acceptance queue and model center
+        run: |
+          php tests/integration/voice_acceptance_queue.php
+          php tests/http/model_center.php
       - name: Editorial template preview HTTP regression
         run: php tests/http/editorial_preview.php
       - name: Brand profile, content types and review-only inference
