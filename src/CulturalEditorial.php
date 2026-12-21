@@ -46,7 +46,7 @@ function cultural_editorial_resolve(array $slots,array $memory,array $seen,int $
   foreach($pool as $c){
    $qa=proposal_editorial_quality($c,$memory,$seen,$base['kind']);if(!$qa['passed'])continue;
    $accepted[$slot]=['candidate'=>$c,'quality'=>$qa,'origin'=>!empty($c['fact_reference']['review_required'])?'public_source_discovery':'curated_fact'];
-   $seen[]=['title'=>$c['title'],'caption'=>$c['social_caption'],'image_prompt'=>$c['image_prompt']];break;
+   $seen[]=['title'=>$c['title'],'caption'=>$c['social_caption'],'image_prompt'=>$c['image_prompt'],'video_prompt'=>$c['video_prompt']??''];break;
   }
   if(!isset($accepted[$slot]))$diagnostics[$slot]=['no_unused_curated_fact'];
  }

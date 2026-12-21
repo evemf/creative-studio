@@ -16,6 +16,7 @@ jobs:
       - name: Real browser carousel and social preview matrix
         run: |
           NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/social_browser.cjs
+          NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/proposal_carousel_browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
