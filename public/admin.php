@@ -4,6 +4,7 @@ require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/ClientOnboarding.php';
 require_once __DIR__.'/../src/SocialConnections.php';
+require_once __DIR__.'/../src/Billing.php';
 session_boot();
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
@@ -67,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db->beginTransaction();
                 $q=$db->prepare('SELECT t.name FROM tenants t WHERE t.id=? AND t.active=1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id=t.id AND u.platform_admin=1) FOR UPDATE');$q->execute([$tid]);$name=$q->fetchColumn();
                 if(!$name)throw new InvalidArgumentException('Selecciona un espacio de cliente activo, no el espacio interno.');
+                try{(new Billing($db,studio_config()))->assertCapacity($tid,'seats');}catch(EntitlementExceeded $e){throw new InvalidArgumentException($e->getMessage().'. Cambia el plan del cliente o desactiva un usuario.');}
                 $db->prepare('INSERT INTO users(tenant_id,email,password,role,must_change_password,temporary_password_expires_at) VALUES(?,?,?,?,1,UTC_TIMESTAMP()+INTERVAL 48 HOUR)')->execute([$tid,$email,password_hash(client_password_generate(),PASSWORD_DEFAULT),$role]);
                 $clientId=(int)$db->lastInsertId();$url=client_activation_issue($db,studio_config(),$clientId);
                 $scopeBrand=(int)($_POST['brand_scope']??0);if($scopeBrand>0)brand_access_set($db,$tid,$clientId,[$scopeBrand=>$role==='owner'?'admin':$role],$uid);
@@ -126,8 +128,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $role = (string)$_POST['role'];
                 if (!isset(ROLES[$role])) throw new InvalidArgumentException('Rol no válido');
                 if ($target === $uid && empty($_POST['active'])) throw new InvalidArgumentException('No puedes desactivar tu propia cuenta');
+                $db->beginTransaction();
+                $q = $db->prepare('SELECT tenant_id,active,platform_admin FROM users WHERE id=? FOR UPDATE'); $q->execute([$target]); $before = $q->fetch();
+                if (!$before) throw new InvalidArgumentException('Usuario inexistente');
+                if (!empty($_POST['active']) && !(int)$before['active'] && !(int)$before['platform_admin']) {
+                    try { (new Billing($db, studio_config()))->assertCapacity((int)$before['tenant_id'], 'seats'); }
+                    catch (EntitlementExceeded $e) { throw new InvalidArgumentException($e->getMessage().'. Cambia el plan del cliente antes de reactivar el usuario.'); }
+                }
                 $db->prepare('UPDATE users SET role=?,active=? WHERE id=?')->execute([$role, empty($_POST['active']) ? 0 : 1, $target]);
                 audit($db, $uid, null, 'user.update', 'user:'.$target, ['role' => $role, 'active' => !empty($_POST['active'])]);
+                $db->commit();
                 break;
             case 'model_save':
                 $id = (int)($_POST['id'] ?? 0);

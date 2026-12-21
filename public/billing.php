@@ -82,12 +82,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $taxes = $db->query('SELECT * FROM billing_tax_rates WHERE active=1 ORDER BY code')->fetchAll();
 $plans = $db->query('SELECT * FROM billing_plans WHERE active=1 ORDER BY price_micros')->fetchAll();
-$profile = null; $sub = null; $invoices = []; $ent = [];
+$profile = null; $sub = null; $invoices = []; $ent = []; $used = [];
 if ($tenant > 0) {
     $s = $db->prepare('SELECT * FROM billing_profiles WHERE tenant_id=?'); $s->execute([$tenant]); $profile = $s->fetch() ?: null;
     $sub = $billing->currentSubscription($tenant, false);
     $s = $db->prepare('SELECT * FROM billing_invoices WHERE tenant_id=? ORDER BY id DESC LIMIT 24'); $s->execute([$tenant]); $invoices = $s->fetchAll();
     $ent = $billing->entitlements($tenant);
+    $used = $billing->usage($tenant);
 }
 $allSubs = $isRoot ? $db->query("SELECT s.*, t.name tenant_name, p.name plan_name FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id JOIN billing_plans p ON p.id=s.plan_id ORDER BY s.status='canceled', s.id DESC LIMIT 50")->fetchAll() : [];
 $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'uncollectible' => 'Incobrable'];
@@ -103,7 +104,7 @@ $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'u
 <?php if ($tenant > 0): ?>
 <section class="card"><h2>Tu plan</h2>
 <?php if ($sub): ?><p><strong><?=h($sub['plan_name'])?></strong> · <?=h(BILLING_SUBSCRIPTION_STATES[$sub['status']] ?? $sub['status'])?> · periodo hasta <?=h(substr($sub['current_period_end'], 0, 10))?><?= (int)$sub['cancel_at_period_end'] ? ' · se cancelará al final del periodo' : '' ?></p>
-<?php if ($ent): ?><ul><?php foreach ($ent as $k => $v): ?><li><?=h(BILLING_ENTITLEMENTS[$k] ?? $k)?>: <?= $v === null ? 'sin límite' : (int)$v ?></li><?php endforeach ?></ul><?php else: ?><p class="muted">Sin derechos de uso activos hasta el pago.</p><?php endif ?>
+<?php if ($ent): ?><ul><?php foreach ($ent as $k => $v): ?><li><?=h(BILLING_ENTITLEMENTS[$k] ?? $k)?>: <?php $u = $used[$k] ?? null; if ($k === 'storage_mb' || $u === null): ?><?= $v === null ? 'sin límite' : (int)$v ?><?php else: ?><strong><?=(int)$u?></strong> de <?= $v === null ? 'sin límite' : (int)$v ?><?= $v !== null && $u >= $v ? ' · límite alcanzado' : '' ?><?php endif ?></li><?php endforeach ?></ul><?php else: ?><p class="muted">Sin derechos de uso activos hasta el pago.</p><?php endif ?>
 <?php if ($isClientAdmin || $isRoot): ?><div class="actions"><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="when" value="end"><button class="secondary">Cancelar al final del periodo</button></form></div><?php endif ?>
 <?php elseif (!$profile): ?><p class="muted">Primero completa los datos de facturación.</p>
 <?php else: ?><form method="post" class="spend-row"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="subscribe">

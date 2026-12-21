@@ -27,3 +27,10 @@ Cada imagen registra el commit y la rama que Coolify le pasa (`SOURCE_COMMIT`, `
     # {"version":"2026.12.15+abc1234","commit":"…","branch":"main","built_at":"…","source":"build"}
 
 `source` = `build` (sellado en la imagen), `environment` (variable de ejecución) o `unknown`. Si aparece `unknown`, activa en Coolify «Include Source Commit in Build» para ese recurso y vuelve a desplegar. Compara `commit` con `git rev-parse origin/<rama>` antes de declarar un despliegue como actualizado. El resumen de Superadministración muestra el mismo dato.
+
+## Copias de seguridad (servicio `backup` de compose.coolify.yml)
+- Volcado diario de la base `studio` al volumen `studio-backups`, retención `STUDIO_BACKUP_KEEP_DAYS` (14 por defecto).
+- Cada volcado se restaura de prueba en `studio_restore_check` y solo cuenta como válido si reproduce el esquema; `LAST_OK` guarda el último correcto y el healthcheck falla si tiene más de un intervalo + 2 h.
+- Solo conecta a direcciones privadas de la red de compose: con la base caída, el nombre `db` puede resolverse fuera.
+- Restaurar: `gunzip -c /backups/studio-<fecha>.sql.gz | mariadb -h db -uroot studio` (desde el contenedor `backup`, con la web parada).
+- Pendiente: copia fuera del servidor (necesita un destino y credenciales del propietario) y copia del volumen `studio-state` (medios).
