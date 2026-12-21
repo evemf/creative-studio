@@ -30,6 +30,7 @@ check(str_contains($page['body'],'models-action-card')&&str_contains($page['body
 check(str_contains($page['body'],'Crear fondo con IA')&&str_contains($page['body'],'video-director.php'),'creation routes visible from the model centre');
 check(str_contains($page['body'],'Resultados GPU conservados')&&str_contains($page['body'],'Catálogo técnico')&&str_contains($page['body'],'Configuración y comprobaciones'),'operational overview separates evidence from configuration');
 check(str_contains($page['body'], 'disabled>Evaluar voz'), 'speech evaluation disabled without the service');
+check(str_contains($page['body'],'disabled>Evaluar ZipVoice-CA')&&str_contains($page['body'],'más de 24 horas')&&str_contains($page['body'],'base de datos de este entorno'),'local voice controls and evaluation freshness explained');
 check(str_contains($page['headers'], "default-src 'self'"), 'CSP');
 
 // Update check against a declared local transport (no network in tests).

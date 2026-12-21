@@ -283,7 +283,7 @@ $token = '<input type="hidden" name="csrf" value="'.h($csrf).'">';
 $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000_000, 6, '.', ''), '0'), '.');
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Superadministración · Creative Studio</title>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=4"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="social-admin.css?v=1"></head>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="operations.css"><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="admin-console.css?v=5"><script src="admin-console.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="social-admin.css?v=1"></head>
 <body><main class="campaign-workspace admin">
 <?= auth_banner($db) ?>
 <header class="ac-heading"><div><h1>Superadministración</h1><p>Clientes, motores, infraestructura y economía en un único espacio.</p></div><a class="ac-link" href="control.php">Centro de control →</a></header>
@@ -292,7 +292,14 @@ $micros = fn(?int $v) => $v === null ? '' : rtrim(rtrim(number_format($v / 1_000
 <?php if ($flash): ?><p class="ac-notice" role="status"><?= h($flash) ?></p><?php elseif(isset($_GET['ok'])):?><p class="ac-notice" role="status">Cambios guardados.</p><?php endif; ?>
 <?php if($tab==='overview'):?>
 <div class="ac-metrics">
- <?php require_once __DIR__.'/../src/BuildInfo.php';$build=studio_build_info();?><article><small>Versión desplegada</small><strong><?=h($build['version'])?></strong><span><?=h($build['branch']!==''?$build['branch']:'rama no declarada')?><?=$build['built_at']!==''?' · '.h($build['built_at']):''?></span><a href="version.php">Ver identificador</a></article>
+ <?php require_once __DIR__.'/../src/BuildInfo.php';$build=studio_build_info();?>
+ <article class="ac-build">
+  <small>Versión desplegada</small>
+  <strong><?=h($build['built_at']!==''?substr($build['version'],0,10):'Sin fecha')?></strong>
+  <span class="ac-build-meta"><?=h($build['branch']!==''?$build['branch']:'rama no declarada')?><?php if($build['commit']!==''):?> · <code><?=h(substr($build['commit'],0,7))?></code><?php endif;?></span>
+  <?php if($build['built_at']!==''):?><small><?=h(substr($build['built_at'],11,5))?> UTC</small><?php endif;?>
+  <a href="version.php">Ver identificador completo</a>
+ </article>
  <article><small>Clientes</small><strong><?= count($tenants) ?></strong><a href="?tab=clients">Gestionar clientes</a></article>
  <article><small>Gasto del mes</small><strong><?= h(money((int)$global['spent_micros'])) ?></strong><a href="consumo.php">Ver consumo</a></article>
  <article><small>Presupuesto mensual</small><strong><?= h(money((int)$global['limit_micros'])) ?></strong><a href="?tab=budget">Editar presupuesto</a></article>

@@ -5,4 +5,7 @@ $s=['operations'=>[['provider'=>'runpod','status'=>'uncertain','total'=>2],['pro
 $a=AdminOverview::actions($s);
 if(count($a)!==4 || !str_contains($a[0]['detail'],'2 operaciones') || array_unique(array_column($a,'url'))!==['spend.php']) throw new RuntimeException('Invalid actions');
 if(AdminOverview::actions(array_map(fn()=>[],$s))!==[])throw new RuntimeException('Empty snapshot');
+$page=file_get_contents(__DIR__.'/../public/admin.php');
+$css=file_get_contents(__DIR__.'/../public/admin-console.css');
+if(!str_contains($page,'class="ac-build"')||!str_contains($page,"substr(\$build['commit'],0,7)")||!str_contains($page,'Ver identificador completo')||!str_contains($css,'.ac-build .ac-build-meta'))throw new RuntimeException('Build card must separate date and short commit');
 echo "Admin overview OK\n";

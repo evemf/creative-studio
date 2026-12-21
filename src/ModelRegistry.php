@@ -193,7 +193,7 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
     } else $out['zipvoice'] = ['ok' => false, 'state'=>'not_configured', 'detail' => 'Falta STUDIO_ZIPVOICE_URL o STUDIO_ZIPVOICE_TOKEN'];
     if(!empty($out['speech']['ok'])){
         $ev=model_speech_summary($evaluations,$speechProfiles);
-        $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (Piper + Whisper, por voz)';
+        $out['speech']['state']=$ev['state'];$out['speech']['detail'].=' · '.$ev['detail'].' (síntesis + Whisper, por voz)';
         $out['speech']['voice_evidence']=[];
         foreach(SPEECH_VOICES as $id=>$v){
             $rows=model_speech_voice_evidence($evaluations,$id,$speechProfiles[$id]??null);
