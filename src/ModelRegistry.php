@@ -115,6 +115,22 @@ function model_evidence_summary(array $keys,array $evals,string $metric='technic
     $passed=count(array_filter($states,static fn($s)=>$s==='passed'));
     return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed===0&&in_array('failed',$states,true)?'error':'configured'),'detail'=>implode(' · ',$labels)];
 }
+/** Only installed catalogue models need evidence. Optional downloads never make
+ * an already verified service look unverified; embeddings alone are not chat. */
+function model_ollama_evidence_summary(array $models,array $evaluations):array {
+    $installed=[];$missing=[];$hasChat=false;
+    foreach(OLLAMA_MODEL_KEYS as $tag=>$key){
+        if(in_array($tag,$models,true)){
+            $installed[$key]=$tag;
+            if(!str_starts_with($tag,'qwen3-embedding:'))$hasChat=true;
+        }else $missing[]=$tag;
+    }
+    $ev=model_evidence_summary($installed,$evaluations);
+    if(!$hasChat&&$ev['state']==='verified')$ev['state']='configured';
+    $ev['detail']=($ev['detail']?:'Sin modelos del catálogo instalados').(!$hasChat?' · Sin modelo de texto del catálogo instalado':'').($missing?' · No descargados (alternativas del catálogo): '.implode(', ',$missing):'');
+    $ev['installed_tags']=array_values($installed);
+    return $ev;
+}
 /** Piper/Whisper round-trip evidence belongs to the actual voice, not the last language tested. */
 function model_speech_voice_evidence(array $evaluations,string $voice,?string $profile=null):array {
     $lang=SPEECH_VOICES[$voice][0]??null;
@@ -229,14 +245,11 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
             if(!studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$config)){
                 $out['ollama']['state']='protected';$out['ollama']['ok']=false;$out['ollama']['detail']='Ollama accesible, pero falta autorización de infraestructura propia (STUDIO_OLLAMA_CONFIRMED=1 en Coolify).';
             }else{
-                $keys=OLLAMA_MODEL_KEYS;
-                $installed=[];$missing=[];foreach($keys as $tag=>$key){if(in_array($tag,$models,true))$installed[$key]=$tag;else $missing[]=$tag;}
-                $ev=model_evidence_summary($installed,$evaluations);
-                $out['ollama']['state']=$missing&&$ev['state']==='verified'?'configured':$ev['state'];
-                $out['ollama']['detail']=($ev['detail']?:'Sin modelos del catálogo instalados').($missing?' · No descargados: '.implode(', ',$missing):'');
+                $ev=model_ollama_evidence_summary($models,$evaluations);
+                $out['ollama']=array_replace($out['ollama'],$ev);
                 if(!empty($config['ollama_require_acceptance'])){
                     $latest=ollama_latest_evidence($db);
-                    $held=[];foreach($keys as $tag=>$key)if(!str_starts_with($tag,'qwen3-embedding:')&&isset($installed[$key])&&!ollama_model_allowed($tag,$latest,true))$held[]=$tag;
+                    $held=[];foreach($ev['installed_tags'] as $tag)if(!str_starts_with($tag,'qwen3-embedding:')&&!ollama_model_allowed($tag,$latest,true))$held[]=$tag;
                     if($held)$out['ollama']['detail'].=' · Excluidos de generación de texto hasta superar la prueba: '.implode(', ',$held);
                 }
             }
