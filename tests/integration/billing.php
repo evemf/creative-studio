@@ -60,6 +60,18 @@ expect(EntitlementExceeded::class, fn() => $b->consume($tA, 'seats'), 'entitleme
 expect(EntitlementExceeded::class, fn() => $b->consume($tB, 'campaigns_per_month'), 'incomplete subscription has no rights');
 check((new Billing($db, ['billing_enforce' => false] + $cfg, $clock))->consume($tA, 'campaigns_per_month') === null, 'enforcement off: no-op');
 
+// Capacity entitlements: brands and seats are counted live, not per month.
+$db->beginTransaction(); $b->assertCapacity($tA, 'brands'); $db->prepare("INSERT INTO brands(tenant_id,name,context) VALUES(?,'Marca A','')")->execute([$tA]); $db->commit();
+$db->beginTransaction();
+expect(EntitlementExceeded::class, fn() => $b->assertCapacity($tA, 'brands'), 'brand limit of the plan enforced');
+$db->rollBack();
+$db->beginTransaction(); $b->assertCapacity($tA, 'seats'); $db->commit(); // plan does not cap seats
+$db->beginTransaction();
+expect(EntitlementExceeded::class, fn() => $b->assertCapacity($tB, 'brands'), 'no active subscription: no new brands');
+$db->rollBack();
+expect(LogicException::class, fn() => $b->assertCapacity($tA, 'brands'), 'capacity check requires the caller transaction');
+$db->beginTransaction(); (new Billing($db, ['billing_enforce' => false] + $cfg, $clock))->assertCapacity($tB, 'brands'); $db->commit();
+
 // Renewal at period end; unpaid → past_due → after grace → unpaid (rights suspended); payment restores.
 $now = new DateTimeImmutable('2027-02-15 10:00:01', new DateTimeZone('UTC'));
 $r = $b->runDue();

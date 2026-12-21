@@ -13,6 +13,8 @@ declare(strict_types=1);
  * - Unpaid invoices: past_due → after the grace period, unpaid (usage rights suspended).
  */
 
+require_once __DIR__.'/WorkspaceScope.php';
+
 final class BillingError extends RuntimeException {}
 final class EntitlementExceeded extends RuntimeException {}
 
@@ -262,6 +264,29 @@ final class Billing {
         $u = $this->db->prepare('UPDATE billing_usage SET used=used+1 WHERE tenant_id=? AND period=? AND entitlement=? AND used<?');
         $u->execute([$tenant, $period, $key, $ent[$key]]);
         if ($u->rowCount() !== 1) throw new EntitlementExceeded('Has alcanzado el límite de '.mb_strtolower(BILLING_ENTITLEMENTS[$key]).' de tu plan ('.$ent[$key].')');
+    }
+
+    /**
+     * Checks a capacity entitlement (brands, seats) before creating one more unit.
+     * Must run inside the caller's transaction, before the insert it guards: it locks
+     * the client row so two concurrent creations cannot both pass the check.
+     * A plan that does not list the entitlement does not cap it. No-op while enforcement is off.
+     */
+    public function assertCapacity(int $tenant, string $key): void {
+        if (!$this->enforced()) return;
+        $counts = [
+            'brands' => 'SELECT COUNT(*) FROM brands WHERE tenant_id=? AND '.workspace_public_brand_sql(),
+            'seats' => 'SELECT COUNT(*) FROM users WHERE tenant_id=? AND active=1 AND platform_admin=0',
+        ];
+        if (!isset($counts[$key])) throw new InvalidArgumentException('Derecho de uso sin capacidad');
+        if (!$this->db->inTransaction()) throw new LogicException('assertCapacity needs the caller transaction');
+        $this->lockTenant($tenant);
+        $ent = $this->entitlements($tenant);
+        if ($ent === []) throw new EntitlementExceeded('La suscripción no está activa: revisa Plan y facturación');
+        if (!array_key_exists($key, $ent) || $ent[$key] === null) return;
+        $s = $this->db->prepare($counts[$key]);
+        $s->execute([$tenant]);
+        if ((int)$s->fetchColumn() >= $ent[$key]) throw new EntitlementExceeded('Has alcanzado el límite de '.mb_strtolower(BILLING_ENTITLEMENTS[$key]).' de tu plan ('.$ent[$key].')');
     }
 
     // ------------------------------------------------------------ reads
