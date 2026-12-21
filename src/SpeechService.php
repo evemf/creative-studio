@@ -39,7 +39,7 @@ final class SpeechRuntimeException extends RuntimeException {
     }
 }
 function speech_failure_codes():array {
-    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','inference_output_missing','reference_conversion_failed','output_conversion_failed','reference_audio_invalid','output_audio_invalid','invalid output duration','reference duration must be 1–25 seconds','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio','voice model missing','voice model integrity failure','voice model load failure','empty voice output'];
+    return ['inference_filesystem_permissions','inference_memory','inference_dependency','inference_checkpoint_mismatch','inference_missing_file','inference_tokenizer','inference_subprocess_error','memory_pressure','busy','model missing','model files missing','inference timeout','inference subprocess failed','audio decoding failed','inference_output_missing','reference_conversion_failed','output_conversion_failed','reference_audio_invalid','output_audio_invalid','invalid output duration','reference duration must be 1–25 seconds','reference duration must be 1–20 seconds','checkpoint not available','unauthorized','service token missing','service token not configured','whisper model not installed','no decodable audio','voice model missing','voice model integrity failure','voice model load failure','empty voice output'];
 }
 function speech_failure_reason(int $status,string $raw):string {
     if(strlen($raw)>4096)return '';
@@ -83,6 +83,17 @@ const SPEECH_VOICES = [
 function speech_profile_id(mixed $profile): ?string {
     return is_string($profile)&&preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D',$profile)?$profile:null;
 }
+/** Preserve the worker's bounded quality evidence without trusting free text. */
+function speech_quality_report(mixed $raw):?array {
+    if(!is_array($raw)||($raw['method']??null)!=='local-unprompted-asr-v1'||!in_array($raw['status']??null,['checked','partial','not_checked','unavailable'],true))return null;
+    $report=['method'=>'local-unprompted-asr-v1','status'=>$raw['status']];
+    foreach(['checked_segments','repaired_segments','attempted_repairs','word_errors','reference_words'] as $key){
+        if(!is_int($raw[$key]??null)||$raw[$key]<0||$raw[$key]>5000)return null;
+        $report[$key]=$raw[$key];
+    }
+    if($report['repaired_segments']>$report['checked_segments']||$report['repaired_segments']>$report['attempted_repairs']||$report['attempted_repairs']>2)return null;
+    return $report;
+}
 function speech_tts(array $svc, string $text, string $language, float $speed = 1.0, ?callable $http = null, ?string $voice = null): array {
     if ($voice !== null && (SPEECH_VOICES[$voice][0] ?? null) !== $language) throw new InvalidArgumentException('Voz no disponible para este idioma');
     $text = trim($text);
@@ -99,7 +110,7 @@ function speech_tts(array $svc, string $text, string $language, float $speed = 1
         if (!is_array($s) || !is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null) || !is_string($s['text'] ?? null)) throw new RuntimeException('Tiempos de locución no válidos');
         $segments[] = ['start' => (float)$s['start'], 'end' => (float)$s['end'], 'text' => $s['text']];
     }
-    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? ''), 'synthesis_profile'=>speech_profile_id($d['synthesis_profile']??null)];
+    return ['wav' => $wav, 'segments' => $segments, 'duration' => (float)($d['duration'] ?? 0), 'voice' => (string)($d['voice'] ?? ''), 'licence' => (string)($d['licence'] ?? ''), 'synthesis_profile'=>speech_profile_id($d['synthesis_profile']??null),'quality_check'=>speech_quality_report($d['quality_check']??null)];
 }
 
 /** Whisper transcription of an audio or video file with word timings. */

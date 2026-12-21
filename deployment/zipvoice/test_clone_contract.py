@@ -73,6 +73,16 @@ class CloneContractTest(unittest.TestCase):
         with patch.object(server, "run_bounded", self.fake_inference(self.float_audio)):
             self.assertEqual(self.clone().status_code, 200)
 
+    def test_reference_near_upstream_batch_limit_is_rejected_before_inference(self):
+        long_ref = pathlib.Path(self.temp.name) / "too-long.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=24.9",
+                        "-ar", "24000", "-c:a", "pcm_s16le", str(long_ref)], check=True)
+        with patch.object(server, "run_bounded") as inference:
+            r = self.clone(long_ref)
+            self.assertEqual(r.status_code, 422)
+            self.assertEqual(r.json()["detail"], "reference duration must be 1–20 seconds")
+            inference.assert_not_called()
+
     def test_silent_reference_and_missing_token_never_run_inference(self):
         with patch.object(server, "run_bounded") as inference:
             self.assertEqual(self.clone(authorized=False).status_code, 401)

@@ -29,3 +29,15 @@ echo "Personal voice OK ($n checks)\n";
 $previewChunks=personal_voice_chunks(str_repeat('Aquesta és una frase de prova. ',14),140);
 if(count($previewChunks)<2||max(array_map(static fn($c)=>mb_strlen($c['text']),$previewChunks))>140)throw new RuntimeException('Preview fragments exceed bounded size');
 echo "Voice preview uses bounded production synthesis chunks OK\n";
+
+// A long take must be cut only at a verified transcript boundary. The original
+// caption and reference identity are never replaced with an ASR guess.
+$words=['Bon','dia','a','tothom.','Avui','parlarem','de','creativitat.'];
+$timed=[];foreach($words as $i=>$w)$timed[]=['word'=>$w,'start'=>.15+$i*.9,'end'=>.83+$i*.9];
+$excerpt=catalan_voice_reference_excerpt('Bon dia a tothom. Avui parlarem de creativitat. Una altra frase.',[['words'=>$timed]],15.0);
+$eq($excerpt['text']??null,'Bon dia a tothom.','short aligned reference');
+$eq(($excerpt['end']??99)<4.0,true,'reference waveform ends before next sentence');
+$wrong=$timed;$wrong[1]['word']='nit';
+$eq(catalan_voice_reference_excerpt('Bon dia a tothom. Avui parlarem de creativitat.',[['words'=>$wrong]],15.0),null,'reject misaligned reference');
+$eq(catalan_voice_reference_excerpt('Bon dia a tothom.',[['words'=>$timed]],8.0),null,'already short reference unchanged');
+echo "Catalan reference alignment OK\n";
