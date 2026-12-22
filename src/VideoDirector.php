@@ -37,11 +37,11 @@ function director_route_score(array $info,array $route,string $aspect,string $pr
  $detail=$w>0&&$h>0?max(0,log(921600/($w*$h))):1.;
  return $base-240*$crop-($profile==='quality'?35:10)*$detail;
 }
-function director_route(array $cfg,array $doc,array $shot):string {
+function director_route(array $cfg,array $doc,array $shot,array $excluded=[]):string {
  $routes=[];
  foreach(media_generation_routes($cfg) as $key=>$info){
   if($info['kind']!=='video'||$info['reference']!==($shot['reference']>0))continue;
-  $id=substr($key,6);
+  $id=substr($key,6);if(in_array($id,$excluded,true))continue;
   try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
   if(!in_array($r['workflow_builder']??'',DIRECTOR_BUILDERS,true))continue;
   $routes[$key]=director_route_score($info,$r,$doc['aspect'],$doc['profile']);
@@ -88,7 +88,9 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
   if($expected&&(!$old||!in_array($old['status'],['completed','failed'],true)))throw new InvalidArgumentException('El encargo sigue activo o necesita revisión; no se duplicará.');
   $candidate=director_plan(['title'=>$doc['title'],'brief'=>$doc['brief'],'aspect'=>$doc['aspect'],'profile'=>$doc['profile'],'shots'=>[$input]])['shots'][0];
   director_reference($db,$tenant,$brand,$candidate['reference']);
-  $route=director_route($cfg,$doc,$candidate);
+  $excluded=($old['status']??'')==='failed'?[$old['engine']]:[];
+  // Explicit retry after a confirmed failure; never retry an uncertain submission.
+  try{$route=director_route($cfg,$doc,$candidate,$excluded);}catch(RuntimeException $e){if(!$excluded)throw $e;$route=director_route($cfg,$doc,$candidate);}
   $candidate['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$candidate),$cfg,$route,$candidate['reference']?:null,true);
   $doc['shots'][$index]=$candidate;
   $db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
