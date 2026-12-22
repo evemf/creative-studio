@@ -13,11 +13,14 @@ if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=
 $source=(int)($_POST['source']??$_GET['source']??0);
 $state=scene_project_load($db,$tenant,$brand,$uid,$source);
 if(($state['tenant']??0)!==$tenant||($state['user']??0)!==$uid||($state['brand']??0)!==$brand||($state['source']??0)!==$source)$state=[];
-$error='';$notice='';
+$error='';$notice=(string)($_SESSION['scene_flash']??'');unset($_SESSION['scene_flash']);
 if($_SERVER['REQUEST_METHOD']==='POST'){
+ $locked=false;$lock='scene:'.substr(hash('sha256',implode(':',[$tenant,$brand,$uid,$source])),0,48);
  try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf']))throw new InvalidArgumentException('Sesión caducada.');
   if(!$brand||!$source||($_POST['consent']??'')!=='yes')throw new InvalidArgumentException('Selecciona una imagen y confirma los derechos de uso.');
+  $lq=$db->prepare('SELECT GET_LOCK(?,0)');$lq->execute([$lock]);$locked=(bool)$lq->fetchColumn();if(!$locked)throw new RuntimeException('Este proyecto tiene una operación activa.');
+  $state=scene_project_load($db,$tenant,$brand,$uid,$source);
   @set_time_limit(300);
   $im=scene_source($db,$tenant,$brand,$source);
   $action=(string)($_POST['action']??'');
@@ -34,17 +37,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    if(!$state||!hash_equals($state['hash'],$im['hash'])||!hash_equals($state['nonce'],(string)($_POST['scene_nonce']??'')))throw new InvalidArgumentException('Vuelve a segmentar la imagen.');
    $selected=$_POST['selected']??[];
    if(!is_array($selected)||!$selected||count($selected)>12)throw new InvalidArgumentException('Selecciona al menos un objeto.');
-   $layers=[];foreach(array_unique($selected) as $i){
+   $layers=[];$motion=[];foreach(array_unique($selected) as $i){
     if(!is_scalar($i)||!ctype_digit((string)$i)||!isset($state['layers'][(int)$i]))throw new InvalidArgumentException('Objeto no válido.');
     $l=$state['layers'][(int)$i];
     foreach(['dx','dy','angle'] as $k){
      $v=$_POST[$k][(int)$i]??0;if(!is_numeric($v)||!is_finite((float)$v))throw new InvalidArgumentException('Movimiento no válido.');
      $l[$k]=(float)$v;
     }
-    $layers[]=$l;
+    $layers[]=$l;$motion[(int)$i]=array_intersect_key($l,array_flip(['dx','dy','angle']));
    }
    $state['selected']=array_map('intval',$selected);
-   $state['motion']=[];foreach($selected as $i)$state['motion'][(int)$i]=array_intersect_key($layers[array_search($i,array_values(array_unique($selected)),true)]??[],array_flip(['dx','dy','angle']));
+   $state['motion']=$motion;
    $state['seconds']=max(1,min(8,(int)($_POST['seconds']??5)));
    $state['prompt']=mb_substr(trim((string)($_POST['prompt']??'')),0,800);
    if($action==='save'){$notice='Proyecto guardado.';}
@@ -72,13 +75,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $state['job']=media_generation_enqueue($db,$tenant,$brand,'video','Locked camera, preserve background and subject identity. Animate the selected masked regions only. '.$prompt,$cfg,$route,$ref);
     $notice='Animación neuronal VACE en cola. El resultado depende del motor y requiere revisión.';
    }else throw new InvalidArgumentException('Acción no válida.');
-   $_SESSION['scene_motion']=$state;
+   $state['nonce']=bin2hex(random_bytes(16));
+   scene_project_save($db,$tenant,$brand,$uid,$source,$state);
    audit($db,$uid,$tenant,'scene.'.$action,'resource:'.$source);
   }
- }catch(Throwable $e){error_log('scene-motion: '.$e->getMessage());$error=$e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'No se pudo completar la operación.';}
+  $_SESSION['scene_flash']=$notice;
+ }catch(Throwable $e){error_log('scene-motion: '.$e->getMessage());$error=$e instanceof InvalidArgumentException||($e instanceof RuntimeException&&!($e instanceof PDOException))?$e->getMessage():'No se pudo completar la operación.';}
+ finally{if($locked){$lq=$db->prepare('SELECT RELEASE_LOCK(?)');$lq->execute([$lock]);}}
+ if(!$error){header('Location: scene-motion.php?brand='.$brand.'&source='.$source,true,303);exit;}
 }
 $q=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/png','image/jpeg') ORDER BY id DESC LIMIT 200");$q->execute([$tenant,$brand]);$resources=$q->fetchAll();
-if($source&&!in_array($source,array_map('intval',array_column($resources,'id')),true)){$source=0;$state=[];}
+if($source&&!in_array($source,array_map('intval',array_column($resources,'id')),true)){$q=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime IN ('image/png','image/jpeg')");$q->execute([$tenant,$brand,$source]);if($r=$q->fetch())array_unshift($resources,$r);else{$source=0;$state=[];}}
 $job=!empty($state['job'])?media_owned_job($db,$tenant,$brand,(int)$state['job'],'video'):null;
 $video=$job&&$job['status']==='completed'?$job['resource']:($state['video']??0);
 $hidden=static function()use($csrf,$brand,$source){?><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="brand" value="<?=$brand?>"><input type="hidden" name="source" value="<?=$source?>"><?php };
