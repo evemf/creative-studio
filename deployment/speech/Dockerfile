@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY models.py server.py voice_profiles.py voice_quality.py test_voice_quality.py test_contract.py benchmark_catalan.py benchmark_repair.py test_voice_profiles.py test_matxa_text.py ./
+COPY speech_slots.py test_speech_slots.py models.py server.py voice_profiles.py voice_quality.py test_voice_quality.py test_contract.py benchmark_catalan.py benchmark_repair.py test_voice_profiles.py test_matxa_text.py ./
 COPY matxa_text ./matxa_text
 USER speech
 EXPOSE 8000

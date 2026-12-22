@@ -13,7 +13,7 @@ docker compose build speech
 # The candidate uses the existing models plus the pinned Matxa-TTS file (sha256-checked, added once).
 # No corpus, credentials or volumes are replaced.
 docker compose run --rm --no-deps -u 10010 --entrypoint python speech -c 'import models; models.fetch_matxa()'
-docker compose run --rm --no-deps --entrypoint python speech -m unittest test_voice_quality test_voice_profiles test_matxa_text
+docker compose run --rm --no-deps --entrypoint python speech -m unittest test_voice_quality test_voice_profiles test_matxa_text test_speech_slots
 docker compose run --rm --no-deps --entrypoint python speech test_contract.py
 health() {
   for attempt in $(seq 1 30); do

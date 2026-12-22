@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import tempfile
-import threading
 import wave
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -22,9 +21,10 @@ from pydantic import BaseModel
 import models
 import voice_profiles
 from voice_quality import RepairBudget, repair
+from speech_slots import SpeechSlots
 
 TOKEN = os.environ.get("SPEECH_TOKEN", "")
-SLOTS = threading.BoundedSemaphore(int(os.environ.get("SPEECH_SLOTS", "1")))
+SLOTS = SpeechSlots(int(os.environ.get("SPEECH_SLOTS", "1")), max_waiters=4)
 MAX_TEXT = 5000
 MAX_UPLOAD = 100 * 1024 * 1024
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -161,7 +161,7 @@ def recognize_pcm(pcm, rate, language):
 
 
 @app.post("/tts")
-def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
+def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_studio_speech_wait: str | None = Header(default=None)):
     auth(authorization)
     text = req.text.strip()
     if req.language not in models.DEFAULT_VOICE:
@@ -173,7 +173,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
         raise HTTPException(422, "text length out of range")
     if not 0.7 <= req.speed <= 1.4:
         raise HTTPException(422, "speed out of range")
-    if not SLOTS.acquire(blocking=False):
+    if not SLOTS.acquire(wait_seconds=45 if x_studio_speech_wait == '1' else 0):
         raise HTTPException(503, "busy")
     try:
         engine = "matxa-v2" if uses_matxa(voice_id) else "piper"
@@ -224,7 +224,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
 
 
 @app.post("/transcribe")
-def transcribe(file: UploadFile = File(...), language: str | None = Form(default=None), authorization: str | None = Header(default=None)):
+def transcribe(file: UploadFile = File(...), language: str | None = Form(default=None), authorization: str | None = Header(default=None), x_studio_speech_wait: str | None = Header(default=None)):
     auth(authorization)
     if language is not None and language not in ("ca", "es", "en"):
         raise HTTPException(422, "language not supported")

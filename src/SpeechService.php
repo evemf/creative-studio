@@ -47,6 +47,13 @@ function speech_failure_reason(int $status,string $raw):string {
     $detail=is_array($body)?($body['detail']??null):null;
     return is_string($detail)&&in_array($detail,speech_failure_codes(),true)?$detail:'';
 }
+/** Only an explicit pre-inference busy response is safe to retry. */
+function speech_runtime_busy(Throwable $e):bool {
+    for($cause=$e;$cause!==null;$cause=$cause->getPrevious()){
+        if($cause instanceof SpeechRuntimeException&&$cause->httpStatus===503&&$cause->reasonCode==='busy')return true;
+    }
+    return false;
+}
 function speech_safe_failure(Throwable $e):string {
     if($e instanceof SpeechRuntimeException){
         $status=$e->httpStatus>=0&&$e->httpStatus<=599?$e->httpStatus:0;

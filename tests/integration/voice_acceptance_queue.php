@@ -59,4 +59,38 @@ $r=voice_acceptance_latest($db)['speech:en-lj'];
 check($r['status']==='passed'&&(int)$r['samples_done']===8,'real evaluator and queue integrate');
 check(count(model_speech_voice_evidence(model_latest_evaluations($db),'en-lj','test-profile'))===1,'actual voice profile evidence stored');
 
+// A 503 busy may be nested by the ZipVoice evaluator. No failed WER or
+// duplicate job is written and the deferred item does not starve other voices.
+$ids=voice_acceptance_enqueue($db,$config,$admin,['speech:es-dave','speech:en-joe']);
+voice_acceptance_tick($db,$config,static function(){
+    throw new RuntimeException('wrapped busy',0,new SpeechRuntimeException(503,'busy'));
+});
+$r=voice_acceptance_latest($db)['speech:es-dave'];
+check($r['status']==='queued'&&$r['stage']==='waiting'&&(int)$r['busy_retries']===1&&$r['wer']===null,'busy defers the same request without a WER failure');
+check(voice_acceptance_enqueue($db,$config,$admin,['speech:es-dave'])['speech:es-dave']===$ids['speech:es-dave'],'waiting request cannot be duplicated');
+voice_acceptance_tick($db,$config,static function($target){
+    check($target==='speech:en-joe','delayed request does not block next voice');
+    return ['wer'=>0.02,'passed'=>true];
+});
+check(!voice_acceptance_tick($db,$config),'busy backoff prevents immediate redispatch');
+$db->prepare("UPDATE voice_acceptance_runs SET available_at=UTC_TIMESTAMP() WHERE id=?")->execute([$ids['speech:es-dave']]);
+voice_acceptance_tick($db,$config,static fn()=>['wer'=>0.02,'passed'=>true]);
+$r=voice_acceptance_latest($db)['speech:es-dave'];
+check($r['status']==='passed'&&$r['error']===null&&$r['available_at']===null,'retried request completes and clears transient error');
+// The ZipVoice evaluator must not record a fake 100% WER when the shared
+// Speech CPU is busy, even before obtaining a synthetic reference.
+putenv('STUDIO_ZIPVOICE_URL=http://eveliax-zipvoice:8000');
+putenv('STUDIO_ZIPVOICE_TOKEN='.str_repeat('z',32));
+voice_acceptance_enqueue($db,$config,$admin,['zipvoice']);
+$zipBusy=static function()use($db,$config,$admin){
+    return model_evaluate_zipvoice($db,$config,$admin,static fn()=>[503,'{"detail":"busy"}']);
+};
+voice_acceptance_tick($db,$config,$zipBusy);
+$r=voice_acceptance_latest($db)['zipvoice'];
+check($r['status']==='queued'&&$r['wer']===null&&(int)$r['busy_retries']===1,'real ZipVoice evaluator defers explicit busy');
+check((int)$db->query("SELECT COUNT(*) FROM model_evaluations WHERE model_key='zipvoice-ca'")->fetchColumn()===0,'busy never inserts synthetic WER failure');
+$db->prepare("UPDATE voice_acceptance_runs SET available_at=UTC_TIMESTAMP(),busy_retries=3 WHERE id=?")->execute([(int)$r['id']]);
+voice_acceptance_tick($db,$config,$zipBusy);
+$r=voice_acceptance_latest($db)['zipvoice'];
+check($r['status']==='error'&&$r['wer']===null,'persistent busy stops at bounded retry count, not a quality failure');
 echo 'Voice acceptance queue OK ('.test_checks()." checks)\n";

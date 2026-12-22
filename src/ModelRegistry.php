@@ -232,7 +232,13 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         $latest=array_values(array_filter($zipEvidence,static fn($e)=>$e['metric']==='synthetic_reference_wer_v2'));
         usort($latest,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
         $last=json_decode((string)($latest[0]['detail']??''),true);
-        if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){$reason=$last['reason']??'';if(speech_safe_recorded_failure($reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;}elseif(isset($latest[0]['value']))$out['zipvoice']['detail'].=' · WER '.round((float)$latest[0]['value']*100,1).' %';
+        if($ev['state']==='error'&&is_array($last)&&in_array($last['stage']??null,['reference','clone','transcription'],true)){
+            $reason=$last['reason']??'';
+            if($reason==='HTTP 503 · busy'){
+                $out['zipvoice']['state']='configured';
+                $out['zipvoice']['detail']='ZipVoice-CA: servicio ocupado en la última prueba · etapa '.$last['stage'].' · sin nuevo WER acreditado';
+            }elseif(speech_safe_recorded_failure($reason))$out['zipvoice']['detail'].=' · etapa '.$last['stage'].' · '.$reason;
+        }elseif(isset($latest[0]['value']))$out['zipvoice']['detail'].=' · WER '.round((float)$latest[0]['value']*100,1).' %';
     }
     $ollama = rtrim((string)($config['ollama_url'] ?? ''), '/');
     if ($ollama !== '') {
@@ -418,6 +424,9 @@ function model_evaluate_zipvoice(PDO $db,array $config,int $actor,?callable $htt
         return ['wer'=>$wer,'rtf'=>$elapsed/$duration,'duration'=>$duration,'heard'=>$heard,'passed'=>$wer<=0.05,'similarity_tested'=>false];
     }catch(Throwable $e){
         $reason=speech_safe_failure($e);
+        // A shared CPU slot rejection is not a measured WER failure. Preserve
+        // earlier real evidence; the queue records and reschedules this attempt.
+        if(speech_runtime_busy($e))throw new RuntimeException('ZipVoice-CA: '.$stage.' · '.$reason,0,$e);
         $detail=json_encode(['protocol'=>'synthetic-reference-v2','stage'=>$stage,'reason'=>$reason,'similarity_tested'=>false],JSON_THROW_ON_ERROR);
         if(!$db->inTransaction())try{$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)')->execute(['zipvoice-ca','voice:ca','synthetic_reference_wer_v2',1,'ratio',0,$detail,$actor]);}catch(Throwable){}
         throw new RuntimeException('ZipVoice-CA: '.$stage.' · '.$reason,0,$e);

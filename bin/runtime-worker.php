@@ -17,7 +17,7 @@ $voiceProcess=null;$voiceStarted=0;$voiceNext=0;
 $pollVoice=static function(bool $shutdown=false)use(&$voiceProcess,&$voiceStarted,&$voiceNext):void{
     if(!is_resource($voiceProcess))return;
     $s=proc_get_status($voiceProcess);
-    if($s['running']&&($shutdown||time()-$voiceStarted>900)){
+    if($s['running']&&($shutdown||time()-$voiceStarted>1620)){
         proc_terminate($voiceProcess);sleep(1);
         $s=proc_get_status($voiceProcess);
         if($s['running'])proc_terminate($voiceProcess,9);
