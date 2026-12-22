@@ -63,6 +63,11 @@ class VoiceQualityTest(unittest.TestCase):
         self.assertEqual(repair(text, self.a, 16000, synth, recognize, budget, "es"), self.b)
         self.assertEqual(budget.report()["word_errors"], 0)
 
+    def test_catalan_cardinal_tens(self):
+        for number, spoken in [(20, "vint"), (23, "vint-i-tres"), (42, "quaranta-dos"), (99, "noranta-nou")]:
+            self.assertEqual(tokens(f"tenim {number} llibres"), tokens(f"tenim {spoken} llibres"))
+        self.assertNotEqual(tokens("23 llibres"), tokens("24 llibres"))
+
     def test_catalan_accents_elisions_and_numbers(self):
         self.assertEqual(edit_count(tokens('L’Ona té 2 llibres'), tokens("L'Ona té dos llibres")), 0)
         self.assertGreater(edit_count(tokens('sí'), tokens('si')), 0)
