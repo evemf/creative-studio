@@ -16,6 +16,7 @@ workspace_check(customer_workspace_link('calendar.php',0)==='calendar.php','All 
 $home=file_get_contents(__DIR__.'/../public/home.php');
 workspace_check(str_contains($home,'data-workspace-brand="<?=$activeBrand?>"'),'Home scope not rendered');
 workspace_check(substr_count($home,'(?=0 OR ')===7,'Home activity queries lost brand filtering');
-$contents=file_get_contents(__DIR__.'/../public/contents.php');
+$contents=file_get_contents(__DIR__.'/../public/partials/content-tabs.php');
+workspace_check(str_contains($contents,"$". "contentLink('saved-proposals.php')"),'Saved tab loses selected brand');
 workspace_check(str_contains($contents,"$". "contentLink('contents.php?view=production')"),'Production tab loses selected brand');
 echo "Customer workspace, brand scope and navigation OK\n";

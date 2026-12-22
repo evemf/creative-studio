@@ -16,7 +16,7 @@
  const key=card=>card.dataset.source+':'+card.dataset.sourceId;
  const feedback=message=>{const el=gallery?.querySelector('[data-gallery-feedback]');if(el){el.hidden=false;el.textContent=message;}};
  function cardFeedback(card,message){const el=card.querySelector('[data-card-feedback]')||document.createElement('p');el.dataset.cardFeedback='';el.className='landing-pending';el.setAttribute('role','status');el.textContent=message;if(!el.isConnected)card.querySelector('.landing-body').append(el);}
- function syncHeart(card){const heart=card.querySelector('[data-favorite]');if(!heart)return;const liked=!!favorites[brandId(card)]?.[key(card)];heart.setAttribute('aria-pressed',String(liked));heart.title=liked?'Quitar de guardados':'Guardar en una marca';heart.setAttribute('aria-label',heart.title);}
+ function syncHeart(card){const heart=card.querySelector('[data-favorite]');if(!heart)return;const liked=!!favorites[brandId(card)]?.[key(card)];heart.setAttribute('aria-pressed',String(liked));heart.title=liked?'Quitar de Mis contenidos':'Añadir a Mis contenidos';heart.setAttribute('aria-label',heart.title);}
  const brandDialog=document.getElementById('proposal-brand-dialog');let choosingBrand=false;
  function chooseBrand(){return new Promise(resolve=>{if(choosingBrand||!brandDialog?.showModal){resolve('');return;}const sel=brandDialog.querySelector('select');sel.value='';brandDialog.returnValue='';choosingBrand=true;brandDialog.addEventListener('close',()=>{choosingBrand=false;resolve(brandDialog.returnValue==='confirm'?sel.value:'');},{once:true});brandDialog.showModal();});}
  if(brandDialog)brandDialog.querySelector('[data-brand-cancel]').onclick=()=>brandDialog.close('cancel');
@@ -24,10 +24,10 @@
  function applyBrand(card,bid){const control=card.querySelector('.landing-card-form [name=brand]');if(control&&control.tagName==='SELECT')control.value=bid;else card.dataset.brand=bid;updateCard(card);}
  document.addEventListener('click',async e=>{const heart=e.target.closest('[data-favorite]');if(!heart||heart.disabled)return;const card=heart.closest('[data-proposal-card]');if(!card)return;
   heart.disabled=true;try{let bid=brandId(card);if(!bid||bid==='0'){bid=await chooseBrand();if(!bid)return;applyBrand(card,bid);}
-   const save=!favorites[bid]?.[key(card)];if(!save&&!confirm('¿Quitar de guardados? Se eliminarán las copias guardadas, pero no los borradores ni las publicaciones.'))return;
+   const save=!favorites[bid]?.[key(card)];if(!save&&!confirm('¿Quitar de Mis contenidos? Se eliminará esta copia guardada, pero no los borradores ni las publicaciones.'))return;
    const out=await request('proposal-favorite.php',{csrf:gallery.dataset.favoriteCsrf,brand:bid,source:card.dataset.source,id:card.dataset.sourceId,network:selected(card).value,save:save?'1':'0'});
    favorites[bid]??={};if(out.saved)favorites[bid][key(card)]=out.id;else delete favorites[bid][key(card)];
-   syncHeart(card);if(out.saved){heart.classList.remove('heart-pop');void heart.offsetWidth;heart.classList.add('heart-pop');}feedback(out.saved?(out.files?'Guardado con '+out.files+' archivo(s) en '+(brands[bid]||'tu marca')+'.':'Idea guardada; aún no tiene archivo final.'):'Eliminado de guardados. Tus borradores y publicaciones se conservan.');
+   syncHeart(card);if(out.saved){heart.classList.remove('heart-pop');void heart.offsetWidth;heart.classList.add('heart-pop');}feedback(out.saved?(out.files?'Añadido a Mis contenidos de '+(brands[bid]||'tu marca')+' · '+out.files+' archivo(s).':'Idea añadida a Mis contenidos; aún no tiene archivo final.'):'Quitado de Mis contenidos. Tus borradores y publicaciones se conservan.');
   }catch(err){feedback(err.message);const local=card.querySelector('[data-card-feedback]')||document.createElement('p');local.dataset.cardFeedback='';local.setAttribute('role','alert');local.className='landing-pending';local.textContent=err.message;card.querySelector('.landing-body').append(local);}finally{heart.disabled=false;}
  });
  let loading=false;

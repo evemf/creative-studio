@@ -6,9 +6,9 @@ session_boot();$db=db();$ctx=auth_context($db);
 header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');
 if(isset($_GET['file'])){
  if(!$ctx){http_response_code(403);exit;}
- $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id WHERE s.tenant_id=? AND f.id=?');$q->execute([(int)$ctx['tenant'],(int)$_GET['file']]);$f=$q->fetch();
+ $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND f.id=? AND '.workspace_public_brand_sql('b'));$q->execute([(int)$ctx['tenant'],(int)$_GET['file']]);$f=$q->fetch();
  if(!$f||!is_file($path=saved_proposal_path($f['filename']))){http_response_code(404);exit;}
- session_write_close();header('Content-Type: '.$f['mime']);header('Content-Length: '.filesize($path));if(isset($_GET['download']))header('Content-Disposition: attachment; filename="propuesta-'.(int)$f['id'].($f['mime']==='video/mp4'?'.mp4':($f['mime']==='image/png'?'.png':'.jpg')).'"');readfile($path);exit;
+ session_write_close();header('Content-Type: '.$f['mime']);require_once __DIR__.'/../src/MediaStream.php';if($f['mime']==='video/mp4')header('Content-Disposition: '.media_mp4_disposition('propuesta-'.$f['id'],isset($_GET['download'])));elseif(isset($_GET['download']))header('Content-Disposition: attachment; filename="propuesta-'.(int)$f['id'].($f['mime']==='image/png'?'.png':'.jpg').'"');media_stream_file($path);exit;
 }
 header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
 try{
