@@ -13,13 +13,12 @@ left alone (respelling can have side effects, e.g. «resòldre» loses its voice
 import re
 import unicodedata
 
-# Learned words ending in a stressed -ecte/-epte (and feminine/plural forms) or -ext have an open
-# [ɛ]: projecte, objecte, efecte, perfecte, respecte, aspecte, subjecte, insecte, concepte, recepta,
-# excepte, text, context. espeak-ng reads most of them with a closed [e].
-_LEARNED_OPEN = re.compile(r"(?<![\wÀ-ÿ·])(\w*?)([eE])(?=(?:ct|pt)(?:e|es|a)\b|xts?\b)", re.UNICODE | re.IGNORECASE)
-
 # Whole words, lowercase key -> respelling. Case is restored on output.
 _WORDS = {
+    # Restrict learned-word corrections to known lexical families.
+    **{stem + ending: stem[:-1] + "è" + ending
+       for stem, endings in (("proje", ("cte", "ctes")), ("obje", ("cte", "ctes")), ("efe", ("cte", "ctes")), ("perfe", ("cte", "ctes", "cta", "ctes")), ("respe", ("cte", "ctes")), ("aspe", ("cte", "ctes")), ("subje", ("cte", "ctes")), ("inse", ("cte", "ctes")), ("conce", ("pte", "ptes")), ("rece", ("pta", "ptes")), ("exce", ("pte",)), ("te", ("xt", "xts")), ("conte", ("xt", "xts")))
+       for ending in endings},
     # closed [e]: demonstratives (espeak: open)
     "aquest": "aquést", "aquests": "aquésts",
     "aquell": "aquéll", "aquells": "aquélls", "aquella": "aquélla", "aquelles": "aquélles",
@@ -30,10 +29,6 @@ _WORDS = {
     "ordre": "òrdre", "ordres": "òrdres",
 }
 _WORD_RE = re.compile(r"(?<![\w·])(" + "|".join(sorted(_WORDS, key=len, reverse=True)) + r")(?![\w·])", re.IGNORECASE | re.UNICODE)
-
-# Accent the learned-word rule may add: lowercase/uppercase grave e.
-_GRAVE = {"e": "è", "E": "È"}
-
 
 def _case_like(src: str, dst: str) -> str:
     if src.isupper() and len(src) > 1:
@@ -46,13 +41,4 @@ def _case_like(src: str, dst: str) -> str:
 def respell(text: str) -> str:
     """Text for synthesis with corrected vowel quality. Idempotent; leaves other words unchanged."""
     text = unicodedata.normalize("NFC", text)
-    text = _WORD_RE.sub(lambda m: _case_like(m.group(1), _WORDS[m.group(1).lower()]), text)
-
-    def learned(m: re.Match) -> str:
-        stem = m.group(1)
-        # Only when the stem has no other written accent (it would carry the stress instead).
-        if re.search(r"[àèéíòóú]", stem, re.IGNORECASE):
-            return m.group(0)
-        return stem + _GRAVE[m.group(2)]
-
-    return _LEARNED_OPEN.sub(learned, text)
+    return _WORD_RE.sub(lambda m: _case_like(m.group(1), _WORDS[m.group(1).lower()]), text)
