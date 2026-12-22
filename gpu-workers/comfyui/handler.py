@@ -41,7 +41,7 @@ ALLOWED_NODES = {
     "FluxKontextImageScale", "TextEncodeQwenImageEditPlus", "CFGNorm", "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
     # Directed shots: camera trajectory (Wan 2.2 Fun Camera), 10 s continuation, neural upscaling. All native ComfyUI.
     "WanCameraEmbedding", "WanCameraImageToVideo", "ImageFromBatch", "ImageBatch", "UpscaleModelLoader", "ImageUpscaleWithModel",
-    "WanVaceToVideo", "TrimVideoLatent", "RepeatImageBatch", "MaskToImage", "ImageToMask",
+    "WanVaceToVideo", "TrimVideoLatent", "RepeatImageBatch", "MaskToImage", "ImageToMask", "ImageCompositeMasked",
 }
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 _server = None
@@ -110,6 +110,10 @@ def validate(data):
     for nid, node in wf.items():
         if not isinstance(node, dict) or node.get("class_type") not in ALLOWED_NODES or not isinstance(node.get("inputs"), dict):
             raise ValueError("node not allowed: " + str(node.get("class_type") if isinstance(node, dict) else nid)[:60])
+        if node["class_type"] == "RepeatImageBatch":
+            amount = node["inputs"].get("amount")
+            if type(amount) is not int or not 1 <= amount <= 121:
+                raise ValueError("invalid repeat count")
         for key, value in node["inputs"].items():
             if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
