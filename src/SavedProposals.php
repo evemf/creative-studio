@@ -4,6 +4,8 @@ require_once __DIR__.'/CatalogueDraft.php';
 require_once __DIR__.'/DesignProposals.php';
 require_once __DIR__.'/TeachingPresets.php';
 require_once __DIR__.'/EditorialPresets.php';
+require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/BrandAccess.php';
 
 /** Saved files are private, independent snapshots. They are never used as mutable
  * editor inputs: preparing a draft copies the bytes to the normal asset store.
@@ -14,10 +16,10 @@ function saved_proposal_path(string $name):string {
  return saved_proposal_root().'/'.$name;
 }
 function saved_proposal_rows(PDO $db,int $tenant,int $brand=0):array {
- $q=$db->prepare('SELECT s.*,b.name brand_name,(SELECT COUNT(*) FROM saved_proposal_files f WHERE f.saved_id=s.id) file_count FROM saved_proposals s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND (?=0 OR s.brand_id=?) ORDER BY s.id DESC');$q->execute([$tenant,$brand,$brand]);return $q->fetchAll();
+ $q=$db->prepare('SELECT s.*,b.name brand_name,(SELECT COUNT(*) FROM saved_proposal_files f WHERE f.saved_id=s.id) file_count FROM saved_proposals s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND (?=0 OR s.brand_id=?) AND '.workspace_public_brand_sql('b').' ORDER BY s.id DESC');$q->execute([$tenant,$brand,$brand]);return $q->fetchAll();
 }
 function saved_proposal_files(PDO $db,int $tenant,int $id):array {
- $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id WHERE s.tenant_id=? AND s.id=? ORDER BY f.position');$q->execute([$tenant,$id]);return $q->fetchAll();
+ $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.id=? AND '.workspace_public_brand_sql('b').' ORDER BY f.position');$q->execute([$tenant,$id]);return $q->fetchAll();
 }
 function saved_proposal_source(PDO $db,int $tenant,int $brand,string $source,string $id):array {
  if($source==='generated_idea'){require_once __DIR__.'/ExplorationIdeas.php';$r=exploration_idea_row($db,$tenant,(int)$id);if((int)$r['brand_id']!==$brand)throw new InvalidArgumentException('Idea de otra marca.');return ['kind'=>$r['kind'],'title'=>$r['title'],'caption'=>$r['caption'],'visual'=>$r['visual'],'script'=>$r['script'],'edit'=>'assistant.php?idea='.(int)$id.'#creative-composer','preview'=>'idea-preview.php?id='.(int)$id,'files'=>[]];}
@@ -60,9 +62,10 @@ function saved_proposal_source(PDO $db,int $tenant,int $brand,string $source,str
 }
 function saved_proposal_set(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network,bool $save):array {
  if(!in_array($source,['design','item','starter','shared_neural','teaching','editorial_preset','generated_idea'],true)||!preg_match('/^[a-zA-Z0-9_-]{1,120}$/D',$id))throw new InvalidArgumentException('Propuesta no válida.');
+ if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('No tienes permiso para modificar esta marca.');
  $written=[];$remove=[];$db->beginTransaction();
  try{
-  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Elige una marca de tu espacio.');
+  $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? AND '.workspace_public_brand_sql('b').' FOR UPDATE');$q->execute([$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Elige una marca de tu espacio.');
   $q=$db->prepare('SELECT id FROM saved_proposals WHERE tenant_id=? AND brand_id=? AND source=? AND source_id=? FOR UPDATE');$q->execute([$tenant,$brand,$source,$id]);$existing=(int)$q->fetchColumn();
   if(!$save){
    if($existing){$remove=array_column(saved_proposal_files($db,$tenant,$existing),'filename');$db->prepare('DELETE FROM saved_proposals WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$existing,$tenant,$brand]);audit($db,$actor,$tenant,'proposal.unsave','saved:'.$existing,['brand'=>$brand]);}
@@ -86,9 +89,10 @@ function saved_proposal_set(PDO $db,int $tenant,int $brand,int $actor,string $so
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
 }
 function saved_proposal_draft_source(PDO $db,int $tenant,int $id,int $brand):array {
- $q=$db->prepare('SELECT * FROM saved_proposals WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$id]);$s=$q->fetch();if(!$s)throw new InvalidArgumentException('Guardado no disponible para esta marca.');
+ if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('No tienes permiso para modificar esta marca.');
+ $q=$db->prepare('SELECT s.* FROM saved_proposals s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.brand_id=? AND s.id=? AND '.workspace_public_brand_sql('b'));$q->execute([$tenant,$brand,$id]);$s=$q->fetch();if(!$s)throw new InvalidArgumentException('Guardado no disponible para esta marca.');
  $rows=saved_proposal_files($db,$tenant,$id);$files=[];
- foreach($rows as $row){$files[]=['path'=>saved_proposal_path($row['filename']),'mime'=>$row['mime'],'hash'=>$row['sha256'],'license'=>$row['license'],'provenance'=>(json_decode($row['provenance'],true)?:[])+['saved_proposal'=>$id,'rights_review_required'=>true],'page'=>(int)$row['position']];}
+ foreach($rows as $row){$files[]=['path'=>saved_proposal_path($row['filename']),'mime'=>$row['mime'],'hash'=>$row['sha256'],'license'=>$row['license'],'provenance'=>(json_decode($row['provenance'],true)?:[])+['saved_proposal'=>$id,'proposal_source'=>$s['source'],'proposal_source_id'=>$s['source_id'],'rights_review_required'=>true],'page'=>(int)$row['position']];}
  catalogue_complete_pages($files,$s['kind']);
  return ['kind'=>$s['kind'],'title'=>$s['title'],'caption'=>$s['caption'],'files'=>$files];
 }

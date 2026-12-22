@@ -128,3 +128,18 @@ $record=proposal_editorial_history_entry(['title'=>'Saved reel','editorial_visua
 editorial_assert($record['video_prompt']==='Original motion'&&$record['image_prompt']==='Original visual','Saved history stored renderer boilerplate instead of creative brief');
 editorial_assert(proposal_editorial_history_entry(['video_prompt'=>'Old renderer boilerplate'])['video_prompt']==='','Legacy motion is not a reliable original brief');
 echo "Reel motion diversity, selective repair and latest-first history OK\n";
+
+$fruitMemory=['name'=>'Test','language'=>'ca','require_brand_relevance'=>true,'semantic'=>['keywords_primary'=>['manzana'],'niche'=>'desenvolupament web','keywords_secondary'=>['software']],'interests'=>['manzana','software']];
+$old=$local[0];$old['hashtags']=['#manzana'];
+$oldReport=proposal_editorial_quality($old,$fruitMemory,[],'post');
+editorial_assert(in_array('brand_topic_unrelated',$oldReport['failures'],true),'Historic niche or hashtag alone passed primary topic gate');
+$apple=$local[0];$apple['title']='Tria una poma per esmorzar';$apple['social_caption']='Si vols preparar un esmorzar amb poma, talla-la abans de servir. Combina-la amb els ingredients que ja tens a casa i escull la textura que més t’agradi.';$apple['cta']='Prova-ho demà';$apple['angle']='Una idea d’esmorzar amb fruita';
+$report=proposal_editorial_quality($apple,$fruitMemory,[],'post');
+editorial_assert(!in_array('brand_topic_unrelated',$report['failures'],true),'Catalan synonym did not meet Spanish primary keyword');
+$searchMemory=array_replace($memory,['explicit_search_topic'=>'manzana']);
+editorial_assert(in_array('requested_topic_unrelated',proposal_editorial_quality($old,$searchMemory,[],'post')['failures'],true),'A requested theme was not validated on actual copy');
+editorial_assert(!in_array('requested_topic_unrelated',proposal_editorial_quality($apple,$searchMemory,[],'post')['failures'],true),'Requested theme did not accept multilingual matching copy');
+editorial_assert(!brand_editorial_current($fruitMemory,['title'=>'Programació web','caption'=>'Aprèn a crear una API','tags'=>['manzana']]),'Old work with a matching tag entered the new topic inventory');
+editorial_assert(!brand_editorial_current($fruitMemory,['title'=>'Programació web','caption'=>'Aprèn a crear una API','explicit_topic'=>true,'search_keywords'=>'manzana']),'Unrelated earlier explicit result entered inventory');
+editorial_assert(brand_editorial_current($fruitMemory,['title'=>'Com triar les pomes','caption'=>'Conserva-les a casa']),'Related current work disappeared');
+echo "Current primary and explicit subject gate, no hashtag substitution\n";

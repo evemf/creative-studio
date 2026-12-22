@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/lib.php';
+require_once __DIR__.'/../../src/BrandAccess.php';
 $db=test_db_fresh();$a=test_tenant($db,'A');$b=test_tenant($db,'B');$pw=http_user($db,$a,'save-a@test.invalid');$pwB=http_user($db,$b,'save-b@test.invalid');
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'A','Contexto']);$brand=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$b,'B','Contexto']);$other=(int)$db->lastInsertId();
@@ -17,10 +18,39 @@ $r=$c->post('proposal-favorite.php',$fields);check(json_decode($r['body'],true)[
 $file=$db->query("SELECT * FROM saved_proposal_files WHERE saved_id=$sid")->fetch();$copy=$env->dir.'/assets/saved-proposals/'.$file['filename'];check(is_file($copy)&&hash_file('sha256',$copy)===hash_file('sha256',$path),'independent verified copy');
 check($d->get('proposal-favorite.php?file='.$file['id'])['status']===404,'foreign file denied');
 check($d->post('proposal-favorite.php',array_replace($fields,['brand'=>$other]))['status']===422,'foreign source denied');
-check($c->get('saved-proposals.php?brand='.$brand)['status']===200,'saved collection loads');
+$r=$c->get('saved-proposals.php?brand='.$brand);check($r['status']===200&&str_contains($r['body'],'data-saved-proposal="'.$sid.'"')&&str_contains($r['body'],'value="schedule"'),'saved collection has publication actions');
+$r=$c->get('contents.php?brand='.$brand);check($r['status']===200&&str_contains($r['body'],'saved-proposals.php?brand='.$brand),'My content links directly to the brand’s saved proposals');
+check(!str_contains($c->get('saved-proposals.php?q=unknown-collection')['body'],'data-saved-proposal="'.$sid.'"'),'saved collection search filters records');
+$r=$c->request('GET','proposal-favorite.php?file='.$file['id'],[],[],['Range: bytes=0-9']);check($r['status']===206&&$r['body']===substr(file_get_contents($copy),0,10),'saved media supports byte ranges');
+$secondName=bin2hex(random_bytes(24));$secondPath=dirname($copy).'/'.$secondName;copy($copy,$secondPath);
+$db->prepare('INSERT INTO saved_proposal_files(saved_id,position,filename,mime,bytes,sha256,license,provenance) VALUES(?,1,?,?,?,?,?,?)')->execute([$sid,$secondName,$file['mime'],$file['bytes'],$file['sha256'],$file['license'],$file['provenance']]);$secondId=(int)$db->lastInsertId();
+$r=$c->get('saved-proposals.php?brand='.$brand);check(str_contains($r['body'],'data-content-carousel')&&str_contains($r['body'],'proposal-favorite.php?file='.$secondId)&&str_contains($r['body'],'data-carousel-next'),'all saved slides are available in the carousel');
+$db->prepare('DELETE FROM saved_proposal_files WHERE id=?')->execute([$secondId]);unlink($secondPath);
 $r=$c->post('catalogue-prepare.php',['source'=>'saved','id'=>(string)$sid,'brand'=>$brand,'network'=>'instagram','op'=>'edit']);check($r['status']===302&&str_contains($r['headers'],'design.php?id='),'saved draft opens design: '.$r['body']);
 $asset=$db->query('SELECT filename FROM publication_assets LIMIT 1')->fetchColumn();
 preg_match('/design\.php\?id=(\d+)/',$r['headers'],$m);$draft=(int)($m[1]??0);
+$primaryAsset=(int)$db->query('SELECT id FROM publication_assets WHERE publication_id='.$draft.' ORDER BY position LIMIT 1')->fetchColumn();
+$r=$c->request('GET','assets.php?id='.$primaryAsset,[],[],['Range: bytes=0-9']);check($r['status']===206&&strlen($r['body'])===10,'publication media supports byte ranges');
+$db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) SELECT publication_id,tenant_id,filename,mime,bytes,2 FROM publication_assets WHERE id=?')->execute([$primaryAsset]);$secondAsset=(int)$db->lastInsertId();
+$r=$c->get('contents.php?brand='.$brand);check($r['status']===200&&str_contains($r['body'],'data-content-carousel')&&str_contains($r['body'],'assets.php?id='.$secondAsset)&&str_contains($r['body'],'Carrusel'),'publication carousel is not labelled Post and exposes every slide');
+$db->prepare('DELETE FROM publication_assets WHERE id=?')->execute([$secondAsset]);
+$provenance=$db->query('SELECT provenance FROM brand_resources WHERE tenant_id='.$a.' AND filename='.$db->quote($asset))->fetchColumn();
+$provenance=json_decode((string)$provenance,true);check(($provenance['proposal_source']??null)==='item'&&(string)($provenance['proposal_source_id']??'')===(string)$item,'prepared draft retains original proposal identity');
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a,'Other brand','Context']);$brandC=(int)$db->lastInsertId();
+$limitedPw=http_user($db,$a,'save-restricted@test.invalid','editor');$limitedId=(int)$db->query("SELECT id FROM users WHERE email='save-restricted@test.invalid'")->fetchColumn();
+brand_access_set($db,$a,$limitedId,[$brandC=>'editor'],$actor);
+$limited=new HttpClient($env);$limited->login('save-restricted@test.invalid',$limitedPw);
+check(!str_contains($limited->get('saved-proposals.php')['body'],'data-saved-proposal="'.$sid.'"'),'same-tenant ungranted brand is absent');
+check($limited->get('proposal-favorite.php?file='.$file['id'])['status']===404,'same-tenant ungranted saved file denied');
+check($limited->get('assets.php?id='.$primaryAsset)['status']===404,'same-tenant ungranted publication file denied');
+check($limited->get('journey.php?id='.$draft)['status']===404,'same-tenant ungranted publication denied');
+check($limited->get('publish-review.php?id='.$draft)['status']===404,'same-tenant ungranted publish review denied');
+check($limited->post('saved-proposals.php',['saved'=>$sid])['status']===404,'same-tenant ungranted saved removal denied');
+brand_access_set($db,$a,$limitedId,[$brandC=>'editor',$brand=>'viewer'],$actor);
+$limited2=new HttpClient($env);$limited2->login('save-restricted@test.invalid',$limitedPw);
+$r=$limited2->get('saved-proposals.php');check(str_contains($r['body'],'data-saved-proposal="'.$sid.'"')&&!str_contains($r['body'],'name="op" value="edit"'),'viewer sees saved proposal but not its edit actions');
+check($limited2->post('saved-proposals.php',['saved'=>$sid])['status']===403,'viewer grant cannot remove a saved proposal despite editor grant elsewhere');
+check($limited2->get('publish-review.php?id='.$draft)['status']===403,'viewer grant cannot enter publish review despite editor grant elsewhere');
 $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$draft,$a,json_encode(['format'=>'portrait','pages'=>[['background'=>'#ffffff','layers'=>[['type'=>'text','text'=>'Texto de prueba','x'=>0,'y'=>0,'w'=>500,'h'=>100]]]]])]);
 $r=$c->get('content-variant.php?source=publication&id='.$draft.'&language=ca&then=schedule');
 check($r['status']===200&&str_contains($r['body'],'value="ca" selected')&&str_contains($r['body'],'href="publish-review.php?id='.$draft.'#schedule"'),'language suggestion keeps the original draft reachable');
@@ -56,3 +86,16 @@ require_once __DIR__.'/../../src/ProposalContext.php';
 $mem=proposal_context($db,$a,$brand,$actor);check($mem['name']==='A'&&$mem['language']==='es','private context uses correct brand and explicit language');
 try{proposal_context($db,$a,$other,$actor);throw new LogicException('Foreign brand context accepted');}catch(InvalidArgumentException){}
 echo "Saved proposal lifecycle and feed queue OK (".test_checks()." checks)\n";
+
+ // Simulated historical publication: no API call or real send.
+$db->prepare("UPDATE publications SET status='published',published_at=UTC_TIMESTAMP(),content_language='ca' WHERE id=?")->execute([$draft]);
+$r=$c->get('journey.php?id='.$draft);check($r['status']===200&&str_contains($r['body'],'Republicar como borrador'),'history card has a reuse action');
+$before=(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn();
+$r=$c->post('journey.php?id='.$draft,['action'=>'reuse']);check($r['status']===200&&(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn()===$before,'reuse needs a rights confirmation');
+$r=$limited2->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===403,'viewer cannot create derivative');
+$r=$limited->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===404||$r['status']===403,'ungranted brand cannot create derivative');
+$r=$c->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===302&&str_contains($r['headers'],'publish-review.php?id='),'reuse enters review, never sends');
+preg_match('~publish-review[.]php[?]id=([0-9]+)~',$r['headers'],$match);$new=(int)($match[1]??0);
+check($new>0&&$new!==$draft&&$db->query("SELECT status FROM publications WHERE id=$new")->fetchColumn()==='draft','independent reusable draft');
+check($db->query("SELECT status FROM publications WHERE id=$draft")->fetchColumn()==='published'&&$db->query("SELECT content_language FROM publications WHERE id=$new")->fetchColumn()==='ca','published original, language and history retained');
+echo "Publication reuse from customer detail OK\n";

@@ -129,7 +129,7 @@ function art_director_choose(array $in): array {
         default => null,
     };
     if (preg_match('/\d+\s?%|\b\d{2,}\b|dades|datos|data|xifr|cifra|estad/u', $text)) $add('typographic', 1.5, 'cifras o datos');
-    if (preg_match('/persona|equip|equipo|team|client|cuin|cocin|food|menjar|comida|plat|lloc|lugar|place|viatg|viaj|travel|natura|naturaleza|paisatge|paisaje|botiga|tienda|taller|producte|producto|recepta|receta|mascota|casa|hotel|restaur|moda|roba|ropa/u', $text))
+    if (preg_match('/persona|equip|equipo|team|client|cuin|cocin|food|menjar|comida|plat|manzana|poma|apple|frut|fruit|verdura|vegetable|plantas|plantes|jardin|lloc|lugar|place|viatg|viaj|travel|natura|naturaleza|paisatge|paisaje|botiga|tienda|taller|producte|producto|recepta|receta|mascota|casa|hotel|restaur|moda|roba|ropa/u', $text))
         $add('photographic', 2, 'sujeto concreto y fotografiable');
     if (preg_match('/idea|estrat|concept|concepto|procés|proceso|process|futur|digital|tecnolog|innov|sostenib|benestar|bienestar|salut|salud|emoci|accessib/u', $text))
         [$add('illustrated', 1.5, 'concepto abstracto'), $add('geometric', 1, 'concepto abstracto')];
@@ -144,7 +144,7 @@ function art_director_choose(array $in): array {
         default => null,
     };
     if (preg_match('/disseny|diseño|design|arquitect|tecnolog|software|saas|fintech|consult|ingenier|minimal/u', $brandText)) [$add('geometric', 1.5, 'nicho de diseño o tecnología'), $add('typographic', 1, 'nicho de diseño o tecnología')];
-    if (preg_match('/restaur|cuina|cocina|gastro|food|vi |vino|hotel|turism|viatg|viaj|moda|fashion|botiga|tienda|artesan|flor|jard|immobil|inmobil|fitness|esport|deport|bellesa|belleza/u', $brandText)) [$add('photographic', 2, 'nicho visual y tangible'), $add('mixed', 0.5, 'nicho visual y tangible')];
+    if (preg_match('/restaur|cuina|cocina|gastro|food|frut|fruit|manzana|poma|apple|verdura|vegetable|plantas|plantes|vi |vino|hotel|turism|viatg|viaj|moda|fashion|botiga|tienda|artesan|flor|jard|immobil|inmobil|fitness|esport|deport|bellesa|belleza/u', $brandText)) [$add('photographic', 2, 'nicho visual y tangible'), $add('mixed', 0.5, 'nicho visual y tangible')];
     if (preg_match('/educa|escola|escuela|fundaci|social|ong|salut|salud|psicol|infant|niñ/u', $brandText)) [$add('illustrated', 1.5, 'nicho formativo o social'), $add('photographic', 0.5, 'personas reales')];
 
     // Format and destination network.

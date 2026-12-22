@@ -96,9 +96,15 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  }
  if(!$motionOk)$fail[]='weak_motion_direction';
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
- $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText.' '.(string)($candidate['hashtags']??''),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen.' '.$slideText))$fail[]='brand_emoji_preference';
+ $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText.' '.implode(' ',array_filter((array)($candidate['hashtags']??[]),'is_string')),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen.' '.$slideText))$fail[]='brand_emoji_preference';
  if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
- if(!empty($memory['require_brand_relevance'])&&empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related']))$fail[]='brand_topic_unrelated';
+ $actualCopy=$title.' '.$caption.' '.$screen.' '.$slideText;
+ $topic=trim((string)($memory['explicit_search_topic']??''));
+ if($topic!==''){
+  if(!creative_discovery_topic_matches($actualCopy,$topic))$fail[]='requested_topic_unrelated';
+ }elseif(!empty($memory['require_brand_relevance'])){
+  if(!empty($memory['semantic']['keywords_primary'])?!brand_editorial_primary_matches($memory,$actualCopy):(empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related'])))$fail[]='brand_topic_unrelated';
+ }
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
 

@@ -1,6 +1,7 @@
 // Brand navigation on the real authenticated test instance; no generation or publication.
 const { chromium }=require('playwright');
 const assert=require('node:assert/strict');
+const path=require('node:path');
 (async()=>{
  const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{});
  try {
@@ -25,6 +26,15 @@ const assert=require('node:assert/strict');
    assert.equal(await page.locator('.home-advanced').getAttribute('open'),null);
    await page.goto(base+'/contents.php?brand='+brand);
    assert.equal(await page.locator('main').getAttribute('data-workspace-brand'),brand);
+   const saved=page.locator('.content-view-tabs').getByRole('link',{name:'Guardados',exact:true});
+   await saved.waitFor({state:'visible'});
+   assert.equal(new URL(await saved.getAttribute('href'),base).searchParams.get('brand'),brand);
+   await saved.click();
+   assert.equal(await page.locator('.content-view-tabs a[aria-current="page"]').innerText(),'Guardados');
+   assert.equal(await page.locator('select[name=brand]').inputValue(),brand);
+   await page.locator('.studio-sidebar a[aria-current="page"]').waitFor({state:'attached'});
+   assert.equal(await page.locator('.studio-sidebar a[aria-current="page"]').getAttribute('href'),'contents.php?brand='+brand);
+   await page.goto(base+'/contents.php?brand='+brand);
    const preparation=page.getByRole('link',{name:'En preparación',exact:true});
    await preparation.waitFor({state:'visible'});
    assert.equal(await page.locator('.content-links').isVisible(),true,'Publication actions must be visible');
@@ -36,6 +46,23 @@ const assert=require('node:assert/strict');
    await page.goto(base+'/home.php?brand=0');
    assert.equal(await page.locator('main').getAttribute('data-workspace-brand'),'0');
    await page.locator('.studio-sidebar a[href="contents.php"]').waitFor({state:'attached'});
+   // A card can preview every page without navigating or changing another card.
+   const fixture=await ctx.newPage();
+   const card='<div class="content-preview"><div class="content-media" data-content-carousel><div class="content-media-slides"><div class="content-media-slide" data-content-slide>Uno</div><div class="content-media-slide" data-content-slide>Dos</div><div class="content-media-slide" data-content-slide>Tres</div></div><div class="content-carousel-controls" data-carousel-controls hidden><button data-carousel-prev>‹</button><span data-carousel-count></span><button data-carousel-next>›</button></div></div></div>';
+   await fixture.setContent('<section class="content-grid">'+card+card+'</section>');
+   await fixture.addStyleTag({path:path.resolve(__dirname,'../../public/contents.css')});
+   await fixture.addScriptTag({path:path.resolve(__dirname,'../../public/content-carousel.js')});
+   const first=fixture.locator('[data-content-carousel]').first(),other=fixture.locator('[data-content-carousel]').last();
+   assert.equal(await first.locator('[data-carousel-prev]').isDisabled(),true);
+   assert.equal(await first.locator('[data-content-slide]:visible').count(),1);
+   await first.locator('[data-carousel-next]').click();
+   assert.equal(await first.locator('[data-content-slide]:visible').innerText(),'Dos');
+   assert.equal(await other.locator('[data-carousel-count]').innerText(),'1 / 3');
+   await first.locator('[data-carousel-next]').click();
+   assert.equal(await first.locator('[data-carousel-next]').isDisabled(),true);
+   await first.locator('[data-carousel-prev]').click();
+   assert.equal(await first.locator('[data-carousel-count]').innerText(),'2 / 3');
+   await fixture.close();
    assert.deepEqual(errors,[]);
    console.log('Customer brand workflow OK: '+viewport.width+'px');
    await ctx.close();

@@ -32,3 +32,9 @@ $shared=editorial_interest_brief(['interests'=>['veganismo']],1,4,true);
 if($shared['interests']!==[]||in_array('nhs-vegan-balanced',array_column($shared['evidence'],'id'),true))throw new RuntimeException('Shared catalogue leaked interests');
 try{editorial_interests_normalize(['<script>']);throw new LogicException('Invalid interest accepted');}catch(InvalidArgumentException){}
 echo "Editorial interests and evidence routing OK\n";
+
+$profile=['editorial_interests'=>['manzana'],'semantic'=>['niche'=>'desarrollo web','keywords_secondary'=>['software']]];
+if(proposal_brand_stock_topic(['name'=>'Test','context'=>'Desarrollo web y tecnología'],$profile)!=='food')throw new RuntimeException('Old niche displaced the primary fruit topic');
+$memory=['interests'=>['manzana','software'],'semantic'=>brand_semantic($profile)];
+if(editorial_interest_focus($memory,0,3)!==[['manzana'],['manzana'],['manzana']])throw new RuntimeException('Historic or secondary keyword displaced the declared seed');
+echo "Primary editorial interests direct both planning and public stock categories\n";
