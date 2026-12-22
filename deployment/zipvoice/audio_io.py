@@ -33,6 +33,8 @@ def reference_quality(path):
     import math
     import sys
     with wave.open(str(path)) as w:
+        if w.getsampwidth() != 2 or w.getnchannels() != 1:
+            raise ValueError("quality measurement requires mono PCM16")
         samples = array.array("h", w.readframes(w.getnframes()))
     if sys.byteorder != "little":
         samples.byteswap()
