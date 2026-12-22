@@ -90,7 +90,15 @@ function agent_run_steps(PDO $db, int $tenant, int $run): array {
 
 function agent_step(PDO $db, array $run, string $kind, ?string $tool, mixed $input, mixed $output, bool $ok = true, ?int $ms = null): void {
     $s = $db->prepare('SELECT COALESCE(MAX(n),0)+1 FROM agent_run_steps WHERE run_id=?'); $s->execute([$run['id']]);
-    $enc = fn($v) => $v === null ? null : mb_substr(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), 0, 20000);
+    // Never truncate serialized JSON: that silently destroys tool results on resume.
+    $enc = static function ($v): ?string {
+        if ($v === null) return null;
+        $json = json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        if (strlen($json) <= 20000) return $json;
+        // Preserve the fact that a result existed, without presenting partial JSON as complete.
+        return json_encode(['truncated' => true, 'original_bytes' => strlen($json),
+            'preview' => mb_strcut($json, 0, 2800, 'UTF-8')], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    };
     $db->prepare('INSERT INTO agent_run_steps(run_id,tenant_id,n,kind,tool,input,output,ok,ms) VALUES(?,?,?,?,?,?,?,?,?)')
         ->execute([$run['id'], $run['tenant_id'], (int)$s->fetchColumn(), $kind, $tool, $enc($input), $enc($output), $ok ? 1 : 0, $ms]);
 }
