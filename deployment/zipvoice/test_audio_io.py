@@ -1,8 +1,10 @@
 import pathlib
+import struct
+import wave
 import subprocess
 import tempfile
 import unittest
-from audio_io import normalize_pcm, pcm_duration
+from audio_io import normalize_pcm, pcm_duration, reference_quality
 
 class AudioIOTest(unittest.TestCase):
     def test_float_wav_conversion(self):
@@ -22,5 +24,19 @@ class AudioIOTest(unittest.TestCase):
             normalize_pcm(silent,out,2)
             with self.assertRaises(ValueError):
                 pcm_duration(out,True)
+    def test_reference_quality(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=pathlib.Path(d)/"reference.wav"
+            for amplitude, expected_clip in [(0, 0), (4096, 0), (32767, 1)]:
+                with wave.open(str(path), "wb") as w:
+                    w.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+                    w.writeframes(struct.pack("<hh", amplitude, -amplitude)*12000)
+                quality=reference_quality(path)
+                self.assertEqual(quality["clipped_fraction"], expected_clip)
+                if amplitude == 0:
+                    self.assertLess(quality["rms_dbfs"], -50)
+                elif amplitude == 4096:
+                    self.assertAlmostEqual(quality["rms_dbfs"], -18.06, places=2)
+
 if __name__=="__main__":
     unittest.main()
