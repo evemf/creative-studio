@@ -4,6 +4,7 @@ Masks are supplied by a segmentation engine or manually; no fake semantic labels
 import cv2
 import numpy as np
 import math
+import subprocess
 import argparse
 import json
 from pathlib import Path
@@ -27,10 +28,13 @@ def render(image, masks, motions, output, seconds=5, fps=24):
         dx,dy,angle=[float(motion.get(k,0)) for k in ("dx","dy","angle")]
         if not all(math.isfinite(v) for v in (dx,dy,angle)) or abs(dx)>w*.15 or abs(dy)>h*.15 or abs(angle)>20:
             raise ValueError("Motion outside safe bounds")
-        layers.append((alpha,(x+bw/2,y+bh/2),dx,dy,angle))
-    background=cv2.inpaint(image,cv2.dilate(union,np.ones((3,3),np.uint8)),5,cv2.INPAINT_TELEA)
-    writer=cv2.VideoWriter(str(output),cv2.VideoWriter_fourcc(*"mp4v"),fps,(w,h))
-    if not writer.isOpened(): raise RuntimeError("Encoder unavailable")
+        if dx or dy or angle:
+            layers.append((mask.astype(np.float32)/255,(x+bw/2,y+bh/2),dx,dy,angle))
+    if not layers: raise ValueError('No moving layers')
+    moving=np.zeros((h,w),np.uint8)
+    for alpha,*_ in layers: moving |= np.uint8(alpha*255)
+    background=cv2.inpaint(image,moving,5,cv2.INPAINT_TELEA)
+    writer=subprocess.Popen(['ffmpeg','-nostdin','-loglevel','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(fps),'-i','pipe:0','-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-movflags','+faststart',str(output)],stdin=subprocess.PIPE)
     try:
         for i in range(round(seconds*fps)):
             phase=2*math.pi*i/(seconds*fps)
@@ -42,9 +46,10 @@ def render(image, masks, motions, output, seconds=5, fps=24):
                 a=cv2.warpAffine(alpha,matrix,(w,h))
                 rgb=cv2.warpAffine(image.astype(np.float32)*alpha[:,:,None],matrix,(w,h))
                 frame=frame*(1-a[:,:,None])+rgb
-            writer.write(np.uint8(np.clip(frame,0,255)))
+            writer.stdin.write((image if i==0 else np.uint8(np.clip(frame,0,255))).tobytes())
     finally:
-        writer.release()
+        writer.stdin.close()
+        if writer.wait()!=0: raise RuntimeError('H264 encoding failed')
 
 def main():
     p=argparse.ArgumentParser()
@@ -53,7 +58,10 @@ def main():
     image=cv2.imread(a.image)
     if image is None: raise ValueError("Invalid image")
     manifest=json.loads(Path(a.manifest).read_text())
-    masks=[cv2.imread(str(Path(a.manifest).parent / layer["mask"]),0) for layer in manifest["layers"]]
+    root=Path(a.manifest).resolve().parent
+    paths=[(root / layer["mask"]).resolve() for layer in manifest["layers"]]
+    if any(p.parent!=root for p in paths): raise ValueError("Invalid mask path")
+    masks=[cv2.imread(str(p),0) for p in paths]
     if any(m is None for m in masks): raise ValueError("Missing mask")
     render(image,masks,manifest["layers"],a.output,manifest.get("seconds",5))
 if __name__=="__main__": main()
