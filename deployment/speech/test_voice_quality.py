@@ -48,6 +48,21 @@ class VoiceQualityTest(unittest.TestCase):
         self.assertIs(repair(self.text, self.a, 16000, synth, recognize, budget), self.a)
         recognize.assert_called_once()
 
+    def test_spanish_and_english_numbers_are_not_errors(self):
+        self.assertEqual(tokens("a las 8 y cuesta 23 euros", "es"), tokens("a las ocho y cuesta veintitrés euros", "es"))
+        self.assertEqual(tokens("costs 23 euros", "en"), tokens("costs twenty-three euros", "en"))
+        self.assertEqual(edit_count(tokens("three friends", "en"), tokens("free friends", "en")), 1)
+        self.assertEqual(edit_count(tokens("carro", "es"), tokens("cabo", "es")), 1)
+        self.assertEqual(edit_count(tokens("sí", "es"), tokens("si", "es")), 1)
+
+    def test_spanish_adaptive_repair_keeps_better_waveform(self):
+        text = "El perro corre alrededor del carro rojo."
+        synth = Mock(return_value=self.b)
+        recognize = Mock(side_effect=["El perro corre alrededor del cabo rojo.", text])
+        budget = RepairBudget.for_text(text, True)
+        self.assertEqual(repair(text, self.a, 16000, synth, recognize, budget, "es"), self.b)
+        self.assertEqual(budget.report()["word_errors"], 0)
+
     def test_catalan_accents_elisions_and_numbers(self):
         self.assertEqual(edit_count(tokens('L’Ona té 2 llibres'), tokens("L'Ona té dos llibres")), 0)
         self.assertGreater(edit_count(tokens('sí'), tokens('si')), 0)

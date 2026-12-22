@@ -32,6 +32,13 @@ for lang, text in samples.items():
     if lang == "ca":
         assert r2.json()["quality_check"]["checked_segments"] >= 1, r2.json()["quality_check"]
         print("Pau local pronunciation repair:", r2.json()["quality_check"])
+    if d["voice"] in server.voice_profiles.ADAPTIVE_VOICES:
+        assert d["quality_check"]["checked_segments"] >= 1, d["quality_check"]
+        print(d["voice"], "adaptive repair:", d["quality_check"])
+    if alt in server.voice_profiles.ADAPTIVE_VOICES:
+        assert r2.json()["synthesis_profile"] == server.profile_name(alt)
+        assert r2.json()["quality_check"]["checked_segments"] >= 1, r2.json()["quality_check"]
+        print(alt, "adaptive repair:", r2.json()["quality_check"])
     if lang == "es":
         wav = base64.b64decode(d["audio_b64"])
 r = c.post("/transcribe", files={"file": ("a.wav", wav, "audio/wav")}, data={"language": "es"}, headers=H)

@@ -145,7 +145,7 @@ def health():
     return {"ok": True, "voices": {k: {"language": v[0], "licence": v[3], "gender": v[5], "synthesis_profile": profile_name(k), "engine": "matxa-v2" if uses_matxa(k) else "piper"} for k, v in models.VOICES.items()}, "defaults": models.DEFAULT_VOICE, "whisper": os.environ.get("WHISPER_MODEL", "small"), "audio_protocol": "piper-pcm-v2", "quality_check": "local-unprompted-asr-v1"}
 
 
-def recognize_catalan_pcm(pcm, rate):
+def recognize_pcm(pcm, rate, language):
     """Unprompted, local verification of a candidate waveform at Whisper's rate."""
     import numpy as np
     # FFmpeg uses raw stdin/stdout only; no files, network or user-controlled arguments.
@@ -155,7 +155,7 @@ def recognize_catalan_pcm(pcm, rate):
     samples = np.frombuffer(result.stdout, dtype="<i2").astype(np.float32) / 32768.0
     if len(samples) == 0:
         raise ValueError("empty verification audio")
-    segs, _ = whisper().transcribe(samples, language="ca", vad_filter=False,
+    segs, _ = whisper().transcribe(samples, language=language, vad_filter=False,
                                   condition_on_previous_text=False, beam_size=3)
     return " ".join(s.text.strip() for s in segs)
 
@@ -189,14 +189,21 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None)):
             synth = lambda sentence: b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
         pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
-        budget = RepairBudget.for_text(text, req.language == "ca" and req.quality_check)
+        budget = RepairBudget.for_text(text, (req.language == "ca" or voice_id in voice_profiles.ADAPTIVE_VOICES) and req.quality_check)
         for sentence in sentences(text):
+            attempts = 0
             def synthesize():
+                nonlocal attempts
+                current = attempts
+                attempts += 1
+                if current and voice_id in voice_profiles.ADAPTIVE_VOICES:
+                    alt = SynthesisConfig(**voice_profiles.repair_options(voice_id, req.speed, models.VOICES[voice_id][4], current))
+                    return b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=alt))
                 return synth(sentence)
             chunk = synthesize()
             if not chunk or len(chunk) % 2 or not any(chunk):
                 raise HTTPException(502, "empty voice output")
-            chunk = repair(sentence, chunk, rate, synthesize, recognize_catalan_pcm, budget)
+            chunk = repair(sentence, chunk, rate, synthesize, lambda pcm, sr: recognize_pcm(pcm, sr, req.language), budget, req.language)
             seconds = len(chunk) / 2 / rate
             segments.append({"text": sentence, "start": round(t, 3), "end": round(t + seconds, 3)})
             pcm += chunk + pause

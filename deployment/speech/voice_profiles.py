@@ -24,6 +24,8 @@ PROFILES = {
         Profile("catalan-clear-v1", 1.06, 0.4, 0.3, True),
         Profile("catalan-steady-v1", 1.03, 0.2, 0.2, True),
         Profile("catalan-deliberate-v1", 1.12, 0.4, 0.2, True),
+        Profile("spanish-adaptive-v1", normalize=True),
+        Profile("english-adaptive-v1", normalize=True),
     )
 }
 # Changed only after measured calibration and an independent holdout.
@@ -33,7 +35,20 @@ PROFILES = {
 #   164 words) 10.4 % vs 18.9 % WER, strict 11.6 % vs 19.5 %, RTF 0.064 vs 0.080.
 #   Repeated A/B, all 16 sentences x3 (480 words): 12.9 % vs 18.1 %, strict 15.2 % vs 20.2 %.
 #   Naturalness still needs a human listening check.
-ACTIVE = {"ca-ona": BASELINE.name, "ca-pau": "catalan-steady-v1"}
+# Dave and Joe retain their original waveform as the initial candidate; bounded
+# unprompted ASR chooses a clearer alternative only on a strict improvement.
+# This is an adaptive policy, not a pre-validated new voice or a changed speaker.
+ACTIVE = {"ca-ona": BASELINE.name, "ca-pau": "catalan-steady-v1",
+          "es-dave": "spanish-adaptive-v1", "en-joe": "english-adaptive-v1"}
+ADAPTIVE_VOICES = frozenset(("es-dave", "en-joe"))
+
+def repair_options(voice_id, speed, speaker_id, attempt):
+    base = synthesis_options(voice_id, speed, speaker_id)
+    if voice_id not in ADAPTIVE_VOICES:
+        return base
+    # Slightly slower and lower-noise candidates; same text, weights and speaker.
+    pace, noise, noise_w = ((1.08, 0.40, 0.30), (1.12, 0.25, 0.20))[min(max(attempt, 1), 2) - 1]
+    return {**base, "length_scale": pace / speed, "noise_scale": noise, "noise_w_scale": noise_w}
 
 
 def profile_for(voice_id: str) -> Profile:

@@ -14,8 +14,30 @@ function speech_eval_equivalent(string $a,string $b,string $language=''):bool {
     static $digits=['0'=>['zero'],'2'=>['dos','dues'],'3'=>['tres'],'4'=>['quatre'],'5'=>['cinc'],'6'=>['sis'],'7'=>['set'],'8'=>['vuit'],'9'=>['nou'],'10'=>['deu']];
     return in_array($b,$digits[$a]??[],true)||in_array($a,$digits[$b]??[],true);
 }
+/** Expand unambiguous standalone integers (0–99) to the spoken words.
+ * This handles different ASR display formats, not pronunciation substitutions.
+ * Larger numbers, decimals, units, accents and other words remain strict. */
+function speech_eval_number_words(int $n,string $lang):array {
+    if($n<0||$n>99||!in_array($lang,['es','en'],true))return [(string)$n];
+    static $es=['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve'];
+    static $en=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+    $base=$lang==='es'?$es:$en;
+    if(isset($base[$n]))return [$base[$n]];
+    $tens=$lang==='es'?[3=>'treinta',4=>'cuarenta',5=>'cincuenta',6=>'sesenta',7=>'setenta',8=>'ochenta',9=>'noventa']:[2=>'twenty',3=>'thirty',4=>'forty',5=>'fifty',6=>'sixty',7=>'seventy',8=>'eighty',9=>'ninety'];
+    $out=[$tens[intdiv($n,10)]];
+    if($n%10){if($lang==='es')$out[]='y';$out[]=$base[$n%10];}
+    return $out;
+}
+function speech_eval_normalized_words(string $s,string $lang):array {
+    if(!in_array($lang,['es','en'],true))return speech_eval_words($s);
+    // Expand only isolated integers, not decimal/grouped digits or embedded IDs.
+    // Hyphens separating number words are already handled by speech_eval_words.
+    $s=preg_replace_callback('/(?<![\\p{L}\\p{M}\\p{N}.,+\\-])(?:0|[1-9][0-9]?)(?![\\p{L}\\p{M}\\p{N}]|[.,-][0-9])/u',
+        static fn($m)=>implode(' ',speech_eval_number_words((int)$m[0],$lang)),$s)??$s;
+    return speech_eval_words($s);
+}
 function speech_eval_distance(string $reference,string $heard,string $language=''):array {
-    $a=speech_eval_words($reference);$b=speech_eval_words($heard);
+    $a=speech_eval_normalized_words($reference,$language);$b=speech_eval_normalized_words($heard,$language);
     $prev=range(0,count($b));
     foreach($a as $i=>$w){$cur=[$i+1];foreach($b as $j=>$v)$cur[]=min($prev[$j+1]+1,$cur[$j]+1,$prev[$j]+(speech_eval_equivalent($w,$v,$language)?0:1));$prev=$cur;}
     return ['words'=>count($a),'edits'=>$prev[count($b)]];

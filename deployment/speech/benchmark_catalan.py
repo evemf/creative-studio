@@ -110,7 +110,7 @@ def main():
     report = {}
     for voice in ACTIVE:
         print(f"=== {voice}: calibration ===", flush=True)
-        scores = [measure(client, voice, profile, CALIBRATION, 1) for profile in PROFILES]
+        scores = [measure(client, voice, profile, CALIBRATION, 1) for profile in PROFILES if profile == BASELINE.name or profile.startswith('catalan-')]
         # Baseline wins ties; use strict WER as the secondary, no ASR prompting.
         selected = min(scores, key=lambda a: (a["wer"], a["raw_wer"],
                                               a["profile"] != BASELINE.name))["profile"]

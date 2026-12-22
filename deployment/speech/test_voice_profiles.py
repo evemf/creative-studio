@@ -1,14 +1,24 @@
 import unittest
-from voice_profiles import ACTIVE, BASELINE, PROFILES, profile_for, spoken_text, synthesis_options
+from voice_profiles import ACTIVE, BASELINE, PROFILES, profile_for, spoken_text, synthesis_options, repair_options, ADAPTIVE_VOICES
 
 
 class VoiceProfilesTest(unittest.TestCase):
     def test_baseline_and_other_languages(self):
-        for voice in ("es-dave", "es-sharvard-f", "en-lj", "en-joe"):
+        for voice in ("es-sharvard-f", "en-lj"):
             self.assertEqual(profile_for(voice), BASELINE)
             self.assertEqual(synthesis_options(voice, 1.25, 1), {"length_scale": 0.8, "speaker_id": 1})
-        self.assertEqual(set(ACTIVE), {"ca-ona", "ca-pau"})
+        self.assertEqual(set(ACTIVE), {"ca-ona", "ca-pau", "es-dave", "en-joe"})
         self.assertTrue(all(name in PROFILES for name in ACTIVE.values()), "active profiles must exist")
+
+    def test_adaptive_voice_preserves_baseline_and_speaker(self):
+        for voice in ADAPTIVE_VOICES:
+            self.assertEqual(synthesis_options(voice, 1.0, 7), {"length_scale": 1.0, "speaker_id": 7})
+            for attempt in (1, 2):
+                opts = repair_options(voice, 1.0, 7, attempt)
+                self.assertEqual(opts["speaker_id"], 7)
+                self.assertGreater(opts["length_scale"], 1.0)
+                self.assertIn("noise_scale", opts)
+        self.assertEqual(repair_options("es-sharvard-f", 1.0, 7, 1), synthesis_options("es-sharvard-f", 1.0, 7))
 
     def test_profile_never_changes_meaning_or_voice(self):
         p = PROFILES["catalan-clear-v1"]

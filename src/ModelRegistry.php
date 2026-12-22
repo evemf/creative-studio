@@ -346,20 +346,20 @@ function model_evaluate_speech(PDO $db,array $config,int $actor,?callable $http=
     $ins=$db->prepare('INSERT INTO model_evaluations(model_key,task,metric,value,unit,passed,detail,evaluated_by) VALUES(?,?,?,?,?,?,?,?)');
     $report=[];
     foreach($refs as $lang=>$texts){
-        $samples=[];$words=0;$edits=0;$rawEdits=0;$duration=0.0;$synth=0.0;
+        $samples=[];$words=0;$edits=0;$rawEdits=0;$rawWords=0;$duration=0.0;$synth=0.0;
         foreach($texts as $text){
             if($progress)$progress('tts',count($samples));
             $t0=hrtime(true);$r=speech_tts($svc,$text,$lang,1.0,$http,$voice);$elapsed=(hrtime(true)-$t0)/1e9;
             if($progress)$progress('transcribe',count($samples));
             $tmp=tempnam(sys_get_temp_dir(),'eval-');if($tmp===false)throw new RuntimeException('No se pudo crear audio temporal');
             try{if(file_put_contents($tmp,$r['wav'])!==strlen($r['wav']))throw new RuntimeException('Audio temporal incompleto');$tr=speech_transcribe($svc,$tmp,$lang,$http);}finally{@unlink($tmp);}
-            $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];
+            $heard=implode(' ',array_column($tr['segments'],'text'));$raw=speech_eval_distance($text,$heard);$d=speech_eval_distance($text,$heard,$lang);$rawEdits+=$raw['edits'];$rawWords+=$raw['words'];
             $words+=$d['words'];$edits+=$d['edits'];$duration+=$r['duration'];$synth+=$elapsed;
             $samples[]=['reference'=>$text,'heard'=>$heard,'voice'=>$r['voice'],'synthesis_profile'=>$r['synthesis_profile'],'quality_check'=>$r['quality_check']??null,'raw_edits'=>$raw['edits']]+$d;
             if($progress)$progress('transcribe',count($samples));
         }
         $wer=$edits/max(1,$words);$accuracy=max(0.0,1.0-$wer);$rtf=$duration>0?$synth/$duration:null;
-        $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_wer'=>$rawEdits/max(1,$words),'audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        $detail=json_encode(['protocol'=>'roundtrip-v4','samples'=>$samples,'words'=>$words,'edits'=>$edits,'raw_edits'=>$rawEdits,'raw_words'=>$rawWords,'raw_wer'=>$rawEdits/max(1,$rawWords),'normalization'=>'spoken-integers-v2','audio_seconds'=>$duration],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $task='voice:'.$lang.($voice!==null?':'.$voice:'');
         $db->beginTransaction();try{
             foreach(['piper','faster-whisper'] as $model)$ins->execute([$model,$task,'roundtrip_wer_v4',round($wer,3),'ratio',$wer<=0.05?1:0,$detail,$actor]);
