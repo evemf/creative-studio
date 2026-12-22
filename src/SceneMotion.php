@@ -42,19 +42,15 @@ function scene_store_video(PDO $db,int $tenant,int $brand,int $source,string $en
 /** Only same-capability, authorized VACE routes, sorted by aspect then quality.
  * Preflight failures are safe to fail over: no generation has been submitted. */
 function scene_neural_route(array $cfg,int $w,int $h,array $excluded=[]):string {
- $scores=[];
+ $candidates=[];
  foreach($cfg['media_routes']??[] as $id=>$r){
   if(empty($r['mask_conditioned'])||($r['workflow_builder']??'')!=='wan_vace'||in_array($id,$excluded,true))continue;
   try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
-  $scores[$id]=(float)($r['quality_score']??50)-1000*abs(log(($r['width']/$r['height'])/($w/$h)));
+  $candidates[$id]=['kind'=>'video','reference'=>true,'authorized'=>true,'available'=>true,'cost_class'=>'self_hosted','capabilities'=>['mask_motion'],'quality'=>$r['quality_score']??50,'speed'=>$r['speed_score']??50,'fit_penalty'=>3000*abs(log(($r['width']/$r['height'])/($w/$h)))];
  }
- ksort($scores);arsort($scores,SORT_NUMERIC);
- // Try at most two configured alternatives for the matching aspect; never send a job during preflight.
- $attempts=0;
- foreach($scores as $id=>$score){
-  if(++$attempts>2)break;
-  try{if(media_neural_preflight($cfg,'video',$id)['ready_for_test'])return $id;}catch(Throwable){}
- }
+ $ranked=creative_route_rank($candidates,'video',true,'quality','self_hosted',['mask_motion'],$excluded);
+ $route=creative_route_preflight($ranked,static fn($id)=>media_neural_preflight($cfg,'video',$id)['ready_for_test']);
+ if($route!==null)return $route;
  throw new RuntimeException('No hay ruta VACE compatible y verificada. La animación por capas sigue disponible; no se sustituirá por vídeo neuronal sin máscara.');
 }
 function scene_store_png(PDO $db,int $tenant,int $brand,int $source,string $encoded,string $purpose):int {
