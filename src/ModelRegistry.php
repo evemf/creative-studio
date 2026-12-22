@@ -81,7 +81,7 @@ function model_gpu_readiness(array $rows, bool $freeOnly, bool $hasKey, bool $ac
     return ['ok'=>!$why,'state'=>$why?'protected':'configured','detail'=>$prefix.($why?' · '.implode('; ',$why):' · requiere tarifa verificada, autorización por cliente e inferencia real')];
 }
 function model_health_label(array $row): string {
-    return ['ready'=>'ACTIVO','configured'=>'POR VALIDAR','not_configured'=>'SIN CONFIGURAR','protected'=>'BLOQUEADO','error'=>'ERROR','verified'=>'VERIFICADO','optional'=>'OPCIONAL'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
+    return ['ready'=>'ACTIVO','configured'=>'POR VALIDAR','partial'=>'VALIDACIÓN PARCIAL','not_configured'=>'SIN CONFIGURAR','protected'=>'BLOQUEADO','error'=>'ERROR','verified'=>'VERIFICADO','optional'=>'OPCIONAL'][$row['state']??'']??(!empty($row['ok'])?'OK':'FALLA');
 }
 /** Explicit, read-only provider probes. Never submits, starts or retries a job. */
 function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {
@@ -99,7 +99,9 @@ function model_runpod_probe(PDO $db,array $config,?callable $http=null):array {
     }
     return $out;
 }
-/** Latest evidence is not a permanent guarantee; report individual models, not the last provider call. */
+/** Persist the latest measured result. Age is historical information, not a health failure.
+ * Runtime connectivity and safety gates are checked independently; profile-specific
+ * evidence is filtered before calling this function. */
 function model_evidence_state(array $evaluations,string $metric='technical_inference_v1'):string {
     $rows=array_values(array_filter($evaluations,static fn($e)=>$e['metric']===$metric));
     if(!$rows)return 'pending';
@@ -107,13 +109,19 @@ function model_evidence_state(array $evaluations,string $metric='technical_infer
     $at=strtotime((string)$rows[0]['created_at'].' UTC');
     if($at===false||$at>time()+60)return 'pending';
     if(empty($rows[0]['passed']))return 'failed';
-    return $at<time()-86400?'pending':'passed';
+    return 'passed';
 }
 function model_evidence_summary(array $keys,array $evals,string $metric='technical_inference_v1'):array {
     $states=[];$labels=[];
-    foreach($keys as $key=>$label){$state=model_evidence_state($evals[$key]??[],$metric);$states[]=$state;$labels[]=$label.': '.match($state){'passed'=>'verificado','failed'=>'prueba fallida',default=>'pendiente'};}
+    foreach($keys as $key=>$label){
+        $rows=array_values(array_filter($evals[$key]??[],static fn($e)=>$e['metric']===$metric));
+        usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
+        $state=model_evidence_state($rows,$metric);$states[]=$state;
+        $date=$state!=='pending'?' ('.substr((string)$rows[0]['created_at'],0,10).' UTC)':'';
+        $labels[]=$label.': '.match($state){'passed'=>'verificado','failed'=>'prueba fallida',default=>'pendiente'}.$date;
+    }
     $passed=count(array_filter($states,static fn($s)=>$s==='passed'));
-    return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed===0&&in_array('failed',$states,true)?'error':'configured'),'detail'=>implode(' · ',$labels)];
+    return ['state'=>$passed===count($states)&&$passed>0?'verified':($passed>0?'partial':(in_array('failed',$states,true)?'error':'configured')),'detail'=>implode(' · ',$labels)];
 }
 /** Only installed catalogue models need evidence. Optional downloads never make
  * an already verified service look unverified; embeddings alone are not chat. */
@@ -126,7 +134,7 @@ function model_ollama_evidence_summary(array $models,array $evaluations):array {
         }else $missing[]=$tag;
     }
     $ev=model_evidence_summary($installed,$evaluations);
-    if(!$hasChat&&$ev['state']==='verified')$ev['state']='configured';
+    if(!$hasChat&&in_array($ev['state'],['verified','partial'],true))$ev['state']='configured';
     $ev['detail']=($ev['detail']?:'Sin modelos del catálogo instalados').(!$hasChat?' · Sin modelo de texto del catálogo instalado':'').($missing?' · No descargados (alternativas del catálogo): '.implode(', ',$missing):'');
     $ev['installed_tags']=array_values($installed);
     return $ev;
@@ -214,7 +222,9 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
         foreach(SPEECH_VOICES as $id=>$v){
             $rows=model_speech_voice_evidence($evaluations,$id,$speechProfiles[$id]??null);
             usort($rows,static fn($a,$b)=>(int)$b['id']<=>(int)$a['id']);
-            $out['speech']['voice_evidence'][$id]=['label'=>$v[1].' ('.$v[0].')','state'=>model_evidence_state($rows,'roundtrip_wer_v4'),'wer'=>isset($rows[0]['value'])?(float)$rows[0]['value']:null,'synthesis_profile'=>$speechProfiles[$id]??null];
+            $state=model_evidence_state($rows,'roundtrip_wer_v4');
+            if(!$rows&&isset($speechProfiles[$id])&&model_speech_voice_evidence($evaluations,$id))$state='profile_changed';
+            $out['speech']['voice_evidence'][$id]=['label'=>$v[1].' ('.$v[0].')','state'=>$state,'wer'=>isset($rows[0]['value'])?(float)$rows[0]['value']:null,'evaluated_at'=>$rows[0]['created_at']??null,'synthesis_profile'=>$speechProfiles[$id]??null];
         }
     }
     if(!empty($out['zipvoice']['ok'])){
@@ -273,9 +283,9 @@ function model_runtime_health(PDO $db, array $config, ?callable $get = null): ar
             $at=strtotime((string)($test['at']??''));
             if($why===null){
                 if(empty($test['ok']))$state='error';
-                elseif($keys&&$at!==false&&$at<=time()&&$at>=time()-86400)$state='verified';
+                elseif($keys&&$at!==false&&$at<=time())$state='verified';
             }
-            if($state==='verified')$detail.=' · evidencia técnica de las últimas 24 h, no certifica calidad artística ni los demás modelos';
+            if($state==='verified')$detail.=' · última evidencia técnica conservada; no certifica calidad artística ni los demás modelos';
         }else $detail.=' · sin prueba registrada';
         if($why===null&&$e==='cloudflare'){
             $ev=model_evidence_summary(['flux2-klein-4b'=>'FLUX.2 Klein','flux1-schnell'=>'FLUX.1 Schnell'],$evaluations);
