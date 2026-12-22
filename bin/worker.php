@@ -102,7 +102,8 @@ try { seasonal_tick($db,$config); } catch (Throwable $e) { error_log("seasonal: 
 // Continuous public-source trivia discovery: one language and kind per run, throttled per language.
 try { trivia_tick($db,$config); } catch (Throwable $e) { error_log('trivia: '.get_class($e)); }
 // Read-only RunPod balance refresh: recargas manuales do not change grants or budgets.
-try { if (!studio_free_only($config) && ($key=service_key($db,$config,'runpod'))!=='') (new SpendGuard($db))->refreshRunPodBalance(static fn()=>(new RunPod($key))->accountSnapshot()); }
+// Read-only and free of charge, so it also runs in free-only mode: grants need a recent balance.
+try { if (($key=service_key($db,$config,'runpod'))!=='') (new SpendGuard($db))->refreshRunPodBalance(static fn()=>(new RunPod($key))->accountSnapshot()); }
 catch (Throwable $e) { error_log('RunPod balance refresh unavailable'); }
 // Free text engine: confirm (at most daily) that the Groq key is still on the free plan, or block it.
 try { require_once __DIR__.'/../src/GroqFreeTier.php'; $g=groq_free_tier_refresh($db,$config); if(!in_array($g['state'],['skipped','unconfirmed','no_key'],true))error_log('groq free tier: '.$g['state']); }

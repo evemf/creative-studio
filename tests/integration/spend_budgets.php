@@ -89,4 +89,67 @@ check($g->renewBudgets() === 0 && str_contains((string)$db->query("SELECT last_r
 check(count($g->budgets($tA)) === 1 && count($g->budgets()) === 3, 'client sees only its budgets');
 check((int)$db->query("SELECT COUNT(*) FROM audit_log WHERE action LIKE 'spend.budget_%'")->fetchColumn() >= 5, 'budget actions audited');
 
+// --- Revoke, then create an equivalent authorization: must work (reported regression).
+$g->resume('runpod', $root);
+$req = ['payer' => 'platform', 'tenant_id' => 0, 'provider' => 'runpod', 'model' => 'gpu:abc123xyz', 'operation' => 'tts', 'sample_units' => 60,
+    'max_total_micros' => 200_000, 'max_per_request_micros' => 40_000, 'ceiling_basis' => 'prepaid_no_autoreload', 'ceiling_amount_micros' => 5_000_000,
+    'ceiling_evidence' => 'Panel RunPod: saldo prepago, auto-pay desactivado', 'ceiling_attested_at' => $today, 'expires_at' => gmdate('Y-m-d', strtotime('+30 days'))];
+$gid = $g->requestGrant($root, $req);
+$g->approveGrant($gid, $root, (string)$db->query("SELECT quote_hash FROM spend_grants WHERE id=$gid")->fetchColumn());
+$g->revokeGrant($gid, $root, 'Sustituida');
+$gid2 = $g->requestGrant($root, $req);
+$g->approveGrant($gid2, $root, (string)$db->query("SELECT quote_hash FROM spend_grants WHERE id=$gid2")->fetchColumn());
+check($db->query("SELECT status FROM spend_grants WHERE id=$gid2")->fetchColumn() === 'approved', 'equivalent authorization can be created and approved after revoking one');
+$tp = $g->begin($tA, 'platform', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'bud-key-after-revoke');
+check($tp->grantId === $gid2, 'the new authorization is the one used');
+
+// --- Edit an authorization without revoking it: limits and expiry.
+$newExp = gmdate('Y-m-d', strtotime('+80 days'));
+$g->amendGrant($gid2, $root, 300_000, 50_000, $newExp);
+$row = $db->query("SELECT * FROM spend_grants WHERE id=$gid2")->fetch();
+check($row['status'] === 'approved' && (int)$row['max_total_micros'] === 300_000 && (int)$row['max_per_request_micros'] === 50_000 && substr((string)$row['expires_at'], 0, 10) === $newExp, 'authorization amended in place, still approved');
+expect(InvalidArgumentException::class, fn() => $g->amendGrant($gid2, $root, 10_000, 10_000, $newExp), 'total cannot drop below what is committed');
+expect(SpendBlocked::class, fn() => $g->amendGrant($gid2, $root, 300_000, 1_000, $newExp), 'per-request must cover the sample quote');
+expect(InvalidArgumentException::class, fn() => $g->amendGrant($gid2, $root, 300_000, 50_000, gmdate('Y-m-d', strtotime('+200 days'))), 'expiry bounded');
+expect(InvalidArgumentException::class, fn() => $g->amendGrant($gid2, $adminA, 300_000, 50_000, $newExp), 'client admin cannot amend platform spend');
+expect(InvalidArgumentException::class, fn() => $g->amendGrant($gid, $root, 300_000, 50_000, $newExp), 'revoked authorization is not edited');
+$db->exec("UPDATE spend_grants SET status='expired',expires_at=UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE id=$gid2");
+$g->amendGrant($gid2, $root, 300_000, 50_000, $newExp);
+check($db->query("SELECT status FROM spend_grants WHERE id=$gid2")->fetchColumn() === 'approved', 'expired authorization renewed by editing its expiry');
+
+// --- Shared RunPod monthly budget: 10 USD, 2 USD per generation, every engine, 80 % warning.
+$g->setAccountCap('runpod', 'USD', 10_000_000, $root, 'Techo de cuenta 10 USD');
+$g->verifyAccount('runpod', 'USD', 10_000_000, true, 'operator', 'Panel RunPod: 10 USD, auto-pay off', $root);
+$g->setProfile('runpod', 'gpu:video1', 'video', ['max_units' => 900, 'micros_per_munit' => 5_000_000_000] + $profile, 'https://www.runpod.io/pricing', $today, 1);
+$qs = $g->quote('runpod', 'gpu:abc123xyz', 'tts', 60);
+$shared = $g->createBudget($root, ['payer' => 'platform', 'tenant_id' => 0, 'provider' => 'runpod', 'model' => '*', 'operation' => '*', 'sample_model' => 'gpu:abc123xyz', 'sample_operation' => 'tts', 'sample_units' => 60,
+    'monthly_micros' => 10_000_000, 'per_request_micros' => 2_000_000, 'ceiling_basis' => 'prepaid_no_autoreload', 'ceiling_evidence' => 'Saldo prepago RunPod, recarga automática desactivada',
+    'valid_until' => gmdate('Y-m-d', strtotime('+12 months -1 day')), 'quote_hash' => spend_quote_hash($qs)]);
+$db->exec("UPDATE spend_grants SET status='revoked' WHERE budget_id IS NULL AND provider='runpod' AND payer='platform'");
+$g->setBudgetStatus($id3, 'revoked', $root, 'Sustituido por el presupuesto compartido'); // a narrower envelope would be used first
+$tv = $g->begin($tA, 'platform', 'runpod', 'gpu:video1', 'video', 120, 'bud-shared-video');
+$tt = $g->begin($tA, 'platform', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'bud-shared-tts');
+$sharedGrant = (int)$db->query("SELECT id FROM spend_grants WHERE budget_id=$shared")->fetchColumn();
+check($tv->grantId === $sharedGrant && $tt->grantId === $sharedGrant, 'one shared budget covers video and voice engines');
+expect(SpendBlocked::class, fn() => $g->begin($tA, 'platform', 'runpod', 'gpu:video1', 'video', 900, 'bud-shared-too-big'), 'a generation above 2 USD is refused');
+$warned = fn() => (int)$db->query("SELECT COUNT(*) FROM notifications WHERE kind='spend_grant_threshold' AND audience='admin' AND dedupe_key LIKE 'admin:spend_warn:$sharedGrant:%'")->fetchColumn();
+check($warned() === 0, 'no warning below 80 %');
+check((int)$db->query("SELECT COUNT(*) FROM notifications WHERE kind='spend_grant_threshold' AND dedupe_key LIKE 'client:spend_warn:".(int)$grant['id'].":%'")->fetchColumn() === 1, 'client budget that passed 80 % warned its client');
+$db->exec("UPDATE spend_grants SET spent_micros=7990000 WHERE id=$sharedGrant");
+$g->begin($tA, 'platform', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'bud-shared-80');
+check($warned() === 1, 'warning at 80 % of the shared budget');
+$g->begin($tA, 'platform', 'runpod', 'gpu:abc123xyz', 'tts', 60, 'bud-shared-81');
+check($warned() === 1, 'warned once, not on every generation');
+
+// --- Edit a budget without ending it; an expired one is renewed by extending it.
+$g->amendBudget($shared, $root, 9_000_000, 1_500_000, gmdate('Y-m-d', strtotime('+11 months')));
+$row = $db->query("SELECT * FROM spend_grants WHERE id=$sharedGrant")->fetch();
+check((int)$row['max_total_micros'] === 9_000_000 && (int)$row['max_per_request_micros'] === 1_500_000 && $row['status'] === 'approved', 'this month takes the amended limits at once');
+expect(SpendBlocked::class, fn() => $g->amendBudget($shared, $root, 11_000_000, 1_500_000, gmdate('Y-m-d', strtotime('+11 months'))), 'amended budget stays within the account cap');
+expect(InvalidArgumentException::class, fn() => $g->amendBudget($shared, $root, 1_000_000, 500_000, gmdate('Y-m-d', strtotime('+11 months'))), 'monthly amount cannot drop below this month usage');
+$db->exec("UPDATE spend_budgets SET status='expired' WHERE id=$shared");
+$g->amendBudget($shared, $root, 9_000_000, 1_500_000, gmdate('Y-m-d', strtotime('+12 months -1 day')));
+check($db->query("SELECT status FROM spend_budgets WHERE id=$shared")->fetchColumn() === 'active', 'expired budget renewed by extending it');
+expect(InvalidArgumentException::class, fn() => $g->amendBudget($id, $root, 100_000, 30_000, gmdate('Y-m-d', strtotime('+6 months'))), 'finalized budget stays final');
+
 echo 'Monthly spend budgets OK ('.test_checks()." checks)\n";

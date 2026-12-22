@@ -222,8 +222,10 @@ $account=$g->accountCap('runpod','USD');
 check((int)$account['verified_balance_micros']===9_000_000&&(int)$account['cap_micros']===10_000_000&&$account['autoreload_attested_at']===$attested,'refresh does not change policy or attestation');
 check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>1,'spend_rate_verified'=>true],0),'active provider spend blocks rebase');
 $db->exec("UPDATE provider_account_caps SET autoreload_attested_at=UTC_TIMESTAMP()-INTERVAL 31 DAY WHERE provider='runpod'");
-check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'expired operator attestation not renewed automatically');
-check(!$g->accountUsage('runpod','USD')['verified'],'expired attestation fails closed');
+check($g->refreshRunPodBalance(fn()=>['balance_micros'=>9_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'an old auto-reload attestation needs no monthly re-confirmation: balance refreshed from the API');
+$db->exec("UPDATE provider_account_caps SET autoreload_disabled=0 WHERE provider='runpod'");
+check(!$g->refreshRunPodBalance(fn()=>['balance_micros'=>20_000_000,'spend_per_hour_micros'=>0,'spend_rate_verified'=>true],0),'withdrawn operator attestation not renewed automatically');
+check(!$g->accountUsage('runpod','USD')['verified'],'withdrawn attestation fails closed');
 $g->verifyAccount('runpod','USD',9_000_000,true,'operator','Panel sin recarga automática',$root);
 
 // --- Free LLM routes need an account protection attestation.

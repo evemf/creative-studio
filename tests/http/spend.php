@@ -90,7 +90,44 @@ check(preg_match($accountCheckbox, $root->get('spend.php')['body']) === 1, 'save
 $db->exec("UPDATE provider_account_caps SET verified_at=UTC_TIMESTAMP()-INTERVAL 25 HOUR WHERE provider='runpod' AND currency='USD'");
 check(preg_match($accountCheckbox, $root->get('spend.php')['body']) === 1, 'stale balance does not erase current recharge attestation');
 $db->exec("UPDATE provider_account_caps SET autoreload_attested_at=UTC_TIMESTAMP()-INTERVAL 31 DAY WHERE provider='runpod' AND currency='USD'");
-check(!preg_match($accountCheckbox, $root->get('spend.php')['body']), 'expired recharge attestation no longer checked');
+check(preg_match($accountCheckbox, $root->get('spend.php')['body']) === 1, 'recharge attestation holds until the operator changes it (no monthly re-confirmation)');
+
+// RunPod through the real page: request, approve, revoke, request the equivalent again, approve.
+$root->post('spend.php', ['action' => 'profile', 'provider' => 'runpod', 'model' => 'gpu:tts123', 'operation' => 'tts', 'currency' => 'USD', 'unit' => 'second',
+    'price' => '0,00019', 'startup' => '60', 'idle' => '5', 'overhead' => '0,00019', 'retries' => '0', 'storage' => '0', 'transfer' => '0', 'tax' => '21', 'max_units' => '600',
+    'source' => 'https://www.runpod.io/pricing', 'verified_at' => $today]);
+$rq = ['action' => 'request', 'payer' => 'platform', 'tenant' => '0', 'provider' => 'runpod', 'model' => 'gpu:tts123', 'operation' => 'tts', 'sample_units' => '60',
+    'max_total' => '2', 'max_request' => '0,50', 'basis' => 'prepaid_no_autoreload', 'ceiling' => '9,94', 'evidence' => 'Saldo prepago RunPod sin recarga automática',
+    'attested_at' => $today, 'expires_at' => gmdate('Y-m-d', time() + 30 * 86400)];
+$approveLast = function () use ($db, $root): array {
+    $g = $db->query("SELECT * FROM spend_grants WHERE provider='runpod' AND budget_id IS NULL ORDER BY id DESC LIMIT 1")->fetch();
+    $r = $root->post('spend.php', ['action' => 'approve', 'grant' => (string)$g['id'], 'quote_hash' => $g['quote_hash']]);
+    return [$g, $r];
+};
+$r = $root->post('spend.php', $rq);
+check(str_contains($r['body'], 'Autorización solicitada'), 'root requests RunPod authorization: '.(preg_match('/role="alert">([^<]+)/', $r['body'], $em) ? $em[1] : ''));
+[$rg1, $r] = $approveLast();
+check(str_contains($r['body'], 'Autorización aprobada'), 'RunPod authorization approved');
+$r = $root->post('spend.php', ['action' => 'revoke', 'grant' => (string)$rg1['id']]);
+check(str_contains($r['body'], 'Autorización revocada'), 'RunPod authorization revoked');
+$r = $root->post('spend.php', $rq);
+check(str_contains($r['body'], 'Autorización solicitada'), 'equivalent RunPod authorization requested after revoking: '.(preg_match('/role="alert">([^<]+)/', $r['body'], $em) ? $em[1] : ''));
+[$rg2, $r] = $approveLast();
+check((int)$rg2['id'] !== (int)$rg1['id'] && str_contains($r['body'], 'Autorización aprobada'), 'and approved');
+
+// Edit it in place from the card: amounts and expiry, no revocation.
+check(str_contains($r['body'], 'Editar importes y caducidad') && str_contains($r['body'], 'name="action" value="amend"'), 'authorization card offers editing');
+$exp = gmdate('Y-m-d', time() + 60 * 86400);
+$r = $root->post('spend.php', ['action' => 'amend', 'grant' => (string)$rg2['id'], 'max_total' => '3,50', 'max_request' => '0,75', 'expires_at' => $exp]);
+$row = $db->query('SELECT * FROM spend_grants WHERE id='.(int)$rg2['id'])->fetch();
+check(str_contains($r['body'], 'Autorización actualizada') && $row['status'] === 'approved' && (int)$row['max_total_micros'] === 3_500_000 && (int)$row['max_per_request_micros'] === 750_000 && str_starts_with((string)$row['expires_at'], $exp), 'authorization amended without revoking');
+check(str_contains($r['body'], 'value="3,50"') && str_contains($r['body'], 'value="0,75"'), 'edit form shows exact current amounts');
+
+// Shared RunPod monthly budget prefill: 10 USD a month, 2 USD per generation, every RunPod engine.
+$db->exec("INSERT INTO ai_models(provider,model,kind,capability,label,cost_class,enabled,endpoint_ref) VALUES('runpod','gpu:tts123','gpu','tts','Voz GPU','paid',1,'tts123')");
+$r = $root->get('spend.php?runpod_monthly=1');
+check(str_contains($r['body'], 'name="monthly" inputmode="decimal" required placeholder="5,00" value="10,00"') && str_contains($r['body'], 'value="2,00"')
+    && preg_match('/name="model" placeholder="gpu:abc123 o \* para todos" value="\*"/', $r['body']) === 1, 'shared RunPod budget prefilled: '.(preg_match('/role="alert">([^<]+)/', $r['body'], $em) ? $em[1] : ''));
 
 // Root: emergency stop suspends; reconciliation flags an unexplained charge.
 $r = $root->post('spend.php', ['action' => 'stop', 'provider' => 'elevenlabs', 'reason' => 'Prueba']);
