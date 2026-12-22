@@ -99,7 +99,7 @@ if(!$galleryTemplates){require_once __DIR__.'/../../src/BrandEditorialFit.php';$
  }));
 }
 $galleryEditorialProfile=[];if($galleryBrand){$gallery=array_values(array_filter($gallery,static fn($e)=>$e['brand_id']===0||$e['brand_id']===$galleryBrand));require_once __DIR__.'/../../src/BrandEditorialFit.php';try{$galleryEditorialProfile=brand_editorial_profile($db,$tenant,$galleryBrand);$gallery=array_values(brand_editorial_rank($gallery,$galleryEditorialProfile));}catch(Throwable $e){error_log('Editorial ranking: '.get_class($e));}}
-foreach($gallery as &$entry){$entry['kind']=studio_proposal_kind($entry['kind'],(string)($entry['platform']??''),(string)($entry['mime']??''));$entry['networks']=studio_proposal_networks($entry['kind']);}unset($entry);
+foreach($gallery as &$entry){$entry['networks']=studio_proposal_networks($entry['kind']);}unset($entry);
 if($galleryPlatform!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>in_array($galleryPlatform,$e['networks'],true)));
 foreach($gallery as &$entry){$entry['style']=$entry['kind']==='reel'?'video':($entry['style']??'other');$entry['goal']=$entry['goal']??'other';}unset($entry);
 if($galleryStyle!=='all')$gallery=array_values(array_filter($gallery,fn($e)=>$galleryStyle==='vector'?!empty($e['vector']):$e['style']===$galleryStyle));
