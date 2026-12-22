@@ -90,7 +90,23 @@ function config_with_service_keys(PDO $db, array $config): array {
             $config['provider_keys'][$svc] = service_key($db, $config, $svc);
         }
     } catch (Throwable) { /* table may not exist before migrating; keys stay as in config.php */ }
+    // A free-plan key confirmed in the panel persists in the database; the environment value,
+    // when set, still takes precedence.
+    if (trim((string)($config['groq_free_key_sha256'] ?? '')) === '') {
+        try {
+            $s = $db->prepare('SELECT key_sha256 FROM provider_key_confirmations WHERE provider=?'); $s->execute(['groq']);
+            $hash = $s->fetchColumn();
+            if (is_string($hash) && $hash !== '') $config['groq_free_key_sha256'] = $hash;
+        } catch (Throwable) { /* not migrated yet */ }
+    }
     return $config;
+}
+
+/** Records that the operator checked this exact key belongs to an account without billing access. */
+function provider_key_confirm(PDO $db, string $provider, string $key, int $actor): void {
+    if ($key === '' || !preg_match('/^[a-z0-9_-]{2,40}$/D', $provider)) throw new InvalidArgumentException('Falta la credencial del proveedor');
+    $db->prepare('INSERT INTO provider_key_confirmations(provider,key_sha256,confirmed_by) VALUES(?,?,?) ON DUPLICATE KEY UPDATE key_sha256=VALUES(key_sha256),confirmed_by=VALUES(confirmed_by),confirmed_at=CURRENT_TIMESTAMP')
+        ->execute([$provider, hash('sha256', $key), $actor]);
 }
 
 /** The same environment names are used by the shared web/worker Compose configuration.

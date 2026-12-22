@@ -54,7 +54,8 @@ function groq_probe_http(string $key): array {
 function groq_free_tier_refresh(PDO $db, array $config, bool $force = false, ?callable $http = null): array {
     $rows = $db->query("SELECT id,verified_at,billing_attestation,billing_evidence FROM ai_models WHERE provider='groq' AND cost_class='free_quota' AND enabled=1 AND kind='llm' AND model='openai/gpt-oss-120b' AND owner_tenant_id IS NULL")->fetchAll(PDO::FETCH_ASSOC);
     if (!$rows) return ['state' => 'skipped'];
-    $key = (string)(config_with_service_keys($db, $config)['provider_keys']['groq'] ?? ($config['provider_keys']['groq'] ?? ''));
+    $config = config_with_service_keys($db, $config);
+    $key = (string)($config['provider_keys']['groq'] ?? '');
     if ($key === '' || preg_match('/[\r\n]/', $key)) return ['state' => 'no_key'];
     if (!groq_free_key_confirmed($config, $key)) {
         $ids = implode(',', array_map(static fn($r) => (int)$r['id'], $rows));

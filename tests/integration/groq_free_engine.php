@@ -130,4 +130,19 @@ $db->exec("UPDATE ai_models SET billing_evidence=NULL WHERE id=$groqId");
 check(groq_free_tier_refresh($db, $config, true, $bad)['state'] === 'unavailable', 'a rejected probe is no evidence that the plan changed');
 check(groq_free_tier_refresh($db, ['provider_keys' => []], true, $down)['state'] === 'no_key', 'no key, no request');
 
+// Regression: in Coolify the env hash is defined but empty. A confirmation saved from the panel must
+// survive the worker's refresh and reloads instead of the route showing as blocked again.
+$coolify = array_replace($config, ['groq_free_key_sha256' => '']);
+check(groq_free_tier_refresh($db, $coolify, true, $free)['state'] === 'unconfirmed', 'without any confirmation the key stays unconfirmed');
+provider_key_confirm($db, 'groq', 'k-groq', 1);
+check(groq_free_tier_refresh($db, $coolify, true, $free)['state'] === 'free', 'panel confirmation persists across worker refreshes');
+check(groq_free_tier_refresh($db, $coolify, false, $free)['state'] === 'skipped', 'and the daily refresh keeps the attested route');
+$row = $db->query("SELECT billing_attestation FROM ai_models WHERE id=$groqId")->fetch();
+check($row['billing_attestation'] === 'provider_hard_limit', 'attestation still present after refreshes');
+check(in_array($groqId, array_column(intelligence_engine($db, $tenant, $coolify)->candidates($tenant, 'copy'), 'id'), true), 'engine built from the stored confirmation offers Groq');
+$swapped = array_replace($coolify, ['provider_keys' => ['groq' => 'another-key']]);
+check(!groq_free_key_confirmed(config_with_service_keys($db, $swapped), 'another-key'), 'stored confirmation is bound to the exact key');
+check(config_with_service_keys($db, $config)['groq_free_key_sha256'] === hash('sha256', 'k-groq'), 'environment value keeps precedence');
+check($db->query("SELECT COUNT(*) FROM provider_key_confirmations WHERE key_sha256 LIKE '%k-groq%'")->fetchColumn() == 0, 'only the hash is stored');
+
 echo "Groq free engine OK (".test_checks()." checks)\n";
