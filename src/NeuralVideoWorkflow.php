@@ -10,7 +10,7 @@ final class NeuralVideoWorkflow {
  /** Native ComfyUI classes any graph built here may use; the worker allowlist must contain them all. */
  public const NODES = ['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','ModelSamplingSD3','KSampler','KSamplerAdvanced','VAEDecode','EmptyHunyuanLatentVideo',
   'Wan22ImageToVideoLatent','WanImageToVideo','WanCameraEmbedding','WanCameraImageToVideo','LoadImage','ImageScale','ImageFromBatch','ImageBatch',
-  'UpscaleModelLoader','ImageUpscaleWithModel','CreateVideo','SaveVideo','CLIPVisionLoader','CLIPVisionEncode','WanVaceToVideo','TrimVideoLatent','RepeatImageBatch','MaskToImage','ImageToMask'];
+  'UpscaleModelLoader','ImageUpscaleWithModel','CreateVideo','SaveVideo','CLIPVisionLoader','CLIPVisionEncode','WanVaceToVideo','TrimVideoLatent','RepeatImageBatch','MaskToImage','ImageToMask','ImageCompositeMasked'];
  private const CAMERA_POSES = ['Static','Pan Up','Pan Down','Pan Left','Pan Right','Zoom In','Zoom Out','Anti Clockwise (ACW)','ClockWise (CW)'];
  private const SAMPLERS = ['uni_pc','uni_pc_bh2','euler','dpmpp_2m','res_multistep'];
  private const SCHEDULERS = ['simple','normal','beta','sgm_uniform'];
@@ -106,6 +106,9 @@ final class NeuralVideoWorkflow {
   $g['8']['inputs']['positive']=['6',0];$g['8']['inputs']['negative']=['6',1];$g['8']['inputs']['latent_image']=['6',2];
   $g['19']=$node('TrimVideoLatent',['samples'=>['8',0],'trim_amount'=>['6',3]]);
   $g['9']['inputs']['samples']=['19',0];
+  // Composite decoded movement over the unchanged original outside the editable region.
+  $g['20']=$node('ImageCompositeMasked',['destination'=>['14',0],'source'=>['9',0],'mask'=>['18',0],'x'=>0,'y'=>0,'resize_source'=>false]);
+  $g['10']['inputs']['images']=['20',0];
   return $g;
  }
 
