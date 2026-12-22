@@ -58,3 +58,16 @@ function scene_store_png(PDO $db,int $tenant,int $brand,int $source,string $enco
  if(!$bytes||strlen($bytes)>12*1024*1024||(@getimagesizefromstring($bytes)['mime']??'')!=='image/png')throw new RuntimeException('PNG inválido.');
  return image_store_resource($db,$tenant,$brand,$bytes,'Escena-'.$source.'-'.$purpose,['engine'=>'scene-motion','generated'=>true,'purpose'=>$purpose,'reference_resource_id'=>$source,'rights_review_required'=>true]);
 }
+
+function scene_project_load(PDO $db,int $tenant,int $brand,int $user,int $source):array {
+ if(!$source||!brand_access_allows($brand,'editor'))return [];
+ $s=$db->prepare('SELECT document FROM scene_motion_projects WHERE tenant_id=? AND brand_id=? AND user_id=? AND source_id=?');$s->execute([$tenant,$brand,$user,$source]);
+ $doc=$s->fetchColumn();
+ return is_string($doc)?json_decode($doc,true,512,JSON_THROW_ON_ERROR):[];
+}
+function scene_project_save(PDO $db,int $tenant,int $brand,int $user,int $source,array $doc):void {
+ if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no disponible.');
+ $json=json_encode($doc,JSON_THROW_ON_ERROR);
+ if(strlen($json)>9*1024*1024)throw new RuntimeException('Proyecto demasiado grande.');
+ $db->prepare('INSERT INTO scene_motion_projects(tenant_id,brand_id,user_id,source_id,document) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE document=VALUES(document)')->execute([$tenant,$brand,$user,$source,$json]);
+}
