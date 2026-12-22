@@ -272,3 +272,31 @@ document.addEventListener('error',function(e){const video=e.target;if(!(video in
 // Preserve the poster and controls until the user starts playback; only one card plays at once.
 document.addEventListener('play',e=>{if(!(e.target instanceof HTMLVideoElement)||!e.target.hasAttribute('data-catalogue-video'))return;for(const v of document.querySelectorAll('video[data-catalogue-video]'))if(v!==e.target&&!v.paused)v.pause();},true);
 document.addEventListener('playing',e=>{if(e.target instanceof HTMLVideoElement&&e.target.hasAttribute('data-catalogue-video')){const note=e.target.nextElementSibling;if(note?.classList.contains('pm-media-error'))note.remove();const feedback=e.target.closest('[data-proposal-card]')?.querySelector('[data-card-feedback]');if(feedback?.textContent.startsWith('No se ha podido cargar la vista previa'))feedback.remove();}},true);
+
+// Keep preparation choices aligned with the server's native format matrix.
+(function () {
+  function sync(form) {
+    const network = form.querySelector('select[name="platform"]');
+    const format = form.querySelector('select[data-native-format]');
+    if (!network || !format) return;
+    for (const option of format.options) {
+      const labels = JSON.parse(option.dataset.nativeLabels || '{}');
+      option.dataset.genericLabel ||= option.textContent;
+      const allowed = network.value === 'all' || Object.hasOwn(labels, network.value);
+      option.disabled = !allowed;
+      option.hidden = !allowed;
+      option.textContent = labels[network.value] || option.dataset.genericLabel;
+    }
+    if (format.selectedOptions[0]?.disabled) {
+      const first = Array.from(format.options).find(option => !option.disabled);
+      if (first) format.value = first.value;
+    }
+  }
+  function init() {
+    document.querySelectorAll('form.proposal-topic-form').forEach(form => {
+      sync(form);
+      form.addEventListener('change', event => { if (event.target.name === 'platform') sync(form); });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
