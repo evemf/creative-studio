@@ -21,6 +21,7 @@ os.environ.setdefault("CATALAN_ENGINE", "piper")
 from fastapi.testclient import TestClient
 import server
 from voice_profiles import ACTIVE, BASELINE, PROFILES
+from voice_quality import tokens, edit_count
 
 CALIBRATION = (
     "Bon dia. Avui aprendrem a fer pa de massa mare a casa.",
@@ -53,6 +54,9 @@ def words(text):
 
 
 def edits(ref, heard, equivalent=False):
+    if equivalent:
+        a, b = tokens(ref, 'ca'), tokens(heard, 'ca')
+        return edit_count(a, b), len(a)
     a, b = words(ref), words(heard)
     prev = list(range(len(b) + 1))
     for i, x in enumerate(a):
