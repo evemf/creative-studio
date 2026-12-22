@@ -171,7 +171,7 @@ foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="template">
 <label>Especialista<select name="template"><?php foreach (agent_templates() as $k => $t): ?><option value="<?=h($k)?>"><?=h($t['name'].' · '.$t['specialty'])?></option><?php endforeach ?></select></label>
 <label>Modelo<select name="model_id"><?php foreach ($models as $m): ?><option value="<?= (int)$m['id'] ?>"><?=h(($m['label'] ?: $m['model']).($m['custom_version_id'] ? ' (personalizado)' : ''))?></option><?php endforeach ?></select></label>
-<label>Identificador (opcional)<input name="agent_key" pattern="[a-z0-9][a-z0-9_-]{1,58}[a-z0-9]"></label>
+<label>Identificador (opcional)<input name="agent_key" pattern="[a-z0-9][a-z0-9_\-]{1,58}[a-z0-9]"></label>
 <label>Idioma de entrega<select name="language"><option value="">El del encargo</option><option value="ca">Català</option><option value="es">Castellano</option><option value="en">English</option></select></label>
 <div class="wide ai-row-actions"><button>Crear agente</button><a class="button secondary" href="ai-agents.php?edit=1">Crear desde cero</a></div></form><?php endif ?></section><?php endif ?>
 <?php endif ?>
@@ -180,7 +180,7 @@ foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id
 <section class="card"><h2><?= $e ? 'Editar '.h($e['name']).' (se creará una versión nueva)' : 'Nuevo agente' ?></h2>
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="<?= $e ? 'update' : 'create' ?>"><input type="hidden" name="id" value="<?= (int)($e['id'] ?? 0) ?>">
 <label>Nombre<input name="name" required maxlength="120" value="<?=h((string)($e['name'] ?? ''))?>"></label>
-<label>Identificador<input name="agent_key" required pattern="[a-z0-9][a-z0-9_-]{1,58}[a-z0-9]" value="<?=h((string)($e['agent_key'] ?? ''))?>" <?= $e ? 'readonly' : '' ?>></label>
+<label>Identificador<input name="agent_key" required pattern="[a-z0-9][a-z0-9_\-]{1,58}[a-z0-9]" value="<?=h((string)($e['agent_key'] ?? ''))?>" <?= $e ? 'readonly' : '' ?>></label>
 <label>Especialidad<input name="specialty" required maxlength="160" value="<?=h((string)($e['specialty'] ?? ''))?>"></label>
 <label>Miembro de la oficina (avatar)<select name="office_worker_id" <?= $e ? 'disabled' : '' ?>><option value="">Ninguno</option><?php foreach ($workers as $w): ?><option value="<?= (int)$w['id'] ?>" <?= (int)($e['office_worker_id'] ?? 0) === (int)$w['id'] ? 'selected' : '' ?>><?=h($w['name'].' · '.$w['role'])?></option><?php endforeach ?></select></label>
 <label class="wide">Descripción<input name="description" maxlength="600" value="<?=h((string)($e['description'] ?? ''))?>"></label>

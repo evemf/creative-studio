@@ -99,7 +99,7 @@ $statusLabel = ['indexed' => 'Indexada', 'keyword' => 'Solo palabras clave', 'pe
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="search">
 <label class="wide">Pregunta o encargo<input name="q" required maxlength="500" value="<?=h((string)($search['q'] ?? ''))?>" placeholder="¿Qué tono usamos en Instagram?"></label>
 <label>Marca<select name="brand"><option value="0">Toda la empresa</option><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?=h($b['name'])?></option><?php endforeach ?></select></label>
-<label>Agente (opcional)<input name="agent" list="agent-keys" pattern="[a-z0-9_-]{2,60}"></label>
+<label>Agente (opcional)<input name="agent" list="agent-keys" pattern="[a-z0-9_\-]{2,60}"></label>
 <div class="wide ai-row-actions"><button>Buscar</button></div></form>
 <?php if ($search !== null): ?><p class="muted">Modo: <?= $search['mode'] === 'hybrid' ? 'semántico + palabras clave' : ($search['mode'] === 'keyword' ? 'solo palabras clave' : 'sin consulta') ?> · <?= count($search['hits']) ?> fragmento(s)</p>
 <ol class="kb-hits"><?php foreach ($search['hits'] as $hit): ?><li><header><code>[<?=h($hit['citation'])?>]</code> <strong><?=h($hit['title'])?></strong><?= $hit['heading'] ? ' › '.h($hit['heading']) : '' ?> <small>caracteres <?= (int)$hit['char_start'] ?>–<?= (int)$hit['char_end'] ?><?= $hit['similarity'] !== null ? ' · similitud '.h((string)$hit['similarity']) : '' ?></small><?php if ($hit['suspicious']): ?> <span class="pill warn">Posibles instrucciones incrustadas</span><?php endif ?></header>
@@ -114,7 +114,7 @@ $statusLabel = ['indexed' => 'Indexada', 'keyword' => 'Solo palabras clave', 'pe
 <?php else: ?><input type="hidden" name="action" value="add">
 <label>Tipo<select name="kind"><?php foreach (KNOWLEDGE_KINDS as $k => $l): ?><option value="<?=$k?>"><?=h($l)?></option><?php endforeach ?></select></label>
 <label>Ámbito<select name="brand"><option value="0">Toda la empresa</option><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?=h($b['name'])?></option><?php endforeach ?></select></label>
-<label>Solo para el agente (opcional)<input name="agent" list="agent-keys" pattern="[a-z0-9_-]{2,60}" placeholder="copywriter"></label>
+<label>Solo para el agente (opcional)<input name="agent" list="agent-keys" pattern="[a-z0-9_\-]{2,60}" placeholder="copywriter"></label>
 <label>Título<input name="title" maxlength="190" placeholder="Se usa el nombre del archivo si lo dejas vacío"></label>
 <label class="wide">Archivos (TXT, MD, CSV, HTML, DOCX o PDF con texto; hasta 15 MB cada uno)<input type="file" name="files[]" multiple accept=".txt,.md,.csv,.html,.htm,.docx,.pdf"></label>
 <label class="wide">o escribe el texto (preferencias, normas, ejemplos)<textarea name="body" rows="6"></textarea></label>

@@ -133,7 +133,7 @@ $statusLabel = ['draft' => 'Borrador', 'active' => 'Activo', 'retired' => 'Retir
 <section class="card" id="editor"><h2><?= $e ? 'Editar '.h($e['name']) : 'Nuevo modelo personalizado' ?></h2>
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="scope" value="<?= $platform ? 'platform' : '' ?>"><input type="hidden" name="id" value="<?= (int)($e['id'] ?? 0) ?>">
 <label>Nombre<input name="name" required maxlength="120" value="<?=h((string)($e['name'] ?? ''))?>"></label>
-<label>Identificador<input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" value="<?=h((string)($e['slug'] ?? ''))?>" <?= $e ? 'readonly' : '' ?>></label>
+<label>Identificador<input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" value="<?=h((string)($e['slug'] ?? ''))?>" <?= $e ? 'readonly' : '' ?>></label>
 <label class="wide">Especialidad<input name="specialization" maxlength="300" value="<?=h((string)($e['specialization'] ?? ''))?>" placeholder="Copys breves para Instagram en catalán con el tono de la marca"></label>
 <label>Método<select name="method"><?php foreach (CUSTOM_MODEL_METHODS as $k => $l): ?><option value="<?=$k?>" <?= ($e['method'] ?? 'instructions') === $k ? 'selected' : '' ?>><?=h($l)?></option><?php endforeach ?></select></label>
 <label>Modelo base<select name="base_model" required><?php foreach ($bases as $b): ?><option value="<?=h($b['model'])?>" <?= ($e['base_model'] ?? '') === $b['model'] ? 'selected' : '' ?>><?=h($b['label'].' · '.$b['license'])?></option><?php endforeach ?></select></label>

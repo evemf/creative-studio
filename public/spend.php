@@ -344,7 +344,7 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_preview">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>
 <label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod" value="<?=h((string)($bp['provider'] ?? ''))?>"></label>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_\-]{2,30}" placeholder="runpod" value="<?=h((string)($bp['provider'] ?? ''))?>"></label>
 <label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos" value="<?=h((string)($bp['model'] ?? ''))?>"></label>
 <label>Operación<input name="operation" placeholder="tts, text_to_video o *" value="<?=h((string)($bp['operation'] ?? ''))?>"></label>
 <label>Modelo de ejemplo (si usas *)<input name="sample_model" value="<?=h((string)($bp['sample_model'] ?? ''))?>"></label>
@@ -388,7 +388,7 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="request">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client"<?= ($pre['payer'] ?? '') === 'client' ? ' selected' : '' ?>>Cliente (su propia cuenta)</option></select></label>
 <label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"<?= (int)($pre['tenant'] ?? 0) === (int)$t['id'] ? ' selected' : '' ?>><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" placeholder="runpod" value="<?=h((string)($pre['provider'] ?? ''))?>"></label>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_\-]{2,30}" placeholder="runpod" value="<?=h((string)($pre['provider'] ?? ''))?>"></label>
 <label>Modelo<input name="model" placeholder="gpu:abc123 o * para todos" value="<?=h((string)($pre['model'] ?? ''))?>"></label>
 <label>Operación<input name="operation" placeholder="tts, text_to_video, chat o *" value="<?=h((string)($pre['operation'] ?? ''))?>"></label>
 <label>Modelo de ejemplo (si usas *)<input name="sample_model" value="<?=h((string)($pre['sample_model']??''))?>"></label>
@@ -450,7 +450,7 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 </tbody></table></div><?php endif ?>
 <details <?=$gpuTariff?'open':''?>><summary>Añadir o actualizar una tarifa</summary><?php if($gpuTariff):?><p>Endpoint: <?=h($gpuTariff['label'])?>. Comprueba el precio por segundo y los costes adicionales en <a href="https://www.runpod.io/pricing" target="_blank" rel="noopener noreferrer">RunPod</a> antes de guardar. Esto no aprueba un presupuesto.</p><?php if($gpuLive):?><p>Configuración consultada: GPU <?=h(implode(', ',$gpuLive['pools']))?> · workers <?= (int)$gpuLive['workers_min']?>–<?= (int)$gpuLive['workers_max']?> · inactividad <?= (int)$gpuLive['idle_timeout']?> s. <?= $gpuLive['workers_min']>0?'Aviso: los workers permanentes generan coste.':''?></p><?php else:?><p>Configuración remota no disponible. Comprueba los parámetros en el panel del proveedor.</p><?php endif;?><p class="muted">El arranque, almacenamiento, transferencia, impuestos y reintentos deben confirmarse explícitamente; introduce cero solo si corresponde. El precio registrado es una referencia, no una tarifa verificada.</p><?php endif;?>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="profile">
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}" value="<?=$gpuTariff?'runpod':''?>"></label><label>Modelo<input name="model" required value="<?=h($gpuTariff['model']??'')?>"></label><label>Operación<input name="operation" required value="<?=h($gpuTariff['capability']??'')?>"></label>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_\-]{2,30}" value="<?=$gpuTariff?'runpod':''?>"></label><label>Modelo<input name="model" required value="<?=h($gpuTariff['model']??'')?>"></label><label>Operación<input name="operation" required value="<?=h($gpuTariff['capability']??'')?>"></label>
 <label>Moneda<input name="currency" required maxlength="3" value="USD"></label>
 <label>Unidad<select name="unit"><?php foreach ($units as $k => $l): ?><option value="<?=h($k)?>"><?=h($l)?></option><?php endforeach ?></select></label>
 <label>Precio por unidad<input name="price" inputmode="decimal" required placeholder="0,00019" value="<?=h(tariff_decimal(isset($gpuSaved['micros_per_munit'])?(int)ceil($gpuSaved['micros_per_munit']/1000000):(isset($gpuTariff['price_micros_per_second'])?(int)$gpuTariff['price_micros_per_second']:null)))?>"></label>
@@ -477,7 +477,7 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 
 <section class="card"><h2>Conciliación con facturas</h2>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="charges">
-<label>Proveedor<input name="provider" required pattern="[a-z0-9_-]{2,30}"></label>
+<label>Proveedor<input name="provider" required pattern="[a-z0-9_\-]{2,30}"></label>
 <label>Origen<select name="source"><option value="invoice">Factura</option><option value="usage_export">Exportación de uso</option><option value="manual">Manual</option></select></label>
 <label class="wide">Cargos (una línea por cargo: referencia,trabajo_remoto,importe,moneda,AAAA-MM-DD)<textarea name="csv" rows="4" required></textarea></label>
 <button>Importar y conciliar</button></form>

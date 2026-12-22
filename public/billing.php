@@ -139,13 +139,13 @@ $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'u
 <section class="card"><h2>Impuestos</h2>
 <ul><?php foreach ($taxes as $t): ?><li><?=h($t['code'].' · '.$t['label'].' · '.number_format($t['rate_bp'] / 100, 2, ',', '.').' %')?><?= $t['legal_note'] ? ' · '.h($t['legal_note']) : '' ?></li><?php endforeach ?></ul>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="tax">
-<label>Código<input name="code" required pattern="[A-Za-z0-9_-]{2,30}" placeholder="ES_IVA21"></label><label>Nombre<input name="label" required></label><label>Tipo (%)<input name="rate" inputmode="decimal" required></label>
+<label>Código<input name="code" required pattern="[A-Za-z0-9_\-]{2,30}" placeholder="ES_IVA21"></label><label>Nombre<input name="label" required></label><label>Tipo (%)<input name="rate" inputmode="decimal" required></label>
 <label class="wide">Mención legal en factura<input name="note" maxlength="300"></label><button>Guardar impuesto</button></form>
 <p class="muted">Los tipos y menciones legales los decide la asesoría fiscal; la plataforma no asume ninguno.</p></section>
 <section class="card"><h2>Planes</h2>
 <ul><?php foreach ($plans as $pl): ?><li><?=h($pl['code'].' · '.$pl['name'].' · '.money((int)$pl['price_micros'], $pl['currency']))?></li><?php endforeach ?></ul>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="plan">
-<label>Código<input name="code" required pattern="[a-z0-9_-]{2,40}"></label><label>Nombre<input name="name" required></label><label>Moneda<input name="currency" required maxlength="3" value="EUR"></label>
+<label>Código<input name="code" required pattern="[a-z0-9_\-]{2,40}"></label><label>Nombre<input name="name" required></label><label>Moneda<input name="currency" required maxlength="3" value="EUR"></label>
 <label>Precio sin impuestos<input name="price" inputmode="decimal" required></label><label>Periodicidad<select name="interval"><option value="1">Mensual</option><option value="12">Anual</option></select></label>
 <?php foreach (BILLING_ENTITLEMENTS as $k => $label): ?><label><?=h($label)?><input name="ent_<?=h($k)?>" placeholder="vacío = no incluido, * = sin límite"></label><?php endforeach ?>
 <button>Crear plan</button></form>
