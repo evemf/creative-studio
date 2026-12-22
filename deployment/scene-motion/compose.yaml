@@ -7,6 +7,12 @@ services:
     mem_limit: 6g
     environment:
       SCENE_MOTION_TOKEN: ${SCENE_MOTION_TOKEN:?Set a private token}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,json,urllib.request; req=urllib.request.Request('http://127.0.0.1:7860/health',headers={'Authorization':'Bearer '+os.environ['SCENE_MOTION_TOKEN']}); assert json.load(urllib.request.urlopen(req,timeout=5))['checkpoint_present']"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
     networks:
       - eveliax-ai
 networks:
