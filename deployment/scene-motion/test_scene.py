@@ -37,4 +37,19 @@ class SceneTests(unittest.TestCase):
                 self.assertGreater(np.abs(frame.astype(float)-first).mean(),2)
             finally: cap.release()
 
+    def test_manual_and_cutout(self):
+        from server import process,png
+        image=png(self.image)
+        result=process("/manual",{"image":image,"bbox":[20,20,20,20]})
+        self.assertEqual(result["layers"][0]["bbox"],[20,20,20,20])
+        cut=process("/cutout",{"image":image,"mask":result["layers"][0]["mask"]})
+        import base64
+        rgba=cv2.imdecode(np.frombuffer(base64.b64decode(cut["image"]),np.uint8),cv2.IMREAD_UNCHANGED)
+        self.assertEqual(rgba.shape,(20,20,4))
+        ref=process("/neural-reference",{"image":image,"layers":result["layers"],"width":256,"height":256})
+        rgba=cv2.imdecode(np.frombuffer(base64.b64decode(ref["reference"]),np.uint8),cv2.IMREAD_UNCHANGED)
+        self.assertEqual(rgba.shape,(256,256,4))
+        self.assertEqual(rgba[120,120,3],0)
+        self.assertEqual(rgba[0,0,3],255)
+
 if __name__=="__main__": unittest.main()
