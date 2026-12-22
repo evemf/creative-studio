@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Eveliax CPU maintenance window
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=15m
+Persistent=false
+
+[Install]
+WantedBy=timers.target

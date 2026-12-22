@@ -1,0 +1,12 @@
+[Unit]
+Description=Eveliax approved CPU service reconciliation
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/eveliax-service-updater/service-updater.py --apply
+TimeoutStartSec=3h
+Nice=10
+UMask=0077
