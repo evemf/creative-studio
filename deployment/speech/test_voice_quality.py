@@ -36,10 +36,20 @@ class VoiceQualityTest(unittest.TestCase):
         self.assertEqual(budget.report()['checked_segments'], 0)
         synth.assert_not_called()
         recognize.reset_mock()
-        budget = RepairBudget.for_text('x' * 361, True)
-        self.assertIs(repair(self.text, self.a, 16000, synth, recognize, budget), self.a)
+        long_text = 'x' * 361
+        budget = RepairBudget.for_text(long_text, True)
+        self.assertIs(repair(long_text, self.a, 16000, synth, recognize, budget), self.a)
         recognize.assert_not_called()
         self.assertEqual(budget.report()['status'], 'not_checked')
+
+    def test_long_narration_checks_short_segments_with_shared_budget(self):
+        budget = RepairBudget.for_text(self.text * 40, True)
+        recognize = Mock(return_value=self.text)
+        synth = Mock()
+        self.assertIs(repair(self.text, self.a, 16000, synth, recognize, budget), self.a)
+        recognize.assert_called_once()
+        synth.assert_not_called()
+        self.assertEqual(budget.report()['checked_segments'], 1)
 
     def test_silence_and_truncated_alternative_never_selected(self):
         synth = Mock(side_effect=[b'\x00\x00' * 16000, b'\x01\x00' * 100])
