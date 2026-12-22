@@ -45,6 +45,17 @@ function studio_neural_environment(array $env):array {
   $models=['unet'=>$get('STUDIO_QWEN_EDIT_UNET'),'encoder'=>$get('STUDIO_QWEN_EDIT_ENCODER'),'vae'=>$get('STUDIO_QWEN_EDIT_VAE')];
   if(count(array_filter($models,$valid))===3)$routes['qwen-edit-2511']=$base+['kind'=>'image','label'=>'Qwen Image Edit 2511 · edición por instrucciones','workflow_builder'=>'qwen_edit_2511','models'=>$models,'steps'=>40,'quality_score'=>98,'speed_score'=>25,'reference_image'=>true];
  }
+ // VACE is a distinct capability; never substitute an ordinary I2V route.
+ if($get('STUDIO_VACE_OWNED_READY')==='1'&&$get('STUDIO_VACE_LICENSE_CONFIRMED')==='1'){
+  $models=['encoder'=>$get('STUDIO_WAN_ENCODER'),'vae'=>$get('STUDIO_WAN_VAE')];
+  foreach(['small'=>'STUDIO_VACE_SMALL_UNET','large'=>'STUDIO_VACE_LARGE_UNET'] as $tier=>$key){
+   $m=$models+['unet'=>$get($key)];
+   if(count(array_filter($m,$valid))!==3)continue;
+   foreach(['portrait'=>[480,832],'landscape'=>[832,480],'square'=>[640,640]] as $aspect=>[$w,$h]){
+    $routes['vace-'.$tier.'-'.$aspect]=$base+['kind'=>'video','label'=>'Wan VACE '.$tier.' · '.$aspect,'workflow_builder'=>'wan_vace','models'=>$m,'width'=>$w,'height'=>$h,'frames'=>49,'fps'=>16,'quality_score'=>$tier==='large'?96:80,'speed_score'=>$tier==='large'?20:55,'reference_image'=>true,'mask_conditioned'=>true];
+   }
+  }
+ }
  if($routes)$out['media_routes']=$routes;
  return $out;
 }
