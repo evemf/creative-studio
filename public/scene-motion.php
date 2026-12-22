@@ -70,7 +70,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
      if($previous['status']==='failed')$excluded[]=$previous['engine'];
     }
     $route=scene_neural_route($cfg,$im['width'],$im['height'],$excluded);
-    $r=scene_request('neural-reference',['image'=>$im['image'],'layers'=>$layers]);
+    $routeConfig=media_generation_config($cfg,'video',$route);
+    $r=scene_request('neural-reference',['image'=>$im['image'],'layers'=>$layers,'width'=>$routeConfig['width'],'height'=>$routeConfig['height']]);
     $ref=scene_store_png($db,$tenant,$brand,$source,$r['reference'],'control-neuronal');
     $state['job']=media_generation_enqueue($db,$tenant,$brand,'video','Locked camera, preserve background and subject identity. Animate the selected masked regions only. '.$prompt,$cfg,$route,$ref);
     $notice='Animación neuronal VACE en cola. El resultado depende del motor y requiere revisión.';
