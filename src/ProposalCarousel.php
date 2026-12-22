@@ -74,6 +74,10 @@ function proposal_design_slots(array $batch,array $plan):array {
  if(!empty($batch['shared'])||($batch['mode']??'')!=='auto')return [];
  $stills=[];foreach($plan['items'] as $i=>$item)if(in_array($item['kind']??'',['post','story_image'],true)&&!in_array($item['content_type']??'',['promotion','product','storytelling'],true)&&!in_array($item['media_preference']??'',['photo','video'],true))$stills[]=$i;
  if(!$stills)return [];
+ // New plans are routed by art direction, not by an arbitrary quota. Old
+ // persisted plans without a treatment retain the original deterministic policy.
+ $directed=array_values(array_filter($stills,static fn($i)=>isset($plan['items'][$i]['art_direction']['treatment'])));
+ if($directed)return array_values(array_filter($directed,static fn($i)=>in_array($plan['items'][$i]['art_direction']['treatment'],['typographic','geometric'],true)));
  $n=!empty($batch['search_brief'])?min(2,count($stills)):max(1,intdiv(count($stills),3));$offset=(int)$batch['id']%count($stills);$out=[];
  for($k=0;$k<$n;$k++)$out[]=$stills[($offset+$k*3)%count($stills)];
  return array_values(array_unique($out));
@@ -115,7 +119,9 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $points=[];foreach(preg_split('/(?<=[.!?])\s+|\R+|(?=\s\d\x{FE0F}?\x{20E3})/u',$caption,-1,PREG_SPLIT_NO_EMPTY)?:[] as $s){$s=proposal_point_text($s);if(str_starts_with($s,'#')||mb_strlen($s)<15||mb_strlen($s)>140)continue;$key=proposal_copy_key($s);$ck=proposal_copy_key($cta);if($ck!==''&&(str_starts_with($key,$ck)||str_starts_with($ck,$key)))continue;$points[]=$s;if(count($points)>=4)break;}
  // Select subject-relevant brand or global photos, never unrelated uploads.
  $photos=[];$selectedSource=null;
- $sources=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+ $treatment=$item['art_direction']['treatment']??null;
+ $graphic=in_array($treatment,['typographic','geometric'],true);
+ $sources=$graphic?[]:array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
  if($sources){try{$selectedSource=creative_pick_resource($db,studio_config(),$tenant,$brand,$actor,['title'=>$item['title']??'','visuals'=>$item['editorial_visual_concept']??$item['image_prompt']??''],'image',1080,($item['kind']??'')==='story_image'?1920:1350,$sources,[],true);if($selectedSource)$photos=[(int)$selectedSource['resource']];}catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Auto design library: '.get_class($e));}}
  // Visual message is authored independently of the caption. Only explicitly instructional designs use a list.
  $instructional=in_array($item['content_type']??null,['education','tips','tutorial','quiz','curiosity'],true);
@@ -132,15 +138,20 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
  $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
+ if($graphic&&!cd_points_required($brief)){
+  $preferred=$treatment==='geometric'?'geo_illustration':'type_poster';$strategies=cd_concepts()[$preferred]['strategies'];
+  $preferredCandidates=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>$preferred,'strategy'=>$strategies[($id+$index)%count($strategies)]]]);
+  $candidates=array_merge($preferredCandidates,$candidates);
+ }
  if($photos){$strategies=cd_concepts()['editorial_cover']['strategies'];$candidates=array_merge($candidates,cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'editorial_cover','strategy'=>$strategies[($id+$index)%count($strategies)]]]));}
  // Reserve a vector-first option for part of the automatic graphic slots; keep
  // regular candidates as fallback if the thematic composition fails QA.
- if(!$photos&&($id+$index)%2===1&&!cd_points_required($brief)){
+ if(!$graphic&&!$photos&&($id+$index)%2===1&&!cd_points_required($brief)){
   $strategies=cd_concepts()['geo_illustration']['strategies'];
   $vector=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>'geo_illustration','strategy'=>$strategies[($id+$index)%count($strategies)]]]);
   $candidates=array_merge($vector,$candidates);
  }
- if(!empty($batch['search_brief'])){
+ if(!$graphic&&!empty($batch['search_brief'])){
   // Rotate genuinely different visual systems; keep all regular options as QA fallbacks.
   $directions=$photos?['editorial_cover','visual_column','split_block','swiss_grid','type_poster']:['swiss_grid','geo_illustration','type_poster','statement_card','quote_mark'];
   $preferred=$directions[($id+$index)%count($directions)];$strategies=cd_concepts()[$preferred]['strategies'];
@@ -156,7 +167,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   // Never persist an automatic still whose actual preview has no visible text.
   // Leave the slot available for the existing neural fallback if no concept renders.
   if(!design_preview_has_visible_text($doc,0,$resolve))continue;
-  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'resource_photo_design':'graphic_design','selected_source'=>$selectedSource,'native_svg'=>design_svg_supported($doc)];
+  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'resource_photo_design':'graphic_design','art_direction'=>$item['art_direction']??null,'selected_source'=>$selectedSource,'native_svg'=>design_svg_supported($doc)];
   $db->beginTransaction();try{
    $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,json_encode($brief,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
    $bid=(int)$db->lastInsertId();

@@ -25,3 +25,10 @@ discovery_assert(count($reels)===4&&count(array_unique(array_column($reels,'moti
 discovery_assert($reels===auto_proposal_plan($reelBatch,[])['items']);
 foreach($reels as $reel)discovery_assert(str_contains($reel['video_prompt'],$reel['motion_direction'])&&str_contains($reel['image_prompt'],$reel['motion_direction']));
 echo "Reel batch stable distinct shot directions OK\n";
+
+discovery_assert(creative_discovery_topic_matches('Com conservar les pomes després de la collita','manzana'));
+discovery_assert(creative_discovery_topic_matches('Fresh apples on a table','poma'));
+discovery_assert(!creative_discovery_topic_matches('Verduras frescas de temporada','manzana'));
+discovery_assert(creative_discovery_topic_matches('Aprende a conservar las manzanas','fruta'));
+discovery_assert(!creative_discovery_topic_matches('Un carrusel profesional de programación web','carrusel original sobre manzanas'));
+echo "Specific multilingual subjects cannot be replaced by generic labels\n";

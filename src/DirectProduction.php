@@ -417,6 +417,13 @@ function production_step(PDO $db, array $config, array $row): bool {
                     if($neuralReady&&$kindMedia==='video')$neuralReady=production_video_route($config)!==null||neural_video_blocker($db,$config,'draft')===null;
                 }
                 if(!$picked&&$publicStockAllowed&&!empty($piece['meme']))$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,true);
+                // Try an allowlisted search derived from the actual editorial subject before any broad fallback.
+                // No raw caption, private context or unverified provider query leaves the workspace.
+                if(!$picked&&!$neuralReady&&$publicStockAllowed&&empty($piece['meme'])&&!in_array($spec['art_direction']['treatment']??'',['typographic','geometric','illustrated'],true)){
+                    require_once __DIR__.'/StockSelection.php';
+                    $public=stock_keywords($db,$config,$piece['title']);
+                    if($public!=='')$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);
+                }
                 if(!$picked&&!$neuralReady&&$publicStockAllowed&&!empty($spec['public_stock_topic'])&&!in_array($spec['art_direction']['treatment']??'',['typographic','geometric','illustrated'],true)){require_once __DIR__.'/AutoStock.php';$public= AUTO_STOCK_TOPICS[$spec['public_stock_topic']]??null;if($public)$picked=creative_pick_resource($db,$config,$tenant,$brand,$user,['title'=>$public,'visuals'=>''],$kindMedia,(int)$spec['width'],(int)$spec['height'],['stock'],$used,$fresh);}
                 if($picked){$rid=(int)$picked['resource'];[, $mime]=production_resource_file($db,$tenant,$brand,$rid,$kindMedia==='video'?['video/mp4','image/jpeg','image/png']:['image/jpeg','image/png']);$row['source_resource_id']=$rid;$spec['selected_source']=$picked;if($mime==='video/mp4')$spec['motion']='library_clip';
                 $db->prepare('UPDATE production_items SET source_resource_id=?,spec=? WHERE id=? AND tenant_id=? AND brand_id=?')->execute([$rid,json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);}

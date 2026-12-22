@@ -27,6 +27,11 @@ function creative_discovery_groups():array {
  ['fotografia','photo','fotografic','fotografica','photography','cinematic','cinematografico','cinematografic'],
  ['minimalista','minimalist','minimal','minimalisme','minimalismo'],
  ['comida','menjar','food','gastronomia','gastronomy','cocina','cuina','receta','recipe'],
+ ['manzana','manzanas','poma','pomes','apple','apples','pomme','pommes'],
+ ['pera','peras','peres','pear','pears','poire','poires'],
+ ['fruta','frutas','fruita','fruites','fruit','fruits'],
+ ['verdura','verduras','verdures','vegetable','vegetables','legume','legumes'],
+ ['planta','plantas','plantes','plant','plants','jardineria','gardening','horticultura'],
  ['naturaleza','natura','nature','plantas','plantes','plants','crecimiento','growth','evolucion','evolucio'],
  ['navidad','nadal','christmas','noel','noël'],
  ['humor','meme','memes','comedia','comedy','funny','entretenimiento','entreteniment'],
@@ -53,6 +58,29 @@ function creative_discovery_score(array $entry,string $query):int {
   }
  }
  return $hits?$score+3*$hits+($hits===count($terms)?12:0):0;
+}
+/** Validate actual editorial copy, never the search tags assigned by the request.
+ * A specific product is not interchangeable with another member of its category.
+ * Broad categories may intentionally match specific products in that category.
+ */
+function creative_discovery_topic_matches(string $copy,string $topic):bool {
+ $terms=creative_discovery_terms($topic);
+ $generic=['crear','genera','generar','quiero','vull','create','make','contenido','contingut','content','coleccion','collection','propuesta','propuestas','idea','ideas','post','posts','reel','reels','story','stories','carrusel','carousel','video','videos','imagen','imagenes','foto','fotos','fotografia','estilo','style','formato','format','visual','creativo','creativa','original','profesional','professional','moderno','moderna','minimalista','minimalist','bonito','bonita','tema','topic','sobre','about','consejos','tips','guia','guide','como','how','del','dels','cada','diferentes','distintos','para','marca','brand','redes','social','sociales'];
+ $subjects=array_values(array_diff($terms,$generic));
+ if(!$subjects)$subjects=$terms;
+ if(!$subjects)return false;
+ $normalized=creative_discovery_normalize($copy);
+ $literal=static fn(string $w):bool=>str_contains(' '.$normalized.' ',' '.$w.' ');
+ $categories=[
+  'fruta'=>['manzana','manzanas','poma','pomes','apple','apples','pera','peras','peres','pear','pears','platano','platanos','banana','bananas','mandarina','mandarinas','naranja','naranjas','taronja','taronges','fresa','fresas','maduixa','maduixes','strawberry','strawberries'],
+  'verdura'=>['tomate','tomates','tomaquet','tomaquets','tomato','tomatoes','lechuga','enciam','lettuce','zanahoria','pastanaga','carrot','carrots','calabacin','carbasso','zucchini'],
+ ];
+ foreach($subjects as $term){
+  if(creative_discovery_score(['title'=>$copy],$term)>0)return true;
+  $category=in_array($term,['frutas','fruita','fruites','fruit','fruits'],true)?'fruta':(in_array($term,['verduras','verdures','vegetable','vegetables','legume','legumes'],true)?'verdura':$term);
+  foreach($categories[$category]??[] as $alias)if($literal($alias))return true;
+ }
+ return false;
 }
 function creative_discovery_rank(array $entries,string $query):array {
  $ranked=[];foreach($entries as $i=>$entry){$score=creative_discovery_score($entry,$query);if($score>0)$ranked[]=['score'=>$score,'position'=>$i,'entry'=>$entry];}

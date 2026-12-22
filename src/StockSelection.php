@@ -103,7 +103,23 @@ function stock_keyed_candidates(PDO $db, array $config, string $provider, string
     return $out;
 }
 
-/** Up to 3 short English queries for a Spanish/Catalan need (one cheap text call; falls back to the need itself). */
+/** Fixed public subject vocabulary. Never send the raw client topic to a stock provider. */
+function stock_specific_subject_queries():array {
+ return [
+  'apple fruit'=>['manzana','manzanas','poma','pomes','apple','apples','pomme','pommes'],
+  'pear fruit'=>['pera','peras','peres','pear','pears','poire','poires'],
+  'strawberry fruit'=>['fresa','fresas','maduixa','maduixes','strawberry','strawberries','fraise','fraises'],
+  'orange fruit'=>['naranja','naranjas','taronja','taronges','orange fruit','oranges'],
+  'fruit harvest'=>['fruta','frutas','fruita','fruites','fruit','fruit harvest','fruit orchard','fresh fruit'],
+  'potted plants'=>['planta','plantas','plantes','plant','plants','jardineria','jardinería','gardening','horticultura'],
+ ];
+}
+function stock_subject_tokens_match(string $text,array $aliases):bool {
+ $text=mb_strtolower($text);
+ foreach($aliases as $alias)if(preg_match('/(?<![\\p{L}\\p{N}])'.preg_quote($alias,'/').'(?![\\p{L}\\p{N}])/u',$text))return true;
+ return false;
+}
+/** Up to two short, fixed English queries. Specific objects take precedence over broad categories. */
 function stock_keywords(PDO $db, array $config, string $need): string {
     // Never send the raw client brief or an LLM-generated search string to a public repository.
     // Map to a fixed vocabulary of public subjects, with a conservative no-match result.
@@ -133,6 +149,15 @@ function stock_keywords(PDO $db, array $config, string $need): string {
       'silent film'=>['silent film','cine mudo','cinema mut'],
       'archival footage'=>['archival footage','archivo audiovisual','arxiu audiovisual','historic footage','film archive'],
       'ocean waves'=>['oceano','océano','oceà','ocean','playa','platja','waves']];
+    $specific=[];foreach(stock_specific_subject_queries() as $query=>$aliases){
+      if($query==='apple fruit'&&stock_subject_tokens_match($need,['iphone','ipad','macbook','ios','macos','apple inc','apple watch'])&&!stock_subject_tokens_match($need,['manzana','manzanas','poma','pomes','apple fruit','pomme','pommes']))continue;
+      $subject=$query==='potted plants'?preg_replace('/\bplant[- ]based\b/iu','',$need):$need;
+      if(stock_subject_tokens_match($subject,$aliases))$specific[]=$query;
+    }
+    if($specific){
+      $objects=array_values(array_diff($specific,['fruit harvest','potted plants']));
+      return implode(' | ',array_slice($objects?:$specific,0,2));
+    }
     $text=mb_strtolower($need); $selected=[];
     foreach($topics as $query=>$terms) foreach($terms as $term) if(str_contains($text,$term)){$selected[]=$query;break;}
     return implode(' | ',array_slice($selected,0,2));
@@ -186,6 +211,9 @@ function stock_auto_candidates(PDO $db, array $config, string $need, array $opt 
             if (!$c['license']['auto'] && ($opt['auto_only'] ?? true)) { $rejected[] = [$c['title'], $c['license']['label'].' · '.implode('; ', $c['license']['obligations'])]; continue; }
             if ($c['width'] && min($c['width'], $c['height']) < $minEdge * 0.6) { $rejected[] = [$c['title'], 'resolución insuficiente']; continue; }
             if ($kind === 'video' && $c['duration'] > 0 && ($c['duration'] < 3 || $c['duration'] > 600)) { $rejected[] = [$c['title'], 'duración no adecuada']; continue; }
+            // A candidate titled merely "fruit" is not evidence that it depicts an apple.
+            $specific=stock_specific_subject_queries()[$query]??null;
+            if($specific&&!stock_subject_tokens_match(str_replace(['_','-'],' ',$c['title']),$specific)){$rejected[]=[$c['title'],'sujeto concreto no identificado'];continue;}
             $c['tech'] = stock_technical_fit($c, $orientation, $minEdge);
             $title = mb_strtolower(str_replace(['_','-'],' ',$c['title'])); $c['overlap'] = 0;
             foreach ($vocab as $w) if (str_contains($title, mb_substr($w, 0, max(4, mb_strlen($w) - 2)))) $c['overlap']++;

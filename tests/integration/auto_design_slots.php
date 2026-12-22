@@ -22,13 +22,21 @@ check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>1],$plan)===[],'sh
 check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],['items'=>[['kind'=>'reel_video']]])===[],'video-only batch untouched');
 check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],['items'=>[['kind'=>'post','content_type'=>'product'],['kind'=>'story_image','media_preference'=>'photo']]])===[],'photographic and product slots remain in the visual production path');
 $four=['items'=>array_fill(0,4,['kind'=>'post'])];$seen=[];for($b=1;$b<=8;$b++)foreach(proposal_design_slots(['id'=>$b,'mode'=>'auto','shared'=>0],$four) as $s)$seen[$s]=true;
-check(count($seen)===4,'designed position rotates across batches');
+check(count($seen)===4,'legacy designed position rotates across batches');
+$directed=['items'=>[
+ ['kind'=>'post','art_direction'=>['treatment'=>'photographic']],
+ ['kind'=>'post','art_direction'=>['treatment'=>'typographic']],
+ ['kind'=>'story_image','art_direction'=>['treatment'=>'geometric']],
+ ['kind'=>'post','art_direction'=>['treatment'=>'illustrated']],
+]];
+check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],$directed)===[1,2],'only self-sufficient chosen treatments use the local graphic editor');
+check(proposal_design_slots(['id'=>8,'mode'=>'auto','shared'=>0],$directed)===[1,2],'batch identity no longer changes chosen creative treatment');
 
 // Real tick: designs stored as editable layered documents; remaining slots go to production.
 $batch=auto_proposal_enqueue($db,$A,$brand,$user,'instagram','craft','auto');
 check(auto_proposals_tick($db,['generation_free_only'=>true],false,$editor)===1,'batch processed');
 $designs=$db->query("SELECT p.id,p.concept,p.document,p.meta,d.brief FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE p.tenant_id=$A AND JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_design'))='true'")->fetchAll();
-check(count($designs)===1,'one self-made design for the batch: '.count($designs));
+$designN=count($designs);check($designN>=1&&$designN<=2,'self-sufficient treatments are stored: '.$designN);
 $doc=json_decode($designs[0]['document'],true);$meta=json_decode($designs[0]['meta'],true);$brief=json_decode($designs[0]['brief'],true);
 check(count($doc['pages'])===1&&count($doc['pages'][0]['layers'])>=3,'editable layers kept, not a flat image');
 $types=array_column($doc['pages'][0]['layers'],'type');check(in_array('text',$types,true),'headline is an editable text layer');
@@ -37,14 +45,14 @@ check(empty($meta['quality']['errors'])&&$meta['technique']==='graphic_design','
 check((int)$brief['auto_batch_id']===$batch&&$brief['content_language']==='es','traceable to its batch and language');
 $order=(int)$db->query("SELECT order_id FROM auto_proposal_batches WHERE id=$batch")->fetchColumn();
 $kinds=$db->query("SELECT kind FROM production_items WHERE order_id=$order ORDER BY position")->fetchAll(PDO::FETCH_COLUMN);
-$st=$db->query("SELECT status,error FROM auto_proposal_batches WHERE id=$batch")->fetch();check(count($kinds)===2&&in_array('reel_video',$kinds,true),'designed slot not sent to neural production: '.implode(',',$kinds).' '.json_encode($st,JSON_UNESCAPED_UNICODE));
+$st=$db->query("SELECT status,error FROM auto_proposal_batches WHERE id=$batch")->fetch();check(count($kinds)+$designN===3&&in_array('reel_video',$kinds,true),'designed slot not sent to neural production: '.implode(',',$kinds).' '.json_encode($st,JSON_UNESCAPED_UNICODE));
 $humor=$db->query("SELECT COUNT(*) FROM production_items WHERE order_id=$order AND JSON_UNQUOTE(JSON_EXTRACT(spec,'$.editorial_family'))='humor'")->fetchColumn();check((int)$humor===1,'one meme actually persisted in the production order');
 check(auto_proposals_tick($db,['proposals_auto_refill'=>false],false,$editor)===0,'no duplicate dispatch');
 $row=$db->query("SELECT * FROM auto_proposal_batches WHERE id=$batch")->fetch();$plan=auto_proposal_editorial_plan($db,[],$row,auto_proposal_plan($row,[]),proposal_context($db,$A,$brand,$user),$editor);
 $slot=proposal_design_slots($row,$plan)[0]??0;check(isset($plan["items"][$slot]["kind"]),"designed slot present in plan");
 $db->prepare("UPDATE auto_proposal_batches SET status='queued',order_id=NULL WHERE id=?")->execute([$batch]);$db->prepare('DELETE FROM production_items WHERE order_id=?')->execute([$order]);$db->prepare('DELETE FROM production_orders WHERE id=?')->execute([$order]);
 check(auto_proposals_tick($db,['generation_free_only'=>true],false,$editor)===1,'failed batch retried');
-check(proposal_design_count($db,$row)===1&&(int)$db->query("SELECT COUNT(*) FROM design_briefs")->fetchColumn()===1,'retry stores no duplicate design');
+check(proposal_design_count($db,$row)===$designN&&(int)$db->query("SELECT COUNT(*) FROM design_briefs")->fetchColumn()===$designN,'retry stores no duplicate design');
 
 // Client photographs: uploaded files are composed; logos and AI results are not.
 $im=imagecreatetruecolor(1200,1500);imagefilledrectangle($im,0,0,1200,1500,0x9a6b4f);imagefilledellipse($im,600,800,700,700,0xe8d8c4);
@@ -55,7 +63,7 @@ $picked=proposal_design_client_photos($db,$A,$brand,2);
 check(count($picked)===2&&!array_intersect($picked,$photos['brand_logo_upload']),'only uploaded photographs, never logos');
 // Photos are chosen by relevance (never alternated blindly): a matching upload is used, an unrelated topic stays pure graphic design.
 $row['id']=1000;$made=0;
-foreach(['Taller abierto de cerámica','Calendario fiscal del trimestre'] as $index=>$title){$item=$plan['items'][$slot];$item['title']=$title;$item['editorial_visual_concept']=$title;unset($item['image_prompt']);
+foreach(['Taller abierto de cerámica','Calendario fiscal del trimestre'] as $index=>$title){$item=$plan['items'][$slot];$item['title']=$title;$item['editorial_visual_concept']=$title;unset($item['image_prompt'],$item['art_direction']);
  if(proposal_single_design_store($db,$row,$plan,$item,$index))$made++;}
 $techniques=$db->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(meta,'$.technique')) FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.variation=1000 ORDER BY p.id")->fetchAll(PDO::FETCH_COLUMN);
 check($made===2&&$techniques===['resource_photo_design','graphic_design'],'relevant client photo used, unrelated topic stays graphic: '.implode(',',$techniques));

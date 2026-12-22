@@ -86,3 +86,16 @@ require_once __DIR__.'/../../src/ProposalContext.php';
 $mem=proposal_context($db,$a,$brand,$actor);check($mem['name']==='A'&&$mem['language']==='es','private context uses correct brand and explicit language');
 try{proposal_context($db,$a,$other,$actor);throw new LogicException('Foreign brand context accepted');}catch(InvalidArgumentException){}
 echo "Saved proposal lifecycle and feed queue OK (".test_checks()." checks)\n";
+
+ // Simulated historical publication: no API call or real send.
+$db->prepare("UPDATE publications SET status='published',published_at=UTC_TIMESTAMP(),content_language='ca' WHERE id=?")->execute([$draft]);
+$r=$c->get('journey.php?id='.$draft);check($r['status']===200&&str_contains($r['body'],'Republicar como borrador'),'history card has a reuse action');
+$before=(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn();
+$r=$c->post('journey.php?id='.$draft,['action'=>'reuse']);check($r['status']===200&&(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn()===$before,'reuse needs a rights confirmation');
+$r=$limited2->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===403,'viewer cannot create derivative');
+$r=$limited->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===404||$r['status']===403,'ungranted brand cannot create derivative');
+$r=$c->post('journey.php?id='.$draft,['action'=>'reuse','reuse_rights'=>'yes']);check($r['status']===302&&str_contains($r['headers'],'publish-review.php?id='),'reuse enters review, never sends');
+preg_match('~publish-review[.]php[?]id=([0-9]+)~',$r['headers'],$match);$new=(int)($match[1]??0);
+check($new>0&&$new!==$draft&&$db->query("SELECT status FROM publications WHERE id=$new")->fetchColumn()==='draft','independent reusable draft');
+check($db->query("SELECT status FROM publications WHERE id=$draft")->fetchColumn()==='published'&&$db->query("SELECT content_language FROM publications WHERE id=$new")->fetchColumn()==='ca','published original, language and history retained');
+echo "Publication reuse from customer detail OK\n";

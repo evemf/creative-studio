@@ -47,7 +47,15 @@ function proposal_brand_hook(string $name,string $language):string {
 
 /** Only an allowlisted generic subject may reach external stock search. */
 function proposal_public_stock_topic(string $description):string {
- $patterns=['coffee'=>'caf[eèé]|coffee','food'=>'restaurant|cocin[aá]|cuina|aliment|food|frut[ae]|vegan|verdura|vegetal','sport'=>'esport|deporte|billar|billiard|blackball|sport','education'=>'educaci|formaci|escuela|escola|training|education','technology'=>'tecnolog|software|web|programaci|developer','craft'=>'artesan|artesan[ií]a|cer[aàá]mic|ceramic|handmade|costura','nature'=>'naturaleza|natura|forest|bosque|bosc','travel'=>'viaj|viatg|turis|travel','wellness'=>'benestar|bienestar|wellness','sea'=>'ocean|mar[ií]tim|oce[aàá]','work'=>'oficin|office|workspace'];
+ $patterns=['coffee'=>'caf[eèé]|coffee','food'=>'restaurant|cocin[aá]|cuina|aliment|food|frut[ae]|fruit|vegan|verdura|vegetal|manzana|\\bpom[ae]s?\\b|\\bapples?\\b|\\bperas?\\b|\\bpears?\\b|hortaliza','sport'=>'esport|deporte|billar|billiard|blackball|sport','education'=>'educaci|formaci|escuela|escola|training|education','technology'=>'tecnolog|software|web|programaci|developer','craft'=>'artesan|artesan[ií]a|cer[aàá]mic|ceramic|handmade|costura','nature'=>'naturaleza|natura|forest|bosque|bosc|plantas|plantes|\\bplants?\\b|jardiner|gardening','travel'=>'viaj|viatg|turis|travel','wellness'=>'benestar|bienestar|wellness','sea'=>'ocean|mar[ií]tim|oce[aàá]','work'=>'oficin|office|workspace'];
  foreach($patterns as $key=>$pattern)if(preg_match('/(?:'.$pattern.')/iu',$description))return $key;
  return 'design';
+}
+/** Public stock categories follow the current primary themes, not the previous
+ * description or secondary business attributes when explicit keywords exist. */
+function proposal_brand_stock_topic(array $brand,array $profile):string {
+ $semantic=brand_semantic($profile);
+ $primary=(array)($semantic['keywords_primary']??[]);
+ if($primary)return proposal_public_stock_topic(implode(' ',$primary));
+ return proposal_public_stock_topic(trim((string)($brand['context']??'').' '.implode(' ',brand_semantic_query_terms($semantic,24))));
 }

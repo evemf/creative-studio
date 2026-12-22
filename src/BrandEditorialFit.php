@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/EditorialInterests.php';
 require_once __DIR__.'/CreativeEvidence.php';
+require_once __DIR__.'/CreativeDiscovery.php';
 function brand_editorial_profile(PDO $db,int $tenant,int $brand):array {
  if(!$brand)return [];
  $q=$db->prepare('SELECT name,context FROM brands WHERE tenant_id=? AND id=?');$q->execute([$tenant,$brand]);$r=$q->fetch(PDO::FETCH_ASSOC);
@@ -94,11 +95,27 @@ function brand_editorial_requires_relevance(array $profile):bool {
  if(!empty($profile['interests']))return true;
  return function_exists('brand_semantic_query_terms')&&boolval(brand_semantic_query_terms($profile['semantic']??[]));
 }
+/** Primary keywords are editorial seeds; secondary or historic business context
+ * cannot alone satisfy them. Each piece may develop any one declared seed.
+ */
+function brand_editorial_primary_matches(array $profile,string $copy):bool {
+ $primary=(array)($profile['semantic']['keywords_primary']??[]);
+ if(!$primary)return true;
+ foreach($primary as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed))return true;
+ return false;
+}
+function brand_editorial_actual_copy(array $entry):string {
+ return implode(' ',array_filter([$entry['title']??'', $entry['caption']??$entry['social_caption']??'', $entry['editorial_body']??'', $entry['screen_body']??''],'is_string'));
+}
 function brand_editorial_current(array $profile,array $entry):bool {
  $fit=brand_editorial_fit($profile,$entry);
  if($fit['excluded'])return false;
  if(!empty($entry['brand_signature'])&&!empty($profile['signature'])&&!hash_equals($profile['signature'],(string)$entry['brand_signature']))return false;
- if(!empty($entry['explicit_topic']))return true;
+ if(!empty($entry['explicit_topic'])){
+  $topic=trim((string)($entry['search_keywords']??''));
+  return $topic===''||creative_discovery_topic_matches(brand_editorial_actual_copy($entry),$topic);
+ }
+ if(!empty($profile['semantic']['keywords_primary']))return brand_editorial_primary_matches($profile,brand_editorial_actual_copy($entry));
  if(!brand_editorial_requires_relevance($profile))return true;
  return (bool)($fit['matched']||$fit['related']||$fit['semantic_matched']||$fit['semantic_related']);
 }

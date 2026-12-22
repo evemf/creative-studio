@@ -26,7 +26,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
    }
    $result=auto_proposal_more($db,$tenant,$target,(int)$ctx['user']['id'],$network,'auto',$kind,false,false,$locale,$brief);
    if(!empty($result['busy']))throw new InvalidArgumentException($result['message']);
-   studio_local_redirect('proposals.php',['brand'=>$target,'origin'=>'mine','batch'=>(int)$result['batch'],'language'=>$locale?:'default','format'=>$kind],'recent-auto-batches');
+   studio_local_redirect('proposals.php',['brand'=>$target,'origin'=>'mine','batch'=>(int)$result['batch'],'language'=>$locale?:'default','format'=>$kind,'q'=>$brief],'recent-auto-batches');
   }
   if(($_POST['action']??'')==='retry_editorial'){
    auto_proposal_retry_editorial($db,$tenant,(int)($_POST['batch']??0),(int)$ctx['user']['id']);
@@ -37,7 +37,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  }catch(Throwable $e){$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo encolar. Comprueba migraciones.';}
 }
 $batches=[];try{
- $q=$db->prepare("SELECT a.id,a.platform,a.topic,a.status,a.order_id,a.error,a.sequence,a.mode,a.search_brief,a.brand_id,b.name brand_name,o.status order_status FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.shared=0 AND (?=0 OR a.brand_id=?) ORDER BY a.id DESC LIMIT 8");$q->execute([$tenant,$brand,$brand]);$batches=$q->fetchAll();
+ $q=$db->prepare("SELECT a.id,a.platform,a.topic,a.status,a.order_id,a.error,a.sequence,a.mode,a.search_brief,a.brand_id,b.name brand_name,o.status order_status FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.shared=0 AND (?=0 OR a.brand_id=?) AND ".workspace_public_brand_sql('b')." ORDER BY a.id DESC LIMIT 8");$q->execute([$tenant,$brand,$brand]);$batches=$q->fetchAll();
 }catch(PDOException $e){}
 $galleryFull=true;
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Propuestas de contenido · Eveliax Studio</title>
@@ -52,7 +52,7 @@ $galleryFull=true;
 $status=$b['order_status']??$b['status'];$statusLabel=match($status){'queued'=>'En cola','producing','planned'=>'En producción','review'=>'Para revisar','failed'=>'Requiere atención','approved'=>'Aprobado','completed'=>'Completado',default=>$status};
 ?><li data-state="<?=h((string)$status)?>"><?=platform_badge($b['platform'])?><span class="pb-title"><strong><?=h($b['brand_name'])?></strong> · <?=h($b['search_brief']??((int)$b['sequence']>0?'Editorial de marca':(AUTO_STOCK_TOPICS[$b['topic']]??$b['topic'])))?></span><span class="pb-state"><?=h($statusLabel)?></span><?php if(!empty($b['search_brief'])):?><a href="<?=h('proposals.php?'.http_build_query(['brand'=>(int)$b['brand_id'],'origin'=>'mine','q'=>$b['search_brief'],'language'=>'all']).'#gallery-title')?>">Ver resultados por tema</a><?php endif;?><?php if($b['order_id']):?><a href="assistant.php?order=<?=(int)$b['order_id']?>#order">Ver piezas</a><?php endif;?>
 <?php if($b['error']):?><small class="pb-error"><?=h($b['error'])?></small><?php endif;?>
-<?php if($galleryCanEdit&&$b['status']==='failed'&&!$b['order_id']&&$b['mode']!=='ideas'):?><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="batch" value="<?=(int)$b['id']?>"><button name="action" value="retry_editorial" class="cw-secondary">Reintentar</button></form><?php endif;?></li><?php endforeach;?></ul></details><?php endif;?>
+<?php if($galleryCanEdit&&brand_access_allows((int)$b['brand_id'],'editor')&&$b['status']==='failed'&&!$b['order_id']&&$b['mode']!=='ideas'):?><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="batch" value="<?=(int)$b['id']?>"><button name="action" value="retry_editorial" class="cw-secondary">Reintentar</button></form><?php endif;?></li><?php endforeach;?></ul></details><?php endif;?>
 <?php require __DIR__.'/partials/editorial-gallery.php';?>
 <?php if($galleryCanEdit&&$brandOptions):?><details class="proposals-auto" id="auto-proposal-create"><summary>Lote automático</summary><p class="proposals-auto-note">Un lote diario por canal. Sin autorización de gasto no se usa GPU facturable.</p><form method="post" class="landing-brand-filter"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><label>Marca<select name="brand"><?php foreach($brandOptions as $b):?><option value="<?=(int)$b['id']?>" <?=((int)$b['id']===$brand)?'selected':''?>><?=h($b['name'])?></option><?php endforeach;?></select></label><div class="proposal-neutral-note"><strong>Multicanal</strong><small>Elige las redes al personalizar cada pieza.</small></div><label>Tema<select name="topic"><?php foreach(AUTO_STOCK_TOPICS as $k=>$label):?><option value="<?=h($k)?>"><?=h($label)?></option><?php endforeach;?></select></label><label>Recursos<select name="mode"><option value="auto">Biblioteca / CC0 / generación</option><option value="neural">Original neuronal</option></select></label><button>Crear lote</button></form></details><?php endif;?>
 

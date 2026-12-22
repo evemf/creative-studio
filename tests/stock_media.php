@@ -46,3 +46,12 @@ if(count($items)!==1||$items[0]['license']!=='pd')throw new RuntimeException('Pu
 $pd['imageinfo'][0]['extmetadata']['LicenseUrl']=['value'=>'https://example.test/public-domain'];
 if(stock_results('commons','video',['query'=>['pages'=>[$pd]]],'archive'))throw new RuntimeException('Unverified public domain licence accepted');
 echo "Public-domain archive clip discovery and strict licence URL OK\n";
+
+require_once __DIR__.'/../src/StockSelection.php';
+$pdo=(new ReflectionClass(PDO::class))->newInstanceWithoutConstructor();
+if(stock_keywords($pdo,[],'Cliente privado ACME: manzanas para desayunar, food')!=='apple fruit')throw new RuntimeException('Specific produce topic was replaced by a broad query or leaked a private name');
+if(stock_keywords($pdo,[],'Pomes amb llum natural i fruita')!=='apple fruit')throw new RuntimeException('Catalan stock subject not recognized');
+if(stock_keywords($pdo,[],'Apple iPhone software')==='apple fruit')throw new RuntimeException('A device brand became a fruit');
+if(stock_subject_tokens_match('Fresh vegetables on a table',stock_specific_subject_queries()['apple fruit']))throw new RuntimeException('Generic unrelated stock metadata was accepted');
+if(!stock_subject_tokens_match('Pomes de temporada',stock_specific_subject_queries()['apple fruit']))throw new RuntimeException('Specific multilingual title rejected');
+echo "Specific allowlisted stock queries and metadata matching OK\n";
