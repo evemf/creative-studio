@@ -134,12 +134,13 @@ def sentences(text):
             # Never split a word merely to reach the preferred segment length.
             boundaries = [m.end() for m in re.finditer(r"[,;:—]\s+", p[:220]) if m.end() >= 100]
             cut = boundaries[-1] if boundaries else p.rfind(" ", 0, 220)
-            if cut <= 60:
-                following = re.search(r"\s", p[220:])
-                cut = 220 + following.start() if following else len(p)
+            if cut <= 0:
+                # Bound pathological unbroken input (URLs, identifiers) as well.
+                cut = 220
             out.append(p[:cut].strip())
             p = p[cut:].strip()
-        out.append(p)
+        if p:
+            out.append(p)
     return out
 
 
