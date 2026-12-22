@@ -117,7 +117,9 @@ function brand_editorial_current(array $profile,array $entry):bool {
  }
  if(!empty($profile['semantic']['keywords_primary']))return brand_editorial_primary_matches($profile,brand_editorial_actual_copy($entry));
  if(!brand_editorial_requires_relevance($profile))return true;
- return (bool)($fit['matched']||$fit['related']||$fit['semantic_matched']||$fit['semantic_related']);
+ // Historic inventory must meet the same visible-copy relevance gate as new work.
+ $copyFit=brand_editorial_fit($profile,['title'=>brand_editorial_actual_copy($entry)]);
+ return (bool)($copyFit['matched']||$copyFit['related']||$copyFit['semantic_matched']||$copyFit['semantic_related']);
 }
 function brand_editorial_score(array $profile,array $entry):int{return brand_editorial_fit($profile,$entry)['score'];}
 /** Compute once per entry; preserve stable ordering on ties and never hide owned work. */

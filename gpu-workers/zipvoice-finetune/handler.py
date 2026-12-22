@@ -6,6 +6,8 @@ Stages follow egs/zipvoice/run_finetune.sh of the pinned ZipVoice-CA commit,
 starting from the ZipVoice-CA checkpoint instead of the multilingual base.
 """
 import hashlib, json, os, pathlib, shutil, subprocess, tarfile, tempfile, time, urllib.parse, re, math
+import urllib.request
+import wave
 import runpod
 import requests
 from huggingface_hub import hf_hub_download
@@ -81,7 +83,7 @@ def training_parameters(data):
         if type(value) not in (int,float) or not math.isfinite(value) or not lo<=value<=hi or (name!="base_lr" and int(value)!=value):
             raise ValueError("invalid training parameter")
         result[name]=float(value) if name=="base_lr" else int(value)
-    if result["save_every_n"]>result["num_iters"] or result["avg"]>result["num_iters"]//result["save_every_n"]:
+    if result["save_every_n"]>result["num_iters"] or result["num_iters"] % result["save_every_n"] or result["avg"]>result["num_iters"]//result["save_every_n"]:
         raise ValueError("invalid training schedule")
     return result
 
@@ -135,15 +137,35 @@ def handler(job):
             t.extractall(work / "data", members=members, filter="data")
         pkg.unlink()
         data = work / "data"
-        for subset in ("train", "dev"):   # recipe TSV: {uniq_id}\t{text}\t{wav_path}; make paths absolute
-            rows = [l.split("\t") for l in (data / f"custom_{subset}.tsv").read_text().splitlines() if l.strip()]
+        # Reject malformed or leaking splits before feature extraction or GPU training.
+        seen_ids, seen_audio = set(), set()
+        corpus_stats = {}
+        for subset in ("train", "dev"):
+            rows = [l.split("\t") for l in (data / f"custom_{subset}.tsv").read_text(encoding="utf-8").splitlines() if l.strip()]
             normalized = []
+            seconds = 0.0
             for i, t, p in rows:
                 audio = (data / p).resolve()
                 if not audio.is_relative_to(data.resolve()) or not audio.is_file():
                     raise RuntimeError("invalid corpus audio path")
+                if not i.strip() or not t.strip() or i in seen_ids:
+                    raise RuntimeError("invalid or duplicate corpus ID")
+                digest = sha256(audio)
+                if digest in seen_audio:
+                    raise RuntimeError("duplicate corpus audio")
+                with wave.open(str(audio), "rb") as wav:
+                    rate = wav.getframerate()
+                    duration = wav.getnframes() / rate
+                    if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or not 8000 <= rate <= 48000 or not 0.5 <= duration <= 25:
+                        raise RuntimeError("invalid training WAV")
+                seen_ids.add(i)
+                seen_audio.add(digest)
+                seconds += duration
                 normalized.append(f"{i}\t{t}\t{audio}\n")
-            (data / f"custom_{subset}.tsv").write_text("".join(normalized))
+            if not normalized or (subset == "train" and seconds < 600):
+                raise RuntimeError("insufficient corpus duration")
+            corpus_stats[subset] = {"clips": len(normalized), "seconds": round(seconds, 2)}
+            (data / f"custom_{subset}.tsv").write_text("".join(normalized), encoding="utf-8")
         man, fb = work / "manifests", work / "fbank"
         for subset in ("train", "dev"):
             run(["python3", "-m", "zipvoice.bin.prepare_dataset", "--tsv-path", str(data / f"custom_{subset}.tsv"), "--prefix", "custom-finetune", "--subset", f"raw_{subset}", "--num-jobs", "4", "--output-dir", str(man)], log)
@@ -163,7 +185,7 @@ def handler(job):
         if not weights.is_file(): raise RuntimeError("averaged checkpoint missing")
         digest = sha256(weights)
         uploaded=upload_weights(inp["upload_url"],version,weights,digest)
-        return {"ok": True, "sha256": digest, "bytes": weights.stat().st_size, "uploaded": uploaded, "losses": losses, "stages": log, "train_module": TRAIN,
+        return {"ok": True, "sha256": digest, "bytes": weights.stat().st_size, "uploaded": uploaded, "losses": losses, "corpus": corpus_stats, "stages": log, "train_module": TRAIN,
                 "model_json_sha256": sha256(model_json), "tokens_sha256": sha256(tokens)}
     except Exception as e:
         return {"ok": False, "error": "fine-tuning failed: " + type(e).__name__, "stages": log}

@@ -32,6 +32,15 @@ def number_words(n, language):
 
 def tokens(text, language="ca"):
     text = unicodedata.normalize("NFC", text).casefold()
+    if language == "ca":
+        def catalan_number(match):
+            n = int(match.group())
+            if n < 20:
+                return NUMBERS[str(n)]
+            tens = ("", "", "vint", "trenta", "quaranta", "cinquanta", "seixanta", "setanta", "vuitanta", "noranta")
+            unit = n % 10
+            return tens[n // 10] + (("-i-" if n < 30 else "-") + NUMBERS[str(unit)] if unit else "")
+        text = re.sub(r"(?<![\w.,+\-])(?:0|[1-9][0-9]?)(?!\w|[.,-][0-9])", catalan_number, text)
     if language in ("es", "en"):
         text = re.sub(r"(?<![\w.,+\-])(?:0|[1-9][0-9]?)(?!\w|[.,-][0-9])",
                       lambda m: number_words(int(m.group()), language), text)
@@ -66,7 +75,7 @@ class RepairBudget:
 
     @classmethod
     def for_text(cls, text, enabled):
-        return cls(enabled and len(text) <= MAX_TEXT, time.monotonic() + SOFT_BUDGET_SECONDS)
+        return cls(enabled, time.monotonic() + SOFT_BUDGET_SECONDS)
 
     def report(self):
         status = "unavailable" if self.unavailable else "partial" if self.checked and self.unchecked else "checked" if self.checked else "not_checked"
@@ -78,7 +87,7 @@ class RepairBudget:
 def repair(text, original, rate, synthesize, recognize, budget, language="ca"):
     """Keep the original on ties, unavailable ASR or invalid alternative audio."""
     expected = tokens(text, language)
-    if (not budget.enabled or budget.unavailable or len(expected) < 3 or
+    if (not budget.enabled or budget.unavailable or len(text) > MAX_TEXT or len(expected) < 3 or
             len(original) / (rate * 2) > MAX_AUDIO_SECONDS or time.monotonic() >= budget.deadline):
         budget.unchecked += 1
         return original

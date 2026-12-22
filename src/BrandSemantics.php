@@ -62,6 +62,21 @@ function brand_semantic_fields(): array {
   'approved_messages'=>['list',16,'Mensajes y textos autorizados',['copy','quality']],
   'competencies'=>['list',16,'Competencias profesionales',['strategy','copy','planning']],
   'knowledge_areas'=>['list',16,'Áreas de conocimiento e interés',['strategy','planning','library']],
+  'brand_story'=>['text',1800,'Historia, origen y misión',['strategy','copy','planning']],
+  'customer_needs'=>['text',1200,'Necesidades, problemas y motivaciones del público',['strategy','copy','planning']],
+  'customer_questions'=>['list',24,'Preguntas frecuentes reales',['strategy','copy','planning','library']],
+  'customer_objections'=>['list',16,'Dudas y objeciones habituales',['strategy','copy','planning']],
+  'product_details'=>['text',2000,'Características, usos y beneficios comprobados',['strategy','copy','planning','visual']],
+  'commercial_conditions'=>['text',1800,'Precios, condiciones y vigencia de ofertas',['strategy','copy','quality']],
+  'contact_channels'=>['text',800,'Web, contacto y canales de atención autorizados',['copy','planning']],
+  'seasonal_context'=>['text',1000,'Temporadas, eventos y fechas relevantes',['strategy','planning','copy']],
+  'market_position'=>['text',1000,'Posicionamiento y contexto competitivo',['strategy','planning','copy']],
+  'editorial_examples'=>['text',1800,'Ejemplos de comunicación que representan la marca',['copy','strategy','video']],
+  'accessibility_preferences'=>['text',800,'Accesibilidad, lectura fácil y subtítulos',['copy','visual','video','quality']],
+  'voice_direction'=>['text',800,'Locución: acento, ritmo, interpretación y estilo',['video','copy']],
+  'factual_limits'=>['text',1200,'Afirmaciones prohibidas y requisitos de verificación',['copy','quality']],
+  'network_strategy'=>['text',1600,'Objetivos, público y estilo por red social',['strategy','planning','copy']],
+
  ];
 }
 
@@ -138,7 +153,7 @@ function brand_semantic_editor_context(array $sem,int $budget=12000):array {
  $out=[];$n=max(1,count($sem));$share=max(180,intdiv($budget,$n));
  foreach($sem as $key=>$v){
   // Exclusions and exact approved messages must not be truncated or weakened.
-  if(in_array($key,['topics_avoid','avoid_words','creative_restrictions','content_types','languages','approved_messages','slogans'],true)){$out[$key]=$v;continue;}
+  if(in_array($key,['topics_avoid','avoid_words','creative_restrictions','content_types','languages','approved_messages','slogans','keywords_primary','topics_priority','factual_limits','commercial_conditions','accessibility_preferences'],true)){$out[$key]=$v;continue;}
   if(is_array($v)){$out[$key]=[];$used=0;foreach($v as $item){if($used+mb_strlen($item)>$share&&$out[$key])break;$out[$key][]=$item;$used+=mb_strlen($item)+2;}}
   else $out[$key]=mb_substr((string)$v,0,$share);
  }
@@ -162,7 +177,7 @@ function brand_semantic_completeness(array $sem): array {
  * Weights favour what the person declared most explicitly.
  */
 function brand_semantic_terms(array $sem): array {
- $weights=['keywords_primary'=>5,'niche'=>4,'products'=>3,'services'=>3,'specialties'=>3,'keywords_secondary'=>3,'topics_priority'=>3,'subniches'=>2,'competencies'=>2,'knowledge_areas'=>2,'keywords_related'=>1,'sector'=>1];
+ $weights=['keywords_primary'=>5,'niche'=>4,'products'=>3,'services'=>3,'specialties'=>3,'keywords_secondary'=>3,'topics_priority'=>5,'subniches'=>2,'competencies'=>2,'knowledge_areas'=>2,'keywords_related'=>1,'sector'=>1];
  $terms=[];
  foreach($weights as $field=>$w){
   $values=is_array($sem[$field]??null)?$sem[$field]:(is_string($sem[$field]??null)&&$sem[$field]!==''?[$sem[$field]]:[]);
@@ -208,7 +223,7 @@ function brand_semantic_query_terms(array $sem,int $limit=16): array {
  */
 function brand_semantic_digest(array $sem,string $purpose,int $budget=1400): array {
  $fields=brand_semantic_fields();
- $always=['strategy'=>['keywords_primary','topics_avoid'],'copy'=>['keywords_primary','topics_avoid','slogans'],'planning'=>['keywords_primary','topics_avoid'],'library'=>['keywords_primary','topics_avoid'],'visual'=>['topics_avoid'],'video'=>['topics_avoid'],'quality'=>['topics_avoid','slogans']][$purpose]??['keywords_primary','topics_avoid'];
+ $always=['strategy'=>['keywords_primary','topics_avoid'],'copy'=>['keywords_primary','topics_avoid','slogans'],'planning'=>['keywords_primary','topics_avoid'],'library'=>['keywords_primary','topics_avoid'],'visual'=>['topics_avoid'],'video'=>['topics_avoid'],'quality'=>['topics_avoid','slogans','factual_limits','commercial_conditions','accessibility_preferences']][$purpose]??['keywords_primary','topics_avoid'];
  $order=$always;
  foreach($fields as $f=>$spec)if(in_array($purpose,$spec[3],true))$order[]=$f;
  $out=[];$used=0;
