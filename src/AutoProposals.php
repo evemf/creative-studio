@@ -175,7 +175,7 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
  $strategy=editorial_interest_brief($memory,$id,count($plan['items']),!empty($row['shared']));
  // Reserve one eligible humorous slot in both private and generic batches; culture retains its factual resolver.
  $types=empty($row['shared'])?array_values((array)($memory['semantic']['content_types']??[])):[];
- $memeSlot=$searchBrief!==''||($types&&!in_array('humor',$types,true))?-1:proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']);
+ $memeSlot=$searchBrief!==''||(empty($row['shared'])&&!in_array('humor',$types,true))||($types&&!in_array('humor',$types,true))?-1:proposal_meme_slot($plan['items'],$id,(string)$row['topic'],(string)$row['mode']);
  $slots=[];foreach($plan['items'] as $i=>$item){$item['content_type']=$types?$types[($id+$i)%count($types)]:null;if($types&&$i===$memeSlot&&$item['content_type']!=='humor')$memeSlot=-1;$item['editorial_focus']=$strategy['focus_by_slot'][$i]??[];$item['engagement_angle']=$strategy['angles'][$i%count($strategy['angles'])];if($i===$memeSlot){$item['engagement_meme']=true;$item['engagement_angle']='relatable humor and an original visual punchline';}$item['research_reference']=creative_evidence_for_slot((string)$row['platform'],$item['kind'],$id+$i);$slots['piece_'.($i+1)]=$item;}
  $seen=proposal_editorial_history($memory);
  // No fixed-copy fallback: remaining slots are retried or explicitly fail.
