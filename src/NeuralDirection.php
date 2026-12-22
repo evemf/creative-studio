@@ -50,7 +50,7 @@ const NEURAL_CAMERA_INTENSITY = [
 /** Independent motion of the scene's own elements (people, fabric, water, foliage, smoke…). */
 const NEURAL_SCENE_MOTION = [
  'still' => ['label' => 'Escena quieta (solo cámara)', 'prompt' => 'the subject and the scene stay still', 'active_fraction' => 0.0],
- 'natural' => ['label' => 'Movimiento natural', 'prompt' => 'every element moves naturally and independently at its own pace: hair, fabric, leaves, water, smoke and people react to wind, light and gravity', 'active_fraction' => 0.12],
+ 'natural' => ['label' => 'Movimiento natural', 'prompt' => 'visible moving elements respond naturally to their surroundings, with coherent timing, weight and inertia; stationary objects remain stable', 'active_fraction' => 0.12],
  'lively' => ['label' => 'Movimiento intenso', 'prompt' => 'energetic, clearly visible independent motion of the subject and of the background elements, continuous action throughout the shot', 'active_fraction' => 0.25],
 ];
 /** Pinned Wan 2.2 A14B weights (Comfy-Org repackaging, fp8 scaled) for the endpoint volume (gpu-workers/comfyui/models-a14b.txt). */
@@ -105,7 +105,7 @@ function neural_direction_prompt(string $scene, array $direction, string $preset
  $cam = NEURAL_CAMERA_MOVES[$direction['camera']]; $int = NEURAL_CAMERA_INTENSITY[$direction['intensity']];
  $camera = $direction['camera'] === 'static' ? $cam['prompt'] : 'Camera: '.$cam['prompt'].', a '.$int['adverb'].' move that lasts the whole shot';
  $look = in_array($preset, ['professional', 'cinematic'], true)
-  ? 'Cinematic film look, natural light with soft contrast, shallow depth of field, rich detail, 35mm lens'
+  ? 'Intentional cinematic composition, lighting and depth of field appropriate to the described scene, stable subject identity and consistent textures'
   : 'Realistic, well lit, sharp detail';
  $prompt = rtrim($scene, '. ').'. '.$camera.'. Motion: '.NEURAL_SCENE_MOTION[$direction['motion']]['prompt'].'. '.$look.'. Smooth, continuous, temporally consistent motion, natural physics, no text.';
  if (mb_strlen($prompt) > 2000) throw new InvalidArgumentException('Describe el vídeo (3–2000 caracteres)');
