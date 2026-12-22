@@ -5,13 +5,12 @@ Unproven, failed, stale, partial, missing or API-unavailable results never suppr
 This helper only makes read requests to the repository's Actions API.
 """
 import argparse
+import http.client
 import json
 import os
 import re
-import sys
 import time
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 SUITES = {
     "creative-stability.yml": {"browser-social", "browser-catalogue", "offline", "agent-integration"},
@@ -92,16 +91,22 @@ def main():
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
                 and re.fullmatch(r"[a-f0-9]{40}", sha)):
             token = os.environ["GH_TOKEN"]
-            base = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
-
             def get(path):
-                request = Request(base + path, headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                })
-                with urlopen(request, timeout=15) as result:
-                    return json.load(result)
+                # The destination is fixed to GitHub.com and redirects are never followed.
+                # This keeps the short-lived read-only token on the intended TLS origin.
+                connection = http.client.HTTPSConnection("api.github.com", timeout=15)
+                try:
+                    connection.request("GET", path, headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept": "application/vnd.github+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                    })
+                    response = connection.getresponse()
+                    if response.status != 200:
+                        raise RuntimeError(f"GitHub API status {response.status}")
+                    return json.load(response)
+                finally:
+                    connection.close()
 
             run_id = proven_run(get, repo, sha, args.workflow, args.wait)
     except Exception as exc:
