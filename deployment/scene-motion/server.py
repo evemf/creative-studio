@@ -22,7 +22,7 @@ def decode(value,gray=False):
     if not isinstance(value,str): raise ValueError("Invalid image")
     raw=base64.b64decode(value,validate=True)
     if len(raw)>12*1024*1024: raise ValueError("Image too large")
-    im=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR)
+    im=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
     if im is None or min(im.shape[:2])<64 or max(im.shape[:2])>1920: raise ValueError("Invalid dimensions")
     return im
 
@@ -49,6 +49,14 @@ def process(path,payload):
         m=np.zeros((h,w),np.uint8)
         m[y:y+bh,x:x+bw]=255
         return {"engine":"manual","width":w,"height":h,"layers":[{"mask":png(m),"bbox":[x,y,bw,bh]}]}
+    if path=="/cutout":
+        mask=decode(payload["mask"],True)
+        if mask.shape!=(h,w) or not np.any(mask>127): raise ValueError("Invalid mask")
+        rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA)
+        rgba[:,:,3]=np.uint8(mask>127)*255
+        rgba[mask<=127,:3]=0
+        x,y,bw,bh=cv2.boundingRect(rgba[:,:,3])
+        return {"image":png(rgba[y:y+bh,x:x+bw])}
     if path=="/neural-reference":
         layers=payload["layers"]
         if not isinstance(layers,list) or not 1<=len(layers)<=12: raise ValueError("Invalid layers")
@@ -100,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,{"service":"scene-motion","checkpoint_present":Path("/models/sam2.1_hiera_tiny.pt").is_file(),"model_loaded":generator is not None})
     def do_POST(self):
         if not self.authorized(): return self.reply(403,{"error":"Forbidden"})
-        if self.path not in ("/segment","/render","/manual","/neural-reference"): return self.reply(404,{"error":"Not found"})
+        if self.path not in ("/segment","/render","/manual","/neural-reference","/cutout"): return self.reply(404,{"error":"Not found"})
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=MAX_BODY: return self.reply(413,{"error":"Request size"})
