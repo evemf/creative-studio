@@ -23,7 +23,7 @@ $payload = ['csrf' => $csrf, 'routes' => $routes, 'ops' => IMAGE_OPERATIONS];
 <script type="application/json" id="lab-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
 <?= auth_banner($db) ?>
 <header class="gx-head"><h1><?=$background?'Crear fondo con IA':'Laboratorio de imagen'?></h1>
-<nav class="gx-links"><a href="graphic-create.php">Nuevo encargo creativo</a><a href="design.php">Mis diseños</a><a href="resources.php">Biblioteca</a></nav></header>
+<nav class="gx-links"><a href="graphic-create.php">Nuevo encargo creativo</a><a href="design.php">Mis diseños</a><a href="resources.php">Biblioteca</a><a href="scene-motion.php">Animar objetos</a></nav></header>
 <?php if($background):?><p>Describe una escena sin texto ni marcas de agua. El motor elegido generará una imagen nueva para la marca seleccionada; el original se guardará en su biblioteca para añadir texto editable o animarlo después.</p><?php endif;?>
 <div class="lab">
 <form class="gx-form" id="lab-form">
