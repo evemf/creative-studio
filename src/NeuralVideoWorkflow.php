@@ -10,7 +10,7 @@ final class NeuralVideoWorkflow {
  /** Native ComfyUI classes any graph built here may use; the worker allowlist must contain them all. */
  public const NODES = ['UNETLoader','CLIPLoader','VAELoader','CLIPTextEncode','ModelSamplingSD3','KSampler','KSamplerAdvanced','VAEDecode','EmptyHunyuanLatentVideo',
   'Wan22ImageToVideoLatent','WanImageToVideo','WanCameraEmbedding','WanCameraImageToVideo','LoadImage','ImageScale','ImageFromBatch','ImageBatch',
-  'UpscaleModelLoader','ImageUpscaleWithModel','CreateVideo','SaveVideo','CLIPVisionLoader','CLIPVisionEncode'];
+  'UpscaleModelLoader','ImageUpscaleWithModel','CreateVideo','SaveVideo','CLIPVisionLoader','CLIPVisionEncode','WanVaceToVideo','TrimVideoLatent','RepeatImageBatch','MaskToImage','ImageToMask'];
  private const CAMERA_POSES = ['Static','Pan Up','Pan Down','Pan Left','Pan Right','Zoom In','Zoom Out','Anti Clockwise (ACW)','ClockWise (CW)'];
  private const SAMPLERS = ['uni_pc','uni_pc_bh2','euler','dpmpp_2m','res_multistep'];
  private const SCHEDULERS = ['simple','normal','beta','sgm_uniform'];
@@ -86,6 +86,26 @@ final class NeuralVideoWorkflow {
   $video=$add('CreateVideo',['images'=>$images,'fps'=>$fps]);
   $add('SaveVideo',['video'=>[$video,0],'filename_prefix'=>$engine==='wan22_5b'?'studio/wan22':'studio/wan22-a14b','format'=>'mp4','codec'=>'h264']);
   foreach($g as $node)if(!in_array($node['class_type'],self::NODES,true))throw new LogicException('Nodo fuera de la lista del worker');
+  return $g;
+ }
+
+ /** VACE regional motion from one RGBA reference: alpha=0 marks editable pixels.
+  * The repeated RGB control preserves the scene as conditioning, not as a guarantee.
+  * The original RGB is also the appearance reference; trim its latent before decoding. */
+ public static function vace(array $m,int $w,int $h,int $frames=49,int $fps=16):array {
+  $g=self::wan((string)($m['unet']??''),(string)($m['encoder']??''),(string)($m['vae']??''),$w,$h,$frames,$fps);
+  $node=static fn(string $type,array $inputs)=>['class_type'=>$type,'inputs'=>$inputs];
+  $g['12']=$node('LoadImage',['image'=>'__REFERENCE_IMAGE__']);
+  $g['13']=$node('ImageScale',['image'=>['12',0],'upscale_method'=>'lanczos','width'=>$w,'height'=>$h,'crop'=>'center']);
+  $g['14']=$node('RepeatImageBatch',['image'=>['13',0],'amount'=>$frames]);
+  $g['15']=$node('MaskToImage',['mask'=>['12',1]]);
+  $g['16']=$node('ImageScale',['image'=>['15',0],'upscale_method'=>'nearest-exact','width'=>$w,'height'=>$h,'crop'=>'center']);
+  $g['17']=$node('RepeatImageBatch',['image'=>['16',0],'amount'=>$frames]);
+  $g['18']=$node('ImageToMask',['image'=>['17',0],'channel'=>'red']);
+  $g['6']=$node('WanVaceToVideo',['positive'=>['4',0],'negative'=>['5',0],'vae'=>['3',0],'width'=>$w,'height'=>$h,'length'=>$frames,'batch_size'=>1,'strength'=>1.0,'control_video'=>['14',0],'control_masks'=>['18',0],'reference_image'=>['13',0]]);
+  $g['8']['inputs']['positive']=['6',0];$g['8']['inputs']['negative']=['6',1];$g['8']['inputs']['latent_image']=['6',2];
+  $g['19']=$node('TrimVideoLatent',['samples'=>['8',0],'trim_amount'=>['6',3]]);
+  $g['9']['inputs']['samples']=['19',0];
   return $g;
  }
 
