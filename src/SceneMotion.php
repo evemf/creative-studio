@@ -6,7 +6,7 @@ require_once __DIR__.'/LicenseRegistry.php';
 
 /** Fixed internal endpoint; never accept an endpoint or token from the browser. */
 function scene_request(string $operation,array $input):array {
- if(!in_array($operation,['segment','manual','render','neural-reference'],true))throw new InvalidArgumentException('Operación no válida');
+ if(!in_array($operation,['segment','manual','render','neural-reference','cutout'],true))throw new InvalidArgumentException('Operación no válida');
  $token=(string)getenv('STUDIO_SCENE_MOTION_TOKEN');
  if(!preg_match('/^[a-f0-9]{64}$/D',$token))throw new RuntimeException('Configura el motor privado de segmentación.');
  $body=json_encode($input,JSON_THROW_ON_ERROR);
@@ -37,4 +37,28 @@ function scene_store_video(PDO $db,int $tenant,int $brand,int $source,string $en
   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'Escena-'.$source.'.mp4','video/mp4',strlen($bytes),json_encode(['engine'=>'opencv-affine','generated'=>true,'neural'=>false,'reference_resource_id'=>$source,'rights_review_required'=>true,'motions'=>array_map(static fn($l)=>array_intersect_key($l,array_flip(['dx','dy','angle'])),$layers)],JSON_THROW_ON_ERROR)]);
   return (int)$db->lastInsertId();
  }catch(Throwable $e){@unlink($path);throw $e;}
+}
+
+/** Only same-capability, authorized VACE routes, sorted by aspect then quality.
+ * Preflight failures are safe to fail over: no generation has been submitted. */
+function scene_neural_route(array $cfg,int $w,int $h,array $excluded=[]):string {
+ $scores=[];
+ foreach($cfg['media_routes']??[] as $id=>$r){
+  if(empty($r['mask_conditioned'])||($r['workflow_builder']??'')!=='wan_vace'||in_array($id,$excluded,true))continue;
+  try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
+  $scores[$id]=(float)($r['quality_score']??50)-1000*abs(log(($r['width']/$r['height'])/($w/$h)));
+ }
+ ksort($scores);arsort($scores,SORT_NUMERIC);
+ // Try at most two configured alternatives for the matching aspect; never send a job during preflight.
+ $attempts=0;
+ foreach($scores as $id=>$score){
+  if(++$attempts>2)break;
+  try{if(media_neural_preflight($cfg,'video',$id)['ready_for_test'])return $id;}catch(Throwable){}
+ }
+ throw new RuntimeException('No hay ruta VACE compatible y verificada. La animación por capas sigue disponible; no se sustituirá por vídeo neuronal sin máscara.');
+}
+function scene_store_png(PDO $db,int $tenant,int $brand,int $source,string $encoded,string $purpose):int {
+ $bytes=base64_decode($encoded,true);
+ if(!$bytes||strlen($bytes)>12*1024*1024||(@getimagesizefromstring($bytes)['mime']??'')!=='image/png')throw new RuntimeException('PNG inválido.');
+ return image_store_resource($db,$tenant,$brand,$bytes,'Escena-'.$source.'-'.$purpose,['engine'=>'scene-motion','generated'=>true,'purpose'=>$purpose,'reference_resource_id'=>$source,'rights_review_required'=>true]);
 }
