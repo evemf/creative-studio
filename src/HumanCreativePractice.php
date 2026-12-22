@@ -31,10 +31,10 @@ function human_storyboard_check(array $output,array $fields):array {
   if(!is_numeric($d)||!is_finite((float)$d)||(float)$d<=0||(float)$d>180){$issues[]="Escena $n: duración inválida.";continue;}
   $total+=(float)$d;
   foreach(['visual','shot'] as $k)if(!is_string($s[$k]??null)||trim($s[$k])==='')$issues[]="Escena $n: falta $k concreto.";
-  // Broad physical sanity check, not a speech-engine timing measurement.
+  // Conservative editorial pacing ceiling (180 words/minute), not measured audio timing.
   $spoken=$s['narration']??'';if(is_string($spoken)&&trim($spoken)!==''){
    $words=count(preg_split('/\\s+/u',trim($spoken),-1,PREG_SPLIT_NO_EMPTY));
-   if($words>max(4,(float)$d*4.5))$issues[]="Escena $n: demasiadas palabras para la duración; resume o amplía la escena.";
+   if($words>max(2,(float)$d*3.0))$issues[]="Escena $n: demasiadas palabras para la duración; resume o amplía la escena.";
   }
  }
  if($total<=0||$total>600)$issues[]='Duración total del guion fuera del límite de 600 segundos.';
