@@ -6,6 +6,11 @@ os.environ.setdefault("SPEECH_TOKEN", "t" * 40)
 from fastapi.testclient import TestClient
 import server
 server.TOKEN = os.environ["SPEECH_TOKEN"]
+# Deterministic segmentation regressions, before any model inference.
+for text in ("a" * 1000, "Hola. " + "paraula " * 100, "   "):
+    parts = server.sentences(text)
+    assert all(0 < len(part) <= 220 for part in parts), parts
+    assert "".join("".join(parts).split()) == "".join(text.split())
 c = TestClient(server.app)
 H = {"Authorization": "Bearer " + server.TOKEN}
 assert c.post("/tts", json={"text": "hola", "language": "es"}).status_code == 401
