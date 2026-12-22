@@ -6,8 +6,9 @@ import binascii
 import hmac
 import json
 import tempfile
+import threading
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 from segment import segment
@@ -17,6 +18,7 @@ TOKEN=os.environ.get("SCENE_MOTION_TOKEN","")
 MAX_BODY=24*1024*1024
 MAX_VIDEO=32*1024*1024
 generator=None
+busy=threading.Lock()
 
 def decode(value,gray=False):
     if not isinstance(value,str): raise ValueError("Invalid image")
@@ -113,7 +115,11 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=MAX_BODY: return self.reply(413,{"error":"Request size"})
             payload=json.loads(self.rfile.read(n))
-            result=process(self.path,payload)
+            if not busy.acquire(blocking=False): return self.reply(503,{"error":"Engine busy"})
+            try:
+                result=process(self.path,payload)
+            finally:
+                busy.release()
         except (ValueError,TypeError,KeyError,AttributeError,binascii.Error,cv2.error):
             return self.reply(400,{"error":"Invalid scene or mask"})
         except Exception as exc:
@@ -124,4 +130,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     if len(TOKEN)<32: raise RuntimeError("SCENE_MOTION_TOKEN required")
     cv2.setNumThreads(2)
-    HTTPServer(("0.0.0.0",7860),Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0",7860),Handler).serve_forever()
