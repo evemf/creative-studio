@@ -11,7 +11,7 @@ $q=$db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql(
 $brand=(int)($_POST['brand']??$_GET['brand']??($brands[0]['id']??0));
 if(!in_array($brand,array_map('intval',array_column($brands,'id')),true))$brand=0;
 $source=(int)($_POST['source']??$_GET['source']??0);
-$state=$_SESSION['scene_motion']??[];
+$state=scene_project_load($db,$tenant,$brand,$uid,$source);
 if(($state['tenant']??0)!==$tenant||($state['user']??0)!==$uid||($state['brand']??0)!==$brand||($state['source']??0)!==$source)$state=[];
 $error='';$notice='';
 if($_SERVER['REQUEST_METHOD']==='POST'){
@@ -22,12 +22,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $im=scene_source($db,$tenant,$brand,$source);
   $action=(string)($_POST['action']??'');
   if(in_array($action,['segment','manual'],true)){
+   if(!empty($state['job'])){$old=media_owned_job($db,$tenant,$brand,(int)$state['job'],'video');if($old&&!in_array($old['status'],['failed','completed'],true))throw new InvalidArgumentException('Espera a que termine el encargo neuronal antes de sustituir las máscaras.');}
    $input=['image'=>$im['image']];
    if($action==='manual')$input['bbox']=array_map('intval',[$_POST['x']??0,$_POST['y']??0,$_POST['w']??0,$_POST['h']??0]);
    $res=scene_request($action,$input);
    if(strlen(json_encode($res,JSON_THROW_ON_ERROR))>8*1024*1024||!is_array($res['layers']??null)||count($res['layers'])>12)throw new RuntimeException('Máscaras demasiado grandes.');
    $state=['tenant'=>$tenant,'user'=>$uid,'brand'=>$brand,'source'=>$source,'hash'=>$im['hash'],'nonce'=>bin2hex(random_bytes(16)),'layers'=>$res['layers'],'width'=>$res['width'],'height'=>$res['height'],'engine'=>$res['engine']];
-   $_SESSION['scene_motion']=$state;
+   scene_project_save($db,$tenant,$brand,$uid,$source,$state);
    $notice=$state['layers']?'Objetos preparados. Selecciona los que deseas editar.':'No se detectaron objetos útiles. Usa la selección manual.';
   }else{
    if(!$state||!hash_equals($state['hash'],$im['hash'])||!hash_equals($state['nonce'],(string)($_POST['scene_nonce']??'')))throw new InvalidArgumentException('Vuelve a segmentar la imagen.');
@@ -42,7 +43,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     }
     $layers[]=$l;
    }
-   if($action==='cutout'){
+   $state['selected']=array_map('intval',$selected);
+   $state['motion']=[];foreach($selected as $i)$state['motion'][(int)$i]=array_intersect_key($layers[array_search($i,array_values(array_unique($selected)),true)]??[],array_flip(['dx','dy','angle']));
+   $state['seconds']=max(1,min(8,(int)($_POST['seconds']??5)));
+   $state['prompt']=mb_substr(trim((string)($_POST['prompt']??'')),0,800);
+   if($action==='save'){$notice='Proyecto guardado.';}
+   elseif($action==='cutout'){
     if(count($layers)!==1)throw new InvalidArgumentException('Selecciona un objeto para exportar su PNG.');
     $r=scene_request('cutout',['image'=>$im['image'],'mask'=>$layers[0]['mask']]);
     $state['cutout']=scene_store_png($db,$tenant,$brand,$source,$r['image'],'objeto');
@@ -84,8 +90,8 @@ $hidden=static function()use($csrf,$brand,$source){?><input type="hidden" name="
 <?php if($source):?><section><h2>Imagen original</h2><img class="scene-original" src="resources.php?file=<?=$source?>" alt="Imagen de referencia">
 <form method="post" class="gx-form"><?=$hidden()?> <label><input type="checkbox" name="consent" value="yes" required> Dispongo de derechos de uso y autorizo el procesamiento en los motores propios.</label><button name="action" value="segment">Detectar objetos con SAM 2</button><details><summary>Alternativa manual por coordenadas de píxel</summary><div class="scene-coordinates"><?php foreach(['x'=>'X','y'=>'Y','w'=>'Ancho','h'=>'Alto'] as $k=>$label):?><label><?=$label?><input type="number" min="0" max="1920" name="<?=$k?>" value="<?=in_array($k,['w','h'],true)?100:0?>"></label><?php endforeach;?></div><button name="action" value="manual">Crear máscara rectangular</button></details></form></section><?php endif;?>
 <?php if(!empty($state['layers'])):?><form method="post" class="gx-form"><?=$hidden()?><input type="hidden" name="scene_nonce" value="<?=h($state['nonce'])?>"><h2>Capas detectadas (<?=h($state['engine'])?>)</h2><p>Blanco: región seleccionada. Para la animación por capas, indica el desplazamiento y el giro de cada objeto. El movimiento neuronal utiliza la instrucción y las máscaras, no estos valores.</p><div class="scene-layers">
-<?php foreach($state['layers'] as $i=>$layer):?><fieldset><legend>Objeto <?=$i+1?></legend><img src="data:image/png;base64,<?=h($layer['mask'])?>" alt="Máscara <?=$i+1?>"><label><input type="checkbox" name="selected[]" value="<?=$i?>"> Seleccionar</label><small>Zona: <?=h(implode(', ',$layer['bbox']))?></small><?php foreach(['dx'=>['Horizontal (px)',floor($state['width']*.15)],'dy'=>['Vertical (px)',floor($state['height']*.15)],'angle'=>['Giro (°)',20]] as $k=>[$label,$max]):?><label><?=$label?><input type="number" name="<?=$k?>[<?=$i?>]" min="<?=-$max?>" max="<?=$max?>" value="0"></label><?php endforeach;?></fieldset><?php endforeach;?></div>
-<label><input type="checkbox" name="consent" value="yes" required> Confirmo los derechos sobre esta imagen.</label><label>Duración por capas (segundos)<input type="number" name="seconds" min="1" max="8" value="5"></label><button name="action" value="cutout">Guardar objeto PNG</button><button name="action" value="render">Renderizar por capas (sin IA generativa)</button><h2>Movimiento neuronal selectivo</h2><p>Wan VACE genera movimiento dentro de las regiones seleccionadas. No se garantiza inmovilidad exacta fuera de la máscara. Solo se usa una ruta propia autorizada, nunca un proveedor de pago automático.</p><label>Movimiento<textarea name="prompt" maxlength="800" rows="3" placeholder="El gato mueve la cabeza y parpadea, cámara fija"></textarea></label><button name="action" value="neural">Generar con Wan VACE</button></form><?php endif;?>
+<?php foreach($state['layers'] as $i=>$layer):?><fieldset><legend>Objeto <?=$i+1?></legend><img src="data:image/png;base64,<?=h($layer['mask'])?>" alt="Máscara <?=$i+1?>"><label><input type="checkbox" name="selected[]" value="<?=$i?>" <?=in_array($i,$state['selected']??[],true)?'checked':''?>> Seleccionar</label><small>Zona: <?=h(implode(', ',$layer['bbox']))?></small><?php foreach(['dx'=>['Horizontal (px)',floor($state['width']*.15)],'dy'=>['Vertical (px)',floor($state['height']*.15)],'angle'=>['Giro (°)',20]] as $k=>[$label,$max]):?><label><?=$label?><input type="number" name="<?=$k?>[<?=$i?>]" min="<?=-$max?>" max="<?=$max?>" value="<?=h((string)($state['motion'][$i][$k]??0))?>"></label><?php endforeach;?></fieldset><?php endforeach;?></div>
+<label><input type="checkbox" name="consent" value="yes" required> Confirmo los derechos sobre esta imagen.</label><label>Duración por capas (segundos)<input type="number" name="seconds" min="1" max="8" value="<?=(int)($state['seconds']??5)?>"></label><button name="action" value="save">Guardar proyecto editable</button><button name="action" value="cutout">Guardar objeto PNG</button><button name="action" value="render">Renderizar por capas (sin IA generativa)</button><h2>Movimiento neuronal selectivo</h2><p>Wan VACE genera movimiento dentro de las regiones seleccionadas. El fondo exterior se recompone con la imagen original; el resultado visual se debe revisar. Solo se usa una ruta propia autorizada, nunca un proveedor de pago automático.</p><label>Movimiento<textarea name="prompt" maxlength="800" rows="3" placeholder="El gato mueve la cabeza y parpadea, cámara fija"><?=h($state['prompt']??'')?></textarea></label><button name="action" value="neural">Generar con Wan VACE</button></form><?php endif;?>
 <?php if($job):?><section><h2>Generación neuronal #<?=(int)$job['id']?></h2><p><?=h($job['engine'].' · '.$job['status'])?></p><a href="?brand=<?=$brand?>&amp;source=<?=$source?>">Actualizar estado</a></section><?php endif;?>
 <?php if($video):?><section><h2>Vídeo guardado</h2><video class="scene-original" src="resources.php?file=<?=(int)$video?>" controls preload="metadata"></video><form method="post" action="reel.php"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="brand" value="<?=$brand?>"><input type="hidden" name="resource" value="<?=(int)$video?>"><input type="hidden" name="title" value="Animación de objetos"><label>Formato<select name="aspect"><option>9:16</option><option>16:9</option><option>1:1</option></select></label><button>Abrir en editor de vídeo</button></form></section><?php endif;?>
 <?php if(!empty($state['cutout'])):?><p><a href="resources.php?file=<?=(int)$state['cutout']?>">Ver objeto PNG guardado</a> · <a href="design.php">Abrir diseñador</a></p><?php endif;?>
