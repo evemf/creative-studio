@@ -98,9 +98,11 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $points['format']=$motionOk?(!$isVideo||mb_strlen($video)>=120?5:3):0;
  $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText.' '.implode(' ',array_filter((array)($candidate['hashtags']??[]),'is_string')),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen.' '.$slideText))$fail[]='brand_emoji_preference';
  if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
- $actualCopy=$title.' '.$caption.' '.$screen.' '.$slideText;
+ $narration=is_string($candidate['narration']??null)?$candidate['narration']:'';
+ $actualCopy=$title.' '.$caption.' '.$screen.' '.$slideText.' '.$narration;
+ if(brand_editorial_exclusions($memory,['title'=>$narration]))$fail[]='brand_topic_excluded';
  // Relevance must be visible in the actual publication, not just tags or internal angle.
- $copyFit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText]);
+ $copyFit=brand_editorial_fit($memory,['title'=>$actualCopy]);
  $topic=trim((string)($memory['explicit_search_topic']??''));
  if($topic!==''){
   if(!creative_discovery_topic_matches($actualCopy,$topic))$fail[]='requested_topic_unrelated';
