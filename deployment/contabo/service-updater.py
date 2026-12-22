@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Track approved Studio CPU service source trees, without changing secrets or billing."""
 import argparse
+from datetime import datetime, timezone
 import fcntl
 import json
 import os
@@ -53,11 +54,13 @@ def source():
         run(["git", "init", "--bare", str(git)], capture=True)
     prefix = ["git", "--git-dir", str(git)]
     run(prefix + ["fetch", "--no-tags", "--depth=1", REMOTE,
-                  "+refs/heads/production:refs/heads/production"], capture=True, timeout=180)
+                  "+refs/heads/production:refs/heads/production",
+                  "+refs/heads/main:refs/heads/main"], capture=True, timeout=180)
     sha = run(prefix + ["rev-parse", "refs/heads/production"], True).strip()
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
         raise RuntimeError("Invalid production commit")
-    return prefix, sha
+    main_sha = run(prefix + ["rev-parse", "refs/heads/main"], True).strip()
+    return prefix, sha, main_sha
 
 def resource_room():
     mem = Path("/proc/meminfo").read_text()
@@ -178,10 +181,10 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("Updater already running")
-        prefix, sha = source()
+        prefix, sha, main_sha = source()
         state_file = ROOT / "rejected.json"
         rejected = json.loads(state_file.read_text()) if state_file.exists() else {}
-        report = {"production_commit": sha, "services": {}, "external": {}}
+        report = {"checked_at": datetime.now(timezone.utc).isoformat(), "production_commit": sha, "preproduction_commit": main_sha, "services": {}, "external": {}}
         failed = False
         for name, (context, tests) in SERVICES.items():
             if opts.only and name != opts.only:
@@ -241,7 +244,9 @@ def main():
                 result = json.loads(docker("exec", container, "php", "/app/bin/health.php", "--deployment"))
                 host = result.get("host") or container
                 report["applications"][host] = {k: result.get(k) for k in ("source_commit", "worker", "database", "generation_free_only")}
-                report["applications"][host]["matches_production_head"] = result.get("source_commit") == sha
+                expected = main_sha if host == "studio-dev.eveliax.com" else sha if host == "studio.eveliax.com" else None
+                report["applications"][host]["expected_commit"] = expected
+                report["applications"][host]["matches_expected_head"] = result.get("source_commit") == expected if expected else None
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
                 report["applications"][container] = {"state": "diagnostic_unavailable"}
         atomic(ROOT / "status.json", report)

@@ -131,8 +131,10 @@ jobs:
           php tests/social_practice.php
           php tests/social_preview.php
           php tests/sequence_editorial.php
-      - name: Advanced GPU installer syntax
-        run: python3 -m py_compile gpu-workers/comfyui/install_advanced.py
+      - name: Advanced GPU and CPU updater syntax
+        run: |
+          python3 -m py_compile gpu-workers/comfyui/install_advanced.py deployment/contabo/service-updater.py
+          bash -n deployment/contabo/install-service-updater.sh
       - name: Install offline rendering dependencies
         run: |
           if ! command -v ffmpeg >/dev/null || ! php -r 'exit(extension_loaded("gd") ? 0 : 1);'; then
