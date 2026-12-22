@@ -188,7 +188,6 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
             cfg = SynthesisConfig(**voice_profiles.synthesis_options(voice_id, req.speed, models.VOICES[voice_id][4]))
             rate = v.config.sample_rate
             synth = lambda sentence: b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=cfg))
-        pause = b"\x00\x00" * int(rate * 0.18)
         pcm, segments, t = bytearray(), [], 0.0
         budget = RepairBudget.for_text(text, (req.language == "ca" or voice_id in voice_profiles.ADAPTIVE_VOICES) and req.quality_check)
         for sentence in sentences(text):
@@ -209,6 +208,14 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
             chunk = repair(sentence, chunk, rate, synthesize, lambda pcm, sr: recognize_pcm(pcm, sr, req.language), budget, req.language)
             seconds = len(chunk) / 2 / rate
             segments.append({"text": sentence, "start": round(t, 3), "end": round(t + seconds, 3)})
+            # Preserve shorter clause breaks and longer sentence boundaries.
+            # Keep subtitle timestamps tied to actual PCM, not estimated reading time.
+            ending = sentence.rstrip(" \"'”’»)]")
+            pause_seconds = 0.18
+            if req.language == "ca":
+                pause_seconds = 0.12 if ending.endswith((";", ":")) else (0.28 if ending.endswith((".", "!", "?", "…")) else 0.08)
+                pause_seconds /= req.speed
+            pause = b"\x00\x00" * int(rate * pause_seconds)
             pcm += chunk + pause
             t += seconds + len(pause) / 2 / rate
         buf = io.BytesIO()
