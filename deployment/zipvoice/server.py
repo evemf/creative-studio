@@ -2,7 +2,7 @@
 import base64, hmac, logging, os, re, pathlib, subprocess, sys, tempfile, threading, wave
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from runtime_limits import memory_snapshot, memory_pressure, run_bounded, MemoryPressure, cpu_threads
-from audio_io import normalize_pcm, pcm_duration
+from audio_io import normalize_pcm, pcm_duration, reference_quality
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 TOKEN=os.environ.get("ZIPVOICE_TOKEN","")
@@ -71,6 +71,11 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 normalize_pcm(raw,ref,21)
                 duration=pcm_duration(ref, require_signal=True)
                 if not 1<=duration<=20: raise HTTPException(422,"reference duration must be 1–20 seconds")
+                quality=reference_quality(ref)
+                if quality["rms_dbfs"] < -50:
+                    raise HTTPException(422,"reference_too_quiet")
+                if quality["clipped_fraction"] > 0.02:
+                    raise HTTPException(422,"reference_clipped")
                 cmd=[sys.executable,"-m","zipvoice.bin.infer_zipvoice","--model-name","zipvoice","--prompt-wav",str(ref),"--prompt-text",prompt_text,"--text",text,"--res-wav-path",str(out),"--model-dir",str(model_dir),"--checkpoint-name",ckpt,"--vocoder-path",str(ROOT/"vocos"),"--tokenizer","espeak","--lang","ca","--guidance-scale","1.0","--num-step",str(STEPS),"--num-thread",str(THREADS),"--max-duration",str(MAX_BATCH_SECONDS)]
                 stage="inference"
                 diagnostic=p/"inference.stderr"
@@ -92,7 +97,7 @@ def clone(text:str=Form(...),prompt_text:str=Form(...),file:UploadFile=File(...)
                 normalize_pcm(out,normalized,301)
                 duration=pcm_duration(normalized, require_signal=True)
                 if not 0.1<=duration<=300 or normalized.stat().st_size>20*1024*1024: raise HTTPException(502,"invalid output duration")
-                return {"audio_b64":base64.b64encode(normalized.read_bytes()).decode(),"duration":duration,"model":"ebellob/ZipVoice-CA","license":"Apache-2.0"}
+                return {"audio_b64":base64.b64encode(normalized.read_bytes()).decode(),"duration":duration,"model":"ebellob/ZipVoice-CA","license":"Apache-2.0","reference_quality":quality,"output_quality":reference_quality(normalized)}
             except MemoryPressure:
                 logging.warning('ZipVoice stopped at memory safety threshold')
                 raise HTTPException(503,'memory_pressure')
