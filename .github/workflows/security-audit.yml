@@ -29,9 +29,15 @@ jobs:
           persist-credentials: false
       - name: Require successful full tests for this exact SHA
         id: proof
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 bin/ci_reuse.py security-audit.yml --wait 100
+          CI_WORKFLOW: security-audit.yml
+          CI_WAIT_SECONDS: '100'
+        with:
+          script: |
+            const { checkReuse } = require('./bin/ci_reuse.cjs');
+            await checkReuse({ github, context, core, workflow: process.env.CI_WORKFLOW,
+              waitSeconds: Number(process.env.CI_WAIT_SECONDS) });
   security:
     needs: reuse
     if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}

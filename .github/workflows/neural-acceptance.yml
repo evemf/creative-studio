@@ -18,8 +18,8 @@ on:
       - 'tests/integration/speech_real.php'
       - 'tests/integration/voice_engines_real.php'
       - '.github/workflows/neural-acceptance.yml'
-      - 'bin/ci_reuse.py'
-      - 'tests/test_ci_reuse.py'
+      - 'bin/ci_reuse.cjs'
+      - 'tests/ci_reuse.cjs'
   workflow_dispatch:
   schedule:
     - cron: '17 4 * * 1'
@@ -45,9 +45,15 @@ jobs:
           persist-credentials: false
       - name: Require successful full tests for this exact SHA
         id: proof
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 bin/ci_reuse.py neural-acceptance.yml --wait 540
+          CI_WORKFLOW: neural-acceptance.yml
+          CI_WAIT_SECONDS: '540'
+        with:
+          script: |
+            const { checkReuse } = require('./bin/ci_reuse.cjs');
+            await checkReuse({ github, context, core, workflow: process.env.CI_WORKFLOW,
+              waitSeconds: Number(process.env.CI_WAIT_SECONDS) });
   voice:
     needs: reuse
     if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}

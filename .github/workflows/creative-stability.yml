@@ -26,9 +26,15 @@ jobs:
           persist-credentials: false
       - name: Require successful full tests for this exact SHA
         id: proof
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 bin/ci_reuse.py creative-stability.yml --wait 240
+          CI_WORKFLOW: creative-stability.yml
+          CI_WAIT_SECONDS: '240'
+        with:
+          script: |
+            const { checkReuse } = require('./bin/ci_reuse.cjs');
+            await checkReuse({ github, context, core, workflow: process.env.CI_WORKFLOW,
+              waitSeconds: Number(process.env.CI_WAIT_SECONDS) });
   browser-social:
     needs: reuse
     if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
@@ -100,7 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: CI result reuse regression
-        run: python3 tests/test_ci_reuse.py
+        run: node --test tests/ci_reuse.cjs
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry
