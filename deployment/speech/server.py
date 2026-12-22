@@ -96,7 +96,16 @@ def matxa_pcm(voice_id, sentence, speed):
     wav = matxa().run(None, {"x": x, "x_lengths": np.array([x.shape[-1]], dtype=np.int64),
                              "scales": np.array([0.667, 1.0 / speed], dtype=np.float32),
                              "spks": np.array([models.MATXA["speakers"][voice_id]], dtype=np.int64)})[1]
-    wav = np.nan_to_num(np.asarray(wav, dtype=np.float32).reshape(-1))
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if not wav.size or not np.isfinite(wav).all():
+        raise HTTPException(502, "invalid neural voice waveform")
+    # Remove DC bias and soften only the waveform edges to avoid clicks at joins.
+    wav = wav - np.mean(wav, dtype=np.float64)
+    fade = min(120, wav.size // 2)
+    if fade:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        wav[:fade] *= ramp
+        wav[-fade:] *= ramp[::-1]
     peak = float(np.max(np.abs(wav))) if wav.size else 0.0
     if peak > 0.98:
         wav = wav * (0.98 / peak)
