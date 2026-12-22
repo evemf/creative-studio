@@ -94,6 +94,12 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
   $r['workflow']=NeuralVideoWorkflow::wan22A14B($r['models']??[],(int)($r['width']??720),(int)($r['height']??1280),(int)($r['frames']??81),(int)($r['fps']??16),(int)($r['steps']??30),$ref);
   $r['reference_image']=$ref;
  }
+ if(($r['workflow_builder']??'')==='wan_vace'){
+  if($kind!=='video'||empty($r['mask_conditioned']))throw new RuntimeException('Ruta VACE no válida');
+  require_once __DIR__.'/NeuralVideoWorkflow.php';
+  $r['workflow']=NeuralVideoWorkflow::vace($r['models']??[],(int)$r['width'],(int)$r['height'],(int)($r['frames']??49),(int)($r['fps']??16));
+  $r['reference_image']=true;
+ }
  if(($r['workflow_builder']??'')==='qwen_edit_2511'){
   if($kind!=='image')throw new RuntimeException('Qwen requiere imagen');
   require_once __DIR__.'/NeuralImageWorkflow.php';
@@ -105,7 +111,7 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
 function media_generation_routes(array $c):array {
  $c=studio_open_image_config($c);
  $out=[];foreach(['image','video'] as $kind){try{$r=media_generation_config($c,$kind);compute_require_zero_charge($r);$out[$kind.':legacy']=['label'=>$r['label']??'Motor propio','kind'=>$kind,'authorized'=>true,'available'=>true,'cost_class'=>'self_hosted','reference'=>!empty($r['reference_image'])];}catch(Throwable $e){}}
- foreach($c['media_routes']??[] as $id=>$r){if(!preg_match('/^[a-z0-9_-]{1,48}$/D',(string)$id)||$id==='legacy')continue;try{$kind=$r['kind']??'';$r=media_generation_config($c,$kind,$id);compute_require_zero_charge($r);$out[$kind.':'.$id]=['label'=>$r['label']??$id,'kind'=>$kind,'authorized'=>true,'available'=>true,'cost_class'=>'self_hosted','reference'=>!empty($r['reference_image']),'quality'=>$r['quality_score']??50,'speed'=>$r['speed_score']??50];}catch(Throwable $e){}}
+ foreach($c['media_routes']??[] as $id=>$r){if(!empty($r['mask_conditioned']))continue;if(!preg_match('/^[a-z0-9_-]{1,48}$/D',(string)$id)||$id==='legacy')continue;try{$kind=$r['kind']??'';$r=media_generation_config($c,$kind,$id);compute_require_zero_charge($r);$out[$kind.':'.$id]=['label'=>$r['label']??$id,'kind'=>$kind,'authorized'=>true,'available'=>true,'cost_class'=>'self_hosted','reference'=>!empty($r['reference_image']),'quality'=>$r['quality_score']??50,'speed'=>$r['speed_score']??50];}catch(Throwable $e){}}
  return $out;
 }
 /** Pick the best explicitly authorized owned image workflow for the actual output aspect ratio.
