@@ -107,6 +107,8 @@ def matxa_pcm(voice_id, sentence, speed):
         wav[:fade] *= ramp
         wav[-fade:] *= ramp[::-1]
     peak = float(np.max(np.abs(wav))) if wav.size else 0.0
+    if peak < 1e-5:
+        raise HTTPException(502, "silent neural voice waveform")
     if peak > 0.98:
         wav = wav * (0.98 / peak)
     return (wav * 32767).astype("<i2").tobytes()
