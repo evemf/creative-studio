@@ -11,7 +11,7 @@ require_once TEST_ROOT.'/src/ProposalFeed.php';
 putenv('STUDIO_SHARED_PROPOSALS_ENABLED=0');
 $db=test_db_fresh();$A=test_tenant($db,'Agencia A');
 $db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'editor')")->execute([$A,'design-a@test','x']);$user=(int)$db->lastInsertId();
-$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,'Marca A','Estudio de cerámica artesanal en Barcelona']);$brand=(int)$db->lastInsertId();
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,'Marca A','Estudio de diseño de software minimalista']);$brand=(int)$db->lastInsertId();
 $editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot){$candidate=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i%count($ideas)];if(!empty($slots[$slot]['engagement_meme']))$candidate['meme_caption']=['top'=>'Cuando todo parece resuelto','bottom'=>'Y queda el último detalle'];$items[]=$candidate;}return ['items'=>$items];};
 
 // Slot policy: auto mode only, at least one still, never the shared catalogue or neural mode.
@@ -33,10 +33,10 @@ check(proposal_design_slots(['id'=>7,'mode'=>'auto','shared'=>0],$directed)===[1
 check(proposal_design_slots(['id'=>8,'mode'=>'auto','shared'=>0],$directed)===[1,2],'batch identity no longer changes chosen creative treatment');
 
 // Real tick: designs stored as editable layered documents; remaining slots go to production.
-$batch=auto_proposal_enqueue($db,$A,$brand,$user,'instagram','craft','auto');
+$batch=auto_proposal_enqueue($db,$A,$brand,$user,'instagram','technology','auto');
 check(auto_proposals_tick($db,['generation_free_only'=>true],false,$editor)===1,'batch processed');
 $designs=$db->query("SELECT p.id,p.concept,p.document,p.meta,d.brief FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE p.tenant_id=$A AND JSON_UNQUOTE(JSON_EXTRACT(d.brief,'$.auto_design'))='true'")->fetchAll();
-$designN=count($designs);check($designN>=1&&$designN<=2,'self-sufficient treatments are stored: '.$designN);
+$designN=count($designs);$state=$db->query("SELECT status,error FROM auto_proposal_batches WHERE id=$batch")->fetch();check($designN>=1&&$designN<=2,'self-sufficient treatments are stored: '.$designN.' '.json_encode($state,JSON_UNESCAPED_UNICODE));
 $doc=json_decode($designs[0]['document'],true);$meta=json_decode($designs[0]['meta'],true);$brief=json_decode($designs[0]['brief'],true);
 check(count($doc['pages'])===1&&count($doc['pages'][0]['layers'])>=3,'editable layers kept, not a flat image');
 $types=array_column($doc['pages'][0]['layers'],'type');check(in_array('text',$types,true),'headline is an editable text layer');
