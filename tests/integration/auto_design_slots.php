@@ -13,7 +13,7 @@ $db=test_db_fresh();$A=test_tenant($db,'Agencia A');
 $db->prepare("INSERT INTO users(tenant_id,email,password,role) VALUES(?,?,?,'editor')")->execute([$A,'design-a@test','x']);$user=(int)$db->lastInsertId();
 $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$A,'Marca A','Estudio de diseño de software minimalista']);$brand=(int)$db->lastInsertId();
 // A local-only workspace cannot select nonexistent photographs or image inference.
-$db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?)')->execute([$A,$brand,json_encode(['creative_sources'=>['brand','library']])]);
+$db->prepare('INSERT INTO brand_profiles(tenant_id,brand_id,document) VALUES(?,?,?)')->execute([$A,$brand,json_encode(['creative_sources'=>['brand','library'],'editorial_interests'=>['web','automatizar','IA']])]);
 $editor=static function(array $slots):array{$ideas=proposal_editorial_library('technology','es');$items=[];foreach(array_keys($slots) as $i=>$slot){$candidate=['slot'=>$slot,'kind'=>$slots[$slot]['kind']]+$ideas[$i%count($ideas)];if(!empty($slots[$slot]['engagement_meme']))$candidate['meme_caption']=['top'=>'Cuando todo parece resuelto','bottom'=>'Y queda el último detalle'];$items[]=$candidate;}return ['items'=>$items];};
 
 // Slot policy: auto mode only, at least one still, never the shared catalogue or neural mode.
