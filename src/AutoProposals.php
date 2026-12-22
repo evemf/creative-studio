@@ -377,7 +377,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
      // A partial repair can reorder the surviving array. Only remove the exact
      // original slot that was stored; a count cannot identify a finished design.
      foreach($plan['items'] as $index=>$item)if(in_array((int)($item['editorial_slot']??$index),$stored,true))$designed[]=$index;
-     $remaining=max(0,count($slots)-count($stored));
+     $remaining=count(array_diff($slots,$designed));
      foreach($slots as $slot){
       if($remaining<=0)break;if(in_array($slot,$designed,true))continue;
       try{if(proposal_single_design_store($db,$row,$plan,$plan['items'][$slot],(int)($plan['items'][$slot]['editorial_slot']??$slot))){$designed[]=$slot;$remaining--;}}
