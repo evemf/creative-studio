@@ -153,7 +153,7 @@ function brand_semantic_editor_context(array $sem,int $budget=12000):array {
  $out=[];$n=max(1,count($sem));$share=max(180,intdiv($budget,$n));
  foreach($sem as $key=>$v){
   // Exclusions and exact approved messages must not be truncated or weakened.
-  if(in_array($key,['topics_avoid','avoid_words','creative_restrictions','content_types','languages','approved_messages','slogans','factual_limits','commercial_conditions','accessibility_preferences'],true)){$out[$key]=$v;continue;}
+  if(in_array($key,['topics_avoid','avoid_words','creative_restrictions','content_types','languages','approved_messages','slogans','keywords_primary','topics_priority','factual_limits','commercial_conditions','accessibility_preferences'],true)){$out[$key]=$v;continue;}
   if(is_array($v)){$out[$key]=[];$used=0;foreach($v as $item){if($used+mb_strlen($item)>$share&&$out[$key])break;$out[$key][]=$item;$used+=mb_strlen($item)+2;}}
   else $out[$key]=mb_substr((string)$v,0,$share);
  }
@@ -177,7 +177,7 @@ function brand_semantic_completeness(array $sem): array {
  * Weights favour what the person declared most explicitly.
  */
 function brand_semantic_terms(array $sem): array {
- $weights=['keywords_primary'=>5,'niche'=>4,'products'=>3,'services'=>3,'specialties'=>3,'keywords_secondary'=>3,'topics_priority'=>3,'subniches'=>2,'competencies'=>2,'knowledge_areas'=>2,'keywords_related'=>1,'sector'=>1];
+ $weights=['keywords_primary'=>5,'niche'=>4,'products'=>3,'services'=>3,'specialties'=>3,'keywords_secondary'=>3,'topics_priority'=>5,'subniches'=>2,'competencies'=>2,'knowledge_areas'=>2,'keywords_related'=>1,'sector'=>1];
  $terms=[];
  foreach($weights as $field=>$w){
   $values=is_array($sem[$field]??null)?$sem[$field]:(is_string($sem[$field]??null)&&$sem[$field]!==''?[$sem[$field]]:[]);
