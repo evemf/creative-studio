@@ -151,17 +151,20 @@ def upgrade(name, context, tests, prefix, sha, tree, info):
     try:
         run(active_args + ["up", "-d", "--no-deps", "--no-build", "--pull", "never",
                            "--force-recreate", name], cwd=cwd, timeout=180)
+        new = inspect("eveliax-" + name)
+        if not new or (new["Config"].get("Labels") or {}).get(LABEL) != tree:
+            raise RuntimeError("Expected candidate image is not running")
         if not health(name, 40):
             raise RuntimeError("Candidate health failed")
         if name == "speech":
-            new = inspect("eveliax-speech")
-            if not new or environment(new).get("MATXA_VOICES") != "ca-ona,ca-pau":
+            if environment(new).get("MATXA_VOICES") != "ca-ona,ca-pau" or environment(new).get("CATALAN_ENGINE") != "matxa":
                 raise RuntimeError("Catalan voice configuration not applied")
     except Exception:
         atomic(managed, {"services": {name: old_settings}})
         run(active_args + ["up", "-d", "--no-deps", "--no-build", "--pull", "never",
                            "--force-recreate", name], cwd=cwd, timeout=180)
-        if not health(name, 40):
+        restored = inspect("eveliax-" + name)
+        if not restored or restored["Image"] != old_image or not health(name, 40):
             raise RuntimeError("Rollback health failed; inspect service")
         raise RuntimeError("Candidate rejected; previous image restored")
     return candidate
