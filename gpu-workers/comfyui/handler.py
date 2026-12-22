@@ -41,6 +41,7 @@ ALLOWED_NODES = {
     "FluxKontextImageScale", "TextEncodeQwenImageEditPlus", "CFGNorm", "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
     # Directed shots: camera trajectory (Wan 2.2 Fun Camera), 10 s continuation, neural upscaling. All native ComfyUI.
     "WanCameraEmbedding", "WanCameraImageToVideo", "ImageFromBatch", "ImageBatch", "UpscaleModelLoader", "ImageUpscaleWithModel",
+    "WanVaceToVideo", "TrimVideoLatent", "RepeatImageBatch", "MaskToImage", "ImageToMask",
 }
 MIME = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 _server = None
