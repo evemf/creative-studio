@@ -73,7 +73,18 @@ def process(path,payload):
         # ComfyUI LoadImage mask is 1-alpha. Preserve RGB and encode editable region in alpha.
         rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA)
         rgba[:,:,3]=255-region
-        return {"reference":png(rgba)}
+        tw,th=int(payload["width"]),int(payload["height"])
+        if not (256<=tw<=1024 and 256<=th<=1024 and tw%16==0 and th%16==0):
+            raise ValueError("Invalid neural dimensions")
+        # Fit the whole source into the model canvas; never crop off selected objects.
+        scale=min(tw/w,th/h)
+        nw,nh=max(1,round(w*scale)),max(1,round(h*scale))
+        fitted=cv2.resize(rgba,(nw,nh),interpolation=cv2.INTER_AREA if scale<1 else cv2.INTER_LINEAR)
+        left,top=(tw-nw)//2,(th-nh)//2
+        canvas=np.zeros((th,tw,4),np.uint8)
+        canvas[:,:,3]=255
+        canvas[top:top+nh,left:left+nw]=fitted
+        return {"reference":png(canvas)}
     if path=="/render":
         layers=payload["layers"]
         if not isinstance(layers,list) or not 1<=len(layers)<=12: raise ValueError("Invalid layers")
