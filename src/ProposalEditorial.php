@@ -99,11 +99,13 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $fit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText.' '.implode(' ',array_filter((array)($candidate['hashtags']??[]),'is_string')),'angle'=>$angle,'kind'=>$kind,'platform'=>$memory['platform']??'']);if(($memory['semantic']['emoji_style']??'')==='none'&&preg_match('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u',$title.' '.$caption.' '.$screen.' '.$slideText))$fail[]='brand_emoji_preference';
  if($fit['excluded']||brand_editorial_exclusions($memory,['title'=>$image.' '.$video]))$fail[]='brand_topic_excluded';
  $actualCopy=$title.' '.$caption.' '.$screen.' '.$slideText;
+ // Relevance must be visible in the actual publication, not just tags or internal angle.
+ $copyFit=brand_editorial_fit($memory,['title'=>$title,'caption'=>$caption.' '.$screen.' '.$slideText]);
  $topic=trim((string)($memory['explicit_search_topic']??''));
  if($topic!==''){
   if(!creative_discovery_topic_matches($actualCopy,$topic))$fail[]='requested_topic_unrelated';
  }elseif(!empty($memory['require_brand_relevance'])){
-  if(!empty($memory['semantic']['keywords_primary'])?!brand_editorial_primary_matches($memory,$actualCopy):(empty($fit['matched'])&&empty($fit['related'])&&empty($fit['semantic_matched'])&&empty($fit['semantic_related'])))$fail[]='brand_topic_unrelated';
+  if(!empty($memory['semantic']['keywords_primary'])?!brand_editorial_primary_matches($memory,$actualCopy):(empty($copyFit['matched'])&&empty($copyFit['related'])&&empty($copyFit['semantic_matched'])&&empty($copyFit['semantic_related'])))$fail[]='brand_topic_unrelated';
  }
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
