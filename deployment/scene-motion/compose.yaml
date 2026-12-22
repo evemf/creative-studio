@@ -1,10 +1,15 @@
 services:
   scene-motion:
     build: .
-    network_mode: none
+    container_name: eveliax-scene-motion
+    restart: unless-stopped
     cpus: 4
     mem_limit: 6g
-    volumes:
-      - ./work:/work
-    working_dir: /work
-    command: ["--help"]
+    environment:
+      SCENE_MOTION_TOKEN: ${SCENE_MOTION_TOKEN:?Set a private token}
+    networks:
+      - scene-private
+networks:
+  scene-private:
+    name: studio-scene-private
+    internal: true
