@@ -240,6 +240,8 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
                 if abs(int(sample)) > 96:
                     break
                 trailing += 1
+            # Subtitle end excludes the measured quiet tail; audio remains untouched.
+            segments[-1]["end"] = round(t + seconds - trailing / rate, 3)
             pause = b"\x00\x00" * max(0, target_pause - trailing)
             pcm += chunk + pause
             t += seconds + len(pause) / 2 / rate
