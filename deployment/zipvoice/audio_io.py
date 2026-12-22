@@ -25,3 +25,20 @@ def pcm_duration(path, require_signal=False):
             if not signal:
                 raise ValueError("silent PCM")
         return frames/w.getframerate()
+
+
+def reference_quality(path):
+    """Measure reference defects without modifying the speaker's waveform."""
+    import array
+    import math
+    import sys
+    with wave.open(str(path)) as w:
+        samples = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    if not samples:
+        raise ValueError("empty reference")
+    rms = math.sqrt(sum(x*x for x in samples) / len(samples))
+    clipped = sum(abs(x) >= 32760 for x in samples) / len(samples)
+    return {"rms_dbfs": round(20 * math.log10(max(rms, 1) / 32768), 2),
+            "clipped_fraction": round(clipped, 6)}
