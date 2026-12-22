@@ -2,7 +2,7 @@
 
 ## Non-negotiable constraints
 - Contabo first; no heavy inference on client laptops.
-- No mandatory Hugging Face Spaces/Inference, Claude or ChatGPT services. Public model repositories are optional artifact sources, not runtime dependencies.
+- No mandatory Hugging Face Spaces/Inference or personal development-assistant services. Public model repositories are optional artifact sources, not runtime dependencies.
 - No incremental paid usage without explicit authorization and enforceable budget.
 - Verify exact model and dependency commercial licenses before activation; unknown licenses fail closed.
 - Keep develop as integration, main as staging, production as release. Never auto-deploy untested candidates.

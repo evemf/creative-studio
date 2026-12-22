@@ -1,6 +1,6 @@
-# Checkpoint 2026-12-19 · Claude → Codex handoff
+# Historical checkpoint 2026-12-19 · Editorial integration
 
-Branch: `claude/creative-studio-handoff-1219` (based on local `develop` at eb661bf plus one WIP commit).
+Historical development snapshot based on `develop` at eb661bf.
 **Not merged** into develop, main or production. The 7 commits below were only on local develop and have not been
 pushed to `origin/develop`: integrate them from this branch.
 
@@ -36,7 +36,7 @@ Full suite run 2026-12-18 (before eb661bf): 233 PASS, 2 FAIL (creative_director 
 ## Pending / known failures
 1. **`tests/http/campaign_flow.php` FAILS** ("el worker real procesa toda la campaña hasta revisión") after the WIP changes. Cause not yet diagnosed: check the stages against `tests/http/fake_llm.php` (stage_grounded_result / repair / compact calendar / planning_window).
 2. Re-run `sh bin/test.sh` (not in parallel) after fixing 1.
-3. Integration: merge this branch → develop → main → production (no force push; another agent writes to develop), then verify `/version.php` and `/health.php` on studio-dev.eveliax.com and studio.eveliax.com.
+3. Integration: merge this branch → develop → main → production (no force push; concurrent changes may be present on develop), then verify `/version.php` and `/health.php` on studio-dev.eveliax.com and studio.eveliax.com.
 4. Groq in deployments: needs `STUDIO_GROQ_API_KEY` or a panel credential; check the probe evidence in Superadministración › Servicios. Not verified in deployments (no SSH or Coolify token).
 5. `src/ContentLanguage.php` hard-codes the EveliaX handle → 'ca' (brand data inside the engine).
 6. The model sometimes mixes Spanish and Catalan ("¿Sabes que pots…"): there is no language check on the output.

@@ -90,3 +90,19 @@ secrets*.json
 
 # Windows metadata
 *:Zone.Identifier
+
+# Local development configuration. Keep shared automation explicitly versioned.
+/.*/
+!/.github/
+!/.well-known/
+
+# Private root-level notes and local instructions. Existing tracked documentation
+# remains versioned; place new shared documentation under docs/.
+/*.md
+!/README.md
+!/CONTRIBUTING.md
+!/CHANGELOG.md
+!/SECURITY.md
+!/LICENSE.md
+!/CODE_OF_CONDUCT.md
+*.local.md

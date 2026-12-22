@@ -6,7 +6,7 @@
   Pau 5.0 % WER (Matxa) vs 15.6 % (Piper x_low); platform evaluator: Pau 1.3 % (inside the 5 % bar).
   Ona 4.4 % (Matxa) vs 3.8 % (Piper) is within noise, so Ona stays on Piper. Matxa RTF ≈ 0.9 on
   4 local cores, ~600 MB RAM. Rollback: `CATALAN_ENGINE=piper`; widen with `MATXA_VOICES=ca-ona,ca-pau`.
-- Merged with ChatGPT's bounded Whisper repair (#66): it now applies to both engines.
+- Integrated the bounded Whisper repair (#66): it now applies to both engines.
 - Excluded: Matxa v2 multiaccent (non-commercial licence). F5-CaTTS (Open RAIL-M, 158–337M params)
   not deployed: its card says cloning may not preserve identity and it is far slower on CPU than
   ZipVoice, which stays the cloning engine. Speaker similarity and naturalness need a listening check.

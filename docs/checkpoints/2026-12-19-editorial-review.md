@@ -1,7 +1,7 @@
-# Checkpoint 2026-12-19 · Codex review
+# Historical checkpoint 2026-12-19 · Editorial review
 
-Source: `claude/creative-studio-handoff-1219` at 22abbfe. Preserved unchanged.
-Review branch: `codex/claude-handoff-review-1219`. At review start, origin/develop was 04e68c1; source strictly ahead by 8 commits (36 changed files).
+Reviewed development snapshot: 22abbfe.
+At review start, origin/develop was 04e68c1; source was ahead by 8 commits (36 changed files).
 
 ## Changes made
 - The HTTP campaign fixture still matched the old comma-separated field names in the copy and creative prompts. It now recognises the actual flat JSON contract, retains compatibility with the earlier prompt format, and serves a structured typography fixture.

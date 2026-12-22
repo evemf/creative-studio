@@ -181,7 +181,7 @@ La biblioteca usa `private-assets/` fuera de `public/`, con MySQL para metadatos
 No se necesitan intermediarios de publicación ni hosting multimedia externo. Las APIs oficiales siguen siendo servicios externos obligatorios para publicar en sus redes y pueden imponer revisión, límites y condiciones.
 
 
-## Cambios de la rama Claude (referencia)
+## Cambios de configuración (referencia)
 
 # Configuración, actualización y operación
 
@@ -350,7 +350,7 @@ En una ruta `media_routes` existente, el administrador puede configurar `url` co
 `php bin/acceptance-media.php` únicamente muestra el plan. El antiguo flag `--authorize-compute` ya no envía trabajos. `--local-only image legacy` permite una prueba únicamente en hardware propio confirmado. Añadir a la ruta local `billing_mode => 'owned_hardware'` y `no_external_billing_confirmed => true` solo si no existe túnel a infraestructura facturable. No elimina costes de electricidad. Las nuevas generaciones ComfyUI externas quedan bloqueadas hasta implementar límites verificables del proveedor. Los trabajos ya enviados pueden seguir consumiendo; comprobarlos en el proveedor. Esta protección no modifica RunPod, Runway ni ElevenLabs.
 
 ## Centro de control administrativo
-Accede a `control.php` desde Administración global. La vista es exclusivamente de superadministración y consulta datos persistidos, sin contactar proveedores. Reúne autorizaciones por moneda y pagador, operaciones inciertas, paradas, tarifas caducadas, cargos sin conciliar, suscripciones sandbox y campañas. Los enlaces llevan a los módulos existentes para efectuar cambios; no se crean presupuestos paralelos. No representa una comprobación en vivo de GPU ni una garantía de ausencia de cargos. No requiere migraciones adicionales a las 018–021 de la entrega de Claude.
+Accede a `control.php` desde Administración global. La vista es exclusivamente de superadministración y consulta datos persistidos, sin contactar proveedores. Reúne autorizaciones por moneda y pagador, operaciones inciertas, paradas, tarifas caducadas, cargos sin conciliar, suscripciones sandbox y campañas. Los enlaces llevan a los módulos existentes para efectuar cambios; no se crean presupuestos paralelos. No representa una comprobación en vivo de GPU ni una garantía de ausencia de cargos. No requiere migraciones adicionales a las 018–021 de la entrega previa.
 
 ### Series recurrentes
 Ejecutar `php bin/migrate.php` para aplicar 022. Abrir `series.php` desde Crear contenido. El cron existente de `bin/worker.php` procesa las series activas; no se necesita otro cron. Las series consumen una campaña por semana si la facturación aplica derechos de uso. No activan proveedores ni autorizaciones económicas. Pausar detiene futuros encargos, no los existentes.
