@@ -189,13 +189,13 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
    $evidence=[];
    if(empty($row['shared'])){
     require_once __DIR__.'/BrandEditorialFit.php';require_once __DIR__.'/Embeddings.php';
-    $query=brand_editorial_retrieval_query($memory,array_merge(...array_values(array_column($pending,'editorial_focus')?:[[]])),($searchBrief!==''?$searchBrief:AUTO_STOCK_TOPICS[$row['topic']]));
+    $query=brand_editorial_retrieval_query($memory,array_merge(...array_values(array_column($pending,'editorial_focus')?:[[]])),$searchBrief);
     // The existing Embedder rejects non-owned or paid routes. One retrieval per batch, not per slot or repair.
     $embedder=null;try{$embedder=Embedder::fromConfig($llmCfg);}catch(Throwable){}
     $evidence=production_brand_context($db,$tenant,$brand,$query,$embedder);
    }
   }
-  require_once __DIR__.'/ReusableBackgrounds.php';$globalQuery=implode(' ',array_filter(array_merge([$searchBrief,$memory['description'],AUTO_STOCK_TOPICS[$row['topic']]],$memory['interests']??[]),'is_string'));
+  require_once __DIR__.'/ReusableBackgrounds.php';$globalQuery=implode(' ',array_filter(array_merge([$searchBrief,$memory['description'],!empty($row['shared'])?AUTO_STOCK_TOPICS[$row['topic']]:''],$memory['interests']??[]),'is_string'));
   $ctx=['global_library'=>reusable_background_manifest($db,$globalQuery),'identity'=>$memory['identity']??[],'language'=>$memory['language'],'brand'=>$memory['name'],'description'=>mb_substr($memory['description'],0,1800),'brand_reference'=>$evidence,'preferred_hashtags'=>$memory['preferred_hashtags']??[],'editorial_strategy'=>$strategy,'brand_semantic'=>$memory['editorial_profile']??$memory['semantic']??[],'brand_visual_style'=>$memory['semantic_visual']??[],'brand_video_style'=>$memory['semantic_video']??[],'excluded_topics'=>$memory['exclusions']??[],'selected_content_types'=>$memory['semantic']['content_types']??[],
    'platform'=>$row['platform'],'explicit_topic'=>$searchBrief!==''?$searchBrief:(!empty($row['shared'])||(!brand_editorial_requires_relevance($memory)&&trim($memory['description'])==='')?AUTO_STOCK_TOPICS[$row['topic']]:null),'search_brief'=>$searchBrief,
    'slots'=>array_map(static fn($key,$base)=>['slot'=>$key,'kind'=>$base['kind'],'content_type'=>$base['content_type']??null,'aspect'=>$base['height']>$base['width']*1.5?'9:16':'4:5','visual_direction'=>empty($row['shared'])?'Choose a concrete scene from the current brand niche, editorial focus and visual preferences. Historic subjects and generic stock directions are not the brief.':$base['image_prompt'],'preferred_layout'=>$base['editorial_layout'],'motion_direction'=>$base['motion_direction']??null,'topic_focus'=>$base['editorial_focus']??[],'engagement_angle'=>$base['engagement_angle'],'engagement_meme'=>!empty($base['engagement_meme']),'research_reference'=>$base['research_reference']??[]],array_keys($pending),array_values($pending)),
