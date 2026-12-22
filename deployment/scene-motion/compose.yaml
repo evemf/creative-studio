@@ -8,8 +8,8 @@ services:
     environment:
       SCENE_MOTION_TOKEN: ${SCENE_MOTION_TOKEN:?Set a private token}
     networks:
-      - scene-private
+      - eveliax-ai
 networks:
-  scene-private:
-    name: studio-scene-private
-    internal: true
+  eveliax-ai:
+    name: eveliax-ai
+    external: true
