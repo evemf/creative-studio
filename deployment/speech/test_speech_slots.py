@@ -47,5 +47,20 @@ class SpeechSlotsTest(unittest.TestCase):
         self.assertTrue(slots.acquire())
         slots.release()
 
+    def test_server_calls_match_signature(self):
+        # Regression: /transcribe called acquire(blocking=False) -> TypeError at runtime.
+        import ast, inspect, os
+        allowed = set(inspect.signature(SpeechSlots.acquire).parameters) - {"self"}
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")).read()
+        calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute) and n.func.attr in ("acquire", "release")
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "SLOTS"]
+        self.assertTrue(calls)
+        for call in calls:
+            if call.func.attr == "acquire":
+                self.assertLessEqual({k.arg for k in call.keywords}, allowed, ast.unparse(call))
+                self.assertLessEqual(len(call.args), 1, ast.unparse(call))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -228,7 +228,7 @@ def transcribe(file: UploadFile = File(...), language: str | None = Form(default
     auth(authorization)
     if language is not None and language not in ("ca", "es", "en"):
         raise HTTPException(422, "language not supported")
-    if not SLOTS.acquire(blocking=False):
+    if not SLOTS.acquire(wait_seconds=45 if x_studio_speech_wait == '1' else 0):
         raise HTTPException(503, "busy")
     try:
         with tempfile.TemporaryDirectory() as tmp:
