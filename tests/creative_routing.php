@@ -71,3 +71,13 @@ $pool=[['id'=>1,'original_name'=>'Office editorial photography natural lighting 
 if(campaign_resource_match($produce,[$pool[0]])!==null)throw new RuntimeException('Decorative style mistaken for subject relevance');
 if(campaign_resource_match($produce,$pool)!==3)throw new RuntimeException('Relevant own-brand material did not win the metadata tie');
 echo "Economy cost preference and subject-first reuse OK\n";
+
+$sceneEnv=$env+['STUDIO_VACE_OWNED_READY'=>'1','STUDIO_VACE_LICENSE_CONFIRMED'=>'1','STUDIO_VACE_SMALL_UNET'=>'vace_1.3b.safetensors','STUDIO_VACE_LARGE_UNET'=>'vace_14b.safetensors'];
+$sceneCfg=studio_neural_environment($sceneEnv);
+$g=media_generation_config($sceneCfg,'video','vace-small-portrait')['workflow'];
+if($g['6']['class_type']!=='WanVaceToVideo'||$g['6']['inputs']['control_masks']!==['18',0]||$g['10']['inputs']['images']!==['20',0])throw new RuntimeException('Regional video graph incomplete');
+if(isset(media_generation_routes($sceneCfg)['video:vace-small-portrait']))throw new RuntimeException('Regional route leaked into ordinary video selector');
+$base=['kind'=>'video','reference'=>true,'authorized'=>true,'available'=>true,'cost_class'=>'self_hosted','capabilities'=>['mask_motion']];
+$rank=creative_route_rank(['large'=>$base+['quality'=>99],'small'=>$base+['quality'=>80],'ordinary'=>array_replace($base,['capabilities'=>[]]),'paid'=>array_replace($base,['cost_class'=>'commercial'])],'video',true,'quality','self_hosted',['mask_motion']);
+if($rank!==['large','small']||creative_route_preflight($rank,static fn($id)=>$id==='small')!=='small')throw new RuntimeException('Unsafe regional fallback');
+echo "VACE regional graph and compatible failover OK\n";
