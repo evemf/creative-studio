@@ -32,6 +32,15 @@ def number_words(n, language):
 
 def tokens(text, language="ca"):
     text = unicodedata.normalize("NFC", text).casefold()
+    if language == "ca":
+        def catalan_number(match):
+            n = int(match.group())
+            if n < 20:
+                return NUMBERS[str(n)]
+            tens = ("", "", "vint", "trenta", "quaranta", "cinquanta", "seixanta", "setanta", "vuitanta", "noranta")
+            unit = n % 10
+            return tens[n // 10] + (("-i-" if n < 30 else "-") + NUMBERS[str(unit)] if unit else "")
+        text = re.sub(r"(?<![\w.,+\-])(?:0|[1-9][0-9]?)(?!\w|[.,-][0-9])", catalan_number, text)
     if language in ("es", "en"):
         text = re.sub(r"(?<![\w.,+\-])(?:0|[1-9][0-9]?)(?!\w|[.,-][0-9])",
                       lambda m: number_words(int(m.group()), language), text)
