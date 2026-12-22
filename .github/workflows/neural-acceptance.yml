@@ -18,16 +18,39 @@ on:
       - 'tests/integration/speech_real.php'
       - 'tests/integration/voice_engines_real.php'
       - '.github/workflows/neural-acceptance.yml'
+      - 'bin/ci_reuse.py'
+      - 'tests/test_ci_reuse.py'
   workflow_dispatch:
   schedule:
     - cron: '17 4 * * 1'
 permissions:
   contents: read
 concurrency:
-  group: neural-acceptance-${{ github.ref }}
-  cancel-in-progress: true
+  group: neural-acceptance-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/production' }}
 jobs:
+  reuse:
+    name: Check exact-commit validation
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Require successful full tests for this exact SHA
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 bin/ci_reuse.py neural-acceptance.yml --wait 540
   voice:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -119,6 +142,8 @@ jobs:
           retention-days: 14
 
   zipvoice-finetune-image:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

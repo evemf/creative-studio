@@ -34,5 +34,6 @@ jobs:
         if: always()
         with:
           name: catalan-voice-ab-audio
+          retention-days: 14
           path: voice-audio
           if-no-files-found: warn

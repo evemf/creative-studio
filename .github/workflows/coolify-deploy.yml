@@ -52,10 +52,21 @@ jobs:
         env:
           URL: ${{ steps.target.outputs.url }}
         run: |
-          built=$(curl -fsS -m 20 "$URL/version.php" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("built_at",""))' || true)
+          info=$(curl -fsS -m 20 "$URL/version.php" || true)
+          built=$(printf '%s' "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("built_at",""))' 2>/dev/null || true)
+          commit=$(printf '%s' "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || true)
           echo "built=$built" >> "$GITHUB_OUTPUT"; echo "Previous build: ${built:-unknown}"
+          ready=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$commit" = "$GITHUB_SHA" ]; then
+            health=$(curl -sS -o /dev/null -w '%{http_code}' -m 20 "$URL/health.php" || true)
+            if [ "$health" = 200 ]; then
+              ready=true
+              echo "Exact commit already served and healthy; no additional deployment needed."
+            fi
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Trigger deployment
-        if: steps.target.outputs.enabled == 'true'
+        if: steps.target.outputs.enabled == 'true' && steps.before.outputs.ready != 'true'
         env:
           TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
@@ -78,7 +89,7 @@ jobs:
           echo "### Coolify deploy failed: HTTP $code" >> "$GITHUB_STEP_SUMMARY"; echo "$why" >> "$GITHUB_STEP_SUMMARY"
           exit 1
       - name: Verify the new build is served
-        if: steps.target.outputs.enabled == 'true'
+        if: steps.target.outputs.enabled == 'true' && steps.before.outputs.ready != 'true'
         env:
           URL: ${{ steps.target.outputs.url }}
           BEFORE: ${{ steps.before.outputs.built }}

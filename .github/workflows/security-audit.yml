@@ -9,8 +9,32 @@ on:
     branches: [develop]
 permissions:
   contents: read
+concurrency:
+  group: security-audit-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/production') }}
 jobs:
+  reuse:
+    name: Check exact-commit validation
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Require successful full tests for this exact SHA
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 bin/ci_reuse.py security-audit.yml --wait 100
   security:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -50,6 +74,8 @@ jobs:
           PY
 
   behavioral-security:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -76,6 +102,7 @@ jobs:
       - name: Credential exposure and administration access
         run: php tests/http/credential_diagnosis_admin.php
 
+  # Audit all fetched refs on each push; a single commit is not proof of the rest of the history.
   secret-history:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

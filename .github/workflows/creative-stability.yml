@@ -3,10 +3,35 @@ on:
   push:
     branches: [develop, main, production, 'feature/**']
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: creative-stability-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/production') }}
 jobs:
+  reuse:
+    name: Check exact-commit validation
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Require successful full tests for this exact SHA
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 bin/ci_reuse.py creative-stability.yml --wait 240
   browser-social:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -22,9 +47,12 @@ jobs:
         if: always()
         with:
           name: social-preview-matrix
+          retention-days: 7
           path: test-results/social-visual
           if-no-files-found: warn
   browser-catalogue:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -58,16 +86,21 @@ jobs:
         if: always()
         with:
           name: editorial-catalogue-previews
+          retention-days: 7
           path: ${{ runner.temp }}/catalogue-shots
           if-no-files-found: warn
       - name: Clean test database
         if: always()
         run: docker compose -p creative-studio-browser -f docker-compose.test.yml down -v
   offline:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: CI result reuse regression
+        run: python3 tests/test_ci_reuse.py
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry
@@ -241,6 +274,8 @@ jobs:
         run: php tests/ui_theme.php
 
   agent-integration:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
