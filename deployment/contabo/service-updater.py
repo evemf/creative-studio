@@ -105,7 +105,7 @@ def compose_base(info, name, managed):
     cfg = json.loads(run(args + ["config", "--format", "json"], True, cwd=directory))
     if cfg.get("services", {}).get(service, {}).get("container_name") != "eveliax-" + name:
         raise RuntimeError("Compose container identity differs")
-    if any(m.get("Destination", "").startswith("/app") for m in info.get("Mounts", [])):
+    if any(m.get("Destination", "").rstrip("/") in ("", "/app") or m.get("Destination", "").startswith("/app/") for m in info.get("Mounts", [])):
         raise RuntimeError("Local application bind mount; automatic replacement refused")
     return args, directory
 
@@ -116,7 +116,6 @@ def upgrade(name, context, tests, prefix, sha, tree, info):
     overrides.mkdir(exist_ok=True, mode=0o700)
     managed = overrides / (name + ".json")
     args, cwd = compose_base(info, name, managed)
-    original = managed.read_bytes() if managed.exists() else None
     old_image = info["Image"]
     rollback = "eveliax-managed/" + name + ":rollback-" + old_image.split(":")[-1][:16]
     candidate = "eveliax-managed/" + name + ":" + tree
@@ -141,7 +140,7 @@ def upgrade(name, context, tests, prefix, sha, tree, info):
         atomic(test_override, spec)
         test_args = args + ["-f", str(test_override)]
         for test in tests:
-            run(test_args + ["run", "--rm", "--no-deps", "--no-build", "-T",
+            run(test_args + ["run", "--rm", "--no-deps", "--no-build", "--pull", "never", "-T",
                              "--entrypoint", "python", name, *test], timeout=1200, cwd=cwd)
     # Only the existing service is replaced. No volume removal, no external GPU calls.
     atomic(managed, spec)
@@ -230,6 +229,21 @@ def main():
                 "image_id": info["Image"] if info else None,
                 "policy": "review pinned upstream versions; never update mutable latest tags automatically"}
         report["external"]["RunPod"] = {"policy": "external endpoints; published image digests require separate approval"}
+        try:
+            ollama = docker("exec", "eveliax-ollama", "ollama", "list")
+            report["external"]["eveliax-ollama"]["catalogue_available"] = True
+            report["external"]["eveliax-ollama"]["models"] = [line.split()[0] for line in ollama.splitlines()[1:] if line.strip()]
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            report["external"]["eveliax-ollama"]["catalogue_available"] = False
+        report["applications"] = {}
+        for container in docker("ps", "--filter", "name=web-", "--format", "{{.Names}}").splitlines():
+            try:
+                result = json.loads(docker("exec", container, "php", "/app/bin/health.php", "--deployment"))
+                host = result.get("host") or container
+                report["applications"][host] = {k: result.get(k) for k in ("source_commit", "worker", "database", "generation_free_only")}
+                report["applications"][host]["matches_production_head"] = result.get("source_commit") == sha
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+                report["applications"][container] = {"state": "diagnostic_unavailable"}
         atomic(ROOT / "status.json", report)
         print(json.dumps(report, indent=2))
         return int(failed)
