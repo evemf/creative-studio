@@ -43,6 +43,27 @@ def process(path,payload):
             generator=SAM2AutomaticMaskGenerator(model,points_per_side=16,points_per_batch=8)
         masks=segment(image,generator)
         return {"engine":"sam2.1-tiny","width":w,"height":h,"layers":[{"mask":png(m),"bbox":list(cv2.boundingRect(m))} for m in masks]}
+    if path=="/manual":
+        x,y,bw,bh=map(int,payload["bbox"])
+        if not (0<=x<w and 0<=y<h and 1<=bw<=w-x and 1<=bh<=h-y): raise ValueError("Invalid rectangle")
+        m=np.zeros((h,w),np.uint8)
+        m[y:y+bh,x:x+bw]=255
+        return {"engine":"manual","width":w,"height":h,"layers":[{"mask":png(m),"bbox":[x,y,bw,bh]}]}
+    if path=="/neural-reference":
+        layers=payload["layers"]
+        if not isinstance(layers,list) or not 1<=len(layers)<=12: raise ValueError("Invalid layers")
+        union=np.zeros((h,w),np.uint8)
+        for layer in layers:
+            m=decode(layer["mask"],True)
+            if m.shape!=(h,w): raise ValueError("Mask dimensions")
+            union |= np.uint8(m>127)*255
+        if not union.any(): raise ValueError("Empty mask")
+        margin=max(4,round(min(h,w)*.025))
+        region=cv2.dilate(union,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*margin+1,2*margin+1)))
+        # ComfyUI LoadImage mask is 1-alpha. Preserve RGB and encode editable region in alpha.
+        rgba=cv2.cvtColor(image,cv2.COLOR_BGR2BGRA)
+        rgba[:,:,3]=255-region
+        return {"reference":png(rgba)}
     if path=="/render":
         layers=payload["layers"]
         if not isinstance(layers,list) or not 1<=len(layers)<=12: raise ValueError("Invalid layers")
@@ -79,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,{"service":"scene-motion","checkpoint_present":Path("/models/sam2.1_hiera_tiny.pt").is_file(),"model_loaded":generator is not None})
     def do_POST(self):
         if not self.authorized(): return self.reply(403,{"error":"Forbidden"})
-        if self.path not in ("/segment","/render"): return self.reply(404,{"error":"Not found"})
+        if self.path not in ("/segment","/render","/manual","/neural-reference"): return self.reply(404,{"error":"Not found"})
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=MAX_BODY: return self.reply(413,{"error":"Request size"})
