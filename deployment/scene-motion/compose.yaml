@@ -1,0 +1,10 @@
+services:
+  scene-motion:
+    build: .
+    network_mode: none
+    cpus: 4
+    mem_limit: 6g
+    volumes:
+      - ./work:/work
+    working_dir: /work
+    command: ["--help"]
