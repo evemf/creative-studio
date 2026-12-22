@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 import wave
 
+import numpy as np
+
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
@@ -241,7 +243,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
                     break
                 trailing += 1
             # Subtitle end excludes the measured quiet tail; audio remains untouched.
-            segments[-1]["end"] = round(t + seconds - trailing / rate, 3)
+            segments[-1]["end"] = round(t + max(0.0, seconds - trailing / rate), 3)
             pause = b"\x00\x00" * max(0, target_pause - trailing)
             pcm += chunk + pause
             t += seconds + len(pause) / 2 / rate

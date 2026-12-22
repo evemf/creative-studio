@@ -51,7 +51,8 @@ class SpeechSlotsTest(unittest.TestCase):
         # Regression: /transcribe called acquire(blocking=False) -> TypeError at runtime.
         import ast, inspect, os
         allowed = set(inspect.signature(SpeechSlots.acquire).parameters) - {"self"}
-        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")).read()
+        from pathlib import Path
+        src = (Path(__file__).parent / "server.py").read_text()
         calls = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Attribute) and n.func.attr in ("acquire", "release")
                  and isinstance(n.func.value, ast.Name) and n.func.value.id == "SLOTS"]
@@ -61,6 +62,22 @@ class SpeechSlotsTest(unittest.TestCase):
                 self.assertLessEqual({k.arg for k in call.keywords}, allowed, ast.unparse(call))
                 self.assertLessEqual(len(call.args), 1, ast.unparse(call))
 
+    def test_tts_numpy_available(self):
+        # The real TTS endpoint uses np to inspect generated PCM silence.
+        import server
+        import numpy
+        self.assertIs(server.np, numpy)
+        from unittest.mock import patch
+        import numpy as np
+        samples = np.full(22050, 1000, dtype="<i2")
+        samples[-1102:] = 0
+        with patch.object(server, "TOKEN", "t" * 40), \
+             patch.object(server, "uses_matxa", return_value=True), \
+             patch.object(server, "matxa_pcm", return_value=samples.tobytes()):
+            result = server.tts(server.TtsRequest(text="Bon dia. Bona nit.", language="ca", voice="ca-ona", quality_check=False), "Bearer " + "t" * 40)
+        self.assertEqual(len(result["segments"]), 2)
+        self.assertGreater(result["segments"][1]["start"], result["segments"][0]["end"])
+        self.assertGreater(result["segments"][0]["end"], 0)
 
 if __name__ == "__main__":
     unittest.main()

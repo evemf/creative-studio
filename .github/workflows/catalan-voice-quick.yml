@@ -1,7 +1,7 @@
 name: Catalan speech real CPU check
 on:
   push:
-    branches: ['fix/catalan-voice-reliability-*']
+    branches: [develop, main, production, 'fix/catalan-voice-reliability-*']
     paths:
       - 'deployment/speech/**'
       - '.github/workflows/catalan-voice-quick.yml'
@@ -17,7 +17,7 @@ jobs:
       - name: Build owned speech service
         run: docker build -t studio-speech:quick deployment/speech
       - name: Verify bounded pronunciation repair
-        run: docker run --rm --entrypoint python studio-speech:quick -m unittest test_voice_quality test_voice_profiles test_matxa_text test_catalan_pronunciation
+        run: docker run --rm --entrypoint python studio-speech:quick -m unittest test_voice_quality test_voice_profiles test_matxa_text test_catalan_pronunciation test_speech_slots
       - name: Provision pinned real models
         run: |
           docker volume create quick-voice-models
