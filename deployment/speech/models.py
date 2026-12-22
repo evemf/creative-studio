@@ -38,7 +38,10 @@ MATXA = {
 # Voices served by Matxa by default, chosen on measured A/B (2026-12-21, CPU, Whisper small, 160 words
 # per voice, calibration + held-out): Pau 5.0 % WER with Matxa vs 15.6 % with Piper x_low -> Matxa.
 # Ona 4.4 % vs 3.8 % (one word, within noise) -> stays on Piper until a repeated A/B favours Matxa.
-MATXA_DEFAULT_VOICES = "ca-pau"
+# 2026-12-22, harder set with the reported problem words (projecte, resoldre, efecte, recepta...),
+# 6 sentences x 4 runs = 228 words per voice, Whisper small, pronunciation respelling on:
+# Ona Matxa 2.2 % vs Piper 11.4 % («resoldre» lost 0/8 vs 6/8) -> Ona moves to Matxa too.
+MATXA_DEFAULT_VOICES = "ca-ona,ca-pau"
 
 
 def catalan_engine(voice_id="ca-pau"):

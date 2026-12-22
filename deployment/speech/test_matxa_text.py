@@ -23,8 +23,10 @@ class MatxaText(unittest.TestCase):
             for k in saved:
                 os.environ.pop(k, None)
             self.assertEqual(models.catalan_engine("ca-pau"), "matxa")
-            self.assertEqual(models.catalan_engine("ca-ona"), "piper")
+            self.assertEqual(models.catalan_engine("ca-ona"), "matxa")
             self.assertEqual(models.catalan_engine("es-dave"), "piper")
+            os.environ["MATXA_VOICES"] = "ca-pau"  # rollback for Ona only
+            self.assertEqual(models.catalan_engine("ca-ona"), "piper")
             os.environ["MATXA_VOICES"] = "ca-ona,ca-pau"
             self.assertEqual(models.catalan_engine("ca-ona"), "matxa")
             os.environ["CATALAN_ENGINE"] = "piper"

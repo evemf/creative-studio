@@ -19,6 +19,7 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import models
+import catalan_pronunciation
 import voice_profiles
 from voice_quality import RepairBudget, repair
 from speech_slots import SpeechSlots
@@ -191,6 +192,8 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
         pcm, segments, t = bytearray(), [], 0.0
         budget = RepairBudget.for_text(text, (req.language == "ca" or voice_id in voice_profiles.ADAPTIVE_VOICES) and req.quality_check)
         for sentence in sentences(text):
+            # Audio reads the pronunciation-corrected text; segments and the ASR reference keep the original.
+            spoken = catalan_pronunciation.respell(sentence) if req.language == "ca" else sentence
             attempts = 0
             def synthesize():
                 nonlocal attempts
@@ -199,7 +202,7 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
                 if current and voice_id in voice_profiles.ADAPTIVE_VOICES:
                     alt = SynthesisConfig(**voice_profiles.repair_options(voice_id, req.speed, models.VOICES[voice_id][4], current))
                     return b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=alt))
-                return synth(sentence)
+                return synth(spoken)
             chunk = synthesize()
             if not chunk or len(chunk) % 2 or not any(chunk):
                 raise HTTPException(502, "empty voice output")

@@ -72,7 +72,7 @@ function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $t
 function talking_reel_piper(PDO $db,array $cfg,int $tenant,int $brand,int $actor,string $text,string $voice):array {
  $text=talking_reel_script($text);
  if($text===''||mb_strlen($text)>500||!in_array($voice,['ca-ona','ca-pau'],true))throw new InvalidArgumentException('Elige Ona o Pau y escribe hasta 500 caracteres.');
- $svc=speech_service($cfg);if(!$svc)throw new InvalidArgumentException('El servicio privado Piper no está configurado.');
+ $svc=speech_service($cfg);if(!$svc)throw new InvalidArgumentException('El servicio de voz propio no está configurado.');
  if(!$db->query("SELECT GET_LOCK('studio_talking_piper',0)")->fetchColumn())throw new InvalidArgumentException('Servicio de locución ocupado.');
  $path=null;
  try{
@@ -81,7 +81,7 @@ function talking_reel_piper(PDO $db,array $cfg,int $tenant,int $brand,int $actor
   $root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible.');
   asset_require_space(strlen($r['wav']));$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
   if(file_put_contents($path,$r['wav'])!==strlen($r['wav'])||!chmod($path,0600))throw new RuntimeException('No se pudo guardar la locución.');
-  $engine=$r['engine']??'Piper';$label=($voice==='ca-ona'?'Ona':'Pau').' · '.$engine.' · '.gmdate('Y-m-d H-i-s').'.wav';
+  $engine=$r['engine']??'voz propia';$label=($voice==='ca-ona'?'Ona':'Pau').' · '.$engine.' · '.gmdate('Y-m-d H-i-s').'.wav';
   $prov=['generated'=>true,'ai_generated'=>true,'engine'=>$engine,'voice'=>$voice,'license'=>$r['licence'],'rights_review_required'=>true,'segments'=>$r['segments']];
   $db->beginTransaction();$q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,$label,'audio/wav',strlen($r['wav']),json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);

@@ -80,7 +80,7 @@ function local_narration_resource(PDO $db,int $tenant,int $brand,string $lang,st
         $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
         $binary=match($engine){
             null=>local_narration_binary(studio_setting('local_narration_binary')),
-            'piper'=>speech_service()!==null?LOCAL_NARRATION_SERVICE:throw new InvalidArgumentException('Piper no configurado'),
+            'piper'=>speech_service()!==null?LOCAL_NARRATION_SERVICE:throw new InvalidArgumentException('Servicio de voz propio no configurado'),
             'espeak'=>local_narration_binary(studio_setting('local_narration_binary'),false),
             default=>throw new InvalidArgumentException('Motor local no válido'),
         };

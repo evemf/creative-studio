@@ -17,7 +17,7 @@ jobs:
       - name: Build owned speech service
         run: docker build -t studio-speech:quick deployment/speech
       - name: Verify bounded pronunciation repair
-        run: docker run --rm --entrypoint python studio-speech:quick -m unittest test_voice_quality test_voice_profiles test_matxa_text
+        run: docker run --rm --entrypoint python studio-speech:quick -m unittest test_voice_quality test_voice_profiles test_matxa_text test_catalan_pronunciation
       - name: Provision pinned real models
         run: |
           docker volume create quick-voice-models

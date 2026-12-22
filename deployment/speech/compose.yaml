@@ -12,7 +12,7 @@ services:
       WHISPER_THREADS: "4"
       # Catalan engine per voice: Matxa-TTS v2 for Pau (measured), Piper for Ona. CATALAN_ENGINE=piper rolls back.
       CATALAN_ENGINE: ${CATALAN_ENGINE:-matxa}
-      MATXA_VOICES: ${MATXA_VOICES:-ca-pau}
+      MATXA_VOICES: ${MATXA_VOICES:-ca-ona,ca-pau}
     volumes:
       - speech-models:/models
     networks: [eveliax-ai]

@@ -127,7 +127,7 @@ function production_plan(PDO $db, array $config, int $tenant, int $brand, string
                 $st = personal_voice_status($db, $tenant, (int)($config['_user'] ?? 0));
                 $st['ok'] ? $narration = 'Veu personal en català (ZipVoice-CA)' : $narrBlocker = 'Veu personal no disponible: '.$st['reason'].' (no se substitueix per una altra veu)';
             } else {
-            try { $narration = speech_service($config) ? 'Piper (voz neuronal propia, CPU)' : null; } catch (RuntimeException $e) { $narrBlocker = $e->getMessage(); }
+            try { $narration = speech_service($config) ? 'Voz neuronal propia (CPU)' : null; } catch (RuntimeException $e) { $narrBlocker = $e->getMessage(); }
             }
             if (!$narration && !$narrBlocker) { try { local_narration_binary((string)($config['local_narration_binary'] ?? '')); $narration = 'espeak (voz sintética básica)'; } catch (RuntimeException $e) { $narrBlocker = 'Sin motor de locución: instala el servicio de voz (deployment/speech) o espeak-ng'; } }
             $item['requirements'][] = ['what' => 'Narración en '.['ca' => 'catalán', 'es' => 'castellano', 'en' => 'inglés','fr'=>'francés'][$item['narration_language']].' y subtítulos sincronizados', 'engine' => $narration, 'blocker' => $narrBlocker];
@@ -800,7 +800,7 @@ function production_compose_whiteboard(PDO $db, array $config, array $row, array
         if ($r['cues'] < count($input['steps'])) $qa['failures'][] = 'subtítulos incompletos';
         $qa['passed'] = !$qa['failures'];
         $qa['measured']['subtitle_cues'] = $r['cues'];
-        $qa['notes'] = [$r['engine'] === 'espeak' ? 'Narración con voz sintética básica (espeak): instala el servicio Piper para voz natural.' : 'Narración con '.$r['engine'].'; subtítulos con los tiempos reales de cada frase.'];
+        $qa['notes'] = [$r['engine'] === 'espeak' ? 'Narración con voz sintética básica (espeak): activa el servicio de voz propio para voz natural.' : 'Narración con '.$r['engine'].'; subtítulos con los tiempos reales de cada frase.'];
         if (!$qa['passed']) throw new RuntimeException('Control de calidad no superado: '.implode('; ', $qa['failures']));
         $resource = production_store($db, $tenant, $brand, $out, 'video/mp4', 'pizarra-'.$id.'.mp4', ['origin' => 'production_item:'.$id, 'narration' => $r['engine'], 'image_resource' => $image, 'logo_resource'=>$input['kit']['logo']??null, 'composed_with' => 'gd/ffmpeg/libass', 'generated' => true]);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa);
