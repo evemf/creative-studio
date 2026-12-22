@@ -199,9 +199,9 @@ def tts(req: TtsRequest, authorization: str | None = Header(default=None), x_stu
                 nonlocal attempts
                 current = attempts
                 attempts += 1
-                if current and voice_id in voice_profiles.ADAPTIVE_VOICES:
+                if current and engine == "piper" and voice_id in voice_profiles.ADAPTIVE_VOICES:
                     alt = SynthesisConfig(**voice_profiles.repair_options(voice_id, req.speed, models.VOICES[voice_id][4], current))
-                    return b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(sentence, profile), syn_config=alt))
+                    return b"".join(c.audio_int16_bytes for c in v.synthesize(voice_profiles.spoken_text(spoken, profile), syn_config=alt))
                 return synth(spoken)
             chunk = synthesize()
             if not chunk or len(chunk) % 2 or not any(chunk):
