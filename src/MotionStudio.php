@@ -142,7 +142,7 @@ function motion_ease(float $from, float $length, int $power = 4): string
 }
 
 /** One scene: every actor enters on its own beat and holds still long enough to be read. */
-function motion_scene_render(string $ffmpeg, array $scene, array $dna, callable $resolve, string $dir, string $out): void
+function motion_scene_render(string $ffmpeg, array $scene, array $dna, callable $resolve, string $dir, string $out, int $timeout = 240): void
 {
     $doc = $scene['document']; [$W, $H] = DESIGN_FORMATS[$doc['format']]; $D = $scene['seconds']; $fps = MOTION_FPS; $energy = (float)$dna['axes']['energy'];
     $speed = max(.75, 1 - .25 * $energy); // livelier brands enter faster
@@ -191,7 +191,7 @@ function motion_scene_render(string $ffmpeg, array $scene, array $dna, callable 
         $beat += .12;
     }
     $f[] = "[v$v]trim=duration=".sprintf('%.3F', $D).",setsar=1,format=yuv420p[out]";
-    media_ffmpeg($ffmpeg, array_merge($args, ['-filter_complex_threads', '2', '-filter_complex', implode(';', $f), '-map', '[out]', '-r', (string)$fps, '-t', sprintf('%.3F', $D), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-threads', '2', $out]), 240);
+    media_ffmpeg($ffmpeg, array_merge($args, ['-filter_complex_threads', '2', '-filter_complex', implode(';', $f), '-map', '[out]', '-r', (string)$fps, '-t', sprintf('%.3F', $D), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-threads', '2', $out]), $timeout);
 }
 
 /** Render the storyboard to a silent MP4. Returns its duration. */
@@ -202,14 +202,16 @@ function motion_render(array $cfg, array $board, array $kit, string $out, int $w
     $ffmpeg = $cfg['ffmpeg_binary'] ?? '/usr/bin/ffmpeg'; $dna = $kit['visual'] ?? brand_visual_system(['name' => (string)($kit['name'] ?? '')], [], $kit);
     $dir = sys_get_temp_dir().'/studio-motion-'.bin2hex(random_bytes(8)); if (!mkdir($dir, 0700)) throw new RuntimeException('Temporal no disponible.');
     try {
-        $args = []; $f = []; $at = 0.0; $prev = '[0:v]';
+        // A production item is reserved for ten minutes: scenes, join and the simple fallback must all fit in that time.
+        $limit = hrtime(true) / 1e9 + 330; $args = []; $f = []; $at = 0.0; $prev = '[0:v]';
         foreach ($board['scenes'] as $i => $scene) {
-            motion_scene_render($ffmpeg, $scene, $dna, $resolve, $dir, "$dir/s$i.mp4"); foreach (glob("$dir/*.png") ?: [] as $p) unlink($p);
+            $left = (int)($limit - hrtime(true) / 1e9); if ($left < 15) throw new RuntimeException('Animación demasiado larga para el tiempo disponible.');
+            motion_scene_render($ffmpeg, $scene, $dna, $resolve, $dir, "$dir/s$i.mp4", $left); foreach (glob("$dir/*.png") ?: [] as $p) unlink($p);
             array_push($args, '-i', "$dir/s$i.mp4");
             if ($i) { $at += $board['scenes'][$i - 1]['seconds'] - MOTION_JOIN; $f[] = sprintf('%s[%d:v]xfade=transition=%s:duration=%.2F:offset=%.3F[x%d]', $prev, $i, $board['transitions'][$i - 1] ?? 'fade', MOTION_JOIN, $at, $i); $prev = "[x$i]"; }
         }
         $f[] = $prev."scale=$w:$h:flags=lanczos,setsar=1,format=yuv420p[out]"; $total = motion_total($board);
-        media_ffmpeg($ffmpeg, array_merge($args, ['-filter_complex_threads', '2', '-filter_complex', implode(';', $f), '-map', '[out]', '-an', '-t', sprintf('%.3F', $total), '-r', (string)MOTION_FPS, '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-crf', '19', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', $out]), 240);
+        media_ffmpeg($ffmpeg, array_merge($args, ['-filter_complex_threads', '2', '-filter_complex', implode(';', $f), '-map', '[out]', '-an', '-t', sprintf('%.3F', $total), '-r', (string)MOTION_FPS, '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-crf', '19', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', $out]), 120);
         return $total;
     } finally { foreach (glob($dir.'/*') ?: [] as $p) @unlink($p); @rmdir($dir); }
 }
