@@ -6,7 +6,7 @@ require_once __DIR__.'/NeuralQuality.php';
 
 /** Internal availability is not authorization to publish or certification of rights. */
 function catalogue_admission_record(PDO $db,int $item,string $state,string $reason):void {
- if(!in_array($state,['accepted','attention'],true))throw new InvalidArgumentException('Estado no válido');
+ if(!in_array($state,['accepted','attention','awaiting_human','rejected'],true))throw new InvalidArgumentException('Estado no válido');
  $db->prepare("UPDATE production_items SET qa=JSON_SET(COALESCE(qa,JSON_OBJECT()),'$.catalogue_admission',JSON_OBJECT('state',?,'reason',?)) WHERE id=? AND status IN ('review','approved')")->execute([$state,$reason,$item]);
 }
 function catalogue_admission_video_quality(array $q):bool {
@@ -57,7 +57,19 @@ function catalogue_admission_validate(PDO $db,array $cfg,array $item,string $pat
  if(($qa['visual_review']['recommendation']??'')==='improve')throw new InvalidArgumentException('La evaluación visual recomienda mejorar el recurso');
 }
 
-/** Move verified originals of old photo-only proposals into Resources. Never promote a
+/** Bind original approval to actual bytes, never to the mutable resource ID alone. */
+function catalogue_original_fingerprints(PDO $db,array $cfg,array $item):array {
+ $prov=json_decode((string)$item['provenance'],true)?:[];$out=[];
+ foreach(['image'=>'image_resource','video'=>'video_resource'] as $kind=>$key){
+  $id=(int)($prov[$key]??0);if(!$id||$id===(int)$item['result_resource_id'])continue;
+  $source=catalogue_admission_source($db,$cfg,$item,$id,$kind);
+  $path=$source['path'];if(is_link($path)||filesize($path)>50000000)throw new InvalidArgumentException('Original no disponible');
+  $out[$kind]=['id'=>$id,'sha256'=>hash_file('sha256',$path)];
+ }
+ return $out;
+}
+
+/** Move verified originals of approved catalogue proposals into Resources. Never promote a
  * composite to a background and never operate on a client workspace. Reuse normal
  * library classification and recipe generation; no generation request or spend here. */
 function catalogue_recover_backgrounds(PDO $db,array $cfg,int $limit=2):int {
@@ -69,7 +81,7 @@ function catalogue_recover_backgrounds(PDO $db,array $cfg,int $limit=2):int {
    JOIN brands b ON b.id=i.brand_id AND b.tenant_id=i.tenant_id JOIN users u ON u.id=s.approved_by AND u.active=1 AND u.platform_admin=1
    JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id
    WHERE b.context=? AND i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted'
-   AND JSON_EXTRACT(i.qa,'$.editorial_screen') IS NULL AND JSON_EXTRACT(i.qa,'$.resource_recovery') IS NULL ORDER BY i.id LIMIT ".max(1,min(4,$limit)));
+   AND JSON_LENGTH(JSON_EXTRACT(i.qa,'$.catalogue_human_review.originals'))>0 AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_human_review.sha256'))=i.result_sha256 AND JSON_EXTRACT(i.qa,'$.resource_recovery') IS NULL ORDER BY i.id LIMIT ".max(1,min(4,$limit)));
   $q->execute([AUTO_CATALOGUE_CONTEXT]);$rows=$q->fetchAll();$done=0;
   foreach($rows as $item){
    $ids=[];$status='attention';$reason='';
@@ -82,6 +94,8 @@ function catalogue_recover_backgrounds(PDO $db,array $cfg,int $limit=2):int {
      $path=$source['path'];if(is_link($path)||filesize($path)>50000000)throw new RuntimeException('Original no disponible para importación');
      $dim=reusable_media_dimensions($path);$mime=$dim['mime'];if(($kind==='video')!==($mime==='video/mp4'))throw new RuntimeException('Formato de origen incorrecto');
      $sha=hash_file('sha256',$path);
+     $approved=(json_decode((string)$item['qa'],true)['catalogue_human_review']['originals'][$kind]??[]);
+     if((int)($approved['id']??0)!==$original||!hash_equals((string)($approved['sha256']??''),$sha))throw new RuntimeException('Original no aprobado o modificado');
      $existing=$db->prepare('SELECT * FROM starter_assets WHERE sha256=?');$existing->execute([$sha]);$row=$existing->fetch(PDO::FETCH_ASSOC);
      if($row){if(reusable_background_state($row)!=='available'||$row['concept']!=='chatgpt-background'||$row['role']!=='background')throw new RuntimeException('Original duplicado fuera de biblioteca aprobada');$ids[]=(int)$row['id'];continue;}
      asset_require_space(filesize($path));$bytes=file_get_contents($path);if(!is_string($bytes)||!hash_equals($sha,hash('sha256',$bytes)))throw new RuntimeException('Huella del original incorrecta');

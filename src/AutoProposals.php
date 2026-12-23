@@ -97,7 +97,7 @@ function auto_catalogue_generate(PDO $db,int $operator,string $kind,string $them
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function auto_catalogue_operator_rows(PDO $db,int $operator):array {
- $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.mode,a.requested_kind,a.search_brief,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,i.spec,i.qa,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY a.id DESC,i.position LIMIT 32");
+ $q=$db->prepare("SELECT a.id batch_id,a.platform,a.topic,a.mode,a.requested_kind,a.search_brief,a.status batch_status,a.error batch_error,i.id item_id,i.kind,i.status,i.error,i.result_resource_id,i.result_sha256,i.spec,i.qa,JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.title')) creative_title,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) admission_state,JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.reason')) admission_reason,CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' THEN s.item_id ELSE NULL END shared_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id LEFT JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id LEFT JOIN shared_proposal_media s ON s.item_id=i.id WHERE a.shared=1 AND a.user_id=? AND b.context=? ORDER BY (JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state')) <=> 'awaiting_human') DESC,a.id DESC,i.position LIMIT 100");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT]);$rows=$q->fetchAll();foreach($rows as &$r){if($r['admission_state']==='accepted'&&!proposal_screen_ready(json_decode((string)$r['spec'],true)?:[],json_decode((string)$r['qa'],true)?:[])){$r['admission_state']='attention';$r['admission_reason']='No es una publicación editorial completa. Se recupera el original en Biblioteca cuando sus derechos están verificados.';$r['shared_id']=null;}unset($r['spec'],$r['qa']);}unset($r);return $rows;
 }
 /** Clear a catalogue admission verdict so the admission tick reviews the item again.
@@ -439,7 +439,7 @@ function auto_proposals_tick(PDO $db,array $cfg,bool $includeShared=true,?callab
  }finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
 }
 /** Admit only isolated, original and validated media to the reusable internal catalogue. */
-function auto_proposal_share(PDO $db,int $item,int $operator,array $cfg=[]):void {
+function auto_proposal_share(PDO $db,int $item,int $operator,array $cfg=[],?string $reviewedSha=null,bool $approveOriginals=false):void {
  $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$operator]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo el operador puede compartir muestras');
  $q=$db->prepare("SELECT a.id batch_id,i.*,r.filename,r.mime,r.bytes,r.provenance,r.source_license FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE a.shared=1 AND a.user_id=? AND b.context=? AND i.id=? AND i.status IN ('review','approved')");
  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT,$item]);$i=$q->fetch();if(!$i)throw new InvalidArgumentException('Solo muestras generadas en un lote compartido');
@@ -449,11 +449,21 @@ function auto_proposal_share(PDO $db,int $item,int $operator,array $cfg=[]):void
  if(!in_array($i['mime'],['image/jpeg','video/mp4'],true)||!preg_match('/^[a-f0-9]{48}$/D',$i['filename'])||!is_file($path=asset_root().'/'.$i['filename'])||!hash_equals((string)$i['result_sha256'],hash_file('sha256',$path)))throw new InvalidArgumentException('Archivo no válido');
  require_once __DIR__.'/CatalogueAdmission.php';
  catalogue_admission_validate($db,$cfg,$i,$path);
+ if($reviewedSha===null){
+  // Workers can validate, but cannot attribute an approval to the requester.
+  catalogue_admission_record($db,$item,'awaiting_human','Control técnico superado. Pendiente de decisión humana.');
+  return;
+ }
+ if(!preg_match('/^[a-f0-9]{64}$/D',$reviewedSha)||!hash_equals((string)$i['result_sha256'],$reviewedSha))throw new InvalidArgumentException('La muestra ha cambiado. Vuelve a revisarla.');
+ $originals=$approveOriginals?catalogue_original_fingerprints($db,$cfg,$i):[];
  $db->beginTransaction();
  try{
+ $lock=$db->prepare("SELECT result_sha256,JSON_UNQUOTE(JSON_EXTRACT(qa,'$.catalogue_admission.state')) state FROM production_items WHERE id=? AND tenant_id=? AND brand_id=? AND status IN ('review','approved') FOR UPDATE");
+ $lock->execute([$item,$i['tenant_id'],$i['brand_id']]);$current=$lock->fetch();
+ if(!$current||$current['state']!=='awaiting_human'||!hash_equals((string)$current['result_sha256'],$reviewedSha))throw new InvalidArgumentException('La muestra ya no está pendiente de aprobación.');
  $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha256) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE approved_by=VALUES(approved_by),sha256=VALUES(sha256)')->execute([$item,$i['batch_id'],$operator,$i['result_sha256']]);
  catalogue_admission_record($db,$item,'accepted','');
- audit($db,$operator,(int)$i['tenant_id'],'proposal.catalogue_admit','item:'.$item,['method'=>'automatic_validation']);
+ $db->prepare("UPDATE production_items SET qa=JSON_SET(qa,'$.catalogue_human_review',JSON_EXTRACT(?,'
  $db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
@@ -587,4 +597,153 @@ function auto_proposal_collection_progress(PDO $db,int $tenant,int $brand,array 
  $pending=[];$refresh=false;$ideas=null;$finished=0;
  foreach($ids as $id){$r=auto_proposal_progress($db,$tenant,$brand,$id);if(!empty($r['batch']))$pending[]=$id;else{++$finished;$refresh=$refresh||!empty($r['refresh']);if(!empty($r['refresh']))$ideas=(bool)($r['ideas']??false);}}
  return ['batch'=>$pending[0]??0,'batches'=>$pending,'refresh'=>$refresh,'ideas'=>$ideas??false,'message'=>$pending?'Colección en producción: '.$finished.' de '.count($ids).' lotes terminados.':'Colección procesada. Consulta las nuevas propuestas disponibles.'];
+}
+)) WHERE id=?")->execute([json_encode(['actor'=>$operator,'sha256'=>$reviewedSha,'originals'=>$originals,'at'=>gmdate('c')],JSON_THROW_ON_ERROR),$item]);
+ audit($db,$operator,(int)$i['tenant_id'],'proposal.catalogue_admit','item:'.$item,['method'=>'human_approval','originals'=>array_keys($originals)]);
+ $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Bounded backfill and new arrivals; no browser polling or generation expenditure. */
+function auto_catalogue_admission_tick(PDO $db,array $cfg):int {
+ if(!$db->query("SELECT GET_LOCK('studio_catalogue_admission',0)")->fetchColumn())return 0;
+ try{
+  $q=$db->prepare("SELECT i.id,a.user_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 JOIN users u ON u.id=a.user_id AND u.active=1 AND u.platform_admin=1 JOIN production_items i ON i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id WHERE a.shared=1 AND b.context=? AND i.status IN ('review','approved') AND i.result_resource_id IS NOT NULL AND JSON_EXTRACT(i.qa,'$.catalogue_admission.state') IS NULL ORDER BY i.id LIMIT 2");
+  $q->execute([AUTO_CATALOGUE_CONTEXT]);$rows=$q->fetchAll();
+  require_once __DIR__.'/CatalogueAdmission.php';
+  foreach($rows as $r){
+   try{auto_proposal_share($db,(int)$r['id'],(int)$r['user_id'],$cfg);}
+   catch(InvalidArgumentException|RuntimeException $e){if($e instanceof PDOException)throw $e;catalogue_admission_record($db,(int)$r['id'],'attention',mb_substr($e->getMessage(),0,240));}
+  }
+  return count($rows);
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_catalogue_admission')");}
+}
+function shared_proposal_rows(PDO $db,?int $id=null):array {
+ $q=$db->prepare("SELECT i.id,i.spec,i.qa,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform,a.topic,a.content_language FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id WHERE b.context=? AND i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC,i.id DESC".($id!==null?" LIMIT 1":""));
+ $q->execute($id!==null?[AUTO_CATALOGUE_CONTEXT,$id]:[AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
+}
+/** Exact stored copy; never invent a title from a stock category. Legacy saved references remain readable. */
+function shared_proposal_copy(array $spec,string $topic=''):array {
+ $title=trim((string)($spec['title']??$spec['subject']??''));$caption=trim((string)($spec['social_caption']??''));
+ return ['title'=>$title!==''?$title:'Inspiración visual','caption'=>$caption];
+}
+function shared_proposal_entries(PDO $db):array {
+ require_once __DIR__.'/ProposalComposition.php';
+ $out=[];$titles=[];foreach(shared_proposal_rows($db) as $r){
+  if(!preg_match('/^[a-f0-9]{48}$/D',(string)$r['filename'])||!is_file($path=asset_root().'/'.$r['filename'])||filesize($path)!==(int)$r['bytes'])continue;
+  $spec=json_decode($r['spec'],true)?:[];if(!proposal_screen_ready($spec,json_decode((string)$r['qa'],true)?:[]))continue;$copy=shared_proposal_copy($spec,(string)$r['topic']);
+  // Accepted copy cannot be rewritten by gallery presentation.
+  if(isset($titles[proposal_copy_key($copy['title'])]))continue;$titles[proposal_copy_key($copy['title'])]=true;$kind=studio_proposal_kind(in_array($r['kind'],['story_image','story_video'],true)?'story':($r['mime']==='video/mp4'?'reel':'post'),$r['platform'],$r['mime']);
+  $out[]=['source'=>'shared_neural','content_language'=>$spec['content_language']??$r['content_language']??'es','id'=>(int)$r['id'],'kind'=>$kind,'platform'=>$r['platform'],'title'=>$copy['title'],'caption'=>$copy['caption'],'search_keywords'=>$spec['search_keywords']??'','brand'=>'Inspiración general','brand_id'=>0,'updated'=>$r['updated_at'],'preview'=>'shared-proposal.php?id='.(int)$r['id'],'mime'=>$r['mime'],'pages'=>1,'pending'=>0,'publication'=>0,'edit'=>'assistant.php?shared='.(int)$r['id'].'&start='.$kind.'#creative-composer','status'=>'Publicación editorial'];
+ }
+ return $out;
+}
+
+/** Bounded replenishment; no paid engines or publication authorization. */
+function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $network,string $mode='auto',string $kind='all',bool $automatic=false,bool $collection=false,string $language='',string $searchBrief=''):array {
+ if($searchBrief!==''){$searchBrief=creative_discovery_brief($searchBrief);if($automatic||$collection||$kind==='all')throw new InvalidArgumentException('Elige un formato para la búsqueda creativa.');}
+ if(!in_array($mode,['auto','ideas'],true)||!in_array($kind,['all','post','reel','story','carousel'],true))throw new InvalidArgumentException('Tipo de solicitud no válido.');
+ if($network!=='all'&&!in_array($network,AUTO_PROPOSAL_CHANNELS,true))throw new InvalidArgumentException('Destino no válido.');
+ $db->beginTransaction();try{
+ $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.tenant_id=? AND b.id=? FOR UPDATE');$q->execute([$tenant,$brand]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow)throw new InvalidArgumentException('Marca no disponible.');
+ $language=content_language_validate($language)?:content_language_resolve(brand_profile($db,$tenant,$brand));
+ // The visual stock topic follows the brand (description and interests), never a random catalogue subject such as coffee or an empty notebook.
+ $brandProfile=brand_profile($db,$tenant,$brand);$brandTopic=proposal_brand_stock_topic($brandRow,$brandProfile);
+ if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+ $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+ if(!$u['platform_admin']){$grants=brand_access_grants($db,$actor,$tenant);if($grants!==null&&(!isset($grants[$brand])||(ROLES[$grants[$brand]]??0)<ROLES['editor']))throw new InvalidArgumentException('No autorizado para esta marca.');}
+ $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
+ if($existing){$db->commit();return ['batch'=>$existing,'busy'=>true,'message'=>'Ya hay propuestas en producción para esta marca. Espera a que termine el encargo antes de solicitar otra colección.','refresh'=>false];}
+ $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
+ $preferred=proposal_brand_channels($db,studio_config(),$tenant,$brand);$strict=(bool)$preferred;
+ if($network!=='all'&&$strict&&!in_array($network,$preferred,true))throw new InvalidArgumentException('El destino no pertenece a los perfiles autorizados de la marca.');
+ if($collection&&!$automatic){
+  $formats=$kind==='all'?array_values(array_filter(array_keys(PROPOSAL_FORMAT_TARGETS),fn($k)=>$k!=='story'||in_array($network,['all','instagram','facebook'],true))):array_fill(0,4,$kind);
+  $formats=array_values(array_filter($formats,fn($f)=>proposal_feed_channels($preferred,$f,$strict)!==[]));if(!$formats)throw new InvalidArgumentException('No hay redes de la marca compatibles con este formato.');
+  if($kind==='story'&&!in_array($network,['all','instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+  $limit=max(4,min(40,(int)(getenv('STUDIO_PROPOSALS_DAILY_BATCHES')?:12)));
+  if((int)$count+count($formats)>$limit)throw new InvalidArgumentException('Límite diario de colecciones alcanzado para esta marca.');
+  $ids=[];$topics=array_keys(AUTO_STOCK_TOPICS);$seq=(int)$max;
+  $insert=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)");
+  foreach($formats as $format){++$seq;$seed=(int)floor(time()/86400)+$brand+$seq;$channels=proposal_feed_channels($preferred,$format,$strict);$destination=$network==='all'?$channels[$seed%count($channels)]:$network;
+   $insert->execute([$tenant,$brand,$actor,$destination,$brandTopic,$mode,$seq,$format,$language]);$ids[]=(int)$db->lastInsertId();}
+  $db->commit();return ['batch'=>$ids[0],'batches'=>$ids,'message'=>'Colección solicitada: hasta '.(count($ids)*4).' propuestas. Se mostrarán las piezas que superen la revisión.','refresh'=>false];
+ }
+ if(!$automatic&&$kind==='all'){
+  $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,$mode,$format,$language);
+  $eligible=array_values(array_filter(array_keys(PROPOSAL_FORMAT_TARGETS),fn($k)=>proposal_feed_channels($preferred,$k,$strict)!==[]&&($k!=='story'||in_array($network,['all','instagram','facebook'],true))));foreach(array_diff(array_keys(PROPOSAL_FORMAT_TARGETS),$eligible) as $f)$counts[$f]=PROPOSAL_FORMAT_TARGETS[$f];
+  $kind=proposal_feed_next_format($counts,$network)??$eligible[(int)$max%count($eligible)];
+ }
+ if($automatic){
+
+  $inventory=proposal_feed_inventory($db,$tenant,$brand,$mode,$kind,$language);
+  if($mode==='auto'&&$kind==='all'){
+   $counts=[];foreach(PROPOSAL_FORMAT_TARGETS as $format=>$target)$counts[$format]=proposal_feed_inventory($db,$tenant,$brand,'auto',$format,$language);
+   foreach(array_keys($counts) as $f)if(!proposal_feed_channels($preferred,$f,$strict))$counts[$f]=PROPOSAL_FORMAT_TARGETS[$f];$next=proposal_feed_next_format($counts,$network);
+   if($next===null){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+   $kind=$next;$inventory=$counts[$kind];
+  }
+  $recent=auto_proposal_recent($db,$tenant,$brand,$mode==='auto'&&$inventory<2);
+  $target=$mode==='auto'?(PROPOSAL_FORMAT_TARGETS[$kind]??0):6;
+  if($inventory>=$target||(int)$count>=4||$recent){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
+ }
+ if((int)$count>=4)throw new InvalidArgumentException('Límite de cuatro lotes adicionales por día alcanzado. Puedes crear un encargo específico.');
+ 
+ $seq=(int)$max+1;$topics=array_keys(AUTO_STOCK_TOPICS);$seed=(int)floor(time()/86400)+$brand+$seq;$topic=$searchBrief!==''&&isset(AUTO_STOCK_TOPICS['work'])?'work':$brandTopic;if($network==='all'){
+  $channels=proposal_feed_channels($preferred,$kind,$strict);if(!$channels){if($automatic){$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}throw new InvalidArgumentException('No hay redes compatibles con este formato.');}$network=$channels[$seed%count($channels)];
+ }if($kind==='story'&&!in_array($network,['instagram','facebook'],true))throw new InvalidArgumentException('Elige Instagram o Facebook para historias.');
+ if($searchBrief!=='')$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language,search_brief) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind,$language,$searchBrief]);else $db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,sequence,requested_kind,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,0,?,?,?)")->execute([$tenant,$brand,$actor,$network,$topic,$mode,$seq,$kind,$language]);$id=(int)$db->lastInsertId();
+ $db->commit();return ['batch'=>$id,'message'=>'El equipo está preparando nuevas propuestas para tu marca.','refresh'=>false];
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Retry a failed editorial batch, not a media order. No duplicate or uncertain remote jobs. */
+function auto_proposal_retry_editorial(PDO $db,int $tenant,int $batch,int $actor):void {
+ if(!$db->query("SELECT GET_LOCK('studio_auto_proposals',0)")->fetchColumn())throw new InvalidArgumentException('El equipo está procesando un lote. Reintenta cuando termine.');
+ try{
+  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();
+  if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+  $db->beginTransaction();
+  $q=$db->prepare("SELECT a.brand_id FROM auto_proposal_batches a JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN tenants t ON t.id=a.tenant_id AND t.active=1 WHERE a.id=? AND a.tenant_id=? AND a.shared=0 AND a.status='failed' AND a.order_id IS NULL AND a.mode<>'ideas' FOR UPDATE");
+  $q->execute([$batch,$tenant]);$brand=(int)$q->fetchColumn();
+  if(!$brand||!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Este lote no admite recuperación editorial.');
+  $q=$db->prepare("SELECT 1 FROM production_orders WHERE tenant_id=? AND brand_id=? AND JSON_UNQUOTE(JSON_EXTRACT(plan,'$.auto_batch_id'))=? LIMIT 1");$q->execute([$tenant,$brand,(string)$batch]);
+  if($q->fetchColumn())throw new InvalidArgumentException('Ya existe una orden de producción. No se repite.');
+  $q=$db->prepare("SELECT 1 FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) LIMIT 1");$q->execute([$tenant,$brand]);
+  if($q->fetchColumn())throw new InvalidArgumentException('Ya hay un lote en producción para esta marca.');
+  $q=$db->prepare("UPDATE auto_proposal_batches SET status='queued',error=NULL,user_id=? WHERE id=? AND tenant_id=? AND status='failed' AND order_id IS NULL");$q->execute([$actor,$batch,$tenant]);
+  if($q->rowCount()!==1)throw new InvalidArgumentException('El lote ha cambiado.');
+  $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+ finally{$db->query("SELECT RELEASE_LOCK('studio_auto_proposals')");}
+}
+function auto_proposal_progress(PDO $db,int $tenant,int $brand,int $batch):array {
+ $q=$db->prepare('SELECT a.status,a.order_id,a.error,a.mode,o.status order_status FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.id=? AND a.shared=0');$q->execute([$tenant,$brand,$batch]);$r=$q->fetch();if(!$r)throw new InvalidArgumentException('Encargo no disponible.');
+ if($r['status']==='failed')return ['batch'=>0,'message'=>'El encargo no pudo iniciarse. Revisa los encargos recientes y la configuración del worker.','refresh'=>false];
+ if($r['mode']==='auto'&&$r['status']==='completed')return ['batch'=>0,'message'=>'Nuevos carruseles editables disponibles.','refresh'=>true,'ideas'=>false];
+ if($r['mode']==='ideas'&&$r['status']==='completed')return ['batch'=>0,'message'=>'Nuevas ideas disponibles.','refresh'=>true,'ideas'=>true];
+ if($r['status']==='queued'||!$r['order_id'])return ['batch'=>$batch,'message'=>'En cola. El worker todavía no ha iniciado este lote.','refresh'=>false];
+ $q=$db->prepare("SELECT COUNT(*) total,SUM(status IN ('review','approved','published')) ready,SUM(status IN ('pending','waiting')) pending FROM production_items WHERE tenant_id=? AND brand_id=? AND order_id=?");$q->execute([$tenant,$brand,$r['order_id']]);$n=$q->fetch();$ready=(int)$n['ready'];$pending=(int)$n['pending'];
+ if($pending)return ['batch'=>$batch,'message'=>$ready.' de '.(int)$n['total'].' piezas disponibles. El resto sigue en producción.','refresh'=>false];
+ return ['batch'=>0,'message'=>$ready?$ready.' nuevas piezas listas para explorar.':'No se han podido completar las piezas. Revisa motores y recursos en los encargos recientes.','refresh'=>$ready>0];
+}
+
+/** A collection consists of independent four-piece batches, all in the same authorised brand. */
+function auto_proposal_collection_progress(PDO $db,int $tenant,int $brand,array $ids):array {
+ $ids=array_values(array_unique(array_filter(array_map('intval',$ids),fn($id)=>$id>0)));
+ if(!$ids||count($ids)>4)throw new InvalidArgumentException('Colección no válida.');
+ $pending=[];$refresh=false;$ideas=null;$finished=0;
+ foreach($ids as $id){$r=auto_proposal_progress($db,$tenant,$brand,$id);if(!empty($r['batch']))$pending[]=$id;else{++$finished;$refresh=$refresh||!empty($r['refresh']);if(!empty($r['refresh']))$ideas=(bool)($r['ideas']??false);}}
+ return ['batch'=>$pending[0]??0,'batches'=>$pending,'refresh'=>$refresh,'ideas'=>$ideas??false,'message'=>$pending?'Colección en producción: '.$finished.' de '.count($ids).' lotes terminados.':'Colección procesada. Consulta las nuevas propuestas disponibles.'];
+}
+
+/** A human rejection is terminal; the worker does not requeue it. */
+function auto_catalogue_reject(PDO $db,int $operator,int $item,string $sha):void {
+ $db->beginTransaction();
+ try {
+  $q=$db->prepare("SELECT i.id,i.tenant_id,i.result_sha256 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN users u ON u.id=a.user_id AND u.active=1 AND u.platform_admin=1 WHERE a.shared=1 AND a.user_id=? AND b.context=? AND i.id=? AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='awaiting_human' FOR UPDATE");
+  $q->execute([$operator,AUTO_CATALOGUE_CONTEXT,$item]);$r=$q->fetch();
+  if(!$r||!hash_equals((string)$r['result_sha256'],$sha))throw new InvalidArgumentException('Muestra pendiente no disponible.');
+  catalogue_admission_record($db,$item,'rejected','Rechazada por superadministración.');
+  audit($db,$operator,(int)$r['tenant_id'],'proposal.catalogue_reject','item:'.$item,['sha256'=>$sha]);
+  $db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
