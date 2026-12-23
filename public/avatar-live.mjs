@@ -5,12 +5,16 @@ const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
 let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0,fetchingPreset=false,calibrationSamples=[],lastTrackedAt=0,lastRenderAt=0,bodyNeutral=null,bodyCurrent=null,recordedKey=false,handLandmarker=null,handsEnabled=false,handPoints={},poseImage=null,lastHands=0,lastHandFrame=-1,shoulderNeutral=null,shoulderCurrent=null;
 const setText=(el,s)=>{if(el.textContent!==s)el.textContent=s;};const say=s=>setText(status,s);
+let speechResource=null,speechBusy=false,scripted=null,speechVoiceReady=!$('speech-generate').disabled;
 const state={yaw:0,pitch:0,roll:0,values:Object.create(null),body:null,torso:{yaw:0,roll:0},shoulders:{left:0,right:0},hands:{}};
 function buttons(){
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
- $('start').disabled=active||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||recording;
+ $('speech-generate').disabled=!speechVoiceReady||speechBusy||!!recorder||active;
+ $('speech-record').disabled=!speechResource||speechBusy||!!recorder||active||!rig||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
+ $('speech-voice').disabled=speechBusy||!!recorder;$('speech-text').disabled=speechBusy||!!recorder;
+ $('start').disabled=active||!!recorder||speechBusy||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||recording;
  $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
- $('stop').disabled=!recording;$('off').disabled=!active;
+ $('stop').disabled=!recording;$('off').disabled=!active&&!scripted;
  $('model').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('default').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('character').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('jaw-test').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder||$('capture-mode').value==='face';$('hands').disabled=!rig?.handRig||active||starting||!!recorder||$('capture-mode').value!=='full';$('gesture-test').disabled=!rig?.handRig||active||starting||!!recorder||loadingModel||fetchingPreset;$('face-test').disabled=!rig||active||starting||!!recorder||loadingModel||fetchingPreset;$('camera-toggle').disabled=!active;$('capture-mode').disabled=active||starting||!!recorder;
  for(const b of document.querySelectorAll('[data-live-shot]'))b.disabled=!rig||!!recorder;
  $('angle').disabled=!rig||!!recorder;$('zoom').disabled=!rig||!!recorder;$('camera-reset').disabled=!rig||!!recorder;
@@ -283,7 +287,16 @@ function animate(now){
  }
  state.hands=now-lastHands<450?handPoints:{};
  setText($('hands-status'),!stream?'Manos: cámara apagada':!handsEnabled?'Manos: desactivadas o no compatibles':Object.keys(state.hands).length?'Manos: '+Object.keys(state.hands).length+' detectadas':'Manos: muéstralas dentro del encuadre');
- if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
+ if(scripted){
+  scripted.analyser.getFloatTimeDomainData(scripted.samples);
+  let energy=0;for(const sample of scripted.samples)energy+=sample*sample;
+  const rms=Math.sqrt(energy/scripted.samples.length),jaw=clamp((rms-.012)*8,0,.92),t=scripted.context.currentTime-scripted.start;
+  const blink=Math.max(0,1-Math.abs((t%4.6)-4.3)*8);
+  state.values=smoothPerformance(state.values,{jawopen:jaw,eyeblinkleft:blink,eyeblinkright:blink,browinnerup:jaw*.16},dt,.28);
+  const pose={yaw:Math.sin(t*.72)*.045,pitch:Math.sin(t*1.16)*.025,roll:Math.sin(t*.57)*.018,body:null,hands:{},shoulders:{left:0,right:0}};
+  const f=directPerformance(state.values,pose,{delivery:$('delivery').value,contact:Number($('contact').value)});
+  rig?.apply(f.values,f.pose,dt);$('jaw-meter').value=Math.round((state.values.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();
+ }else if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
   const remaining=demoUntil-now,preview=expressionPreview((6000-Math.max(0,remaining))/1000);
   const values=remaining>0?naturalFace(preview.values,{},Number($('strength').value),Number($('jaw-limit').value)):{jawopen:0};
   const f=directPerformance(values,remaining>0?preview.pose:{yaw:0,pitch:0,roll:0,body:null},{delivery:remaining>0?$('delivery').value:'natural',contact:Number($('contact').value)});
@@ -307,8 +320,48 @@ async function startCamera(){
  }catch(e){localStream?.getTracks().forEach(t=>t.stop());video.srcObject=null;say(e.message||'No se pudo iniciar la cámara.');}finally{starting=false;buttons();}
 }
 function stopRecording(){if(recorder?.state==='recording')recorder.stop();}
+function stopScripted(){if(!scripted)return;const s=scripted;scripted=null;try{s.source.stop();}catch{}s.destination.stream.getTracks().forEach(t=>t.stop());s.context.close().catch(()=>{});state.values={};if(rig){rig.apply({jawopen:0},{yaw:0,pitch:0,roll:0},0);render();}}
+async function generateSpeech(){
+ if(speechBusy||recorder||stream)return;
+ if(!form.elements.consent.checked){$('speech-status').textContent='Confirma los derechos antes de generar la voz.';return;}
+ const text=$('speech-text').value.trim(),voice=$('speech-voice').value;
+ if(!text||!voice){$('speech-status').textContent='Selecciona una voz y escribe el guion.';return;}
+ speechBusy=true;speechResource=null;buttons();$('speech-status').textContent='Generando con la voz seleccionada…';
+ try{
+  const body=new URLSearchParams({action:'voice',csrf:form.elements.csrf.value,brand:form.elements.brand.value,target_job:form.elements.target_job.value,consent:'yes',text,voice});
+  const response=await fetch('avatar-live.php',{method:'POST',body,credentials:'same-origin'}),result=await response.json();
+  if(!response.ok||!Number.isInteger(result.resource?.id)||!Number.isFinite(result.resource?.duration))throw Error(result.error||'Locución no disponible.');
+  speechResource={...result.resource,voice,text,brand:form.elements.brand.value};
+  const preview=$('speech-preview');preview.src='resources.php?file='+speechResource.id;preview.hidden=false;form.elements.script.value=text;
+  $('speech-status').textContent=result.resource.original_name+' · '+result.resource.duration.toFixed(1)+' s. Escucha y graba el personaje.';
+ }catch(e){$('speech-status').textContent=e.message;}finally{speechBusy=false;buttons();}
+}
+async function recordSpeech(){
+ if(!speechResource||recorder||stream||speechBusy||!rig)return;
+ if(!form.elements.consent.checked){$('speech-status').textContent='Confirma los derechos antes de grabar.';return;}
+ if(speechResource.brand!==form.elements.brand.value||speechResource.voice!==$('speech-voice').value||speechResource.text!==$('speech-text').value.trim()){speechResource=null;buttons();$('speech-status').textContent='El guion, la voz o la marca han cambiado. Genera de nuevo.';return;}
+ speechBusy=true;buttons();let context=null;
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Audio no compatible con este navegador.');
+  $('speech-preview').pause();context=new Audio();await context.resume();
+  const response=await fetch('resources.php?file='+speechResource.id,{credentials:'same-origin'});if(!response.ok)throw Error('Locución no disponible.');
+  const buffer=await context.decodeAudioData(await response.arrayBuffer());if(buffer.duration>85||buffer.duration<.5)throw Error('La locución debe durar entre 0,5 y 85 s.');
+  const source=context.createBufferSource(),analyser=context.createAnalyser(),destination=context.createMediaStreamDestination();analyser.fftSize=1024;source.buffer=buffer;source.connect(analyser);analyser.connect(destination);analyser.connect(context.destination);
+  scripted={context,source,analyser,destination,samples:new Float32Array(analyser.fftSize),start:context.currentTime};
+  discard();recordedKey=$('key-mode').checked;recordBytes=0;recordError='';chunks=[];state.values={};demoUntil=0;
+  recordStream=new MediaStream([...canvas.captureStream(25).getVideoTracks(),destination.stream.getAudioTracks()[0].clone()]);
+  const type=recorderType(MediaRecorder);recorder=new MediaRecorder(recordStream,{...(type?{mimeType:type}:{}),videoBitsPerSecond:Number($('quality').value),audioBitsPerSecond:96000});
+  recorder.ondataavailable=e=>{if(e.data.size){recordBytes+=e.data.size;if(recordBytes>45*1024*1024){recordError='La toma supera el límite de tamaño.';stopRecording();}else chunks.push(e.data);}};
+  recorder.onerror=()=>{recordError='La grabación falló.';stopRecording();};
+  recorder.onstop=()=>{clearTimeout(timer);recordStream?.getTracks().forEach(t=>t.stop());recordStream=null;const mime=recorder.mimeType||type||'video/webm';recorder=null;stopScripted();
+   if(!recordError&&chunks.length){blob=new Blob(chunks,{type:mime.split(';')[0]});url=URL.createObjectURL(blob);$('preview').src=url;$('download').href=url;$('download').download='personaje.'+(mime.includes('mp4')?'mp4':'webm');$('playback').hidden=false;say('Toma con locución lista. Revisa antes de guardar.');}else say(recordError||'No se generó una toma.');chunks=[];buttons();};
+  recorder.start(500);scripted.start=context.currentTime+.12;source.start(scripted.start);source.onended=()=>{if(recorder?.state==='recording')setTimeout(stopRecording,180);};timer=setTimeout(stopRecording,85500);say('Grabando personaje con la locución catalana seleccionada.');
+ }catch(e){recordStream?.getTracks().forEach(t=>t.stop());recordStream=null;recorder=null;stopScripted();if(context&&context.state!=='closed')context.close().catch(()=>{});say(e.message||'No se pudo grabar la locución.');}finally{speechBusy=false;buttons();}
+}
+$('speech-generate').addEventListener('click',generateSpeech);$('speech-record').addEventListener('click',recordSpeech);
+for(const control of [$('speech-text'),$('speech-voice'),form.elements.brand])control.addEventListener('change',()=>{speechResource=null;$('speech-preview').pause();$('speech-preview').hidden=true;buttons();});
 function closeAudio(){audioSource?.disconnect();audioGain?.disconnect();audioAnalyser?.disconnect();audioDestination?.stream.getTracks().forEach(t=>t.stop());audioCtx?.close().catch(()=>{});audioCtx=audioSource=audioGain=audioAnalyser=audioDestination=null;$('audio-meter').value=0;$('audio-value').textContent='Micrófono apagado';}
-function stopCamera(){stopRecording();closeAudio();stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;tracked=false;lastPose=null;neutral=null;bodyPoints=null;state.body=null;state.torso={yaw:0,roll:0};bodyCurrent=null;bodyNeutral=null;bodyEnabled=false;handsEnabled=false;handPoints={};state.hands={};state.shoulders={left:0,right:0};shoulderNeutral=null;shoulderCurrent=null;poseImage=null;video.hidden=true;$('camera-toggle').checked=false;$('indicator').textContent='Cámara apagada';$('jaw-meter').value=0;$('jaw-value').textContent='0 %';if(rig){rig.apply({jawopen:0},{yaw:0,pitch:0,roll:0});render();}buttons();}
+function stopCamera(){stopRecording();if(!recorder)stopScripted();closeAudio();stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;tracked=false;lastPose=null;neutral=null;bodyPoints=null;state.body=null;state.torso={yaw:0,roll:0};bodyCurrent=null;bodyNeutral=null;bodyEnabled=false;handsEnabled=false;handPoints={};state.hands={};state.shoulders={left:0,right:0};shoulderNeutral=null;shoulderCurrent=null;poseImage=null;video.hidden=true;$('camera-toggle').checked=false;$('indicator').textContent='Cámara apagada';$('jaw-meter').value=0;$('jaw-value').textContent='0 %';if(rig){rig.apply({jawopen:0},{yaw:0,pitch:0,roll:0});render();}buttons();}
 function discard(){recordedKey=false;if(url)URL.revokeObjectURL(url);url=null;blob=null;$('preview').removeAttribute('src');$('preview').load();$('download').removeAttribute('href');$('playback').hidden=true;buttons();}
 function record(){
  if(!stream||!tracked||recorder)return;

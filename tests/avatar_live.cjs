@@ -44,3 +44,5 @@ test('stage camera controls, model capability and articulated cartoon contracts'
  assert.ok(cartoon.includes('handRig:true'));assert.ok(cartoon.includes('tongue:true'));assert.ok(cartoon.includes('palmBasis(points)'));
  assert.ok(js.includes('sin control de lengua reconocido'));
 });
+
+test('Catalan speech uses server-selected voices and existing project handoff',()=>{const fs=require('node:fs');const path=require('node:path');const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');const php=read('public/avatar-live.php'),js=read('public/avatar-live.mjs'),reel=read('public/reel.php');for(const voice of ['ca-ona','ca-pau'])assert.ok(php.includes('value="'+voice+'"'));assert.ok(php.includes('talking_reel_piper('));assert.ok(js.includes('decodeAudioData'));assert.ok(js.includes('destination.stream.getAudioTracks()'));assert.ok(reel.includes('avatar-live.php?project='));assert.ok(!js.includes('speechSynthesis'));});

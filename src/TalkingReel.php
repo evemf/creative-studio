@@ -48,7 +48,7 @@ function talking_reel_convert(string $input,string $output,array $cfg,string $as
  return $out;
 }
 /** New project is committed atomically with the private source resource. */
-function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $title,string $script,?array $upload,array $cfg,string $platform='instagram',string $aspect='9:16',string $capture='talking_reel',bool $keyed=false):int {
+function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $title,string $script,?array $upload,array $cfg,string $platform='instagram',string $aspect='9:16',string $capture='talking_reel',bool $keyed=false,int $targetJob=0):int {
  talking_reel_format($platform,$aspect);
  if(!in_array($capture,['talking_reel','local_avatar_performance'],true))throw new InvalidArgumentException('Origen no válido.');
  $title=trim($title);$script=talking_reel_script($script);
@@ -71,6 +71,19 @@ function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $t
    $resource=(int)$db->lastInsertId();
   }
   $doc=talking_reel_document($script,$resource,$out['duration']??0,$platform,$aspect,$keyed);
+  if($targetJob){
+   if(!$resource)throw new InvalidArgumentException('Graba una toma antes de añadirla al proyecto.');
+   $q=$db->prepare('SELECT p.document,p.revision FROM creative_projects p JOIN jobs j ON j.id=p.job_id AND j.tenant_id=p.tenant_id WHERE p.job_id=? AND p.tenant_id=? AND j.brand_id=? FOR UPDATE');
+   $q->execute([$targetJob,$tenant,$brand]);$existing=$q->fetch();if(!$existing)throw new InvalidArgumentException('Proyecto de destino no disponible.');
+   $current=json_decode((string)$existing['document'],true,512,JSON_THROW_ON_ERROR);
+   if(($current['aspect']??'9:16')!==$aspect||($current['platform']??'instagram')!==$platform)throw new InvalidArgumentException('La toma debe usar el mismo destino y formato que el vídeo. Vuelve a abrir el proyecto.');
+   $q=$db->prepare("SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4')");$q->execute([$tenant,$brand]);$allowed=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));
+   $q=$db->prepare("SELECT id FROM voice_jobs WHERE tenant_id=? AND brand_id=? AND status='done'");$q->execute([$tenant,$brand]);$voiceIds=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));
+   $q=$db->prepare("SELECT id FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime LIKE 'audio/%'");$q->execute([$tenant,$brand]);$audioIds=array_map('intval',$q->fetchAll(PDO::FETCH_COLUMN));
+   $current['scenes']=array_merge($current['scenes'],$doc['scenes']);$current=creative_project($current,$allowed,$voiceIds,$audioIds);
+   $db->prepare('UPDATE creative_projects SET document=?,revision=revision+1 WHERE job_id=? AND tenant_id=?')->execute([json_encode($current,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$targetJob,$tenant]);
+   audit($db,$actor,$tenant,'reel.avatar_append','job:'.$targetJob,['resource'=>$resource]);$db->commit();return $targetJob;
+  }
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant,$brand,$title]);$id=(int)$db->lastInsertId();
   $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$id,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   audit($db,$actor,$tenant,'reel.talking_create','job:'.$id,['recorded'=>(bool)$resource]);
