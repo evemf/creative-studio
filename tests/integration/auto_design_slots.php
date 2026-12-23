@@ -105,7 +105,9 @@ $carouselPlan=['language'=>'es','items'=>[
 ]];
 check(proposal_carousel_store($db,$carousel,$carouselPlan)===2,'two complete brand carousels composed from actual visual intent');
 $q=$db->prepare('SELECT p.concept,p.meta,p.document FROM design_proposals p JOIN design_briefs d ON d.id=p.brief_id WHERE d.tenant_id=? AND d.brand_id=? AND d.variation=? ORDER BY p.id');$q->execute([$A,$brand,$carouselId]);$actual=$q->fetchAll();
-check(array_column($actual,'concept')===['editorial_series','chalkboard'],'visual intent drives persisted template selection');
+check(array_column($actual,'concept')===['composition','chalkboard'],'free editorial intent uses the brand composition; a requested board keeps its literal format');
+$strip=json_decode($actual[0]['document'],true)['pages'];$names=static fn($p)=>array_filter(array_column($p['layers'],'name'),static fn($n)=>preg_match('/^(?:image|trazo)/',$n));
+check((bool)array_filter(array_keys(array_slice($strip,1)),static fn($i)=>array_intersect($names($strip[$i]),$names($strip[$i+1]))),'figures continue from one page to the next');
 $first=json_decode($actual[0]['document'],true);check(count($first['pages'])===4,'authored cover, two interior pages and close');
 check(str_contains($actual[0]['document'],'Controla el espesor')&&str_contains($actual[0]['document'],'Trabaja el borde con movimientos suaves'),'authored titles and full body are editable');
 $meta=json_decode($actual[0]['meta'],true);check((int)($meta['selected_source']['resource']??0)===$photos['manual_upload'][0],'carousel uses subject-relevant brand photo');
