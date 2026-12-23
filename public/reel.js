@@ -209,9 +209,9 @@ function drawLessonText(c,W,H,s,appear){
 // compositor in preview and export. Social overlays are not painted into the file.
 function drawMotionTitle(c,W,H,s,lt,appear,reveal){
  const vertical=H>W*1.35,overlay=vertical&&['instagram','facebook','tiktok'].includes(doc.platform);
- const left=W*.075,right=W*(overlay?.20:.075),top=H*(overlay?.13:.07),bottom=H*(overlay?.23:.08),safeW=W-left-right,safeH=H-top-bottom;
+ const left=W*.075,right=W*(overlay ? .20 : .075),top=H*(overlay ? .13 : .07),bottom=H*(overlay ? .23 : .08),safeW=W-left-right,safeH=H-top-bottom;
  const unit=Math.min(W,H)/720,lower=s.textStyle==='lower_third',editorial=s.textStyle==='editorial';
- const pad=22*unit,limit=safeW-2*pad,cap=safeH*(lower?.36:.7);
+ const pad=22*unit,limit=safeW-2*pad,cap=safeH*(lower ? .36 : .7);
  const font=s.font||KIT.heading_font||'modern',weight=lower?700:800;
  let size=(s.textSize||(lower?40:editorial?65:86))*unit,lines=[],lh;
  const setFont=()=>{c.font=weight+' '+size+'px '+fontStack(font);};

@@ -34,7 +34,7 @@ check(str_contains($page['body'],'disabled>Evaluar todas las voces')&&str_contai
 $db->exec("INSERT INTO voice_acceptance_runs(target,requested_by,status,samples_total,created_at) VALUES('speech:ca-pau',1,'queued',8,UTC_TIMESTAMP())");
 $page=$r->get('models.php');
 check(str_contains($page['body'],'Últimos intentos')&&str_contains($page['body'],'En cola'),'queued attempt visible even if service is down');
-check(str_contains($page['body'],'disabled>Evaluar ZipVoice-CA')&&str_contains($page['body'],'más de 24 horas')&&str_contains($page['body'],'base de datos de este entorno'),'local voice controls and evaluation freshness explained');
+check(str_contains($page['body'],'disabled>Evaluar ZipVoice-CA')&&str_contains($page['body'],'sin caducidad diaria')&&str_contains($page['body'],'base de datos de este entorno'),'local voice controls and evaluation freshness explained');
 check(str_contains($page['headers'], "default-src 'self'"), 'CSP');
 
 // Update check against a declared local transport (no network in tests).

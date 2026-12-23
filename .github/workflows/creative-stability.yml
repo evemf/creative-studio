@@ -112,6 +112,7 @@ jobs:
           node --test tests/avatar_live.cjs
           node --check public/avatar-live.mjs
           bash -n deployment/runtime/install-avatar-assets.sh
+          bash deployment/runtime/install-avatar-assets.sh "$RUNNER_TEMP/avatar-live-assets"
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry
