@@ -59,3 +59,18 @@ test('scripted acoustic performance follows silence, speech and spectral balance
  const blink=scriptedPerformance(quiet,low,48000,2.1,.04),release=scriptedPerformance(quiet,low,48000,2.19,.04,blink);
  assert.ok(release.values.eyeblinkleft>.9&&release.nextBlink>4);
 });
+
+test('closed lips, iris gaze, asymmetric face and side camera',async()=>{
+ const {faceValues,naturalFace,irisGaze,directPerformance,shotYaw,trackingFresh,FACE_CHECKS}=await load();
+ const p=[];p[61]={x:.4,y:.5};p[291]={x:.6,y:.5};p[13]={x:.5,y:.5};p[14]={x:.5,y:.501};p[33]={x:.3,y:.4};p[263]={x:.7,y:.4};
+ const v=faceValues({faceLandmarks:[p],faceBlendshapes:[{categories:[{categoryName:'jawOpen',score:.8}]}]});
+ assert.ok(v.jawopen<.1);assert.ok(naturalFace({...v,mouthclose:.9},{},1,1).mouthclose>.75);
+ p[133]={x:.4,y:.4};p[159]={x:.35,y:.38};p[145]={x:.35,y:.42};p[468]={x:.365,y:.397};
+ assert.ok(irisGaze(p,'right').x>0);assert.ok(irisGaze(p,'right').y>0);assert.equal(irisGaze([],'right'),null);
+ const pose={yaw:0,pitch:0,roll:0};
+ assert.ok(directPerformance({},pose,{contact:1,cameraYaw:shotYaw('right')}).pose.yaw<0);
+ assert.ok(directPerformance({},pose,{contact:1,cameraYaw:shotYaw('left')}).pose.yaw>0);
+ assert.deepEqual(directPerformance({},pose,{contact:0,cameraYaw:shotYaw('right')}).pose,pose);
+ assert.ok(trackingFresh(100,250,180));assert.ok(!trackingFresh(100,300,180));
+ assert.ok(naturalFace(FACE_CHECKS.sneer).nosesneerleft>.7);assert.ok(naturalFace(FACE_CHECKS.puff).cheekpuff>.7);
+});

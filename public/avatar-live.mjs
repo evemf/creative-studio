@@ -1,5 +1,5 @@
 import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=1';
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance} from './avatar-live-core.mjs?v=17';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh} from './avatar-live-core.mjs?v=18';
 import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=16';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
@@ -12,9 +12,17 @@ function buttons(){
  $('speech-generate').disabled=!speechVoiceReady||speechBusy||!!recorder||active;
  $('speech-record').disabled=!speechResource||speechBusy||!!recorder||active||!rig||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
  form.elements.brand.disabled=speechBusy||!!recorder;$('speech-voice').disabled=speechBusy||!!recorder;$('speech-text').disabled=speechBusy||!!recorder;
- $('start').disabled=active||!!recorder||speechBusy||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||recording;
+ $('start').disabled=active||!!recorder||speechBusy||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||!lastPose||!trackingFresh(lastTrackedAt,performance.now(),120)||recording;
  $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
  $('stop').disabled=!recording;$('off').disabled=!active&&!scripted;
+ $('start').hidden=active||!!scripted||recording;
+ $('calibrate').hidden=!active||recording;
+ $('record').hidden=!active||recording;
+ $('stop').hidden=!recording;
+ $('off').hidden=(!active&&!scripted)||recording;
+ $('camera-reference').hidden=!active;
+ $('body-status').hidden=!active||!bodyEnabled;
+ $('hands-status').hidden=!active||!handsEnabled;
  $('model').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('default').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('character').disabled=active||starting||!!recorder||loadingModel||fetchingPreset;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('jaw-test').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder||$('capture-mode').value==='face';$('hands').disabled=!rig?.handRig||active||starting||!!recorder||$('capture-mode').value!=='full';$('gesture-test').disabled=!rig?.handRig||active||starting||!!recorder||loadingModel||fetchingPreset;$('face-test').disabled=!rig||active||starting||!!recorder||loadingModel||fetchingPreset;$('camera-toggle').disabled=!active;$('capture-mode').disabled=active||starting||!!recorder;
  for(const b of document.querySelectorAll('[data-live-shot]'))b.disabled=!rig||!!recorder;
  $('angle').disabled=!rig||!!recorder;$('zoom').disabled=!rig||!!recorder;$('camera-reset').disabled=!rig||!!recorder;
@@ -37,7 +45,7 @@ function frameCamera(){
  syncShot();if(!rig||!camera)return;
  rig.group.updateMatrixWorld(true);
  const box=new THREE.Box3().setFromObject(rig.group),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),tan=Math.tan(camera.fov*Math.PI/360);
- const mode=$('framing').value,angle={front:0,left:-Math.PI/5,right:Math.PI/5,'profile-left':-Math.PI/2,'profile-right':Math.PI/2}[$('angle').value]??0;
+ const mode=$('framing').value,angle=shotYaw($('angle').value);
  let distance,targetY;
  if(rig.faceCenter&&mode!=='full'){
   center.copy(rig.faceCenter);
@@ -64,7 +72,9 @@ async function useOriginal(){
  const preset=$('character').value;if(['cartoon','ogre','dog'].includes(preset)){scene.remove(rig.group);if(imported){dispose(imported.group);imported=null;}if(original){scene.remove(original.group);dispose(original.group);}original=buildCharacter();rig=original;scene.add(original.group);canvas.dataset.presenter=preset;$('rig-status').textContent='Personaje estilizado · articulación procedural';$('capabilities').textContent='Mirada, parpadeo, cejas, labios, dientes y lengua visibles · tronco, hombros, codos, muñecas y dedos articulados · piernas compatibles con captura de cuerpo entero.';bodyNeutral=null;bodyCurrent=null;frameCamera();render();buttons();say('Personaje estilizado listo. Prueba el plano medio y las expresiones.');return;}
  fetchingPreset=true;buttons();say('Cargando personaje humano '+preset+'…');
  try{
-  const r=await fetch('./vendor/avatar-live/characters/human-'+preset+'.glb',{cache:'force-cache'});
+  const files={female:'human-female.glb',male:'human-male.glb','anime-female':'anime-female.vrm','anime-male':'anime-male.vrm'};
+  if(!files[preset])throw Error('Personaje no reconocido.');
+  const r=await fetch('./vendor/avatar-live/characters/'+files[preset],{cache:'force-cache'});
   if(!r.ok)throw Error('El personaje humano no está instalado. Revisa el despliegue.');
   const model=await r.blob();fetchingPreset=false;
   await loadModel(model,preset);
@@ -243,7 +253,7 @@ async function loadModel(file,bundled=false){
    if(em){const values=vrmFace(v);if(vrmGaze){const g=gazeVector(v);Object.assign(values,{lookLeft:Math.max(0,g.x),lookRight:Math.max(0,-g.x),lookUp:Math.max(0,g.y),lookDown:Math.max(0,-g.y)});}if(em.getExpression('mouthSmileLeft')||em.getExpression('mouthSmileRight'))values.happy=0;if(em.getExpression('browInnerUp'))values.surprised=0;if(hasJawExpression){for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;}if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
     for(const [k,value] of Object.entries(values))if(em.getExpression(k))em.setValue(k,clamp(value));
     // Custom ARKit expressions, when explicitly supplied by the VRM.
-    for(const name of ['jawOpen','jawForward','jawLeft','jawRight','mouthClose','mouthSmileLeft','mouthSmileRight','mouthFrownLeft','mouthFrownRight','mouthPucker','mouthFunnel','mouthStretchLeft','mouthStretchRight','mouthLowerDownLeft','mouthLowerDownRight','mouthUpperUpLeft','mouthUpperUpRight','mouthPressLeft','mouthPressRight','eyeBlinkLeft','eyeBlinkRight','eyeWideLeft','eyeWideRight','eyeSquintLeft','eyeSquintRight','browInnerUp','browDownLeft','browDownRight','browOuterUpLeft','browOuterUpRight','cheekSquintLeft','cheekSquintRight','cheekPuff','noseSneerLeft','noseSneerRight','tongueOut','tongueout'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
+    for(const name of ['jawOpen','jawForward','jawLeft','jawRight','mouthClose','mouthSmileLeft','mouthSmileRight','mouthFrownLeft','mouthFrownRight','mouthPucker','mouthFunnel','mouthStretchLeft','mouthStretchRight','mouthLowerDownLeft','mouthLowerDownRight','mouthUpperUpLeft','mouthUpperUpRight','mouthPressLeft','mouthPressRight','eyeBlinkLeft','eyeBlinkRight','eyeWideLeft','eyeWideRight','eyeSquintLeft','eyeSquintRight','browInnerUp','browDownLeft','browDownRight','browOuterUpLeft','browOuterUpRight','cheekSquintLeft','cheekSquintRight','cheekPuff','noseSneerLeft','noseSneerRight','mouthDimpleLeft','mouthDimpleRight','mouthLeft','mouthRight','mouthRollLower','mouthRollUpper','mouthShrugLower','mouthShrugUpper','tongueOut','tongueout'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
    }if(!em){for(const [o,i,k] of morphs){o.morphTargetInfluences[i]=clamp(v[k]??0);}const weights=vowelWeights(v);for(const [o,i,k] of vowels)o.morphTargetInfluences[i]=clamp(weights[k]??0);}
    if(jawBone&&!hasPreset&&!keys.has('jawopen'))jawBone.quaternion.copy(jawRest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(v.jawopen??0)*.35,0,0)));
    animateTorso(p);animateShoulders(p,dt);
@@ -262,7 +272,7 @@ function animate(now){
   lastDetect=now;lastFrame=video.currentTime;
   try{
    const r=landmarker.detectForVideo(video,now),pose=facePose(r.faceLandmarks?.[0]);
-   tracked=!!pose;
+   tracked=!!pose||trackingFresh(lastTrackedAt,now,180);
    if(pose){
     const sampleDt=lastTrackedAt?Math.min(.15,(now-lastTrackedAt)/1000):.05;lastTrackedAt=now;
     lastPose=pose;neutral??=pose;const p=deltaPose(pose,neutral);
@@ -271,7 +281,7 @@ function animate(now){
     calibrationSamples.push({...lastValues});if(calibrationSamples.length>12)calibrationSamples.shift();
     const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value));
     state.values=smoothPerformance(state.values,values,sampleDt,Number($('smoothing').value));
-   }else{lastPose=null;calibrationSamples=[];for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,.22);state.values=smoothPerformance(state.values,{},.05);}
+   }else if(!tracked){lastPose=null;calibrationSamples=[];} // tolerate short detector gaps; relax only after the grace period
    $('jaw-meter').value=tracked?Math.round((state.values.jawopen??0)*100):0;$('jaw-value').textContent=$('jaw-meter').value+' %';setText($('indicator'),tracked?'Rostro detectado · procesamiento local':'No se detecta el rostro');buttons();
   }catch(e){say('Error de seguimiento. Apaga la cámara y vuelve a activarla.');stopCamera();}
  }
@@ -280,7 +290,7 @@ function animate(now){
  // Schedule at most one auxiliary detector per frame, fairly. Never starve
  // hand tracking because a CPU facial inference took longer than expected.
  const runBody=bodyDue&&(!handDue||now-lastBody>=now-lastHands);
- if(runBody){lastBody=now;lastBodyFrame=video.currentTime;try{const result=poseLandmarker.detectForVideo(video,now);bodyPoints=result.worldLandmarks?.[0]??null;poseImage=result.landmarks?.[0]??null;bodyCurrent=torsoPose(bodyPoints);shoulderCurrent=shoulderLift(bodyPoints);if(shoulderCurrent)shoulderNeutral??=shoulderCurrent;if(bodyCurrent)bodyNeutral??=bodyCurrent;}catch{bodyPoints=null;bodyEnabled=false;say('Seguimiento corporal detenido; el rostro sigue disponible.');}}state.body=now-lastBody<600?bodyPoints:null;const shoulderTarget=shoulderDelta(state.body?shoulderCurrent:null,shoulderNeutral);for(const k of ['left','right'])state.shoulders[k]=smooth(state.shoulders[k],shoulderTarget[k],temporalAlpha(dt,.11));const bodyTarget=torsoDelta(state.body?bodyCurrent:null,bodyNeutral);for(const k of ['yaw','roll'])state.torso[k]=smooth(state.torso[k],bodyTarget[k],temporalAlpha(dt,.14));$('body-status').textContent=!stream?'Cuerpo: cámara apagada':!bodyEnabled?'Cuerpo: desactivado o no compatible':bodyCurrent&&state.body?'Cuerpo: hombros detectados':'Cuerpo: muestra ambos hombros';
+ if(runBody){lastBody=now;lastBodyFrame=video.currentTime;try{const result=poseLandmarker.detectForVideo(video,now);bodyPoints=result.worldLandmarks?.[0]??null;poseImage=result.landmarks?.[0]??null;bodyCurrent=torsoPose(bodyPoints);shoulderCurrent=shoulderLift(bodyPoints);if(shoulderCurrent)shoulderNeutral??=shoulderCurrent;if(bodyCurrent)bodyNeutral??=bodyCurrent;}catch{bodyPoints=null;bodyEnabled=false;say('Seguimiento corporal detenido; el rostro sigue disponible.');}}state.body=now-lastBody<600?bodyPoints:null;const shoulderTarget=shoulderDelta(state.body?shoulderCurrent:null,shoulderNeutral);for(const k of ['left','right'])state.shoulders[k]=smooth(state.shoulders[k],shoulderTarget[k],temporalAlpha(dt,.11));const bodyTarget=torsoDelta(state.body?bodyCurrent:null,bodyNeutral);for(const k of ['yaw','roll'])state.torso[k]=smooth(state.torso[k],bodyTarget[k],temporalAlpha(dt,.14));setText($('body-status'),!stream?'Cuerpo: cámara apagada':!bodyEnabled?'Cuerpo: desactivado o no compatible':bodyCurrent&&state.body?'Cuerpo: hombros detectados':'Cuerpo: muestra ambos hombros');
  if(handDue&&!runBody){
   lastHands=now;lastHandFrame=video.currentTime;
   try{handPoints=handAssignments(handLandmarker.detectForVideo(video,now),now-lastBody<450?poseImage:null);}
@@ -295,12 +305,12 @@ function animate(now){
   const performance=scripted.performance=scriptedPerformance(scripted.samples,scripted.bins,scripted.context.sampleRate,t,dt,scripted.performance);
   state.values=smoothPerformance(state.values,performance.values,dt,.42);
   const pose={...performance.pose,...spokenGesture(t,performance.level,$('delivery').value,performance.accent)};
-  const f=directPerformance(state.values,pose,{delivery:$('delivery').value,contact:Number($('contact').value)});
+  const f=directPerformance(state.values,pose,{delivery:$('delivery').value,contact:Number($('contact').value),cameraYaw:shotYaw($('angle').value)});
   rig?.apply(f.values,f.pose,dt);$('jaw-meter').value=Math.round((state.values.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();
- }else if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
+ }else if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0,cameraYaw:shotYaw($('angle').value)});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
   const remaining=demoUntil-now,preview=expressionPreview((6000-Math.max(0,remaining))/1000);
   const values=remaining>0?naturalFace(preview.values,{},Number($('strength').value),Number($('jaw-limit').value)):{jawopen:0};
-  const f=directPerformance(values,remaining>0?preview.pose:{yaw:0,pitch:0,roll:0,body:null},{delivery:remaining>0?$('delivery').value:'natural',contact:Number($('contact').value)});
+  const f=directPerformance(values,remaining>0?preview.pose:{yaw:0,pitch:0,roll:0,body:null},{delivery:remaining>0?$('delivery').value:'natural',contact:Number($('contact').value),cameraYaw:shotYaw($('angle').value)});
   rig?.apply(f.values,f.pose,dt);$('jaw-meter').value=Math.round((values.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();
   if(remaining<=0){demoUntil=0;say('Demostración silenciosa terminada. Activa la cámara para interpretar con tu voz real.');}
  }
@@ -388,11 +398,11 @@ form.addEventListener('formdata',e=>{if(blob&&!$('file').files.length){e.formDat
 $('file').addEventListener('change',()=>{if($('file').files.length)discard();});
 $('framing').addEventListener('change',()=>{if(!recorder){$('zoom').value='1';frameCamera();render();}});
 for(const b of document.querySelectorAll('[data-live-shot]'))b.addEventListener('click',()=>{if(!recorder){$('framing').value=b.dataset.liveShot;$('framing').dispatchEvent(new Event('change'));}});
-$('angle').addEventListener('change',()=>{if(!recorder){frameCamera();render();}});
+$('angle').addEventListener('change',()=>{if(!recorder){frameCamera();if(rig&&!stream&&!scripted){const f=directPerformance({}, {yaw:0,pitch:0,roll:0,body:null},{delivery:$('delivery').value,contact:Number($('contact').value),cameraYaw:shotYaw($('angle').value)});rig.apply(f.values,f.pose,0);}render();}});
 $('camera-reset').addEventListener('click',()=>{if(!recorder){$('framing').value='gesture';$('angle').value='front';$('zoom').value='1';frameCamera();render();}});$('color').addEventListener('input',render);$('key-mode').addEventListener('change',()=>{buttons();render();});$('zoom').addEventListener('input',render);
 form.elements.brand.addEventListener('change',()=>{const color=form.elements.brand.selectedOptions[0]?.dataset.color;if(/^#[0-9a-f]{6}$/i.test(color||'')){$('color').value=color;render();}});
 platform.addEventListener('change',aspectOptions);aspect.addEventListener('change',resize);$('model').addEventListener('change',()=>loadModel($('model').files[0]));$('default').addEventListener('click',useOriginal);$('character').addEventListener('change',useOriginal);$('exposure').addEventListener('input',render);$('gain').addEventListener('input',()=>{if(audioGain)audioGain.gain.value=Number($('gain').value);});
-for(const control of ['delivery','contact'])$(control).addEventListener('change',()=>{if(!rig||stream||recorder||loadingModel)return;demoUntil=0;const f=directPerformance({jawopen:0},{yaw:0,pitch:0,roll:0,body:null},{delivery:$('delivery').value,contact:Number($('contact').value)});rig.apply(f.values,f.pose,0);render();});
+for(const control of ['delivery','contact'])$(control).addEventListener('change',()=>{if(!rig||stream||recorder||loadingModel)return;demoUntil=0;const f=directPerformance({jawopen:0},{yaw:0,pitch:0,roll:0,body:null},{delivery:$('delivery').value,contact:Number($('contact').value),cameraYaw:shotYaw($('angle').value)});rig.apply(f.values,f.pose,0);render();});
 $('camera-toggle').addEventListener('change',()=>{video.hidden=!(stream&&$('camera-toggle').checked);});
 $('capture-mode').addEventListener('change',()=>{const mode=$('capture-mode').value;$('body').checked=mode!=='face';$('hands').checked=mode==='full';if(mode==='full'&&$('framing').value==='close'){$('framing').value='gesture';frameCamera();render();}buttons();});
 $('face-test').addEventListener('change',()=>{if(!rig||stream||recorder)return;demoUntil=0;const key=$('face-test').value;const v=naturalFace(FACE_CHECKS[key]??{},{},Number($('strength').value),Number($('jaw-limit').value));rig.apply(v,{yaw:0,pitch:0,roll:0,body:null,hands:{}},0);canvas.dataset.expression=key;$('jaw-meter').value=Math.round((v.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();say(key==='tongue'&&!rig.capabilities?.tongue?'Este modelo no tiene un control de lengua reconocido; no se puede inventar su geometría.':'Prueba facial manual: '+$('face-test').selectedOptions[0].textContent+'.');});

@@ -55,6 +55,18 @@ function identity(a){return crypto.createHash('sha1').update('blob '+a.length+'\
  const license=await download(root+'LICENSE',10000);
  if(identity(license)!=='8a9fd54c45875b53f034441c7e65aea8a7e60df9')throw Error('Rocketbox license mismatch');
  await fs.writeFile(path.join(process.argv[2],'ROCKETBOX-LICENSE.txt'),license);
+ const vroid='https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/';
+ for(const [name,file,hash] of [['female','HairSample_Female.vrm','0e5235f9a7972fbcbceb74960479b208c27a8707'],['male','HairSample_Male.vrm','46e8c583ce5df3b8ee167141b59ba3ad583a2687']]){
+  const a=await download(vroid+file,25000000);
+  if(identity(a)!==hash||a.readUInt32LE(0)!==0x46546c67||a.readUInt32LE(4)!==2)throw Error('VRoid identity mismatch: '+name);
+  const j=JSON.parse(a.subarray(20,20+a.readUInt32LE(12)).toString());
+  const vrm=j.extensions?.VRM;if(!vrm||!j.skins?.length)throw Error('Missing VRM skin: '+name);
+  const bones=new Set((vrm.humanoid?.humanBones??[]).map(b=>b.bone));
+  const expressions=new Set((vrm.blendShapeMaster?.blendShapeGroups??[]).map(b=>String(b.presetName).toLowerCase()));
+  if(!['head','hips','leftUpperArm','rightUpperArm','leftUpperLeg','rightUpperLeg'].every(b=>bones.has(b))||!['a','i','u','e','o','blink'].every(e=>expressions.has(e)))throw Error('Missing required VRoid rig: '+name);
+  await fs.writeFile(path.join(process.argv[2],'anime-'+name+'.vrm'),a);
+ }
+ await fs.writeFile(path.join(process.argv[2],'VROID-LICENSE.txt'),'HairSample_Female and HairSample_Male by pixiv: CC0 1.0; https://creativecommons.org/publicdomain/zero/1.0/\nOfficial terms: https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use\nSource: '+vroid+'\n');
  const pose=await download('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',10000000);
  await fs.writeFile(process.argv[3],pose);
  const hands=await download('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',12000000);

@@ -20,6 +20,22 @@ export function lipGeometry(points,aspect=1){
  const dist=(a,b)=>Math.hypot((a.x-b.x)*aspect,a.y-b.y),eyes=dist(p[4],p[5]),width=dist(p[0],p[1]);
  return eyes>.03&&width>.012?{lipwidthratio:clamp(width/eyes,0,1.3),lipopenratio:clamp(dist(p[2],p[3])/width,0,1)}:null;
 }
+/** Independent iris position in the local eye plane, normalized by eye width.
+ * Fallback only when the detector does not supply the corresponding blendshapes. */
+export function irisGaze(points,side,aspect=1){
+ const ids=side==='left'?[362,263,386,374,473]:[33,133,159,145,468];
+ const a=ids.map(i=>points?.[i]);
+ if(a.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)))return null;
+ const [l,r,top,bottom,iris]=a.map(p=>({x:p.x*aspect,y:p.y}));
+ const dx=r.x-l.x,dy=r.y-l.y,w=Math.hypot(dx,dy);
+ if(w<.012)return null;
+ const ux=dx/w,uy=dy/w,cx=(l.x+r.x)/2,cy=(l.y+r.y)/2;
+ const h=Math.abs(-(bottom.x-top.x)*uy+(bottom.y-top.y)*ux);
+ if(h/w<.12)return null; // closed or almost closed eyelid
+ const x=clamp(((iris.x-cx)*ux+(iris.y-cy)*uy)/w*3,-1,1);
+ const y=clamp(-((iris.x-(top.x+bottom.x)/2)*-uy+(iris.y-(top.y+bottom.y)/2)*ux)/h*1.7,-1,1);
+ return {x,y};
+}
 export function faceValues(result,aspect=1){
  const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
  for(const side of ['left','right'])if(!Object.hasOwn(out,'eyeblink'+side))out['eyeblink'+side]=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);
@@ -30,6 +46,12 @@ export function faceValues(result,aspect=1){
   // mistaking incomplete landmarks for an open mouth.
   const measured=mouthOpening(result.faceLandmarks[0],aspect);
   if(geometry.lipopenratio>.065)out.jawopen=Math.max(out.jawopen,measured*.88);
+  else if(geometry.lipopenratio<.022)out.jawopen=Math.min(out.jawopen,.075); // visible closure beats a stale jaw score
+ }
+ for(const side of ['left','right']){
+  const g=irisGaze(result?.faceLandmarks?.[0],side,aspect);if(!g)continue;
+  const x=side==='left'?g.x:-g.x;
+  for(const [key,val] of [['eyelookout',Math.max(0,x)],['eyelookin',Math.max(0,-x)],['eyelookup',Math.max(0,g.y)],['eyelookdown',Math.max(0,-g.y)]])if(!Object.hasOwn(out,key+side))out[key+side]=val;
  }
  return out;
 }
@@ -67,7 +89,17 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
  v.jawopen=opening;
  // Opening and closure oppose one another. Lower-lip/stretch morphs
  // overlap jaw displacement; keep a shared conservative deformation budget.
- v.mouthclose=clamp(v.mouthclose??0)*opening*(1-opening*.75);
+ // Preserve explicit lip seal independently of jaw articulation. Geometry
+ // can suppress residual opening, but does not erase lip press or rounding.
+ const seal=clamp(v.mouthclose??0);
+ v.mouthclose=seal*(1-opening*.35);
+ if(Number.isFinite(values.lipopenratio)&&values.lipopenratio<.022)v.jawopen=Math.min(opening,.035);
+ for(const side of ['left','right']){
+  const press=clamp(v['mouthpress'+side]??0);
+  v['mouthpress'+side]=press*(1-v.jawopen*.35);
+  const blink=clamp(v['eyeblink'+side]??0);
+  v['eyewide'+side]=clamp(v['eyewide'+side]??0)*(1-blink);
+ }
  for(const side of ['left','right']){
   v['mouthlowerdown'+side]=clamp(v['mouthlowerdown'+side]??0)*.35*(1-opening);
   v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*.65*(1-.6*opening);
@@ -168,7 +200,10 @@ export function applyGaze(v,x,y){
  return {...v,eyelookoutleft:Math.max(0,x),eyelookinleft:Math.max(0,-x),eyelookinright:Math.max(0,x),eyelookoutright:Math.max(0,-x),
  eyelookupleft:Math.max(0,y),eyelookupright:Math.max(0,y),eyelookdownleft:Math.max(0,-y),eyelookdownright:Math.max(0,-y)};
 }
-export function directPerformance(values,pose,{delivery='natural',contact=.65,style=1}={}){
+export const SHOT_YAW=Object.freeze({front:0,left:-Math.PI/5,right:Math.PI/5,'profile-left':-Math.PI/2,'profile-right':Math.PI/2});
+export const shotYaw=angle=>SHOT_YAW[angle]??0;
+export const trackingFresh=(last,now,maxAge=250)=>Number.isFinite(last)&&last>0&&now>=last&&now-last<=maxAge;
+export function directPerformance(values,pose,{delivery='natural',contact=.65,style=1,cameraYaw=0}={}){
  let v={...values};const jaw=clamp(v.jawopen??0);
  for(const [k,amount] of Object.entries(DELIVERY[delivery]??{})){
   const oral=k.startsWith('mouth'),weight=clamp(style)*amount*(oral?1-jaw:1);
@@ -177,8 +212,8 @@ export function directPerformance(values,pose,{delivery='natural',contact=.65,st
  // Preserve a deliberate glance in faithful mode. Presenter mode partially
  // compensates head rotation, not by freezing the head or crossing the eyes.
  const k=clamp(contact),g=gazeVector(v),head={...pose,
- yaw:clamp(pose.yaw??0,-.7,.7)*(1-.3*k),pitch:clamp(pose.pitch??0,-.5,.5)*(1-.25*k),roll:clamp(pose.roll??0,-.6,.6)*(1-.25*k)};
- const x=clamp(g.x*(1-k)+head.yaw/.48*k,-.8,.8),y=clamp(g.y*(1-k)+head.pitch/.42*k,-.65,.65);
+ yaw:clamp(clamp(pose.yaw??0,-.7,.7)*(1-.3*k)-clamp(cameraYaw,-1.57,1.57)*.48*k,-.7,.7),pitch:clamp(pose.pitch??0,-.5,.5)*(1-.25*k),roll:clamp(pose.roll??0,-.6,.6)*(1-.25*k)};
+ const x=clamp(g.x*(1-k)+(head.yaw+clamp(cameraYaw,-1.57,1.57))/.48*k,-.8,.8),y=clamp(g.y*(1-k)+head.pitch/.42*k,-.65,.65);
  if(k>0)v=applyGaze(v,x,y);
  return {values:v,pose:head};
 }
@@ -233,7 +268,7 @@ export function expressionPreview(time,delivery='warm'){
 export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4)};}
 export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}
 
-export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},laugh:{jawopen:.72,mouthsmileleft:.95,mouthsmileright:.95,cheeksquintleft:.65,cheeksquintright:.65,eyesquintleft:.25,eyesquintright:.25},tongue:{jawopen:.8,tongueout:1},frown:{browdownleft:.85,browdownright:.85,mouthfrownleft:.7,mouthfrownright:.7},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1}});
+export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},laugh:{jawopen:.72,mouthsmileleft:.95,mouthsmileright:.95,cheeksquintleft:.65,cheeksquintright:.65,eyesquintleft:.25,eyesquintright:.25},tongue:{jawopen:.8,tongueout:1},frown:{browdownleft:.85,browdownright:.85,mouthfrownleft:.7,mouthfrownright:.7},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1},seal:{mouthclose:1,mouthpressleft:.85,mouthpressright:.85},sneer:{nosesneerleft:.85,nosesneerright:.75,mouthupperupleft:.65,mouthupperupright:.65},puff:{cheekpuff:.9,mouthclose:.7},asymmetry:{mouthsmileleft:.8,mouthfrownright:.25,browouterupleft:.85},wink:{eyeblinkleft:1,browouterupright:.6},look_up:{eyelookupleft:.8,eyelookupright:.8},look_down:{eyelookdownleft:.8,eyelookdownright:.8}});
 
 
 // Acoustic performance, not phoneme alignment or inferred emotion.

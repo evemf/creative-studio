@@ -15,6 +15,7 @@ const path=require('node:path');
   await Promise.all([page.waitForURL(u=>!u.pathname.endsWith('/index.php')),page.press('input[name=password]','Enter')]);
   await page.goto(base+'/avatar-live.php');
   const status=page.locator('#live-status'),canvas=page.locator('#live-canvas'),manual=page.locator('#live-jaw-test');
+  await page.locator('#live-diagnostics').evaluate(e=>e.open=true);
   for(const name of ['female','male']){
    if(name==='male'){
     await page.locator('#live-character').evaluate(e=>e.closest('details').open=true);

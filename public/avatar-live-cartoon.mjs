@@ -34,8 +34,10 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   brows.push(oval(head,hair,[side*.113,.286,.203],[.079,.014,.025]));
   cheeks.push(oval(head,skinLight,[side*.167,.094,.185],[.075,.065,.044]));
  }
- if(dog){oval(head,skinLight,[0,.078,.225],[.145,.073,.098]);oval(head,pupil,[0,.127,.308],[.059,.04,.038]);}
- else{oval(head,skinLight,[0,.126,.238],[ogre?.075:.053,.066,.059]);oval(head,skin,[0,.09,.257],[ogre?.085:.06,.026,.036]);}
+ let nose,noseBase;
+ if(dog){oval(head,skinLight,[0,.078,.225],[.145,.073,.098]);nose=oval(head,pupil,[0,.127,.308],[.059,.04,.038]);}
+ else{nose=oval(head,skinLight,[0,.126,.238],[ogre?.075:.053,.066,.059]);noseBase=oval(head,skin,[0,.09,.257],[ogre?.085:.06,.026,.036]);}
+ const noseRest=nose.scale.clone(),noseY=nose.position.y,noseBaseRest=noseBase?.scale.clone();
  // Explicit oral geometry: dark opening, lip rim, upper/lower teeth and tongue.
  const mouth=node(head,[0,.006,dog?.30:.229]);
  const cavity=oval(mouth,mouthDark,[0,0,0],[.108,.007,.025]);
@@ -82,19 +84,22 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   const alpha=dt?temporalAlpha(dt,.085):1,get=k=>clamp(v[k]??0);
   torso.rotation.set(0,p.torso?.yaw??0,p.torso?.roll??0);
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
-  const open=get('jawopen')*(1-get('mouthclose')*.6),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
+  const open=get('jawopen')*(1-get('mouthclose')*.95),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
   const w=Math.max(.032,.105*(1+.36*smile-.67*round)),h=.006+open*.092+round*.015;
-  jaw.position.y=-.085-open*.055;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=(dog?.30:.229)+round*.015;
+  jaw.position.y=-.085-open*.055;mouth.position.x=(get('mouthleft')-get('mouthright'))*.035;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=(dog?.30:.229)+round*.015;
   cavity.scale.set(w,h,.025);rim.scale.set(w*.99,h,.014);rim.rotation.z=(get('mouthsmileleft')-get('mouthsmileright'))*.15;
   upperTeeth.visible=open>.12;upperTeeth.scale.set(w*.69,Math.min(.014,h*.3),.012);upperTeeth.position.y=h*.60;
   lowerTeeth.visible=open>.42;lowerTeeth.scale.set(w*.62,Math.min(.008,h*.15),.009);lowerTeeth.position.y=-h*.73;
   const extend=get('tongueout');tongue.visible=open>.24||extend>.2;tongue.position.set(0,-h*.43-extend*.025,.021+extend*.07);tongue.scale.set(w*.58,Math.max(.007,h*.24+extend*.015),.013+extend*.025);
+  const sneer=(get('nosesneerleft')+get('nosesneerright'))*.5,puff=get('cheekpuff');
+  nose.scale.copy(noseRest);nose.scale.x*=1+sneer*.22;nose.position.y=noseY+sneer*.019;
+  if(noseBase){noseBase.scale.copy(noseBaseRest);noseBase.scale.x*=1+sneer*.23;}
   for(let i=0;i<2;i++){
    const side=i===0?'right':'left',s=i===0?-1:1,blink=get('eyeblink'+side),wide=get('eyewide'+side),squint=get('eyesquint'+side),up=get('browinnerup'),outer=get('browouterup'+side),downB=get('browdown'+side);
    eyes[i].scale.y=Math.max(.045,(1-blink*.96)*(1+wide*.38-squint*.35-get('cheeksquint'+side)*.18));
    gazes[i].position.x=(get('eyelookout'+side)-get('eyelookin'+side))*s*.028;gazes[i].position.y=(get('eyelookup'+side)-get('eyelookdown'+side))*.023;
    brows[i].position.y=.286+up*.038+outer*.034-downB*.028;brows[i].rotation.z=s*(-.1+downB*.38-up*.26);
-   cheeks[i].position.y=.094+get('cheeksquint'+side)*.016;
+   cheeks[i].position.y=.094+get('cheeksquint'+side)*.016+get('nosesneer'+side)*.01;cheeks[i].scale.set(.075*(1+puff*.23),.065*(1+puff*.25),.044*(1+puff*.65));
   }
   group.updateMatrixWorld(true);
   for(const l of limbs)aim(l.node,poseDirection(p.body,l.a,l.b)??l.rest,alpha);
