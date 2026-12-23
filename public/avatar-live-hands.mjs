@@ -60,3 +60,15 @@ export function sampleUpperBody(gesture='open'){
  for(const [i,x,y,z] of [[11,.18,0,0],[12,-.18,0,0],[13,.35,.19,-.02],[14,-.35,.15,-.02],[15,.28,-.04,-.15],[16,-.28,-.09,-.15]])p[i]={x,y,z,visibility:1};
  return {body:p,hands:{left:sampleHand('left',gesture),right:sampleHand('right',gesture)},torso:{yaw:.06,roll:.025},shoulders:{left:.08,right:.03}};
 }
+
+
+/** Procedural presentation gestures driven by speech energy, not claimed motion capture. */
+export function spokenGesture(time,energy,delivery='natural'){
+ const t=Math.max(0,Number(time)||0),e=Math.max(0,Math.min(1,Number(energy)||0));
+ const strength=delivery==='serious'?.48:delivery==='enthusiastic'?.95:.70;
+ const phrase=(1-Math.cos(t*1.18))/2,side=Math.sin(t*.68);
+ const l=strength*phrase*(.6+.4*side)*(.25+.75*e),r=strength*phrase*(.6-.4*side)*(.25+.75*e);
+ const p=Array.from({length:33},()=>null);
+ for(const [i,x,y,z] of [[11,.18,0,0],[12,-.18,0,0],[13,.26,.25-l*.10,-.04],[14,-.26,.25-r*.10,-.04],[15,.28-l*.08,.48-l*.42,-.07-l*.19],[16,-.28+r*.08,.48-r*.42,-.07-r*.19]])p[i]={x,y,z,visibility:1};
+ return {body:p,hands:{left:sampleHand('left','open'),right:sampleHand('right','open')},torso:{yaw:.055*side,roll:.025*Math.sin(t*.83)},shoulders:{left:l*.06,right:r*.06}};
+}

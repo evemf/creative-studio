@@ -2,11 +2,12 @@
 import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=16';
 import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=14';
 
-export function buildStylizedCharacter(T){
+export function buildStylizedCharacter(T,variant='cartoon'){
  const group=new T.Group(),torso=new T.Group(),head=new T.Group();
  group.add(torso);head.position.set(0,.48,0);torso.add(head);
  const mat=(color,roughness=.72)=>new T.MeshStandardMaterial({color,roughness});
- const skin=mat(0xc8916f),skinLight=mat(0xd69f80),lipColor=mat(0xa65252),hair=mat(0x302320),suit=mat(0x263e50),lapel=mat(0x3c596a),shirt=mat(0xece7db),pants=mat(0x243441),shoe=mat(0x20282a),mouthDark=mat(0x3c1620),tongueMat=mat(0xd86e75),teethMat=mat(0xfff4df,.38),eyeWhite=mat(0xfff7e7,.42),iris=mat(0x705238,.35),pupil=mat(0x1b1716,.25);
+ const ogre=variant==='ogre',dog=variant==='dog';
+ const skin=mat(ogre?0x718a45:dog?0xb48455:0xc8916f),skinLight=mat(ogre?0x9cad65:dog?0xd4ad79:0xd69f80),lipColor=mat(ogre?0x526635:dog?0x69402c:0xa65252),hair=mat(ogre?0x526635:dog?0x69402c:0x302320),suit=mat(ogre?0x795b36:dog?0x355f62:0x263e50),lapel=mat(0x3c596a),shirt=mat(0xece7db),pants=mat(0x243441),shoe=mat(0x20282a),mouthDark=mat(0x3c1620),tongueMat=mat(0xd86e75),teethMat=mat(0xfff4df,.38),eyeWhite=mat(0xfff7e7,.42),iris=mat(0x705238,.35),pupil=mat(0x1b1716,.25);
  const ball=new T.SphereGeometry(1,32,24),ring=new T.TorusGeometry(1,.13,10,40);
  function oval(parent,material,pos,size){const m=new T.Mesh(ball,material);m.position.set(...pos);m.scale.set(...size);parent.add(m);return m;}
  function node(parent,pos){const n=new T.Group();n.position.set(...pos);parent.add(n);return n;}
@@ -19,9 +20,12 @@ export function buildStylizedCharacter(T){
  oval(head,skinLight,[0,.18,0],[.28,.335,.245]);
  oval(head,skin,[0,-.008,.018],[.218,.18,.208]);
  // A compact stylized haircut and small ears (not oversized spheres).
- oval(head,hair,[0,.33,-.038],[.288,.237,.239]);
- const sweep=oval(head,hair,[-.08,.396,.125],[.203,.107,.144]);sweep.rotation.z=-.2;
- for(const s of [-1,1]){oval(head,skin,[s*.273,.155,-.008],[.057,.092,.057]);oval(head,lipColor,[s*.291,.155,.032],[.019,.044,.014]);}
+ if(!ogre&&!dog){oval(head,hair,[0,.33,-.038],[.288,.237,.239]);const sweep=oval(head,hair,[-.08,.396,.125],[.203,.107,.144]);sweep.rotation.z=-.2;}
+ for(const s of [-1,1]){
+  if(ogre){const ear=oval(head,skin,[s*.31,.22,-.015],[.12,.055,.06]);ear.rotation.z=s*.48;oval(head,skinLight,[s*.396,.257,0],[.045,.042,.04]);}
+  else if(dog){const ear=oval(head,hair,[s*.27,.21,-.03],[.085,.23,.09]);ear.rotation.z=-s*.18;}
+  else{oval(head,skin,[s*.273,.155,-.008],[.057,.092,.057]);oval(head,lipColor,[s*.291,.155,.032],[.019,.044,.014]);}
+ }
  const eyes=[],brows=[],gazes=[],cheeks=[];
  for(const side of [-1,1]){
   const eye=node(head,[side*.112,.205,.211]);
@@ -30,9 +34,10 @@ export function buildStylizedCharacter(T){
   brows.push(oval(head,hair,[side*.113,.286,.203],[.079,.014,.025]));
   cheeks.push(oval(head,skinLight,[side*.167,.094,.185],[.075,.065,.044]));
  }
- oval(head,skinLight,[0,.126,.238],[.053,.066,.059]);oval(head,skin,[0,.09,.257],[.06,.026,.036]);
+ if(dog){oval(head,skinLight,[0,.078,.225],[.145,.073,.098]);oval(head,pupil,[0,.127,.308],[.059,.04,.038]);}
+ else{oval(head,skinLight,[0,.126,.238],[ogre?.075:.053,.066,.059]);oval(head,skin,[0,.09,.257],[ogre?.085:.06,.026,.036]);}
  // Explicit oral geometry: dark opening, lip rim, upper/lower teeth and tongue.
- const mouth=node(head,[0,.006,.229]);
+ const mouth=node(head,[0,.006,dog?.30:.229]);
  const cavity=oval(mouth,mouthDark,[0,0,0],[.108,.007,.025]);
  const rim=new T.Mesh(ring,lipColor);rim.position.z=.016;mouth.add(rim);
  const upperTeeth=oval(mouth,teethMat,[0,0,.019],[.076,.012,.012]);
@@ -79,7 +84,7 @@ export function buildStylizedCharacter(T){
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
   const open=get('jawopen')*(1-get('mouthclose')*.6),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
   const w=Math.max(.032,.105*(1+.36*smile-.67*round)),h=.006+open*.092+round*.015;
-  jaw.position.y=-.085-open*.055;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=.229+round*.015;
+  jaw.position.y=-.085-open*.055;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=(dog?.30:.229)+round*.015;
   cavity.scale.set(w,h,.025);rim.scale.set(w*.99,h,.014);rim.rotation.z=(get('mouthsmileleft')-get('mouthsmileright'))*.15;
   upperTeeth.visible=open>.12;upperTeeth.scale.set(w*.69,Math.min(.014,h*.3),.012);upperTeeth.position.y=h*.60;
   lowerTeeth.visible=open>.42;lowerTeeth.scale.set(w*.62,Math.min(.008,h*.15),.009);lowerTeeth.position.y=-h*.73;
