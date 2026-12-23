@@ -19,10 +19,12 @@ function auto_proposal_enqueue(PDO $db,int $tenant,int $brand,int $user,string $
  $q=$db->prepare('SELECT u.tenant_id,u.role,u.platform_admin FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.active=1 AND t.active=1');$q->execute([$user]);$actor=$q->fetch();
  if(!$actor||($shared&&!$actor['platform_admin'])||(!$actor['platform_admin']&&((int)$actor['tenant_id']!==$tenant||(ROLES[$actor['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado');
  $q=$db->prepare('SELECT b.id,b.name,b.context FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);$brandRow=$q->fetch(PDO::FETCH_ASSOC);if(!$brandRow||workspace_is_catalogue($brandRow)!==$shared)throw new InvalidArgumentException('Marca no disponible para este tipo de encargo');
+ if(!$actor['platform_admin']){$grants=brand_access_grants($db,$user,$tenant);if($grants!==null&&(!isset($grants[$brand])||(ROLES[$grants[$brand]]??0)<ROLES['editor']))throw new InvalidArgumentException('No autorizado para esta marca.');}
  // Same channel and workspace: at most one batch per UTC day. Shared assets must be original generations.
  if($shared)$mode='neural';else{$preferred=proposal_brand_channels($db,studio_config(),$tenant,$brand);if($preferred&&!in_array($platform,$preferred,true))throw new InvalidArgumentException('El destino no pertenece a los perfiles de la marca.');}
- $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared) VALUES(?,?,?,UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
- $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared]);return (int)$db->lastInsertId();
+ $locale=$shared?STUDIO_CONTENT_DEFAULT_LOCALE:content_language_resolve(brand_profile($db,$tenant,$brand));
+ $q=$db->prepare("INSERT INTO auto_proposal_batches(tenant_id,brand_id,user_id,day_key,platform,topic,mode,shared,content_language) VALUES(?,?,?,UTC_DATE(),?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
+ $q->execute([$tenant,$brand,$user,$platform,$topic,$mode,(int)$shared,$locale]);return (int)$db->lastInsertId();
 }
 /** Internal generic catalogue workspace; never use a client's brand for shared media. */
 require_once __DIR__.'/WorkspaceScope.php';
@@ -502,6 +504,7 @@ function auto_proposal_more(PDO $db,int $tenant,int $brand,int $actor,string $ne
  $brandProfile=brand_profile($db,$tenant,$brand);$brandTopic=proposal_brand_stock_topic($brandRow,$brandProfile);
  if(workspace_is_catalogue($brandRow)){if(!$automatic)throw new InvalidArgumentException('El catálogo interno no es una marca de cliente.');$db->commit();return ['batch'=>0,'message'=>'','refresh'=>false];}
  $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch();if(!$u||(!$u['platform_admin']&&((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])))throw new InvalidArgumentException('No autorizado.');
+ if(!$u['platform_admin']){$grants=brand_access_grants($db,$actor,$tenant);if($grants!==null&&(!isset($grants[$brand])||(ROLES[$grants[$brand]]??0)<ROLES['editor']))throw new InvalidArgumentException('No autorizado para esta marca.');}
  $q=$db->prepare("SELECT a.id FROM auto_proposal_batches a LEFT JOIN production_orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id AND o.brand_id=a.brand_id WHERE a.tenant_id=? AND a.brand_id=? AND a.shared=0 AND (a.status='queued' OR (a.status='dispatched' AND o.status IN ('planned','producing'))) ORDER BY a.id DESC LIMIT 1");$q->execute([$tenant,$brand]);$existing=(int)$q->fetchColumn();
  if($existing){$db->commit();return ['batch'=>$existing,'busy'=>true,'message'=>'Ya hay propuestas en producción para esta marca. Espera a que termine el encargo antes de solicitar otra colección.','refresh'=>false];}
  $q=$db->prepare('SELECT COUNT(*),COALESCE(MAX(sequence),0) FROM auto_proposal_batches WHERE tenant_id=? AND brand_id=? AND shared=0 AND day_key=UTC_DATE() AND sequence>0');$q->execute([$tenant,$brand]);[$count,$max]=$q->fetch(PDO::FETCH_NUM);
