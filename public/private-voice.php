@@ -15,7 +15,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if($action==='transcribe'){
    session_write_close();
    $draft=private_voice_transcription($db,$tenant,$brand,$actor,$_FILES['sample']??[],($_POST['consent']??'')==='yes');
-   header('Content-Type: application/json');echo json_encode(['text'=>$draft],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);exit;
+   header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');studio_json_response(['text'=>$draft],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;
   }
   if($action==='create')private_voice_create($db,$tenant,$brand,$actor,(string)($_POST['label']??''),(string)($_POST['transcript']??''),$_FILES['sample']??[],($_POST['consent']??'')==='yes');
   elseif($action==='revoke')private_voice_revoke($db,$tenant,$brand,$actor,$id);
@@ -23,7 +23,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   else throw new InvalidArgumentException('Acción no válida.');
   if(!$result){header('Location: private-voice.php?brand='.$brand);exit;}
  }catch(InvalidArgumentException|RuntimeException $e){
-  if(($_POST['action']??'')==='transcribe'){http_response_code(422);header('Content-Type: application/json');echo json_encode(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo transcribir. Introduce el texto manualmente.'],JSON_UNESCAPED_UNICODE);exit;}
+  if(($_POST['action']??'')==='transcribe'){http_response_code(422);header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');studio_json_response(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo transcribir. Introduce el texto manualmente.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
   $error=$e->getMessage();
  }
 }
