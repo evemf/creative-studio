@@ -1,26 +1,39 @@
 // An original, full-body stylized character. No external models or runtime downloads.
-import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=16';
+import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=18';
 import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=14';
 
 export function buildStylizedCharacter(T,variant='cartoon'){
  const group=new T.Group(),torso=new T.Group(),head=new T.Group();
  group.add(torso);head.position.set(0,.48,0);torso.add(head);
  const mat=(color,roughness=.72)=>new T.MeshStandardMaterial({color,roughness});
- const ogre=variant==='ogre',dog=variant==='dog';
- const skin=mat(ogre?0x718a45:dog?0xb48455:0xc8916f),skinLight=mat(ogre?0x9cad65:dog?0xd4ad79:0xd69f80),lipColor=mat(ogre?0x526635:dog?0x69402c:0xa65252),hair=mat(ogre?0x526635:dog?0x69402c:0x302320),suit=mat(ogre?0x795b36:dog?0x355f62:0x263e50),lapel=mat(0x3c596a),shirt=mat(0xece7db),pants=mat(0x243441),shoe=mat(0x20282a),mouthDark=mat(0x3c1620),tongueMat=mat(0xd86e75),teethMat=mat(0xfff4df,.38),eyeWhite=mat(0xfff7e7,.42),iris=mat(0x705238,.35),pupil=mat(0x1b1716,.25);
- const ball=new T.SphereGeometry(1,32,24),ring=new T.TorusGeometry(1,.13,10,40);
+ const ogre=variant==='ogre',dog=variant==='dog',woman=variant==='studio-woman',man=variant==='studio-man',studio=woman||man;
+ const skin=mat(ogre?0x718a45:dog?0xb48455:woman?0xe5ac8b:man?0xd4a17d:0xc8916f),skinLight=mat(ogre?0x9cad65:dog?0xd4ad79:woman?0xe9b495:man?0xdbaa87:0xd69f80),lipColor=mat(ogre?0x526635:dog?0x69402c:0xa65252),hair=mat(ogre?0x526635:dog?0x69402c:woman?0x513129:man?0x30251e:0x302320),suit=mat(ogre?0x795b36:dog?0x355f62:woman?0x708d79:man?0x527a9a:0x263e50),lapel=mat(0x3c596a),shirt=mat(0xece7db),pants=mat(0x243441),shoe=mat(0x20282a),mouthDark=mat(0x3c1620),tongueMat=mat(0xd86e75),teethMat=mat(0xfff4df,.38),eyeWhite=mat(0xfff7e7,.42),iris=mat(0x705238,.35),pupil=mat(0x1b1716,.25);
+ const ball=new T.SphereGeometry(1,48,32),ring=new T.TorusGeometry(1,.105,12,56);
  function oval(parent,material,pos,size){const m=new T.Mesh(ball,material);m.position.set(...pos);m.scale.set(...size);parent.add(m);return m;}
  function node(parent,pos){const n=new T.Group();n.position.set(...pos);parent.add(n);return n;}
  function cylinder(parent,material,top,bottom,length,pos){const m=new T.Mesh(new T.CylinderGeometry(top,bottom,length,24),material);m.position.set(...pos);parent.add(m);return m;}
  // Clothes have coherent seams, lapels, neck opening, and restrained proportions.
- oval(torso,suit,[0,.02,0],[.35,.43,.20]);oval(torso,shirt,[0,.08,.173],[.17,.35,.065]);
- for(const side of [-1,1]){const l=oval(torso,lapel,[side*.139,.14,.195],[.075,.23,.034]);l.rotation.z=side*-.24;}
+ oval(torso,suit,[0,.02,0],[woman?.315:.35,.43,.20]);
+ if(studio){oval(torso,shirt,[0,.29,.145],[.125,.10,.060]);const neckTrim=oval(torso,suit,[0,.25,.19],[.138,.055,.034]);neckTrim.rotation.x=.25;}
+ else{oval(torso,shirt,[0,.08,.173],[.17,.35,.065]);for(const side of [-1,1]){const l=oval(torso,lapel,[side*.139,.14,.195],[.075,.23,.034]);l.rotation.z=side*-.24;}}
  oval(torso,pants,[0,-.35,0],[.29,.21,.18]);
  cylinder(torso,skin,.105,.115,.20,[0,.39,0]);
- oval(head,skinLight,[0,.18,0],[.28,.335,.245]);
- oval(head,skin,[0,-.008,.018],[.218,.18,.208]);
+ oval(head,skinLight,[0,.18,0],[woman?.266:.28,.335,.245]);
+ if(studio){oval(head,skinLight,[0,.015,.013],[woman?.207:.225,.175,.21]);}else oval(head,skin,[0,-.008,.018],[.218,.18,.208]);
  // A compact stylized haircut and small ears (not oversized spheres).
- if(!ogre&&!dog){oval(head,hair,[0,.33,-.038],[.288,.237,.239]);const sweep=oval(head,hair,[-.08,.396,.125],[.203,.107,.144]);sweep.rotation.z=-.2;}
+ if(woman){
+  // Rounded bob with side part, sculpted locks and clear face silhouette.
+  oval(head,hair,[0,.25,-.092],[.292,.337,.215]);
+  for(const s of [-1,1]){const lock=oval(head,hair,[s*.235,.143,-.035],[.083,.252,.132]);lock.rotation.z=s*.09;}
+  oval(head,hair,[0,.36,-.03],[.288,.191,.240]);
+  const fringe=oval(head,hair,[-.106,.394,.153],[.169,.083,.101]);fringe.rotation.z=.36;
+  const strand=oval(head,hair,[.145,.407,.115],[.117,.076,.114]);strand.rotation.z=-.48;
+ }else if(man){
+  oval(head,hair,[0,.34,-.065],[.283,.204,.221]);
+  for(const s of [-1,1])oval(head,hair,[s*.242,.25,-.042],[.045,.123,.114]);
+  const quiff=oval(head,hair,[-.052,.423,.088],[.209,.094,.155]);quiff.rotation.z=-.18;
+  const part=oval(head,hair,[.14,.383,.121],[.112,.064,.106]);part.rotation.z=.4;
+ }else if(!ogre&&!dog){oval(head,hair,[0,.33,-.038],[.288,.237,.239]);const sweep=oval(head,hair,[-.08,.396,.125],[.203,.107,.144]);sweep.rotation.z=-.2;}
  for(const s of [-1,1]){
   if(ogre){const ear=oval(head,skin,[s*.31,.22,-.015],[.12,.055,.06]);ear.rotation.z=s*.48;oval(head,skinLight,[s*.396,.257,0],[.045,.042,.04]);}
   else if(dog){const ear=oval(head,hair,[s*.27,.21,-.03],[.085,.23,.09]);ear.rotation.z=-s*.18;}
@@ -31,8 +44,8 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   const eye=node(head,[side*.112,.205,.211]);
   oval(eye,eyeWhite,[0,0,0],[.083,.054,.044]);const gaze=node(eye,[0,0,.033]);
   oval(gaze,iris,[0,0,0],[.032,.034,.014]);oval(gaze,pupil,[0,0,.012],[.015,.018,.008]);oval(gaze,eyeWhite,[-.01,.012,.02],[.006,.007,.003]);eyes.push(eye);gazes.push(gaze);
-  brows.push(oval(head,hair,[side*.113,.286,.203],[.079,.014,.025]));
-  cheeks.push(oval(head,skinLight,[side*.167,.094,.185],[.075,.065,.044]));
+  brows.push(oval(head,hair,[side*.113,.286,.203],[.079,woman?.010:.014,.025]));
+  cheeks.push(oval(head,skinLight,[side*.167,.094,studio?.176:.185],[.075,.065,studio?.033:.044]));
  }
  let nose,noseBase;
  if(dog){oval(head,skinLight,[0,.078,.225],[.145,.073,.098]);nose=oval(head,pupil,[0,.127,.308],[.059,.04,.038]);}
@@ -45,7 +58,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  const upperTeeth=oval(mouth,teethMat,[0,0,.019],[.076,.012,.012]);
  const lowerTeeth=oval(mouth,teethMat,[0,0,.019],[.063,.008,.010]);
  const tongue=oval(mouth,tongueMat,[0,0,.022],[.061,.014,.012]);
- const jaw=oval(head,skin,[0,-.085,.06],[.173,.10,.15]);
+ const jaw=oval(head,studio?skinLight:skin,[0,-.085,.06],[studio?.164:.173,.10,.15]);
 
  const limbs=[],hands=[];
  for(const [side,s,a,b,c] of [['left',1,11,13,15],['right',-1,12,14,16]]){
@@ -85,7 +98,8 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   torso.rotation.set(0,p.torso?.yaw??0,p.torso?.roll??0);
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
   const open=get('jawopen')*(1-get('mouthclose')*.95),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
-  const w=Math.max(.032,.105*(1+.36*smile-.67*round)),h=.006+open*.092+round*.015;
+  const spread=(get('mouthstretchleft')+get('mouthstretchright'))*.5,press=(get('mouthpressleft')+get('mouthpressright'))*.5;
+  const w=Math.max(.032,.105*(1+.36*smile+.18*spread-.67*round)),h=Math.max(.004,(.006+open*.092+round*.015)*(1-press*.48));
   jaw.position.y=-.085-open*.055;mouth.position.x=(get('mouthleft')-get('mouthright'))*.035;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=(dog?.30:.229)+round*.015;
   cavity.scale.set(w,h,.025);rim.scale.set(w*.99,h,.014);rim.rotation.z=(get('mouthsmileleft')-get('mouthsmileright'))*.15;
   upperTeeth.visible=open>.12;upperTeeth.scale.set(w*.69,Math.min(.014,h*.3),.012);upperTeeth.position.y=h*.60;
@@ -99,7 +113,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
    eyes[i].scale.y=Math.max(.045,(1-blink*.96)*(1+wide*.38-squint*.35-get('cheeksquint'+side)*.18));
    gazes[i].position.x=(get('eyelookout'+side)-get('eyelookin'+side))*s*.028;gazes[i].position.y=(get('eyelookup'+side)-get('eyelookdown'+side))*.023;
    brows[i].position.y=.286+up*.038+outer*.034-downB*.028;brows[i].rotation.z=s*(-.1+downB*.38-up*.26);
-   cheeks[i].position.y=.094+get('cheeksquint'+side)*.016+get('nosesneer'+side)*.01;cheeks[i].scale.set(.075*(1+puff*.23),.065*(1+puff*.25),.044*(1+puff*.65));
+   cheeks[i].position.y=.094+get('cheeksquint'+side)*.016+get('nosesneer'+side)*.01;cheeks[i].scale.set(.075*(1+puff*.23),.065*(1+puff*.25),(studio?.033:.044)*(1+puff*.65));
   }
   group.updateMatrixWorld(true);
   for(const l of limbs)aim(l.node,poseDirection(p.body,l.a,l.b)??l.rest,alpha);

@@ -1,4 +1,4 @@
-import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=1';
+import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=2';
 import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh} from './avatar-live-core.mjs?v=18';
 import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=16';
 const $=id=>document.getElementById('live-'+id);
@@ -69,7 +69,7 @@ function buildCharacter(){return buildStylizedCharacter(THREE,$('character').val
 function dispose(root){const geo=new Set(),mats=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const t of textures)t.dispose();for(const m of mats)m.dispose();for(const g of geo)g.dispose();}
 async function useOriginal(){
  if(stream||starting||loadingModel||recorder||fetchingPreset)return;
- const preset=$('character').value;if(['cartoon','ogre','dog'].includes(preset)){scene.remove(rig.group);if(imported){dispose(imported.group);imported=null;}if(original){scene.remove(original.group);dispose(original.group);}original=buildCharacter();rig=original;scene.add(original.group);canvas.dataset.presenter=preset;$('rig-status').textContent='Personaje estilizado · articulación procedural';$('capabilities').textContent='Mirada, parpadeo, cejas, labios, dientes y lengua visibles · tronco, hombros, codos, muñecas y dedos articulados · piernas compatibles con captura de cuerpo entero.';bodyNeutral=null;bodyCurrent=null;frameCamera();render();buttons();say('Personaje estilizado listo. Prueba el plano medio y las expresiones.');return;}
+ const preset=$('character').value;if(['studio-woman','studio-man','cartoon','ogre','dog'].includes(preset)){scene.remove(rig.group);if(imported){dispose(imported.group);imported=null;}if(original){scene.remove(original.group);dispose(original.group);}original=buildCharacter();rig=original;scene.add(original.group);canvas.dataset.presenter=preset;$('rig-status').textContent='Personaje estilizado · articulación procedural';$('capabilities').textContent='Mirada, parpadeo, cejas, labios, dientes y lengua visibles · tronco, hombros, codos, muñecas y dedos articulados · piernas compatibles con captura de cuerpo entero.';bodyNeutral=null;bodyCurrent=null;frameCamera();render();buttons();say('Personaje estilizado listo. Prueba el plano medio y las expresiones.');return;}
  fetchingPreset=true;buttons();say('Cargando personaje humano '+preset+'…');
  try{
   const files={female:'human-female.glb',male:'human-male.glb','anime-female':'anime-female.vrm','anime-male':'anime-male.vrm'};
@@ -414,7 +414,7 @@ async function init(){
  try{THREE=await import('three');({GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'));renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:false});renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
  scene=new THREE.Scene();scene.background=new THREE.Color($('color').value);camera=new THREE.PerspectiveCamera(33,720/1280,.01,100);camera.position.set(0,.08,4.7);camera.lookAt(0,.03,0);
  scene.add(new THREE.HemisphereLight(0xffffff,0x687785,1.6));for(const [color,power,pos] of [[0xfff4e5,2.1,[2,3,5]],[0xe0edff,1.0,[-3,1,4]],[0xffffff,1.2,[0,3,-3]]]){const l=new THREE.DirectionalLight(color,power);l.position.set(...pos);scene.add(l);}
- original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Cargando el presentador humano incluido…');await useOriginal();
+ original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Preparando el personaje seleccionado…');await useOriginal();
  }catch(e){say('No se pudo iniciar el render 3D. '+(e.message??''));renderer=null;buttons();}
 }
 init();

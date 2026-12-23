@@ -41,6 +41,7 @@ test('stage camera controls, model capability and articulated cartoon contracts'
  for(const mode of ['close','portrait','gesture','full'])assert.ok(php.includes('data-live-shot="'+mode+'"'));
  assert.ok(php.indexOf('data-live-shot="full"')<php.indexOf('id="live-stage"'));
  assert.ok(php.includes('id="live-angle"'));assert.ok(js.includes('data-live-shot'));
+ for(const id of ['studio-woman','studio-man']){assert.ok(php.includes('value="'+id+'"'));assert.ok(js.includes(id));assert.ok(cartoon.includes(id));}
  assert.ok(cartoon.includes('handRig:true'));assert.ok(cartoon.includes('tongue:true'));assert.ok(cartoon.includes('palmBasis(points)'));
  assert.ok(js.includes('sin control de lengua reconocido'));
 });

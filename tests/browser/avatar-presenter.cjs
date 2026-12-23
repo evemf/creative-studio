@@ -17,10 +17,8 @@ const path=require('node:path');
   const status=page.locator('#live-status'),canvas=page.locator('#live-canvas'),manual=page.locator('#live-jaw-test');
   await page.locator('#live-diagnostics').evaluate(e=>e.open=true);
   for(const name of ['female','male']){
-   if(name==='male'){
-    await page.locator('#live-character').evaluate(e=>e.closest('details').open=true);
-    await page.locator('#live-character').selectOption('male');
-   }
+   await page.locator('#live-character').evaluate(e=>e.closest('details').open=true);
+   await page.locator('#live-character').selectOption(name);
    await page.locator('#live-canvas[data-presenter="'+name+'"]').waitFor({state:'visible',timeout:60000});
    await page.locator('#live-jaw-test:enabled').waitFor({state:'visible',timeout:10000});
    assert.match(await status.innerText(),/GLB importado/);
@@ -81,6 +79,24 @@ const path=require('node:path');
   await page.locator('#live-camera-reset').click();
   assert.equal(await canvas.getAttribute('data-framing'),'gesture');
   assert.equal(await canvas.getAttribute('data-angle'),'front');
+  const styled={};
+  for(const name of ['studio-woman','studio-man']){
+   await page.locator('#live-character').evaluate(e=>e.closest('details').open=true);
+   await page.locator('#live-character').selectOption(name);
+   await page.locator('#live-canvas[data-presenter="'+name+'"]').waitFor({state:'visible'});
+   await page.locator('#live-diagnostics').evaluate(e=>e.open=true);
+   const expression=page.locator('#live-face-test');await expression.selectOption('neutral');
+   const frames=[];
+   for(const shot of ['full','gesture','close']){
+    await page.locator('[data-live-shot="'+shot+'"]').click();
+    assert.equal(await canvas.getAttribute('data-framing'),shot);
+    frames.push(await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,name+'-'+shot+'.png')}));
+   }
+   assert.notDeepEqual(frames[0],frames[1]);assert.notDeepEqual(frames[1],frames[2]);styled[name]=frames[2];
+   await expression.selectOption('sneer');assert.notDeepEqual(await canvas.screenshot(),frames[2],'nose and mouth movement changes original avatar');
+   await expression.selectOption('neutral');
+  }
+  assert.notDeepEqual(styled['studio-woman'],styled['studio-man'],'two visually distinct characters');
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile fits viewport');
   await page.screenshot({path:path.join(process.env.STUDIO_SHOTS,'avatar-presenter-mobile.png'),fullPage:true});
