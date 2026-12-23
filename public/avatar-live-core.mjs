@@ -15,15 +15,49 @@ export function mouthOpening(points,aspect=1){
  return clamp((dist(p[0],p[1])/width-.018)*3.8);
 }
 export function faceValues(result,aspect=1){
- const out=scores(result);out.jawopen=Math.max(out.jawopen??0,mouthOpening(result?.faceLandmarks?.[0],aspect));
+ const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
  return out;
 }
 const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',visemeaa:'jawopen',visemea:'jawopen',visemeah:'jawopen',moutha:'jawopen',blinkleft:'eyeblinkleft',blinkright:'eyeblinkright',blinkl:'eyeblinkleft',blinkr:'eyeblinkright',eyesclosedl:'eyeblinkleft',eyesclosedr:'eyeblinkright',mouthsmilel:'mouthsmileleft',mouthsmiler:'mouthsmileright',smileleft:'mouthsmileleft',smileright:'mouthsmileright'};
 export function morphKey(name){const k=keyName(name);return ALIASES[k]??k;}
+// One physical control per mesh. Never add an ARKit jaw and a vowel viseme
+// to the same face; both encode overlapping displacement.
+export function morphBindings(dictionary){
+ const entries=Object.entries(dictionary).map(([name,index])=>({name:keyName(name),key:morphKey(name),index}));
+ const chosen=new Map();
+ for(const e of entries){
+  if(e.name.startsWith('viseme')&&e.key!=='jawopen')continue;
+  const rank=e.name===e.key?3:e.name.startsWith('viseme')?1:2;
+  if(!chosen.has(e.key)||chosen.get(e.key).rank<rank)chosen.set(e.key,{...e,rank});
+ }
+ return [...chosen.values()].map(({key,index})=>({key,index}));
+}
+export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
+ const v=Object.create(null);
+ for(const [key,value] of Object.entries(values)){
+  const zero=clamp(baseline[key]??0,0,.8);
+  const x=clamp((value-zero-.015)/Math.max(.2,1-zero));
+  v[key]=clamp(x*gain);
+ }
+ const opening=clamp(v.jawopen??0)*clamp(jawLimit,.15,.8);
+ v.jawopen=opening;
+ // Opening and closure oppose one another. Lower-lip/stretch morphs
+ // overlap jaw displacement; keep a shared conservative deformation budget.
+ v.mouthclose=clamp(v.mouthclose??0)*opening;
+ for(const side of ['left','right']){
+  v['mouthlowerdown'+side]=clamp(v['mouthlowerdown'+side]??0)*.35*(1-opening);
+  v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*.35*(1-opening);
+  v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*.65*(1-opening);
+ }
+ const round=Math.max(v.mouthpucker??0,v.mouthfunnel??0);
+ if(round>.01){v.mouthpucker=(v.mouthpucker??0)*.65;v.mouthfunnel=(v.mouthfunnel??0)*.45;}
+ return v;
+}
 export function vrmFace(v){
  const jaw=clamp(v.jawopen??0),round=clamp(Math.max(v.mouthpucker??0,v.mouthfunnel??0)),smile=clamp(((v.mouthsmileleft??0)+(v.mouthsmileright??0))/2);
- return {aa:jaw*(1-round*.8),oh:jaw*round,ou:round*(1-jaw*.7)*.65,ih:jaw*smile*.35,ee:jaw*smile*.15,
- blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.6};
+ const vowel={aa:jaw*(1-round),oh:jaw*round,ou:round*(1-jaw)*.35,ih:0,ee:0};
+ return {...vowel,
+ blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.45*(1-jaw)};
 }
 export function facePose(points){
  if(!points||points.length<468)return null;
@@ -64,3 +98,17 @@ export function validateGlb(buffer){
  return j;
 }
 export function recorderType(MR){return ['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MR.isTypeSupported(t))??'';}
+
+/** Convert MediaPipe world-space segment into camera-facing 3D direction. */
+export function poseDirection(points,a,b){
+ const p=points?.[a],q=points?.[b];
+ if(!p||!q||[p,q].some(v=>[v.x,v.y,v.z].some(n=>!Number.isFinite(n))||(v.visibility??1)<.6||(v.presence??1)<.6))return null;
+ const x=q.x-p.x,y=p.y-q.y,z=p.z-q.z,length=Math.hypot(x,y,z);
+ return length>.025?[x/length,y/length,z/length]:null;
+}
+export const POSE_SEGMENTS=Object.freeze([
+ ['leftUpperArm','leftLowerArm',11,13],['leftLowerArm','leftHand',13,15],
+ ['rightUpperArm','rightLowerArm',12,14],['rightLowerArm','rightHand',14,16],
+ ['leftUpperLeg','leftLowerLeg',23,25],['leftLowerLeg','leftFoot',25,27],
+ ['rightUpperLeg','rightLowerLeg',24,26],['rightLowerLeg','rightFoot',26,28]
+]);

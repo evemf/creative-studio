@@ -34,6 +34,7 @@
  // Progressive enhancement: the same accessible next-page link also preloads on scroll.
  // Observe only the full proposals page, never the compact assistant gallery.
  const feedFooter=gallery?.querySelector('.proposal-feed-footer');
+ const inCollection=c=>{const origin=gallery?.dataset.galleryOrigin;if(!feedFooter||origin==='all')return true;if(origin==='shared')return c.dataset.origin==='shared'&&c.dataset.originBrand==='0';if(origin==='mine')return c.dataset.origin==='mine'&&(!gallery.dataset.autoBrand||gallery.dataset.autoBrand==='0'||c.dataset.originBrand===gallery.dataset.autoBrand);return false;};
  const feedObserver=feedFooter&&'IntersectionObserver' in window?new IntersectionObserver(entries=>{
   for(const entry of entries){if(entry.isIntersecting&&!document.hidden&&!loading&&entry.target.isConnected){feedObserver.unobserve(entry.target);entry.target.click();}}
  },{rootMargin:'0px 0px 240px 0px'}):null;
@@ -41,7 +42,7 @@
  observeNextPage();
  document.addEventListener('click',async e=>{const more=e.target.closest('[data-load-more]');if(!more)return;e.preventDefault();if(loading)return;loading=true;feedObserver?.unobserve(more);let progressed=false;more.setAttribute('aria-busy','true');const label=more.textContent;more.textContent='Cargando…';try{
   const loaded=gallery.querySelector('[data-proposal-grid]');const u=new URL(more.href,location.href);u.searchParams.set('page','1');u.searchParams.set('exclude',Array.from(loaded?.querySelectorAll('[data-proposal-card]')||[],key).join(','));const res=await fetch(u,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar más propuestas.');const doc=new DOMParser().parseFromString(await res.text(),'text/html');const grid=gallery.querySelector('[data-proposal-grid]'),next=doc.querySelector('[data-proposal-grid]');if(!grid||!next)throw Error('La colección ha cambiado. Recarga para actualizarla.');
-  const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));for(const c of next.querySelectorAll('[data-proposal-card]')){if(seen.has(key(c)))continue;seen.add(key(c));const node=document.importNode(c,true);grid.append(node);updateCard(node);progressed=true;}
+  const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));for(const c of next.querySelectorAll('[data-proposal-card]')){if(!inCollection(c)||seen.has(key(c)))continue;seen.add(key(c));const node=document.importNode(c,true);grid.append(node);updateCard(node);progressed=true;}
   const nextLink=doc.querySelector('[data-load-more]'),nextUrl=nextLink?new URL(nextLink.getAttribute('href'),location.href).href:'';if(nextUrl){more.href=nextUrl;more.textContent=label;}else more.remove();
   const total=Number(doc.querySelector('[data-gallery-total]')?.dataset.galleryTotal)||grid.children.length;gallery.dataset.galleryTotal=String(total);const note=gallery.querySelector('[data-feed-note]');if(note)note.textContent=nextLink?'Hay más propuestas disponibles.':'Has visto todas las propuestas de estos filtros.';
   gallery.querySelector('[data-feed-count]').textContent=grid.children.length+' de '+total+' propuestas';feedback('Colección actualizada.');
@@ -63,7 +64,7 @@
   const res=await fetch(u,{headers:{'Accept':'text/html'},cache:'no-store'});if(!res.ok)throw Error('No se pudieron cargar las nuevas propuestas.');
   const doc=new DOMParser().parseFromString(await res.text(),'text/html');const next=doc.querySelector('[data-proposal-grid]');if(!next)return 0;
   let grid=gallery.querySelector('[data-proposal-grid]');if(!grid){const empty=gallery.querySelector('.landing-empty');if(!empty)return 0;grid=document.createElement('div');grid.className='landing-grid';grid.dataset.proposalGrid='';empty.replaceWith(grid);}
-  const before=grid.children.length;const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
+  const before=grid.children.length;const seen=new Set(Array.from(grid.querySelectorAll('[data-proposal-card]'),key));const added=[];for(const c of next.querySelectorAll('[data-proposal-card]')){if(inCollection(c)&&!seen.has(key(c))){seen.add(key(c));added.push(document.importNode(c,true));}}
   for(const node of added){if(!unbounded&&!feedFooter&&grid.children.length>=16)break;grid.append(node);updateCard(node);}
   const total=Number(doc.querySelector('[data-gallery-total]')?.dataset.galleryTotal)||grid.children.length;gallery.dataset.galleryTotal=String(total);const count=gallery.querySelector('[data-feed-count]');if(count)count.textContent=grid.children.length+' de '+total+' propuestas';
   // The worker can add results after the previous last page was reached.

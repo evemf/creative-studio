@@ -441,8 +441,8 @@ function auto_catalogue_admission_tick(PDO $db,array $cfg):int {
  }finally{$db->query("SELECT RELEASE_LOCK('studio_catalogue_admission')");}
 }
 function shared_proposal_rows(PDO $db,?int $id=null):array {
- $q=$db->prepare("SELECT i.id,i.spec,i.qa,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform,a.topic,a.content_language FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC,i.id DESC".($id!==null?" LIMIT 1":""));
- $q->execute($id!==null?[$id]:[]);return $q->fetchAll();
+ $q=$db->prepare("SELECT i.id,i.spec,i.qa,i.kind,i.updated_at,i.result_sha256,r.filename,r.mime,r.bytes,a.platform,a.topic,a.content_language FROM shared_proposal_media s JOIN auto_proposal_batches a ON a.id=s.batch_id AND a.shared=1 JOIN production_items i ON i.id=s.item_id AND i.order_id=a.order_id AND i.tenant_id=a.tenant_id AND i.brand_id=a.brand_id AND i.result_sha256=s.sha256 JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id WHERE b.context=? AND i.status IN ('review','approved') AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='accepted' AND r.mime IN ('image/jpeg','video/mp4')".($id!==null?' AND i.id=?':'')." ORDER BY s.created_at DESC,i.id DESC".($id!==null?" LIMIT 1":""));
+ $q->execute($id!==null?[AUTO_CATALOGUE_CONTEXT,$id]:[AUTO_CATALOGUE_CONTEXT]);return $q->fetchAll();
 }
 /** Exact stored copy; never invent a title from a stock category. Legacy saved references remain readable. */
 function shared_proposal_copy(array $spec,string $topic=''):array {
