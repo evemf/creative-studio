@@ -5,8 +5,10 @@ out="$(realpath -m "${1:?target directory}")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-npm install --ignore-scripts --no-audit --no-fund --save-exact three@0.169.0 @mediapipe/tasks-vision@0.10.21
-mkdir -p "$out/three" "$out/vision"
+npm install --ignore-scripts --no-audit --no-fund --save-exact three@0.169.0 @mediapipe/tasks-vision@0.10.21 @pixiv/three-vrm@3.2.0
+mkdir -p "$out/three" "$out/vision" "$out/vrm"
+cp node_modules/@pixiv/three-vrm/lib/three-vrm.module.js "$out/vrm/"
+cp node_modules/@pixiv/three-vrm/LICENSE "$out/vrm/"
 cp -R node_modules/three/build node_modules/three/examples "$out/three/"
 cp node_modules/three/LICENSE "$out/three/"
 cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs "$out/vision/"
@@ -25,4 +27,4 @@ NODE
 test -s "$out/three/build/three.module.js"
 test -s "$out/vision/vision_bundle.mjs"
 sha256sum "$out/vision/face_landmarker.task" > "$out/vision/model-sha256.txt"
-printf '%s\n' 'three 0.169.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 (see model cards)' > "$out/VERSIONS.txt"
+printf '%s\n' 'three 0.169.0 (MIT)' 'three-vrm 3.2.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 (see model cards)' > "$out/VERSIONS.txt"
