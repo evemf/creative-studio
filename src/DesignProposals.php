@@ -156,9 +156,9 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
     if($network!==null){$format=studio_network_format($network,$format??studio_network_default($network,$brief['format']));$brief['platform']=$network;}
     if($caption!==null&&mb_strlen($caption)>2200)throw new InvalidArgumentException('Texto demasiado largo');
     $adapted=$changedNetwork||($format!==null&&$format!==$brief['format'])||$caption!==null;
-    if ($format !== null && $format !== $brief['format']) {
+    if ($format !== null && ($format !== $brief['format'] || ($changedNetwork && $p['concept'] === 'composition'))) {
         if (!isset(CD_FORMATS[$format])) throw new InvalidArgumentException('Formato no válido');
-        $doc = design_adapt($db, $config, $tenant, $p, $format);
+        $doc = design_adapt($db, $config, $tenant, $p, $format, $brief['platform']);
         $brief['format'] = $format;
     }
     $pubFormat = studio_network_publication_format($brief['platform']??'instagram',$brief['format']);
@@ -196,15 +196,17 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
 }
 
 /** Rebuild the same concept, palette and pictures for another format (re-composed, never stretched). */
-function design_adapt(PDO $db, array $config, int $tenant, array $p, string $format): array {
+function design_adapt(PDO $db, array $config, int $tenant, array $p, string $format, ?string $network = null): array {
     $brief = json_decode($p['brief'], true);
+    $editorialContext=array_intersect_key($brief,array_flip(['editorial_play','creative_concept']));
     $brief['format'] = $format;
+    if($network!==null){studio_network($network);$brief['platform']=$network;}
     if (in_array($format,['carousel','vertical_carousel'],true) && !$brief['points'] && $brief['body'] === '') $brief['body'] = $brief['headline'];
-    $brief = cd_brief($brief);
+    $brief = cd_brief($brief) + $editorialContext;
     if ($p['concept'] === 'composition') {
         // Composed again for the new frame with the same picture and message, not stretched.
         require_once __DIR__.'/CompositionEngine.php';
-        $made = composition_proposal($brief, brand_visual_kit($db, $tenant, (int)$p['brand_id']), design_media_resolver($db, $tenant, (int)$p['brand_id']), 'design:'.(int)$p['id'].':'.$format);
+        $made = composition_proposal($brief, brand_visual_kit($db, $tenant, (int)$p['brand_id']), design_media_resolver($db, $tenant, (int)$p['brand_id']), 'design:'.(int)$p['id'].':'.$format.':'.$brief['platform']);
         if (!$made) throw new InvalidArgumentException('No hay una composición con suficiente calidad para este formato. Edita el diseño o acorta el texto.');
         return $made['document'];
     }
