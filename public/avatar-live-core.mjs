@@ -93,7 +93,7 @@ export function validateGlb(buffer){
  if(j.asset?.version!=='2.0')throw Error('Versión GLB no compatible.');
  // Only embedded bufferViews/BIN, not remote, relative, or data URLs. No compressed custom loaders.
  if([...(j.buffers??[]),...(j.images??[])].some(x=>x.uri!==undefined))throw Error('Exporta todos los recursos dentro del GLB; no se admiten URLs externas.');
- if((j.extensionsRequired??[]).some(e=>!['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_specular','KHR_materials_ior','KHR_materials_emissive_strength','KHR_materials_transmission','KHR_materials_volume','KHR_mesh_quantization','KHR_draco_mesh_compression','EXT_meshopt_compression','VRM','VRMC_vrm','VRMC_materials_mtoon','VRMC_springBone','VRMC_node_constraint','VRMC_materials_hdr_emissiveMultiplier'].includes(e)))throw Error('El GLB exige una extensión no compatible. Exporta sin KTX2 u otras extensiones no admitidas.');
+ if((j.extensionsRequired??[]).some(e=>!['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_specular','KHR_materials_ior','KHR_materials_emissive_strength','KHR_materials_transmission','KHR_materials_volume','KHR_mesh_quantization','EXT_texture_webp','KHR_draco_mesh_compression','EXT_meshopt_compression','VRM','VRMC_vrm','VRMC_materials_mtoon','VRMC_springBone','VRMC_node_constraint','VRMC_materials_hdr_emissiveMultiplier'].includes(e)))throw Error('El GLB exige una extensión no compatible. Exporta sin KTX2 u otras extensiones no admitidas.');
  modelBudget(j);
  return j;
 }
@@ -112,3 +112,15 @@ export const POSE_SEGMENTS=Object.freeze([
  ['leftUpperLeg','leftLowerLeg',23,25],['leftLowerLeg','leftFoot',25,27],
  ['rightUpperLeg','rightLowerLeg',24,26],['rightLowerLeg','rightFoot',26,28]
 ]);
+
+// Aim the arm down in scene coordinates, regardless of the authored local axes.
+export function restArmDirection(name,side){
+ if(!/(UpperArm|LowerArm)$/.test(name))return null;
+ const sign=side<0?-1:1;
+ return [sign*(name.endsWith('UpperArm')?.24:.12),-.97,name.endsWith('LowerArm')?.16:0];
+}
+export function presenterFrame(height,aspect,mode='portrait'){
+ const close=mode==='close';
+ const h=height*(close?.29:.43),w=height*(close?.18:.28);
+ return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(close?.015:.075)};
+}

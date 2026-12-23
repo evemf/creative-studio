@@ -1,4 +1,4 @@
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS} from './avatar-live-core.mjs?v=7';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame} from './avatar-live-core.mjs?v=8';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
 let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0;
@@ -20,10 +20,20 @@ function aspectOptions(){
 }
 function frameCamera(){
  if(!rig||!camera)return;
+ rig.group.updateMatrixWorld(true);
  const box=new THREE.Box3().setFromObject(rig.group),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),tan=Math.tan(camera.fov*Math.PI/360);
- if(rig.focus&&$('framing').value==='portrait'){rig.group.updateMatrixWorld(true);rig.focus.getWorldPosition(center);center.y-=size.y*.07;size.set(size.y*.45,size.y*.58,size.y*.22);}
- const z=Math.max(.6,size.y*.57/tan,size.x*.57/(tan*camera.aspect))+Math.max(0,size.z*.5);
- camera.position.set(center.x,center.y,z+center.z);camera.lookAt(center);camera.updateProjectionMatrix();
+ const mode=$('framing').value;
+ if(rig.faceCenter&&mode!=='full'){
+  center.copy(rig.faceCenter);
+  const height=rig.height||size.y,frame=presenterFrame(height,camera.aspect,mode);
+  const distance=frame.height/(2*tan)+height*.018;
+  camera.position.set(center.x,center.y+height*.015,center.z+distance);
+  camera.lookAt(center.x,center.y-frame.offset,center.z);
+ }else{
+  const z=Math.max(.6,size.y*.55/tan,size.x*.55/(tan*camera.aspect))+Math.max(0,size.z*.5);
+  camera.position.set(center.x,center.y,z+center.z);camera.lookAt(center);
+ }
+ camera.updateProjectionMatrix();
 }
 function resize(){if(!renderer||recorder)return;const [w,h]=FORMATS[aspect.value]??FORMATS['9:16'];renderer.setSize(w,h,false);camera.aspect=w/h;frameCamera();render();}
 function render(){if(!renderer)return;camera.zoom=Number($('zoom').value);camera.updateProjectionMatrix();scene.background.set($('color').value);renderer.toneMappingExposure=Number($('exposure').value);renderer.render(scene,camera);}
@@ -55,7 +65,7 @@ function buildCharacter(){
  return {group,apply,hasMouth:true};
 }
 function dispose(root){const geo=new Set(),mats=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const t of textures)t.dispose();for(const m of mats)m.dispose();for(const g of geo)g.dispose();}
-async function useOriginal(){if(loadingModel||recorder)return;try{const name=$('character').value==='male'?'presenter-male.vrm':'presenter.vrm';const r=await fetch('./vendor/avatar-live/characters/'+name,{cache:'force-cache'});if(!r.ok)throw Error('El personaje completo no está instalado. Revisa el despliegue.');const model=await r.blob();await loadModel(model,true);}catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}}
+async function useOriginal(){if(loadingModel||recorder)return;try{const name=$('character').value==='male'?'human-male.glb':'human-female.glb';const r=await fetch('./vendor/avatar-live/characters/'+name,{cache:'force-cache'});if(!r.ok)throw Error('El personaje humano no está instalado. El muñeco visible es solo una vista técnica de respaldo. Revisa el despliegue.');const model=await r.blob();await loadModel(model,true);}catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}}
 async function loadModel(file,bundled=false){
  if(!file||!renderer||recorder||loadingModel)return;loadingModel=true;buttons();say('Preparando modelo 3D local…');let loaded=null;
  try{
@@ -88,36 +98,60 @@ async function loadModel(file,bundled=false){
   const group=new THREE.Group(),box=new THREE.Box3().setFromObject(loaded),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
   if(!Number.isFinite(size.y)||size.y<.001||!Number.isFinite(center.x))throw Error('Geometría no válida.');
   const scale=1.95/size.y;loaded.scale.multiplyScalar(scale);loaded.position.sub(center.multiplyScalar(scale));group.add(loaded);
+  const rawHead=vrm?.humanoid?.getRawBoneNode('head')??head;
   const bone=vrm?.humanoid?.getNormalizedBoneNode('head')??head??loaded,rest=bone.quaternion.clone(),jawRest=jawBone?.quaternion.clone();
-  const limbRests=new Map();
-  if(vrm)for(const [name,child] of POSE_SEGMENTS){const b=vrm.humanoid.getNormalizedBoneNode(name),end=vrm.humanoid.getNormalizedBoneNode(child);if(b&&end)limbRests.set(name,{b,end,rest:b.quaternion.clone()});}
+  // Resolve the actual face surface, not the normalized VRM control rig or whole-body bounds.
+  group.updateMatrixWorld(true);
+  const faceBox=new THREE.Box3(),vertex=new THREE.Vector3();
+  if(rawHead||bundled)loaded.traverse(o=>{
+   if(!o.isMesh||!o.getVertexPosition||!o.morphTargetDictionary)return;
+   for(const name of ['jawOpen','eyeBlinkLeft','eyeBlinkRight']){
+    const idx=Object.entries(o.morphTargetDictionary).find(([k])=>keyName(k)===keyName(name))?.[1];
+    const attr=o.geometry.morphAttributes.position?.[idx];if(!attr)continue;
+    const stride=Math.max(1,Math.floor(attr.count/180000));
+    for(let i=0;i<attr.count;i+=stride){if(Math.abs(attr.getX(i))+Math.abs(attr.getY(i))+Math.abs(attr.getZ(i))<1e-4)continue;faceBox.expandByPoint(o.localToWorld(o.getVertexPosition(i,vertex)));}
+   }
+  });
+  const whole=new THREE.Box3().setFromObject(group),height=whole.getSize(new THREE.Vector3()).y;
+  let faceCenter=null;
+  if(!faceBox.isEmpty()&&faceBox.getSize(new THREE.Vector3()).y<height*.35)faceCenter=faceBox.getCenter(new THREE.Vector3());
+  else if(rawHead){faceCenter=rawHead.getWorldPosition(new THREE.Vector3());faceCenter.y=Math.max(faceCenter.y,whole.max.y-height*.13);}
+  const limbRests=new Map(),bones=new Map();
+  loaded.traverse(o=>{if(o.isBone)bones.set(keyName(o.name),o);});
+  function resolveBone(name){
+   if(vrm)return vrm.humanoid.getNormalizedBoneNode(name);
+   const side=name.startsWith('left')?'l':'r',part=name.replace(/^(left|right)/,'');
+   const suffix={UpperArm:'upperarm',LowerArm:'forearm',Hand:'hand',UpperLeg:'thigh',LowerLeg:'calf',Foot:'foot'}[part];
+   return bones.get(keyName(name))??bones.get('bip01'+side+suffix)??null;
+  }
+  for(const [name,child] of POSE_SEGMENTS){const b=resolveBone(name),end=resolveBone(child);if(b&&end){const dir=end.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3()));limbRests.set(name,{b,end,rest:b.quaternion.clone(),side:Math.sign(dir.x)||(name.startsWith('left')?1:-1)});}}
   const target=new THREE.Vector3(),from=new THREE.Vector3(),pos=new THREE.Vector3(),parentQ=new THREE.Quaternion(),q=new THREE.Quaternion();
   function animateLimbs(p){
    for(const [name,,a,b] of POSE_SEGMENTS){
     const l=limbRests.get(name);if(!l)continue;
     const previous=l.b.quaternion.clone();
-    const dir=poseDirection(p.body,a,b);
+    const dir=poseDirection(p.body,a,b)??restArmDirection(name,l.side);
     l.b.quaternion.copy(l.rest);l.b.updateWorldMatrix(true,true);
     if(dir&&l.b.parent){
      l.b.parent.getWorldQuaternion(parentQ).invert();
      l.b.getWorldPosition(pos);l.end.getWorldPosition(from).sub(pos).applyQuaternion(parentQ).normalize();
      target.set(...dir).applyQuaternion(parentQ).normalize();
      if(from.lengthSq()>.5){q.setFromUnitVectors(from,target);l.b.quaternion.premultiply(q);}
-    }else if(name.endsWith('UpperArm')){
-     // Natural resting pose, rather than a permanent T-pose.
-     l.b.quaternion.multiply(q.setFromEuler(new THREE.Euler(0,0,name.startsWith('left')?-1.05:1.05)));
     }
     const goal=l.b.quaternion.clone();l.b.quaternion.copy(previous).slerp(goal,.24);l.b.updateWorldMatrix(true,true);
    }
   }
-  const next={group,hasMouth:true,bodyRig:limbRests.size===POSE_SEGMENTS.length,focus:(vrm||head)?bone:null,apply(v,p,dt=0){
+  const next={group,hasMouth:true,bodyRig:limbRests.size===POSE_SEGMENTS.length,faceCenter,height,apply(v,p,dt=0){
    if(em){const values=vrmFace(v);if(hasJawExpression){for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;}if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
     for(const [k,value] of Object.entries(values))if(em.getExpression(k))em.setValue(k,clamp(value));
     // Custom ARKit expressions, when explicitly supplied by the VRM.
     for(const name of ['jawOpen','mouthSmileLeft','mouthSmileRight','eyeBlinkLeft','eyeBlinkRight','browInnerUp'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
    }if(!em)for(const [o,i,k] of morphs){o.morphTargetInfluences[i]=clamp(v[k]??0);}
    if(jawBone&&!hasPreset&&!keys.has('jawopen'))jawBone.quaternion.copy(jawRest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(v.jawopen??0)*.35,0,0)));
-   bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll)));if(vrm)animateLimbs(p);vrm?.update(dt);
+   // Head rotation in camera/world axes, converted into parent-local space.
+   const rotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll));
+   if(bone.parent){bone.parent.getWorldQuaternion(parentQ);rotation.premultiply(parentQ.clone().invert()).multiply(parentQ);}
+   bone.quaternion.copy(rest).premultiply(rotation);if(limbRests.size)animateLimbs(p);vrm?.update(dt);
   }};
   scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;neutralValues={};lastValues={};state.values=Object.create(null);for(let i=0;i<30;i++)rig.apply({}, {yaw:0,pitch:0,roll:0,body:null},0);$('rig-status').textContent=(next.bodyRig?'Rostro + cuerpo articulado':'Rostro animable')+' · '+keys.size+' controles reconocidos · '+(em?'VRM':keys.has('jawopen')?'GLB facial':'Mandíbula');say((bundled?'Personaje incluido · ': 'Personaje ')+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
  }catch(e){if(loaded)dispose(loaded);say(e.message||'No se pudo cargar el personaje.');}finally{loadingModel=false;buttons();}
@@ -185,8 +219,8 @@ async function init(){
  if(form.dataset.ready!=='1'){say('Recursos de captura todavía no instalados. Puedes subir una toma existente.');return;}
  try{THREE=await import('three');({GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'));renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:false});renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
  scene=new THREE.Scene();scene.background=new THREE.Color($('color').value);camera=new THREE.PerspectiveCamera(33,720/1280,.01,100);camera.position.set(0,.08,4.7);camera.lookAt(0,.03,0);
- scene.add(new THREE.HemisphereLight(0xfff4e3,0x596680,2.3));for(const [color,power,pos] of [[0xffdfc1,3.8,[3,4,5]],[0xb5dcff,2.2,[-4,1,1]],[0xfff0cc,3,[0,3,-4]]]){const l=new THREE.DirectionalLight(color,power);l.position.set(...pos);scene.add(l);}
- original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Cargando la presentadora completa incluida…');await useOriginal();
+ scene.add(new THREE.HemisphereLight(0xffffff,0x687785,1.6));for(const [color,power,pos] of [[0xfff4e5,2.1,[2,3,5]],[0xe0edff,1.0,[-3,1,4]],[0xffffff,1.2,[0,3,-3]]]){const l=new THREE.DirectionalLight(color,power);l.position.set(...pos);scene.add(l);}
+ original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Cargando el presentador humano incluido…');await useOriginal();
  }catch(e){say('No se pudo iniciar el render 3D. '+(e.message??''));renderer=null;buttons();}
 }
 init();
