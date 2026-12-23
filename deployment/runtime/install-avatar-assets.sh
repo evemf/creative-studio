@@ -26,7 +26,7 @@ const fs=require('node:fs/promises');
 })().catch(e=>{console.error(e.message);process.exit(1)});
 NODE
 mkdir -p "$out/characters"
-node - "$out/characters" "$out/vision/pose_landmarker.task" <<'NODE'
+node - "$out/characters" "$out/vision/pose_landmarker.task" "$out/vision/hand_landmarker.task" <<'NODE'
 const fs=require('node:fs/promises'),crypto=require('node:crypto'),path=require('node:path');
 const root='https://raw.githubusercontent.com/interviewflowai/talking-avatar/489c0b820b15498d2a0084ed477d11a5aadb8cd0/avatars/';
 async function download(url,max){
@@ -57,9 +57,11 @@ function identity(a){return crypto.createHash('sha1').update('blob '+a.length+'\
  await fs.writeFile(path.join(process.argv[2],'ROCKETBOX-LICENSE.txt'),license);
  const pose=await download('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',10000000);
  await fs.writeFile(process.argv[3],pose);
+ const hands=await download('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',12000000);
+ await fs.writeFile(process.argv[4],hands);
 })().catch(e=>{console.error(e.message);process.exit(1)});
 NODE
 test -s "$out/three/build/three.module.js"
 test -s "$out/vision/vision_bundle.mjs"
 sha256sum "$out/vision/face_landmarker.task" > "$out/vision/model-sha256.txt"
-printf '%s\n' 'three 0.169.0 (MIT)' 'three-vrm 3.2.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 and Pose Landmarker Lite float16/1 (see model cards)' 'Microsoft Rocketbox business female 04 and male 01 (MIT), talking-avatar conversion pinned 489c0b8' > "$out/VERSIONS.txt"
+printf '%s\n' 'three 0.169.0 (MIT)' 'three-vrm 3.2.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 and Pose Landmarker Lite and Hand Landmarker float16/1 (see model cards)' 'Microsoft Rocketbox business female 04 and male 01 (MIT), talking-avatar conversion pinned 489c0b8' > "$out/VERSIONS.txt"

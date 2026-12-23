@@ -23,7 +23,10 @@ const path=require('node:path');
    await page.locator('#live-canvas[data-presenter="'+name+'"]').waitFor({state:'visible',timeout:60000});
    await page.locator('#live-jaw-test:enabled').waitFor({state:'visible',timeout:10000});
    assert.match(await status.innerText(),/GLB importado/);
-   assert.match(await page.locator('#live-rig-status').innerText(),/GLB facial/);
+   assert.match(await page.locator('#live-rig-status').textContent(),/GLB facial/);
+   assert.match(await page.locator('#live-capabilities').textContent(),/Manos: 15 \+ 15 articulaciones/);
+   const gesture=page.locator('#live-gesture-test');await gesture.selectOption('open');const handOpen=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-hands-open.png')});await gesture.selectOption('fist');const handFist=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-hands-fist.png')});assert.notDeepEqual(handOpen,handFist,'finger poses change rendered frame');await gesture.selectOption('rest');
+   await page.locator('#live-framing').evaluate(e=>e.closest('details').open=true);await page.locator('#live-framing').selectOption('portrait');
    async function jaw(value){await manual.focus();await manual.press(value?'End':'Home');await page.waitForTimeout(300);}
    await jaw(0);const closed=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-closed.png')});
    await jaw(1);assert.ok(Number(await page.locator('#live-jaw-meter').getAttribute('value'))>=25,'jaw input drives substantial but bounded opening');

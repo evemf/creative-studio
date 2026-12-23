@@ -123,8 +123,9 @@ export function restArmDirection(name,side){
 }
 export function presenterFrame(height,aspect,mode='portrait'){
  const close=mode==='close';
- const h=height*(close ? .25 : .33),w=height*(close ? .16 : .19);
- return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(close ? .015 : .05)};
+ const gesture=mode==='gesture';
+ const h=height*(gesture ? .64 : close ? .25 : .33),w=height*(gesture ? .49 : close ? .16 : .19);
+ return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(gesture ? .21 : close ? .015 : .05)};
 }
 
 // Presenter retargeting is independent of the model. Never infer the speaker's
