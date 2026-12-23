@@ -541,6 +541,27 @@ final class Orchestrator {
 
     /** Assigns an active professional of the same specialty with the fewest running tasks. */
     private function assign(array $task): void {
+        // A stage bound to an IA specialist must be attributed to an actual compatible
+        // specialist, not an arbitrary avatar of the same role. The current version
+        // hash is the compatibility contract for interchangeable clones.
+        $stage = match ($task['capability']) {
+            'quality' => 'review',
+            'strategy','script','copy','creative' => $task['capability'],
+            default => null,
+        };
+        if ($stage !== null) {
+            $q = $this->db->prepare("SELECT a.id,v.config_sha256 FROM agents a JOIN agent_versions v ON v.id=a.current_version_id AND v.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.stage=? AND a.status='active'");
+            $q->execute([$task['tenant_id'],$stage]);
+            if ($primary=$q->fetch(PDO::FETCH_ASSOC)) {
+                $q=$this->db->prepare("SELECT w.id FROM office_workers w JOIN agents a ON a.office_worker_id=w.id AND a.tenant_id=w.tenant_id JOIN agent_versions v ON v.id=a.current_version_id AND v.tenant_id=a.tenant_id
+                    WHERE w.tenant_id=? AND w.active=1 AND a.status='active' AND (a.id=? OR (w.role=? AND a.stage IS NULL AND v.config_sha256=?))
+                    ORDER BY ((SELECT COUNT(*) FROM orch_tasks x WHERE x.worker_id=w.id AND x.tenant_id=w.tenant_id AND x.status='running') + (SELECT COUNT(*) FROM agent_runs ar WHERE ar.agent_id=a.id AND ar.tenant_id=w.tenant_id AND ar.status='running')) ASC,w.id,a.id LIMIT 1");
+                $q->execute([$task['tenant_id'],$primary['id'],$task['capability'],$primary['config_sha256']]);
+                $w=$q->fetchColumn();
+                $this->db->prepare('UPDATE orch_tasks SET worker_id=? WHERE id=?')->execute([$w?:null,$task['id']]);
+                return;
+            }
+        }
         $s = $this->db->prepare("SELECT w.id FROM office_workers w WHERE w.tenant_id=? AND w.role=? AND w.active=1
             ORDER BY (SELECT COUNT(*) FROM orch_tasks x WHERE x.worker_id=w.id AND x.status='running') ASC, w.id LIMIT 1");
         $s->execute([$task['tenant_id'], $task['capability']]);

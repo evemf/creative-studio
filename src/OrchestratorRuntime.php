@@ -80,12 +80,21 @@ function orch_brand_identity(array $profile, string $stage): array {
 }
 
 /** @return array<string,callable(array,array):array> */
+/** Resolve the assigned compatible specialist; retain the explicit stage owner as fallback. */
+function orch_task_agent(PDO $db,int $tenant,string $stage,array $task):?array {
+    $primary=agent_for_stage($db,$tenant,$stage);
+    if(!$primary||empty($task['worker_id']))return $primary;
+    $q=$db->prepare("SELECT a.id FROM agents a JOIN office_workers w ON w.id=a.office_worker_id AND w.tenant_id=a.tenant_id AND w.active=1 JOIN agent_versions v ON v.id=a.current_version_id AND v.tenant_id=a.tenant_id WHERE a.tenant_id=? AND w.id=? AND a.status='active' AND (a.id=? OR (w.role=? AND a.stage IS NULL AND v.config_sha256=?)) ORDER BY (a.id=?) DESC,a.id LIMIT 1");
+    $q->execute([$tenant,$task['worker_id'],$primary['id'],$task['capability'],$primary['version']['config_sha256'],$primary['id']]);
+    $id=$q->fetchColumn();
+    return $id?agent_get($db,$tenant,(int)$id):$primary;
+}
 function orch_executors(PDO $db, array $config): array {
     $llm = function (string $stage) use ($db, $config): callable {
         return function (array $task, array $ctx) use ($db, $config, $stage): array {
             $tenant = (int)$task['tenant_id'];
             // A tenant agent bound to this stage does the work with its own model, tools, knowledge and memory.
-            if ($bound = agent_for_stage($db, $tenant, $stage)) return orch_agent_stage($db, $config, $stage, $bound, $task, $ctx, fn(array $o) => stage_result($stage, $o));
+            if ($bound = orch_task_agent($db, $tenant, $stage, $task)) return orch_agent_stage($db, $config, $stage, $bound, $task, $ctx, fn(array $o) => stage_result($stage, $o));
             $c = $config;
             $c['tenant'] = $tenant;
             $c['task_ref'] = $ctx['task_ref'];
@@ -194,7 +203,7 @@ function orch_executors(PDO $db, array $config): array {
         },
         'quality' => function (array $t, array $ctx) use ($db, $config): array {
             $q = orch_quality($ctx['previous']);
-            $reviewer = agent_for_stage($db, (int)$t['tenant_id'], 'review');
+            $reviewer = orch_task_agent($db, (int)$t['tenant_id'], 'review', $t);
             if (!$reviewer) return $q;
             // The bound reviewer agent checks the deliverables against the brand and can send work back.
             $review = orch_agent_stage($db, $config, 'review', $reviewer, $t, $ctx, null);
@@ -267,6 +276,10 @@ function orch_status_label(string $s): string {
  */
 function orch_agent_stage(PDO $db, array $config, string $stage, array $agent, array $task, array $ctx, ?callable $stageCheck): array {
     $tenant = (int)$task['tenant_id'];
+    // Reconcile attribution if a binding changed between claim and execution.
+    $q=$db->prepare('SELECT id FROM office_workers WHERE tenant_id=? AND id=? AND active=1');
+    $q->execute([$tenant,$agent['office_worker_id']??0]);$worker=$q->fetchColumn()?:null;
+    $db->prepare("UPDATE orch_tasks SET worker_id=? WHERE id=? AND tenant_id=? AND status='running' AND lease_owner=?")->execute([$worker,$task['id'],$tenant,$task['lease_owner']??'']);
     $previous = $ctx['previous'];
     $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 18000);
     if ($stage !== 'review' && function_exists('stage_prompt')) $text .= "\n\nFormato requerido por la etapa: ".stage_prompt($stage);
