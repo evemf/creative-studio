@@ -20,3 +20,6 @@ $contents=file_get_contents(__DIR__.'/../public/partials/content-tabs.php');
 workspace_check(str_contains($contents,"$". "contentLink('saved-proposals.php')"),'Saved tab loses selected brand');
 workspace_check(str_contains($contents,"$". "contentLink('contents.php?view=production')"),'Production tab loses selected brand');
 echo "Customer workspace, brand scope and navigation OK\n";
+
+foreach(['create.php','tools.php','private-voice.php','digital-double.php','avatar-live.php','video-director.php','scene-motion.php'] as $page)workspace_check(customer_workspace_link($page,21)===$page.'?brand=21','Studio loses active brand: '.$page);
+workspace_check(customer_workspace_link('avatar.php#personal',21)==='avatar.php?brand=21#personal','Avatar creation loses selected brand or anchor');
