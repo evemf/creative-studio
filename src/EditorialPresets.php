@@ -109,7 +109,7 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  $foot=static fn($label)=>[$r(.08,.88,.84,.003,$accent),$t($label,.08,.91,.7,.045,.023,$ink,['weight'=>600,'letterSpacing'=>2])];
  $pages=[];
  if($id==='magazine'){
-  $pages[]=$page($bg,[$t('STUDIO / EDITORIAL',.08,.07,.84,.055,.027,$accent,['letterSpacing'=>5,'weight'=>800]),$r(.08,.14,.84,.003,$ink),$t("El valor de\nhacer las cosas\nbien.",.08,.19,.84,.37,.09,$ink,['font'=>'editorial','weight'=>600]),$r(.08,.62,.48,.19,$soft),$t('01',.12,.64,.34,.15,.13,$accent,['font'=>'editorial','weight'=>400]),$t('El cuidado de los detalles también comunica.',.61,.64,.31,.16,.034,$ink,['weight'=>400]),...$foot('IDEAS QUE IMPORTAN')]);
+  $pages[]=$page($bg,[$t('STUDIO / EDITORIAL',.08,.07,.84,.055,.027,$accent,['letterSpacing'=>5,'weight'=>800]),$r(.08,.14,.84,.003,$ink),$t("El valor de\nhacer las cosas\nbien.",.08,.19,.84,.37,.09,$ink,['font'=>'editorial','weight'=>600]),$r(.08,.62,.48,.19,$soft),$t('1',.12,.64,.34,.15,.13,$accent,['font'=>'editorial','weight'=>400]),$t('El cuidado de los detalles también comunica.',.61,.64,.31,.16,.034,$ink,['weight'=>400]),...$foot('IDEAS QUE IMPORTAN')]);
  }elseif($id==='menu'){
   $pages[]=$page($bg,[$r(.045,.035,.91,.93,$accent,['opacity'=>.1]),$t('GASTRONOMÍA / DE AUTOR',.10,.07,.80,.045,.025,$accent,['align'=>'center','letterSpacing'=>4]),$t("Sabores\ncon historia",.10,.17,.80,.24,.095,$ink,['font'=>'editorial','align'=>'center']),$r(.32,.43,.36,.003,$accent),$t('Una propuesta para disfrutar sin prisas.',.14,.47,.72,.10,.036,$ink,['align'=>'center','weight'=>400]),$t('1   Entrante',.14,.62,.72,.065,.037,$ink),$r(.14,.69,.72,.002,$accent),$t('2   Plato principal',.14,.72,.72,.065,.037,$ink),$t('Personaliza con tu carta y precios reales',.10,.86,.80,.06,.025,$ink,['align'=>'center','weight'=>400])]);
  }elseif($id==='launch'){
@@ -117,7 +117,7 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
  }else{
   $case=$id==='case-study';$label=$case?'CASO PRÁCTICO':'ANTES / DESPUÉS';
   $pages[]=$page($dark['bg'],[$t($label,.08,.08,.84,.06,.029,$dark['accent'],['letterSpacing'=>4]),$t($case?"Un problema.\nUna solución.":"Del caos\na la claridad.",.08,.24,.84,.38,.095,$dark['ink'],['font'=>'editorial']),$r(.08,.72,.84,.005,$dark['accent']),$t('Desliza para descubrir el proceso →',.08,.78,.84,.12,.038,$dark['ink'])]);
-  foreach(($case?[['01','El contexto','Explica el reto concreto del proyecto.'],['02','La solución','Describe la decisión y el método utilizado.'],['03','El resultado','Añade resultados verificables y próximos pasos.']]:[['01','Antes','Describe el punto de partida real.'],['02','Después','Muestra qué ha cambiado y por qué.']]) as [$number,$title,$body]){
+  foreach(($case?[['1','El contexto','Explica el reto concreto del proyecto.'],['2','La solución','Describe la decisión y el método utilizado.'],['3','El resultado','Añade resultados verificables y próximos pasos.']]:[['1','Antes','Describe el punto de partida real.'],['2','Después','Muestra qué ha cambiado y por qué.']]) as [$number,$title,$body]){
    $pages[]=$page($bg,[$t($label,.08,.07,.84,.045,.024,$accent,['letterSpacing'=>3]),$t($number,.08,.16,.30,.23,.17,$accent,['font'=>'editorial','weight'=>400]),$r(.44,.16,.48,.20,$soft),$t($title,.08,.44,.84,.16,.08,$ink,['font'=>'editorial']),$t($body,.08,.64,.84,.16,.042,$ink,['weight'=>400]),...$foot('PROCESO / '.$number)]);
   }
  }

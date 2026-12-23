@@ -25,3 +25,13 @@ require_once __DIR__.'/../src/TeachingPresets.php';
 require_once __DIR__.'/../src/StarterProposals.php';
 foreach(teaching_presets() as $id=>$p) {culture_check(!preg_match('~/ 0[1-9]$~',$p['tag']),'Leading zero in teaching tag');culture_check(!preg_match('~>0[1-9]</text>~',teaching_preset_svg($id)),'Leading zero in teaching artwork');}
 culture_check(!preg_match('~>01</text>~',starter_svg('02',1)),'Leading zero in carousel artwork');
+
+require_once __DIR__.'/../src/EditorialPresets.php';
+foreach(editorial_presets() as $id=>$p){
+ $doc=editorial_preset_document($id);
+ foreach($doc['pages'] as $page)foreach($page['layers'] as $layer){
+  if(($layer['type']??'')!=='text')continue;
+  $label=trim((string)($layer['text']??''));
+  culture_check(!preg_match('~(?:^| / )0[1-9]$~',$label),'Leading zero in editorial design '.$id);
+ }
+}
