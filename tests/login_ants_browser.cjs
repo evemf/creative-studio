@@ -19,12 +19,18 @@ const server = http.createServer((req,res) => {
   res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');
   fs.createReadStream(file).pipe(res);
 });
+// Poll using DevTools function evaluation rather than waitForFunction's string evaluation.
+async function until(page,predicate,timeout=10000) {
+  const deadline=Date.now()+timeout;
+  do { if(await page.evaluate(predicate))return; await new Promise(resolve=>setTimeout(resolve,25)); } while(Date.now()<deadline);
+  throw new Error('Timed out waiting for login animation state');
+}
 async function ready(page,url) {
   const errors=[];
   page.on('pageerror', e=>errors.push(String(e)));
   await page.addInitScript(()=>{window.cspErrors=[];document.addEventListener('securitypolicyviolation',e=>window.cspErrors.push(e.violatedDirective));});
   await page.goto(url);
-  await page.waitForFunction(()=>window.EveliaxHormigas && window.EveliaxHormigas.lista.length>0);
+  await until(page,()=>window.EveliaxHormigas && window.EveliaxHormigas.lista.length>0);
   const state=await page.locator('.auth-ants-canvas').evaluate(c=>({
     width:c.width,height:c.height, cssWidth:c.clientWidth,cssHeight:c.clientHeight,
     pointer:getComputedStyle(c).pointerEvents,
@@ -56,7 +62,7 @@ async function positions(page){return page.evaluate(()=>window.EveliaxHormigas.l
     await toggle.waitFor({state:'visible'});
     const t=await target(desktop);assert(t);
     await desktop.mouse.move(t.x,t.y);
-    await desktop.waitForFunction(()=>window.EveliaxHormigas.lista.some(h=>h.miedo>.2));
+    await until(desktop,()=>window.EveliaxHormigas.lista.some(h=>h.miedo>.2));
     await desktop.locator('#login-email').fill('browser@example.test');
     await desktop.locator('#login-password').fill('example-password');
     assert.equal(await desktop.locator('#login-email').inputValue(),'browser@example.test');
@@ -65,11 +71,11 @@ async function positions(page){return page.evaluate(()=>window.EveliaxHormigas.l
     await toggle.click();
     assert.equal(await toggle.getAttribute('aria-pressed'),'true');
     const before=await positions(desktop);await desktop.waitForTimeout(180);assert.deepEqual(await positions(desktop),before);
-    await desktop.reload();await desktop.waitForFunction(()=>window.EveliaxHormigas);
+    await desktop.reload();await until(desktop,()=>window.EveliaxHormigas);
     assert.equal(await toggle.getAttribute('aria-pressed'),'true');
     await toggle.click();assert.equal(await toggle.getAttribute('aria-pressed'),'false');
     await desktop.setViewportSize({width:1100,height:700});
-    await desktop.waitForFunction(()=>document.querySelector('.auth-ants-canvas').clientWidth===1100);
+    await until(desktop,()=>document.querySelector('.auth-ants-canvas').clientWidth===1100);
     await checkDesktop();await desktop.close();
 
     for(const viewport of [{width:390,height:844},{width:820,height:1180}]){
@@ -79,7 +85,7 @@ async function positions(page){return page.evaluate(()=>window.EveliaxHormigas.l
       const session=await ctx.newCDPSession(page);
       await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:touch.x,y:touch.y}]});
       await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.min(viewport.width-2,touch.x+20),y:touch.y}]});
-      await page.waitForFunction(()=>window.EveliaxHormigas.lista.some(h=>h.miedo>.2));
+      await until(page,()=>window.EveliaxHormigas.lista.some(h=>h.miedo>.2));
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await page.locator('#login-email').tap();
       assert.equal(await page.locator('#login-email').evaluate(el=>el===document.activeElement),true);

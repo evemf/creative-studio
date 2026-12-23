@@ -275,7 +275,7 @@ function cd_fill_space(array $c, float $x, float $y, float $w, float $free, int 
     // Same number the reader sees in the kicker (point 1, 2…), not the page index.
     $k = trim((string)($c['copy']['kicker'] ?? ''));
     $num = ctype_digit($k) ? (int)$k : $i + 1;
-    return [cd_text('page-numeral', sprintf('%02d', $num), $x, $top + ($h - $size) / 2, $w, $size * 1.05, 'impact', 800, $accent, ['size' => $size, 'align' => 'right', 'opacity' => 0.22, 'lineHeight' => 1])];
+    return [cd_text('page-numeral', (string)$num, $x, $top + ($h - $size) / 2, $w, $size * 1.05, 'impact', 800, $accent, ['size' => $size, 'align' => 'right', 'opacity' => 0.22, 'lineHeight' => 1])];
 }
 
 /** Page counter and progress rule for carousels (continuity across slides). */
