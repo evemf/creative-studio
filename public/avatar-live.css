@@ -6,3 +6,5 @@
 .live-monitor .live-consent{display:flex;align-items:flex-start;gap:8px;font-size:.86rem;margin:10px 0}.live-monitor .live-consent input{width:auto;flex:none}.live-range-value{font-size:.8rem;color:var(--muted,#625f56);text-align:right;font-variant-numeric:tabular-nums}.live-mouth-test output{font-size:.82rem}
 
 .live-stage canvas{max-height:min(67vh,680px)}.live-stage:fullscreen canvas{max-height:100vh;max-width:100vw}.live-monitor .live-actions>button{flex:0 1 auto;min-height:36px;width:auto!important;max-width:100%}.live-monitor .live-actions{justify-content:flex-start}.live-monitor .live-mouth-test{padding:9px 12px}.live-monitor .live-mouth-test button{width:auto!important}@media(max-width:800px){.live-stage canvas{max-height:54vh}.live-monitor .live-actions>button{flex:1 1 120px}}
+
+.live-jaw-check{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;flex:1 1 100%;font-size:.82rem}.live-jaw-check input{width:100%;max-width:320px}.live-jaw-check .live-range-value{display:none}

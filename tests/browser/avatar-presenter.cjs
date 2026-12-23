@@ -1,0 +1,46 @@
+// Exercise the real authenticated page, real pinned model files and WebGL.
+// No webcam, paid API, or publishing is invoked.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const base=process.env.STUDIO_URL;
+  await page.goto(base+'/index.php');
+  await page.fill('input[name=email]',process.env.STUDIO_EMAIL);
+  await page.fill('input[name=password]',process.env.STUDIO_PASS);
+  await Promise.all([page.waitForURL(u=>!u.pathname.endsWith('/index.php')),page.press('input[name=password]','Enter')]);
+  await page.goto(base+'/avatar-live.php');
+  const status=page.locator('#live-status'),canvas=page.locator('#live-canvas'),manual=page.locator('#live-jaw-test');
+  for(const name of ['female','male']){
+   if(name==='male'){
+    await page.locator('#live-character').selectOption('male');
+   }
+   await page.waitForFunction(()=>document.querySelector('#live-status')?.textContent.includes('GLB importado')&&!document.querySelector('#live-jaw-test')?.disabled,null,{timeout:60000});
+   assert.match(await page.locator('#live-rig-status').innerText(),/GLB facial/);
+   async function jaw(value){await manual.evaluate((e,v)=>{e.value=String(v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);await page.waitForTimeout(300);}
+   await jaw(0);const closed=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-closed.png')});
+   await jaw(1);assert.ok(Number(await page.locator('#live-jaw-meter').getAttribute('value'))>=25,'jaw input drives substantial but bounded opening');
+   const open=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-open.png')});
+   const comparison=await page.evaluate(async images=>{
+    async function read(s){const im=new Image();im.src='data:image/png;base64,'+s;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);return {w:c.width,h:c.height,data:g.getImageData(0,0,c.width,c.height).data};}
+    const a=await read(images[0]),b=await read(images[1]);let diff=0,center=0,foreground=0;
+    for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++){const i=(y*a.w+x)*4;
+     if(Math.abs(a.data[i]-a.data[0])+Math.abs(a.data[i+1]-a.data[1])+Math.abs(a.data[i+2]-a.data[2])>45)foreground++;
+     if(Math.abs(a.data[i]-b.data[i])+Math.abs(a.data[i+1]-b.data[i+1])+Math.abs(a.data[i+2]-b.data[i+2])>35){diff++;if(x>a.w*.15&&x<a.w*.85&&y>a.h*.10&&y<a.h*.8)center++;}
+    }return {diff,center,foreground,total:a.w*a.h};
+   },[closed.toString('base64'),open.toString('base64')]);
+   assert.ok(comparison.foreground/comparison.total>.15,name+' presenter is visibly rendered: '+JSON.stringify(comparison));
+   assert.ok(comparison.center>40,name+' facial render changes between closed/open mouth: '+JSON.stringify(comparison));
+   await jaw(0);
+   console.log(name+' real presenter articulation render OK',comparison);
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile fits viewport');
+  await page.screenshot({path:path.join(process.env.STUDIO_SHOTS,'avatar-presenter-mobile.png'),fullPage:true});
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
