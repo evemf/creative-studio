@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Global catalogue production (superadministration). Moved out of proposals.php:
  * it enqueues library or neural batches in the internal catalogue workspace, never in a
- * client brand, and admits results into shared_proposal_media after QA. */
+ * client brand, and admits new neural results only after QA and human approval. */
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
 require_once __DIR__.'/../src/AutoProposals.php';

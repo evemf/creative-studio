@@ -160,7 +160,7 @@ function teaching_kitchen_svg(array $p,int $page):string {
  $out.=$text([$p['tag']],80,188,30,38,'#f3c58b',700);
  $out.=$text($wrap($p['title'],18),80,303,85,96,'#fff0d6',700);
  $out.='<g transform="translate(0 655)">'.$art.'</g><path d="M80 1330H1000" stroke="'.$green.'" stroke-width="4"/><circle cx="133" cy="1430" r="51" fill="'.$orange.'"/>';
- $out.=$text([sprintf('%02d',$page+1)],103,1448,44,48,$ink,700);
+ $out.=$text([(string)($page+1)],103,1448,44,48,$ink,700);
  $out.=$text($wrap($p['steps'][$page],30),220,1400,49,60,$ink,600);
  $out.=$text([($page+1).' / '.count($p['steps'])],80,1720,31,42,$ink,700);
  $out.='<rect x="80" y="1760" width="920" height="12" rx="6" fill="#d4c6a9"/><rect x="80" y="1760" width="'.(int)(920*($page+1)/count($p['steps'])).'" height="12" rx="6" fill="'.$orange.'"/></g></svg>';

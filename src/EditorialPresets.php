@@ -80,10 +80,10 @@ function editorial_preset_document(string $id,array $kit=[],?string $format=null
    $r('lock-hole',.666,.404,.118,.074,$on,['radius'=>28]),
    $r('lock-body',.59,.465,.27,.11,$accent,['radius'=>24]),
    $r('lock-keyhole',.713,.491,.024,.044,$on,['radius'=>7]),
-   $t('step-one-number','01',.075,.65,.115,.065,.060,$ink,['weight'=>800]),
+   $t('step-one-number','1',.075,.65,.115,.065,.060,$ink,['weight'=>800]),
    $t('step-one',$p['points'][0],.22,.65,.70,.075,.042,$ink),
    $r('separator',.075,.741,.85,.002,$ink,['opacity'=>.28]),
-   $t('step-two-number','02',.075,.763,.115,.065,.060,$ink,['weight'=>800]),
+   $t('step-two-number','2',.075,.763,.115,.065,.060,$ink,['weight'=>800]),
    $t('step-two',$p['points'][1],.22,.763,.70,.075,.042,$ink),
    $t('cta',$p['cta'],.075,.865,.85,.055,.036,$ink,['weight'=>700])
   ];

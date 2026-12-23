@@ -737,6 +737,7 @@ function auto_proposal_collection_progress(PDO $db,int $tenant,int $brand,array 
 
 /** A human rejection is terminal; the worker does not requeue it. */
 function auto_catalogue_reject(PDO $db,int $operator,int $item,string $sha):void {
+ require_once __DIR__.'/CatalogueAdmission.php';
  $db->beginTransaction();
  try {
   $q=$db->prepare("SELECT i.id,i.tenant_id,i.result_sha256 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id JOIN brands b ON b.id=a.brand_id AND b.tenant_id=a.tenant_id JOIN users u ON u.id=a.user_id AND u.active=1 AND u.platform_admin=1 WHERE a.shared=1 AND a.user_id=? AND b.context=? AND i.id=? AND JSON_UNQUOTE(JSON_EXTRACT(i.qa,'$.catalogue_admission.state'))='awaiting_human' FOR UPDATE");

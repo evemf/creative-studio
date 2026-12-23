@@ -34,7 +34,7 @@ const assert=require('node:assert/strict');
    await more.locator('summary').click();assert.equal(await more.evaluate(e=>e.open),true);
    assert.ok(await more.locator('select[name=style]').isVisible());
    await more.locator('summary').click();
-   const generation=page.locator('.proposal-generate-panel');if(await generation.count()){assert.equal(await generation.evaluate(e=>e.open),false);await generation.locator('summary').click();assert.equal(await generation.evaluate(e=>e.open),true);await generation.locator('summary').click();}
+   const generation=page.locator('.proposal-generate-panel');if(await generation.count()){assert.equal(await generation.evaluate(e=>e.open),false);await generation.locator(':scope > summary').click();assert.equal(await generation.evaluate(e=>e.open),true);await generation.locator(':scope > summary').click();}
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
    assert.ok(overflow<=1,`no horizontal overflow (${overflow}px)`);
    await page.screenshot({path:`${shots}/proposals-${tag}.png`,fullPage:false});
