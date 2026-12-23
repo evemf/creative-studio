@@ -14,7 +14,10 @@ $native=talking_reel_document($text,42,3,'linkedin','4:5');tr_check($native['pla
 tr_check(talking_reel_format('facebook','16:9')===[1280,720]);
 try{talking_reel_format('tiktok','1:1');throw new RuntimeException('Expected format rejection');}catch(InvalidArgumentException){}
 foreach(['kinetic','lower_third','editorial'] as $style){$project=creative_project(['scenes'=>[['duration'=>3,'text'=>'Hola','textStyle'=>$style]]],[]);tr_check($project['scenes'][0]['textStyle']===$style);}
-echo "Talking reel script, platform-native timeline, motion typography and source audio OK\n";
+$keyed=talking_reel_document($text,42,45.8,'instagram','9:16',true);
+tr_check($keyed['scenes'][0]['asset']===0&&$keyed['scenes'][0]['overlays'][0]['asset']===42&&$keyed['scenes'][0]['overlays'][0]['background']==='green');
+tr_check($keyed['scenes'][1]['overlays'][0]['sourceStart']===30.0&&$keyed['scenes'][1]['overlays'][0]['volume']===1.0&&$keyed['scenes'][1]['clipVolume']===0.0);
+echo "Talking reel script, native timeline, motion typography, source audio and keyed overlay OK\n";
 
 if(in_array('--media',$argv,true)){
  $in=tempnam(sys_get_temp_dir(),'tr-in-');$out=tempnam(sys_get_temp_dir(),'tr-out-');

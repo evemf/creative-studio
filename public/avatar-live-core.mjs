@@ -41,7 +41,7 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
   const x=clamp((value-zero-.015)/Math.max(.2,1-zero));
   v[key]=clamp(x*gain);
  }
- const opening=clamp(v.jawopen??0)*clamp(jawLimit,.15,.8);
+ const opening=clamp(v.jawopen??0)*clamp(jawLimit,.15,1);
  v.jawopen=opening;
  // Opening and closure oppose one another. Lower-lip/stretch morphs
  // overlap jaw displacement; keep a shared conservative deformation budget.
@@ -52,7 +52,7 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
   v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*.65*(1-opening);
  }
  const round=Math.max(v.mouthpucker??0,v.mouthfunnel??0);
- if(round>.01){v.mouthpucker=(v.mouthpucker??0)*.65;v.mouthfunnel=(v.mouthfunnel??0)*.45;}
+ if(round>.01){const p=clamp(v.mouthpucker??0),f=clamp(v.mouthfunnel??0),total=Math.max(1,p+f);v.mouthpucker=p/total;v.mouthfunnel=f/total;}
  return v;
 }
 export function vrmFace(v){
@@ -206,3 +206,6 @@ export function expressionPreview(time,delivery='warm'){
  const values={jawopen:beat,mouthpucker:Math.max(0,Math.sin(t*3.1))*.48,mouthstretchleft:Math.max(0,Math.cos(t*2.7))*.35,mouthstretchright:Math.max(0,Math.cos(t*2.7))*.35,eyeblinkleft:blink,eyeblinkright:blink,browinnerup:Math.max(0,Math.sin(t*1.7))*.18};
  return {values,pose:{yaw:.09*Math.sin(t*.95),pitch:.045*Math.sin(t*1.8),roll:.035*Math.sin(t*.7),body:null}};
 }
+
+export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4)};}
+export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}

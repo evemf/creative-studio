@@ -17,6 +17,7 @@ const path=require('node:path');
   const status=page.locator('#live-status'),canvas=page.locator('#live-canvas'),manual=page.locator('#live-jaw-test');
   for(const name of ['female','male']){
    if(name==='male'){
+    await page.locator('#live-character').evaluate(e=>e.closest('details').open=true);
     await page.locator('#live-character').selectOption('male');
    }
    await page.locator('#live-canvas[data-presenter="'+name+'"]').waitFor({state:'visible',timeout:60000});

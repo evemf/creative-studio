@@ -19,13 +19,13 @@ function talking_reel_format(string $platform,string $aspect):array {
  if($platform==='tiktok'&&$aspect!=='9:16')throw new InvalidArgumentException('Selecciona el formato vertical para este flujo de TikTok.');
  return $sizes[$aspect];
 }
-function talking_reel_document(string $script,int $resource=0,float $duration=0,string $platform='instagram',string $aspect='9:16'):array {
+function talking_reel_document(string $script,int $resource=0,float $duration=0,string $platform='instagram',string $aspect='9:16',bool $keyed=false):array {
  talking_reel_format($platform,$aspect);
  $script=talking_reel_script($script);$scenes=[];
  if($resource){
   if(!is_finite($duration)||$duration<0.5||$duration>TALKING_REEL_MAX_SECONDS+0.1)throw new InvalidArgumentException('La grabación debe durar entre 0,5 y 90 segundos.');
   $remaining=floor($duration*2)/2;$offset=0;
-  while($remaining>=0.5){$d=min(30,$remaining);$scenes[]=['asset'=>$resource,'duration'=>$d,'sourceStart'=>$offset,'clipVolume'=>1,'textStyle'=>'none','motion'=>'none','transition'=>'cut','fit'=>'contain'];$offset+=$d;$remaining-=$d;}
+  while($remaining>=0.5){$d=min(30,$remaining);$scenes[]=['asset'=>$resource,'duration'=>$d,'sourceStart'=>$offset,'clipVolume'=>1,'textStyle'=>'none','motion'=>'none','transition'=>'cut','fit'=>'contain'];if($keyed){$i=count($scenes)-1;$scenes[$i]['asset']=0;$scenes[$i]['clipVolume']=0;$scenes[$i]['overlays']=[['asset'=>$resource,'x'=>50,'y'=>50,'scale'=>100,'opacity'=>1,'rotation'=>0,'sourceStart'=>$offset,'volume'=>1,'background'=>'green','keyStrength'=>30]];}$offset+=$d;$remaining-=$d;}
  }else{
   $lines=array_values(array_filter(array_map('trim',explode("\n",$script)),fn($x)=>$x!==''));
   if(!$lines||count($lines)>30)throw new InvalidArgumentException('Escribe entre 1 y 30 bloques de guion.');
@@ -34,7 +34,7 @@ function talking_reel_document(string $script,int $resource=0,float $duration=0,
  return creative_project(['aspect'=>$aspect,'platform'=>$platform,'script'=>$script,'caption'=>$script,'subtitles'=>!$resource,'scenes'=>$scenes],$resource?[$resource]:[]);
 }
 /** Convert browser or phone video locally. No network, no paid inference, no silent audio replacement. */
-function talking_reel_convert(string $input,string $output,array $cfg,string $aspect='9:16'):array {
+function talking_reel_convert(string $input,string $output,array $cfg,string $aspect='9:16',bool $keyed=false):array {
  [$w,$h]=talking_reel_format('instagram',$aspect);
  if(!is_file($input)||!filesize($input)||filesize($input)>TALKING_REEL_MAX_BYTES)throw new InvalidArgumentException('Vídeo vacío o superior a 50 MB.');
  $mime=(new finfo(FILEINFO_MIME_TYPE))->file($input);
@@ -42,13 +42,13 @@ function talking_reel_convert(string $input,string $output,array $cfg,string $as
  $probe=$cfg['ffprobe_binary']??'/usr/bin/ffprobe';$ffmpeg=$cfg['ffmpeg_binary']??'/usr/bin/ffmpeg';
  $info=media_streams($probe,$input);$v=$info['video'];
  if(!$v||!$info['audio']||!is_finite($info['duration'])||$info['duration']<0.5||$info['duration']>TALKING_REEL_MAX_SECONDS+0.1||$v['width']<1||$v['height']<1||$v['width']*$v['height']>9000000)throw new InvalidArgumentException('Se requiere vídeo con voz, de hasta 90 s y resolución máxima 4K.');
- media_ffmpeg($ffmpeg,['-protocol_whitelist','file,pipe','-i',$input,'-t','90','-map','0:v:0','-map','0:a:0','-vf','scale='.$w.':'.$h.':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='.$w.':'.$h.':(ow-iw)/2:(oh-ih)/2,setsar=1','-r','30','-c:v','libx264','-preset','veryfast','-crf','24','-threads','2','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','-f','mp4',$output],120);
+ media_ffmpeg($ffmpeg,['-protocol_whitelist','file,pipe','-i',$input,'-t','90','-map','0:v:0','-map','0:a:0','-vf','scale='.$w.':'.$h.':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='.$w.':'.$h.':(ow-iw)/2:(oh-ih)/2'.($keyed?':color=0x00ff00':'').',setsar=1','-r','30','-c:v','libx264','-preset','veryfast','-crf','24','-threads','2','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','-f','mp4',$output],120);
  clearstatcache(true,$output);$out=media_streams($probe,$output);
  if(!$out['video']||!$out['audio']||$out['video']['codec']!=='h264'||$out['audio']['codec']!=='aac'||!filesize($output)||filesize($output)>TALKING_REEL_MAX_BYTES)throw new RuntimeException('No se pudo preparar un MP4 compatible.');
  return $out;
 }
 /** New project is committed atomically with the private source resource. */
-function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $title,string $script,?array $upload,array $cfg,string $platform='instagram',string $aspect='9:16',string $capture='talking_reel'):int {
+function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $title,string $script,?array $upload,array $cfg,string $platform='instagram',string $aspect='9:16',string $capture='talking_reel',bool $keyed=false):int {
  talking_reel_format($platform,$aspect);
  if(!in_array($capture,['talking_reel','local_avatar_performance'],true))throw new InvalidArgumentException('Origen no válido.');
  $title=trim($title);$script=talking_reel_script($script);
@@ -61,16 +61,16 @@ function talking_reel_create(PDO $db,int $tenant,int $brand,int $actor,string $t
    $root=asset_root();if(!is_dir($root)&&!mkdir($root,0700,true))throw new RuntimeException('Almacenamiento no disponible.');
    asset_require_space(TALKING_REEL_MAX_BYTES*2);$lock=fopen($root.'/.talking-reel-conversion','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))throw new InvalidArgumentException('Hay otra conversión en curso. Inténtalo de nuevo.');
    $name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
-   $out=talking_reel_convert($upload['tmp_name'],$path,$cfg,$aspect);if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el vídeo.');
+   $out=talking_reel_convert($upload['tmp_name'],$path,$cfg,$aspect,$keyed);if(!chmod($path,0600))throw new RuntimeException('No se pudo proteger el vídeo.');
   }
   $db->beginTransaction();
   $q=$db->prepare('SELECT b.id FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   if($path){
-   $prov=['origin'=>'manual_upload','capture'=>$capture,'synthetic_character'=>$capture==='local_avatar_performance','rights_review_required'=>true,'origin_confirmed_by'=>$actor,'origin_confirmed_at'=>gmdate('c')];
+   $prov=['origin'=>'manual_upload','capture'=>$capture,'synthetic_character'=>$capture==='local_avatar_performance','chroma_key'=>$keyed?'green':'original','rights_review_required'=>true,'origin_confirmed_by'=>$actor,'origin_confirmed_at'=>gmdate('c')];
    $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,mb_substr($title,0,180).'.mp4','video/mp4',filesize($path),json_encode($prov,JSON_THROW_ON_ERROR)]);
    $resource=(int)$db->lastInsertId();
   }
-  $doc=talking_reel_document($script,$resource,$out['duration']??0,$platform,$aspect);
+  $doc=talking_reel_document($script,$resource,$out['duration']??0,$platform,$aspect,$keyed);
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant,$brand,$title]);$id=(int)$db->lastInsertId();
   $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$id,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   audit($db,$actor,$tenant,'reel.talking_create','job:'.$id,['recorded'=>(bool)$resource]);
