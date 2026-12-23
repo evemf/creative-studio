@@ -29,16 +29,7 @@ function private_voice_model(PDO $db,int $tenant,int $brand,int $actor,int $id):
 /** Explicit local-only draft transcription; never save audio or change the approved text. */
 function private_voice_transcription(PDO $db,int $tenant,int $brand,int $actor,array $upload,bool $consent):string {
  if(!$consent||!private_voice_actor($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Confirma que es tu voz y que autorizas la transcripción local.');
- require_once __DIR__.'/SpeechService.php';
- $svc=speech_service();
- if(!$svc||$svc['url']!=='http://eveliax-speech:8000')throw new InvalidArgumentException('Transcripción privada local no disponible. Escribe el texto manualmente.');
- $p=$upload['tmp_name']??'';
- if(($upload['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($p)||filesize($p)>20*1024*1024)throw new InvalidArgumentException('Grabación no válida (máximo 20 MB).');
- $stream=media_streams('/usr/bin/ffprobe',$p);
- if(empty($stream['audio'])||$stream['duration']<3||$stream['duration']>30)throw new InvalidArgumentException('Utiliza una toma de 3 a 30 segundos.');
- $tr=speech_transcribe($svc,$p,'ca');
- if($tr['language']!=='ca'||!$tr['segments'])throw new InvalidArgumentException('No se ha podido obtener una transcripción en catalán. Revísala manualmente.');
- return catalan_transcript_clean(implode(' ',array_column($tr['segments'],'text')));
+ return catalan_take_transcription($upload,3.0);
 }
 function private_voice_create(PDO $db,int $tenant,int $brand,int $actor,string $label,string $transcript,array $upload,bool $consent):int {
  if(!$consent||!private_voice_actor($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Confirma tu identidad y autorización para esta marca.');

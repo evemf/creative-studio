@@ -61,6 +61,21 @@ $('ca-start').onclick=async()=>{try{if(!navigator.mediaDevices||!window.MediaRec
   rec.onstop=()=>{const blob=new Blob(parts,{type:rec.mimeType});cleanup();load(blob);};rec.onerror=()=>{cleanup();info('Error d’enregistrament.');};rec.start();start=Date.now();$('ca-stop').disabled=false;
   timer=setInterval(()=>{let s=Math.floor((Date.now()-start)/1000);$('ca-clock').textContent='0:'+String(s).padStart(2,'0');if(s>=30)stop();},200);live();}catch(e){cleanup();info(e.message);}};
 $('ca-stop').onclick=stop;
+const transcribe=$('ca-transcribe');
+if(transcribe)transcribe.addEventListener('click',async()=>{
+ const form=$('ca-record'),file=$('ca-upload').files[0],status=$('ca-transcribe-status'),before=$('ca-transcript').value;
+ if(!file){status.textContent='Enregistra o importa una presa primer.';return;}
+ if(!form.elements.consent.checked){status.textContent='Confirma que és la teva veu.';return;}
+ const body=new FormData();for(const key of ['brand','csrf'])body.set(key,form.elements[key].value);
+ body.set('consent','1');body.set('action','transcribe_take');body.set('sample',file);
+ transcribe.disabled=true;status.textContent='Transcrivint al servei privat…';
+ try{
+  const response=await fetch('catalan-voice.php',{method:'POST',body,credentials:'same-origin'}),data=await response.json();
+  if(!response.ok||typeof data.text!=='string')throw Error(data.error||'No s’ha pogut transcriure.');
+  if($('ca-upload').files[0]!==file||$('ca-transcript').value!==before){status.textContent='La presa o el text han canviat. Torna a transcriure.';return;}
+  $('ca-transcript').value=data.text;status.textContent='Esborrany a punt. Escolta la presa i corregeix el text si cal.';
+ }catch(e){status.textContent=e.message||'No s’ha pogut transcriure.';}finally{transcribe.disabled=false;}
+});
 $('ca-record').addEventListener('submit',e=>{if(!$('ca-upload').files.length){e.preventDefault();info('Primer enregistra o importa una presa.');}});
 window.addEventListener('pagehide',()=>{stop();cleanup();if(url)URL.revokeObjectURL(url);ctx?.close();});
 })();

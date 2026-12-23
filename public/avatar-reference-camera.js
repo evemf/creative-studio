@@ -9,7 +9,7 @@ const release=()=>{generation++;stream?.getTracks().forEach(t=>t.stop());stream=
 function guide(){box.querySelector('[data-pose-guide]').textContent=guides[pose.value]||guides.front;}
 guide();pose.addEventListener('change',()=>{guide();if(url){clear();file.value='';status.textContent='Has cambiado la pose. Toma una nueva fotografía.';}});
 file.addEventListener('change',clear);
-start.addEventListener('click',async()=>{if(stream)return;start.disabled=true;const request=++generation;try{
+start.addEventListener('click',async()=>{if(stream)return;start.disabled=true;stop.disabled=false;const request=++generation;try{
  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960}},audio:false});
  if(request!==generation){s.getTracks().forEach(t=>t.stop());return;}
  stream=s;video.srcObject=s;video.hidden=false;await video.play();if(request!==generation)return;take.disabled=false;stop.disabled=false;status.textContent='Cámara activa. La imagen no se envía hasta guardar la captura.';

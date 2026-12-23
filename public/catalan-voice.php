@@ -27,6 +27,18 @@ header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; fra
 header('Cache-Control: no-store');
 $back = fn(string $msg) => header('Location: catalan-voice.php?brand='.$brand.'&ok='.rawurlencode($msg));
 
+// Draft transcription of the exact reviewed/trimmed audio, never automatically saved.
+if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='transcribe_take'){
+ header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
+ try{
+  if(!$brand||!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])){http_response_code(403);throw new InvalidArgumentException('Sessió o marca no vàlida.');}
+  if(($_POST['consent']??'')!=='1')throw new InvalidArgumentException('Confirma que és la teva veu abans de transcriure-la.');
+  session_write_close();
+  studio_json_response(['text'=>catalan_take_transcription($_FILES['sample']??[])],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+ }catch(InvalidArgumentException $e){if(http_response_code()!==403)http_response_code(422);studio_json_response(['error'=>$e->getMessage()],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
+ catch(Throwable $e){error_log('Catalan draft transcription: '.get_class($e));http_response_code(503);studio_json_response(['error'=>'No s’ha pogut transcriure la presa. Escriu el text manualment.']);}
+ exit;
+}
 // Continuous recording sends each human-reviewed fragment through the same admission
 // checks as a single take. Session receipts prevent duplicate retries after a lost response.
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'&&($_POST['action']??'')==='continuous_save'){
@@ -133,7 +145,7 @@ $t = fn() => '<input type="hidden" name="csrf" value="'.h($csrf).'"><input type=
 $fmt = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v);
 ?><!doctype html><html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>La meva veu · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="voice-workspace.css"><link rel="stylesheet" href="catalan-voice.css?v=4">
-<script src="studio.js" defer></script><script src="catalan-voice.js?v=3" defer></script><script src="catalan-continuous.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="studio-steps.css"></head>
+<script src="studio.js" defer></script><script src="catalan-voice.js?v=4" defer></script><script src="catalan-continuous.js?v=1" defer></script><link rel="stylesheet" href="platform-nav.css?v=2"><link rel="stylesheet" href="studio-steps.css"></head>
 <body class="voice-page"><main class="voice-studio campaign-workspace"><?=auth_banner($db)?><?=platform_navigation($db,'catalan-voice.php')?>
 <header class="voice-heading"><div><h1>La meva veu en català</h1><p>Enregistrament privat, revisió de cada presa, corpus i veu neuronal personal.</p></div><a href="voice.php?brand=<?=$brand?>">← Veus</a></header>
 <form method="get" class="plain-form"><label>Marca pròpia (una sola persona per marca)<select name="brand"><?php foreach ($brands as $b): ?><option value="<?=(int)$b['id']?>" <?=$brand === (int)$b['id'] ? 'selected' : ''?>><?=h($b['name'])?></option><?php endforeach ?></select></label><button>Obre</button></form>
@@ -199,6 +211,8 @@ I si ens equivoquem? Cap problema! Podem corregir els errors, compartir allò qu
 <button type="button" id="ca-edit" disabled>Aplica retall i guany</button> <button type="button" id="ca-reset" disabled>Recupera original</button></details>
 <label class="check"><input type="checkbox" name="consent" required> És la meva veu. Aprovo desar aquesta presa per a la meva veu neuronal privada.</label>
 <input type="file" name="sample" id="ca-upload" hidden>
+<div class="ca-actions"><button type="button" class="secondary" id="ca-transcribe">Transcriu la presa en català</button><span id="ca-transcribe-status" role="status" aria-live="polite"></span></div>
+<p class="ca-hint">La transcripció és un esborrany fet al servei privat. Compara-la amb l’àudio abans d’aprovar la presa; no es desa automàticament.</p>
 <button id="ca-save" disabled>Aprova i desa la presa</button>
 <p class="ca-hint">En desar, el servidor torna a mesurar la presa i la rebutja si hi ha saturació, massa soroll o massa silenci. Normalitza el volum amb un sol guany lineal (veu a −20 dBFS, pics ≤ −1 dBFS) i retalla els silencis dels extrems: no aplica compressió, equalització ni reducció de soroll, de manera que no altera el timbre.</p>
 </form></details>

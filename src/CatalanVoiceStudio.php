@@ -99,6 +99,20 @@ function catalan_take_analyze(string $path): array {
     return ['metrics' => $m, 'verdict' => catalan_quality_verdict($m)];
 }
 
+/** Local recognition of an unsaved take, with no reference-text prompt or storage.
+ * Access/consent checks belong to the authenticated caller. */
+function catalan_take_transcription(array $upload,float $minSeconds=1.5):string {
+ require_once __DIR__.'/SpeechService.php';
+ $svc=speech_service();
+ if(!$svc||$svc['url']!=='http://eveliax-speech:8000')throw new InvalidArgumentException('Transcripció privada local no disponible. Escriu el text manualment.');
+ $p=$upload['tmp_name']??'';
+ if(($upload['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($p)||filesize($p)>20*1024*1024)throw new InvalidArgumentException('Gravació no vàlida (màxim 20 MB).');
+ $stream=media_streams('/usr/bin/ffprobe',$p);
+ if(empty($stream['audio'])||!is_finite((float)$stream['duration'])||$stream['duration']<$minSeconds||$stream['duration']>30.1)throw new InvalidArgumentException('Durada de la presa no vàlida.');
+ $tr=speech_transcribe($svc,$p,'ca');
+ if($tr['language']!=='ca'||!$tr['segments'])throw new InvalidArgumentException('No s’ha pogut obtenir una transcripció en català. Revisa-la manualment.');
+ return catalan_transcript_clean(implode(' ',array_column($tr['segments'],'text')));
+}
 function catalan_transcript_clean(string $t): string {
     $t = trim(preg_replace('/\s+/u', ' ', $t) ?? '');
     if (!preg_match('//u', $t) || mb_strlen($t) < 3 || mb_strlen($t) > 400 || preg_match('/[\x00-\x1F\x7F<>]/u', $t)) throw new InvalidArgumentException('Transcripció no vàlida (3–400 caràcters)');
