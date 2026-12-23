@@ -139,6 +139,7 @@ jobs:
         run: docker compose -f compose.coolify.yml config --quiet
       - name: Social connection checks
         run: |
+          php tests/paid_media.php
           php tests/social_connections.php
           php tests/social_publishing.php
           php tests/linkedin_images.php

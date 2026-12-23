@@ -57,6 +57,7 @@ function agent_runs_tick(PDO $db, array $config, ?int $tenant = null, int $max =
     // Parents waiting for a delegated run resume when the child reaches a final state.
     $db->exec("UPDATE agent_runs p JOIN agent_runs c ON c.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(p.pending_action,'$.child_run')) AS UNSIGNED) AND c.tenant_id=p.tenant_id
         SET p.status='queued' WHERE p.status='waiting_children' AND c.status IN ('done','needs_review','failed','blocked','cancelled')");
+    agent_parallel_wake($db);
     $sql = "SELECT id FROM agent_runs WHERE status='queued'".($tenant ? ' AND tenant_id='.(int)$tenant : '').' ORDER BY id LIMIT '.(int)$max;
     $n = 0;
     foreach ($db->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
@@ -214,6 +215,8 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
     $tenant = (int)$run['tenant_id'];
     $agent = agent_get($db, $tenant, (int)$run['agent_id'], (int)$run['version_id']) ?? throw new RuntimeException('Agente no disponible');
     $v = $agent['version'];
+    $parallelPlanning=!empty((json_decode((string)$run['input'],true)?:[])['parallel_planning'])&&$run['parent_run_id']!==null;
+    if($parallelPlanning)$overrides['allowed_risks']=['read'];
     $brandName = null;$contentLocale=content_language_explicit_request((string)$run['task']);
     if ($run['brand_id']) {
         $s=$db->prepare('SELECT name,context FROM brands WHERE id=? AND tenant_id=?');$s->execute([$run['brand_id'],$tenant]);$b=$s->fetch(PDO::FETCH_ASSOC);
@@ -225,23 +228,32 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
     $perm = $v['permissions'];
     $deadline = microtime(true) + $perm['max_seconds'];
     $finish = function (string $status, ?array $output = null, ?array $quality = null, ?string $error = null) use ($db, $runId): string {
-        $db->prepare('UPDATE agent_runs SET status=?,output=COALESCE(?,output),quality=COALESCE(?,quality),error=?,finished_at=IF(? IN (\'done\',\'needs_review\',\'failed\',\'blocked\'),UTC_TIMESTAMP(),finished_at),lease_expires_at=NULL,pending_action=IF(?=\'waiting_approval\',pending_action,NULL) WHERE id=?')
+        $finishStmt=$db->prepare('UPDATE agent_runs SET status=?,output=COALESCE(?,output),quality=COALESCE(?,quality),error=?,finished_at=IF(? IN (\'done\',\'needs_review\',\'failed\',\'blocked\'),UTC_TIMESTAMP(),finished_at),lease_expires_at=NULL,pending_action=IF(?=\'waiting_approval\',pending_action,NULL) WHERE id=? AND status<>\'cancelled\'');
+        $finishStmt
             ->execute([$status, $output !== null ? json_encode($output, JSON_UNESCAPED_UNICODE) : null, $quality !== null ? json_encode($quality, JSON_UNESCAPED_UNICODE) : null, $error, $status, $status, $runId]);
-        return $status;
+        return $finishStmt->rowCount()===0&&agent_run_row($db,$runId)['status']==='cancelled'?'cancelled':$status;
     };
+    if(($parallelPlanning||in_array('paid_media_insights',$v['tools'],true))&&!paid_media_local_agent($db,$tenant,$v))return $finish('failed',null,null,'Este encargo requiere modelos Ollama locales, incluidas las alternativas');
     $citations = function () use ($db, $tenant, $runId): array {
         $out = [];
         foreach (agent_run_steps($db, $tenant, $runId) as $st) {
             if ($st['kind'] !== 'tool_result' || !$st['ok']) continue;
             if ($st['tool'] === 'knowledge_search') foreach ((array)($st['output']['result']['hits'] ?? []) as $h) $out[] = $h['citation'];
             // Citations already verified in a delegated run travel with its delivery.
-            if ($st['tool'] === 'delegate') foreach ((array)(json_decode((string)agent_run_row($db, (int)($st['output']['child_run'] ?? 0))['quality'], true)['checks']['citations']['valid'] ?? []) as $c) $out[] = $c;
+            if (in_array($st['tool'],['delegate','delegate_team'],true)&&!empty($st['output']['child_run'])) {
+                $s=$db->prepare('SELECT quality FROM agent_runs WHERE id=? AND tenant_id=? AND parent_run_id=?');
+                $s->execute([(int)$st['output']['child_run'],$tenant,$runId]);
+                foreach((array)(json_decode((string)$s->fetchColumn(),true)['checks']['citations']['valid']??[]) as $c)$out[]=$c;
+            }
         }
         return array_values(array_unique($out));
     };
     // Resume: an approved/rejected pending action, or a tool call interrupted by a crash.
     $pending = $run['pending_action'] ? json_decode($run['pending_action'], true) : null;
-    if ($pending && ($pending['tool'] ?? '') === 'delegate' && isset($pending['child_run'])) {
+    if ($pending && ($pending['tool'] ?? '') === 'delegate_team') {
+        $state=agent_parallel_resume($db,$run,$pending);
+        if($state!=='running')return $state;
+    } elseif ($pending && ($pending['tool'] ?? '') === 'delegate' && isset($pending['child_run'])) {
         $db->prepare('UPDATE agent_runs SET pending_action=NULL WHERE id=?')->execute([$runId]);
         agent_step($db, $run, 'tool_result', 'delegate', $pending['input'], agent_child_result($db, $tenant, (int)$pending['child_run']), true);
     } elseif ($pending && isset($pending['decision'])) {
@@ -283,6 +295,7 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
             continue;
         }
         $ms = (int)((hrtime(true) - $t0) / 1e6);
+        if(agent_run_row($db,$runId)['status']==='cancelled')return 'cancelled';
         if ($act['action'] === 'final') {
             $q = agent_quality_check($act['output'], $v['quality'], $citations());
             if (isset($overrides['extra_check'])) {
@@ -326,6 +339,14 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
         if (isset($overrides['allowed_risks']) && !in_array($risk, $overrides['allowed_risks'], true)) {
             agent_step($db, $run, 'tool_result', $tool, $input, ['error' => 'En este encargo automático solo puedes consultar: entrega el resultado y una persona decidirá las acciones'], false, $ms);
             continue;
+        }
+        if($parallelPlanning&&!in_array($tool,['knowledge_search','brand_profile','recent_publications','brand_performance','media_library','paid_media_budget'],true)){
+            agent_step($db,$run,'tool_result',$tool,$input,['error'=>'La planificación paralela solo permite consultas internas; solicita producción o investigación por separado'],false,$ms);continue;
+        }
+        if($tool==='delegate_team'){
+            if(isset($overrides['allowed_risks'])){agent_step($db,$run,'tool_result',$tool,$input,['error'=>'La delegación paralela solo está disponible en encargos directos'],false,$ms);continue;}
+            try{agent_parallel_enqueue($db,$run,$agent,$input['assignments']);return 'waiting_children';}
+            catch(InvalidArgumentException $e){agent_step($db,$run,'tool_result',$tool,$input,['error'=>$e->getMessage()],false,$ms);continue;}
         }
         if ($tool === 'delegate') {
             $child = agent_delegate($db, $config, $run, $agent, $input, $engine, $overrides);
@@ -387,9 +408,16 @@ function agent_run_feedback(PDO $db,int $tenant,int $runId,int $user,string $not
 }
 
 function agent_run_cancel(PDO $db, int $tenant, int $runId, int $user): void {
-    $s = $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE id=? AND tenant_id=? AND status IN ('queued','waiting_approval','waiting_children','running','blocked')");
-    $s->execute([$runId, $tenant]);
-    if (!$s->rowCount()) throw new InvalidArgumentException('La ejecución ya ha terminado');
+    $db->beginTransaction();
+    try{
+        $s=$db->prepare('SELECT id FROM agent_runs WHERE id=? AND tenant_id=? FOR UPDATE');$s->execute([$runId,$tenant]);
+        if(!$s->fetchColumn())throw new InvalidArgumentException('Ejecución no disponible');
+        $s = $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE id=? AND tenant_id=? AND status IN ('queued','waiting_approval','waiting_children','running','blocked')");
+        $s->execute([$runId, $tenant]);
+        if (!$s->rowCount()) throw new InvalidArgumentException('La ejecución ya ha terminado');
+        $s=$db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP(),pending_action=NULL WHERE parent_run_id=? AND tenant_id=? AND JSON_UNQUOTE(JSON_EXTRACT(input,'$.parallel_planning'))='true' AND status IN ('queued','running','waiting_approval','waiting_children','blocked')");
+        $s->execute([$runId,$tenant]);$db->commit();
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
     audit($db, $user, $tenant, 'agent.cancel', 'agent_run:'.$runId, []);
 }
 
@@ -422,7 +450,7 @@ function agent_delegate(PDO $db, array $config, array $run, array $agent, array 
     $chain = [(int)$run['agent_id']]; $p = $run['parent_run_id']; $depth = 0;
     $adsChain=in_array('paid_media_insights',$agent['version']['tools']??[],true);
     while ($p) { $s = $db->prepare('SELECT r.agent_id,r.parent_run_id,v.tools FROM agent_runs r JOIN agent_versions v ON v.id=r.version_id AND v.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?'); $s->execute([$p, $tenant]); $r = $s->fetch(); if (!$r) break; $chain[] = (int)$r['agent_id']; $p = $r['parent_run_id']; $depth++; $adsChain=$adsChain||in_array('paid_media_insights',json_decode((string)$r['tools'],true)?:[],true); }
-    if($adsChain&&!paid_media_local_agent($db,$tenant,$target['version']))return $refuse('La cadena publicitaria solo puede delegar en modelos Ollama locales');
+    if($adsChain&&(!$target['version']||!paid_media_local_agent($db,$tenant,$target['version'])))return $refuse('La cadena publicitaria solo puede delegar en modelos Ollama locales');
     if ($depth + 1 > AGENT_DELEGATION_DEPTH) return $refuse('Profundidad máxima de delegación alcanzada');
     if (in_array((int)$target['id'], $chain, true)) return $refuse('Delegación circular: ese agente ya participa en esta cadena');
     $s = $db->prepare('SELECT COUNT(*) FROM agent_runs WHERE parent_run_id=? AND tenant_id=?'); $s->execute([$run['id'], $tenant]);

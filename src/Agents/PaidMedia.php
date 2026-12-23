@@ -18,6 +18,7 @@ function paid_media_account(array $config,int $tenant,int $brand):?array {
         $accounts=json_decode($raw,true);
         if(!is_array($accounts))throw new InvalidArgumentException('Configuración de cuentas Meta Ads no válida');
     }
+    if(!is_array($accounts))throw new InvalidArgumentException('Configuración de cuentas Meta Ads no válida');
     $a=$accounts[$tenant][$brand]??null;
     if($a===null)return null;
     if(!is_array($a)||!preg_match('/^act_[0-9]{1,30}$/D',(string)($a['account_id']??''))||

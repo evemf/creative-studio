@@ -17,3 +17,7 @@ Insights use the configured Meta Graph API version, account currency, campaign l
 ## Validation
 
 Run php tests/paid_media.php and the disposable database office integration suite. No live Meta calls are required by the automated tests. Real end-to-end account permission, paused campaign publishing, campaign-specific asset approval, API reconciliation and autonomous optimization with atomic spend controls are subsequent work. Do not enable spending until those are implemented and tested.
+
+## Coordinated planning
+
+The director can use delegate_team to queue two or three distinct local specialists in one transaction. Each child has its own execution and version; the parent resumes only when every child has reached a final state, preserving failed or blocked deliveries. The existing worker pool determines actual simultaneous execution; no extra worker or model replica is launched. The parallel slice permits only internal read tools (brand, knowledge, media metadata, budget); separate production requests retain the existing approvals. Cancelling the parent cancels its pending parallel children. The agent execution view shows their actual status and links. Activate or update the director template before using this tool.

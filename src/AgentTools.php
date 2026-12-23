@@ -5,6 +5,7 @@ require_once __DIR__.'/OpenResearch.php';
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/AgentMediaTools.php';
 require_once __DIR__.'/Agents/PaidMedia.php';
+require_once __DIR__.'/AgentFanout.php';
 
 /**
  * Real tools an agent may be authorised to use. Every handler runs inside the tenant and brand of
@@ -57,6 +58,9 @@ function agent_tools(): array {
         'review_image' => ['label'=>'Revisar una imagen','risk'=>'read','description'=>'Revisión real de un recurso de imagen de la marca: métricas técnicas (resolución, nitidez, exposición) y valoración visual de adecuación, oficio, deformaciones, texto o marcas de agua. Úsala antes de entregar.','input'=>['resource'=>['int',true,null],'intent'=>['string',true,600]],'handler'=>'agent_tool_review_image'],
         'select_stock' => ['label'=>'Seleccionar recurso visual CC0','risk'=>'write','description'=>'Busca y selecciona automáticamente un recurso de la biblioteca o Wikimedia Commons con licencia CC0. Envía únicamente un tema genérico, nunca datos de clientes. Devuelve un recurso real o no disponible. Requiere revisión de derechos y adecuación antes de publicar.','input'=>['topic'=>['enum',true,['nature','coffee','food','work','travel','sport','education','craft','technology','wellness','design','sea']],'kind'=>['enum',true,['image','video']],'orientation'=>['enum',false,['portrait','landscape','square']]],'handler'=>'agent_tool_select_stock'],
         'media_library' => ['label'=>'Consultar biblioteca multimedia','risk'=>'read','description'=>'Lista recursos de la marca del encargo con identificadores, tipo, descripción registrada y procedencia. Son metadatos, no análisis de imagen o vídeo; verifica el contenido y derechos antes de entregar.','input'=>['limit'=>['int',false,20]],'handler'=>'agent_tool_media_library'],
+        'delegate_team' => ['label'=>'Coordinar equipo en paralelo','risk'=>'read',
+            'description'=>'Encola simultáneamente 2 o 3 encargos de planificación independientes y espera sus resultados. assignments es una lista de objetos {"agent_key":"clave real","task":"encargo","context":"contexto"}. Solo modelos locales, herramientas de consulta internas; no genera recursos, no publica ni autoriza gasto. Cada especialista debe ser distinto.',
+            'input'=>['assignments'=>['assignments',true,null]],'handler'=>'agent_tool_delegate_unreachable'],
         'delegate' => ['label' => 'Delegar en otro agente', 'risk' => 'read',
             'description' => 'Encarga una subtarea a otro agente especializado de la empresa (por su identificador) y recibe su entrega. Pásale en context los datos que necesita.',
             'input' => ['agent_key' => ['string', true, 60], 'task' => ['string', true, 3000], 'context' => ['string', false, 6000]], 'handler' => 'agent_tool_delegate_unreachable'],
@@ -89,6 +93,8 @@ function agent_tool_validate(string $tool, mixed $input): array {
                 $v = trim($v);
                 if ($v === '' || mb_strlen($v) > $limit) throw new InvalidArgumentException("$field: de 1 a $limit caracteres");
                 break;
+            case 'assignments':
+                $v=agent_parallel_assignments($v);break;
             case 'int':
                 if (!is_int($v) && !(is_string($v) && ctype_digit($v))) throw new InvalidArgumentException("$field debe ser un número entero");
                 $v = (int)$v;

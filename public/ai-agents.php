@@ -96,12 +96,12 @@ if (isset($_GET['run'])) {
     $run = $s->fetch() ?: null;
     if ($run) $steps = agent_run_steps($db, $tenant, (int)$run['id']);
 }
-$statusLabel = ['queued' => 'En cola', 'running' => 'Trabajando', 'waiting_approval' => 'Espera tu aprobación', 'done' => 'Terminado', 'needs_review' => 'Revisar', 'failed' => 'Error', 'blocked' => 'Bloqueado por coste', 'cancelled' => 'Cancelado'];
+$statusLabel = ['queued' => 'En cola', 'running' => 'Trabajando', 'waiting_approval' => 'Espera tu aprobación', 'waiting_children' => 'Coordinando equipo', 'done' => 'Terminado', 'needs_review' => 'Revisar', 'failed' => 'Error', 'blocked' => 'Bloqueado por coste', 'cancelled' => 'Cancelado'];
 $riskLabel = ['read' => 'solo lectura', 'write' => 'crea datos', 'cost' => 'puede tener coste'];
 $v = $agent['version'] ?? null;
 $editing = isset($_GET['edit']) && $isAdmin;
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentes IA · Eveliax Studio</title>
-<?php if ($run && in_array($run['status'], ['queued', 'running'], true)): ?><meta http-equiv="refresh" content="5"><?php endif ?>
+<?php if ($run && in_array($run['status'], ['queued', 'running', 'waiting_children'], true)): ?><meta http-equiv="refresh" content="5"><?php endif ?>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=3"><script src="studio.js?v=25" defer></script></head>
 <body><main class="campaign-workspace ai-config"><?=auth_banner($db)?>
 <header class="workspace-heading"><div><small>INTELIGENCIA</small><h1>Agentes especializados</h1>
@@ -118,11 +118,15 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <?php if ($run['status'] === 'waiting_approval'): $p = json_decode((string)$run['pending_action'], true); ?>
 <div class="ai-approval"><h3>El agente quiere usar «<?=h(agent_tools()[$p['tool']]['label'] ?? $p['tool'])?>» (<?=h($riskLabel[agent_tools()[$p['tool']]['risk'] ?? 'write'])?>)</h3><p><?=h((string)($p['reason'] ?? ''))?></p><pre><?=h(json_encode($p['input'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE))?></pre>
 <form method="post" class="ai-inline"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><label>Nota (opcional)<input name="note" maxlength="300"></label><button name="action" value="approve">Aprobar</button><button name="action" value="reject" class="secondary">Rechazar</button></form></div><?php endif ?>
+<?php
+$children=$db->prepare('SELECT r.id,r.status,r.task,a.name FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.parent_run_id=? AND r.brand_id <=> ? ORDER BY r.id');
+$children->execute([$tenant,$run['id'],$run['brand_id']]);$childRows=$children->fetchAll();
+if($childRows):?><section><h3>Equipo coordinado</h3><ul><?php foreach($childRows as $child):?><li><a href="ai-agents.php?run=<?=(int)$child['id']?>"><?=h($child['name'])?> · <?=h($statusLabel[$child['status']]??$child['status'])?></a><p><?=h(mb_strimwidth($child['task'],0,180,'…'))?></p></li><?php endforeach;?></ul></section><?php endif;?>
 <?php if ($run['output']): ?><h3>Entrega</h3><pre class="ai-output"><?=h(json_encode(json_decode($run['output'], true), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE))?></pre><?php endif ?>
 <?php if ($run['quality']): $q = json_decode($run['quality'], true); ?><p><?= $q['passed'] ? '✓ Control de calidad superado' : '✗ Control de calidad: '.h(implode('; ', $q['failures'])) ?></p><?php endif ?>
 <details <?= $run['output'] ? '' : 'open' ?>><summary>Pasos (<?= count($steps) ?>)</summary><ol class="ai-steps"><?php foreach ($steps as $st): ?><li class="<?= $st['ok'] ? '' : 'down' ?>"><strong><?=h($st['kind'])?></strong><?= $st['tool'] ? ' · '.h($st['tool']) : '' ?><?= $st['ms'] !== null ? ' · '.(int)$st['ms'].' ms' : '' ?>
 <?php if ($st['input']): ?><pre><?=h(mb_strimwidth(json_encode($st['input'], JSON_UNESCAPED_UNICODE), 0, 600, '…'))?></pre><?php endif ?><?php if ($st['output']): ?><pre><?=h(mb_strimwidth(json_encode($st['output'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 0, 1500, '…'))?></pre><?php endif ?></li><?php endforeach ?></ol></details>
-<div class="ai-row-actions"><?php if (in_array($run['status'], ['queued', 'waiting_approval', 'running', 'blocked'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="cancel" class="secondary">Cancelar</button></form><?php endif ?>
+<div class="ai-row-actions"><?php if (in_array($run['status'], ['queued', 'waiting_approval', 'waiting_children', 'running', 'blocked'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="cancel" class="secondary">Cancelar</button></form><?php endif ?>
 <?php if (in_array($run['status'], ['blocked', 'needs_review', 'failed'], true) && !$run['parent_run_id']): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="retry" class="secondary">Reanudar</button></form><?php endif ?>
 <a class="button secondary" href="ai-agents.php?agent=<?= (int)$run['agent_id'] ?>">Ver agente</a></div>
 <?php if($run['brand_id']&&in_array($run['status'],['done','needs_review','failed'],true)):?>
