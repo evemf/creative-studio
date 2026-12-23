@@ -19,9 +19,11 @@ const path=require('node:path');
    if(name==='male'){
     await page.locator('#live-character').selectOption('male');
    }
-   await page.waitForFunction(preset=>document.querySelector('#live-canvas')?.dataset.presenter===preset&&document.querySelector('#live-status')?.textContent.includes('GLB importado')&&!document.querySelector('#live-jaw-test')?.disabled,name,{timeout:60000});
+   await page.locator('#live-canvas[data-presenter="'+name+'"]').waitFor({state:'visible',timeout:60000});
+   await page.locator('#live-jaw-test:enabled').waitFor({state:'visible',timeout:10000});
+   assert.match(await status.innerText(),/GLB importado/);
    assert.match(await page.locator('#live-rig-status').innerText(),/GLB facial/);
-   async function jaw(value){await manual.evaluate((e,v)=>{e.value=String(v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);await page.waitForTimeout(300);}
+   async function jaw(value){await manual.focus();await manual.press(value?'End':'Home');await page.waitForTimeout(300);}
    await jaw(0);const closed=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-closed.png')});
    await jaw(1);assert.ok(Number(await page.locator('#live-jaw-meter').getAttribute('value'))>=25,'jaw input drives substantial but bounded opening');
    const open=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-open.png')});
