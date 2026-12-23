@@ -1,5 +1,7 @@
 <?php
 // Included only after platform administrator authorization in admin.php.
+require_once __DIR__.'/../../src/MetaAdsConnection.php';
+$adStatus=meta_ads_provider_status($sc);
 $providers=social_provider_catalog($sc);$statuses=[];$accounts=[];
 foreach($providers as $network=>$provider){$statuses[$network]=social_provider_status($sc,$network);$accounts[$network]=[];}
 $q=$db->query("SELECT s.brand_id,s.platform,s.credential,b.name brand_name,t.name tenant_name FROM social_connections s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id JOIN tenants t ON t.id=s.tenant_id AND t.active=1 ORDER BY t.name,b.name,s.platform");
@@ -33,6 +35,12 @@ $envMap=['public_url (HTTPS público)'=>'STUDIO_PUBLIC_URL','oauth_encryption_ke
   </div>
   <div class="social-step"><strong>3. Publicación y permisos</strong><p><?=h($provider['review'])?></p><small>Revisión externa y permiso de publicación no certificados. Verificar acceso no publica contenido.</small></div>
  </article><?php endforeach;?>
+ <article class="social-provider"><header><img src="visual/platform-facebook.svg" width="38" height="38" alt=""><div><h3>Meta Ads</h3><small>Marketing API · solo lectura</small></div><span class="social-status <?=$adStatus['ready']?'is-ready':''?>"><?=$adStatus['ready']?'Configurado':'Falta configuración'?></span></header>
+ <div class="social-step"><strong>1. Configuración de inicio de sesión</strong><p>En Meta for Developers crea una configuración de Facebook Login for Business para token de usuario con ads_read, sin ads_management. Solicita acceso avanzado cuando corresponda.</p>
+ <?php if($adStatus['missing']):?><ul><?php foreach($adStatus['missing'] as $missing):?><li><code><?=h($envMap[$missing]??(preg_match('/^[a-z_]+$/D',$missing)?'STUDIO_'.strtoupper($missing):$missing))?></code></li><?php endforeach;?></ul><?php endif;?>
+ <label>URL de retorno<input readonly value="<?=h($adStatus['callback'])?>" aria-label="URL de retorno Meta Ads"></label><a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener noreferrer">Abrir Meta for Developers</a></div>
+ <div class="social-step"><strong>2. Autorización del cliente</strong><p>En Redes sociales, selecciona una marca, conecta la cuenta publicitaria y confirma su identidad. Las credenciales se guardan cifradas por marca.</p></div>
+ <div class="social-step"><strong>3. Alcance actual</strong><p>Estadísticas de campañas y simulación de creatividades. No se crean campañas remotas ni se autorizan gastos. Los anuncios se activan desde Ads Manager.</p></div></article>
  </div>
  <p class="social-footnote">Las cuentas guardadas son las autorizaciones de la base de datos de este entorno; no se muestran tokens. Los permisos externos, el dominio y la publicación efectiva requieren validación independiente.</p>
 </section>
