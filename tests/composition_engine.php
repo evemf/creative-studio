@@ -43,6 +43,12 @@ $ok($first['family'] === composition_choose(['network' => 'instagram', 'format' 
 $used = []; for ($i = 0; $i < 5; $i++) { $r = composition_choose(['network' => 'instagram', 'format' => 'portrait', 'seed' => "p$i"] + $message, $resolve, $used); array_unshift($used, $r['family']); }
 $ok(count(array_unique($used)) >= 4, 'five consecutive pieces do not repeat one structure: '.implode(',', $used));
 
+$collages=composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>'collage','secondary'=>['resource'=>6,'photo'=>$photo]]+$message);
+$ok(count($collages)===1,'collage candidate exists');
+$collage=$collages[0]['document'];$ids=array_column($collage['pages'][0]['layers'],'resource');
+$ok(in_array(5,$ids,true)&&in_array(6,$ids,true),'collage preserves two independently editable image resources');
+$ok(composition_stored(composition_record($collages[0]+['review'=>['ok'=>true],'network'=>'instagram','label'=>'Collage','why'=>[]]),[5])===null,'foreign second resource rejected');
+
 // A preview at any scale breaks lines exactly like the export.
 foreach ($first['document']['pages'][0]['layers'] as $l) if ($l['name'] === 'headline') $lines = count(DesignRenderer::textBlock($l)['lines']);
 $ok($lines >= 2 && composition_stored(composition_record($first), [5]) == $first['document'], 'stored composition is the same document');

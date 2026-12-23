@@ -108,6 +108,7 @@ function proposal_auto_ready(array $spec,array $prov,string $brand,string $capti
  if(!proposal_complete_copy($title,$caption,$brand))return false;
  if(!empty($prov['visual_hook'])&&!proposal_headline_useful((string)$prov['visual_hook'],$brand))return false;
  if($approved)return true;
+ if(!empty($spec['composition_fallback']))return false;
  if(isset($spec['editorial_quality'])&&empty($spec['editorial_quality']['passed']))return false;
  if(count(preg_split('/\s+/u',proposal_copy_key($caption),-1,PREG_SPLIT_NO_EMPTY))<15)return false;
  if(preg_match('/^(descubre|descobreix|discover|conoce|coneix|unlock|transforma|revoluciona)\b/u',proposal_copy_key($title)))return false;
@@ -274,7 +275,7 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
  $layout=(string)($provenance['editorial_layout']??'lower');$doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),$layout,proposal_file_tone(asset_root().'/'.$name,(int)$dim[0],(int)$dim[1],$layout),(string)($provenance['screen_body']??''));
  // The composed piece is stored with its layers: the draft opens exactly what was previewed and exported.
- $stored=null;if(!empty($provenance['composition'])){require_once __DIR__.'/CompositionEngine.php';$stored=composition_stored($provenance['composition'],[$id,(int)($provenance['logo_resource']??0)]);}
+ $stored=null;if(!empty($provenance['composition'])){require_once __DIR__.'/CompositionEngine.php';$allowed=[$id,(int)($provenance['logo_resource']??0)];$sources=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png')");foreach(array_slice(array_unique(array_map('intval',(array)($provenance['composition_resources']??[]))),0,2) as $extra){$sources->execute([$extra,$tenant,$brand]);$r2=$sources->fetch();if(!$r2||!preg_match('/^[a-f0-9]{48}$/D',(string)$r2['filename'])||!is_file(asset_root().'/'.$r2['filename']))throw new InvalidArgumentException('Falta un recurso original del collage.');studio_license_assert_sources([studio_license_resource($r2)]);$allowed[]=$extra;}$stored=composition_stored($provenance['composition'],$allowed);}
  if($stored!==null)$doc=$stored;
  elseif(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
   $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],'',brand_kit($db,$tenant,$brand),'photo');

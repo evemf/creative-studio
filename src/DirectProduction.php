@@ -335,7 +335,7 @@ function production_recent_visuals(PDO $db,int $tenant,int $brand,int $item):arr
  // A sibling's freshly generated image counts as used too: otherwise it lands in the brand library and the next slot of the same batch picks it.
  $q=$db->prepare("SELECT i.source_resource_id,i.result_resource_id,j.result_resource_id generated_resource,r.provenance FROM production_items i LEFT JOIN image_jobs j ON j.id=i.image_job_id AND j.tenant_id=i.tenant_id AND j.brand_id=i.brand_id LEFT JOIN brand_resources r ON r.id=i.result_resource_id AND r.tenant_id=i.tenant_id AND r.brand_id=i.brand_id WHERE i.tenant_id=? AND i.brand_id=? AND i.id<>? AND i.status IN ('pending','waiting','review','approved','published') ORDER BY i.id DESC LIMIT 120");
  $q->execute([$tenant,$brand,$item]);$used=[];
- foreach($q->fetchAll() as $row){$p=json_decode((string)($row['provenance']??''),true)?:[];foreach([$row['source_resource_id'],$row['result_resource_id'],$row['generated_resource'],$p['image_resource']??0,$p['video_resource']??0,...array_column((array)($p['montage']??[]),'resource')] as $id)if((int)$id>0)$used[(int)$id]=true;}
+ foreach($q->fetchAll() as $row){$p=json_decode((string)($row['provenance']??''),true)?:[];foreach([$row['source_resource_id'],$row['result_resource_id'],$row['generated_resource'],$p['image_resource']??0,$p['video_resource']??0,...array_column((array)($p['montage']??[]),'resource'),...(array)($p['composition_resources']??[])] as $id)if((int)$id>0)$used[(int)$id]=true;}
  return $used;
 }
 /** Bump when the still compositor changes visibly: shared catalogue pieces below it are recomposed. */
@@ -347,21 +347,23 @@ function production_compose_designed(string $imgPath,string $out,array &$spec,in
     $format=composition_format($w,$h);[$W,$H]=DESIGN_FORMATS[$format];if(abs($W/$H-$w/$h)>.005)return null;
     $resource=(int)$ctx['resource'];$logo=(int)($kit['logo']??0);
     if(empty($ctx['logo_path'])){unset($kit['logo']);$logo=0;}
-    $resolve=static fn(array $l):?string=>(int)$l['resource']===$resource?$imgPath:($logo&&(int)$l['resource']===$logo?$ctx['logo_path']:null);
-    try{$made=composition_for_photo($imgPath,$resource,$format,(string)$spec['visual_hook'],$body,$kit,(string)($spec['platform']??'instagram'),(string)($ctx['seed']??$spec['visual_hook']),$resolve,(array)($ctx['history']??[]));}
+    $extra=$ctx['secondary']??null;
+    $resolve=static fn(array $l):?string=>(int)$l['resource']===$resource?$imgPath:($logo&&(int)$l['resource']===$logo?$ctx['logo_path']:($extra&&(int)$l['resource']===(int)$extra['resource']?$extra['path']:null));
+    try{$made=composition_for_photo($imgPath,$resource,$format,(string)$spec['visual_hook'],$body,$kit,(string)($spec['platform']??'instagram'),(string)($ctx['seed']??$spec['visual_hook']),$resolve,(array)($ctx['history']??[]),true,$extra?['secondary'=>['resource'=>(int)$extra['resource'],'photo'=>photo_focus($extra['path'])]]:[]);}
     catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Composition engine: '.get_class($e).' '.$e->getMessage());return null;}
     if(!$made)return null;
     $renderer=new DesignRenderer($resolve);$im=$renderer->page($made['document'],0,$w,2);
     if(imagesy($im)!==$h){$fit=imagescale($im,$w,$h);imagedestroy($im);$im=$fit;}
     try{if(!imagejpeg($im,$out,92))throw new RuntimeException('No se pudo guardar la composición.');}finally{imagedestroy($im);}
-    $spec['screen_body']=$body;$spec['composition']=composition_record($made);if(($spec['editorial_layout']??'photo')==='photo')$spec['editorial_layout']='lower';
+    $spec['screen_body']=$body;$spec['composition']=composition_record($made);if($extra&&in_array((int)$extra['resource'],array_map('intval',array_column($made['document']['pages'][0]['layers'],'resource')),true))$spec['composition_resources']=[(int)$extra['resource']];if(($spec['editorial_layout']??'photo')==='photo')$spec['editorial_layout']='lower';
     $layout=[];foreach($made['document']['pages'][0]['layers'] as $l)if(in_array($l['name'],['headline','editorial-body'],true))$layout[$l['name']==='headline'?'hook':'editorial_body']=['size'=>$l['size'],'lines'=>count(DesignRenderer::textBlock($l)['lines']),'placement'=>$made['family']];
     return $layout;
 }
 /** $ctx: ['resource'=>original id,'logo_path'=>?string,'history'=>families,'seed'=>string]. */
 function production_compose_still(string $imgPath,string $out,string $kind,array &$spec,int $w,int $h,array $kit,array $ctx=[]):array {
-    $spec['composition_revision']=PRODUCTION_COMPOSITION_REVISION;unset($spec['composition']);
+    $spec['composition_revision']=PRODUCTION_COMPOSITION_REVISION;unset($spec['composition'],$spec['composition_resources'],$spec['composition_fallback']);
     if(!empty($ctx['resource'])&&$kind!=='meme'&&!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&($body=proposal_screen_body($spec))!==''&&($layout=production_compose_designed($imgPath,$out,$spec,$w,$h,$kit,$ctx,$body))!==null)return $layout;
+    if(!empty($ctx['resource'])&&$kind!=='meme'&&!empty($spec['auto_proposal'])&&(int)($spec['editorial_revision']??0)>=10&&!empty($spec['visual_hook']))$spec['composition_fallback']=true;
     $layout = $kind === 'meme' ? production_render_meme($imgPath, $out, $w, $h, (array)($spec['caption'] ?? [])) : production_render_still($imgPath, $out, $w, $h);
     if(!empty($spec['auto_proposal'])&&!empty($spec['visual_hook'])&&$kind!=='meme'){$preview=production_gd_load($out);try{$spec['editorial_layout']=proposal_choose_image_layout($preview,(string)($spec['editorial_layout']??'lower'));}finally{imagedestroy($preview);}}
     if(!empty($spec['auto_proposal'])&&$kind!=='meme'&&!empty($spec['visual_hook'])&&($body=proposal_screen_body($spec))!==''){
@@ -641,6 +643,23 @@ function production_proposal_montage(PDO $db,array $cfg,array $row,array $spec,?
  return proposal_montage_plan($shots,(float)$spec['seconds']);
 }
 
+/** Choose a second relevant, rights-eligible image without another inference or a remote purchase. */
+function production_proposal_collage(PDO $db,array $row,array $spec,int $image,string $path):?array {
+ if(empty($spec['contextual_auto'])||!empty($spec['shared_editorial'])||!empty($spec['neural_only'])||($spec['material']['mode']??'auto')!=='auto'||(int)($spec['editorial_revision']??0)<10)return null;
+ require_once __DIR__.'/CreativeSources.php';
+ $tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];
+ $allowed=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+ if(!$allowed)return null;
+ $used=production_recent_visuals($db,$tenant,$brand,(int)$row['id']);$used[$image]=true;
+ $need=['title'=>(string)($spec['subject']??''),'visuals'=>(string)($spec['image_prompt']??'')];
+ $pick=creative_local_resource($db,$tenant,$brand,$need,'image',$allowed,$used,true);
+ if(!$pick)return null;
+ $rid=(int)$pick['resource'];if($rid===$image)return null;
+ try{[$second]=production_resource_file($db,$tenant,$brand,$rid,['image/jpeg','image/png']);if(!getimagesize($second)||hash_file('sha256',$second)===hash_file('sha256',$path))return null;}
+ catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;return null;}
+ return ['resource'=>$rid,'path'=>$second];
+}
+
 function production_compose(PDO $db, array $config, array $row, array $spec, ?int $image, ?int $audio, ?int $clip,?int $voiceResource=null): bool {
     $tenant = (int)$row['tenant_id']; $brand = (int)$row['brand_id']; $id = (int)$row['id']; $kind = (string)$row['kind'];
     if (in_array($kind, PRODUCTION_AUDIO, true)) {
@@ -709,7 +728,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
             $mime = 'video/mp4';
         } else {
             if (!$imgPath) throw new RuntimeException('Falta la imagen');
-            $layout = production_compose_still($imgPath, $out, $kind, $spec, $w, $h, !empty($spec['shared_editorial'])?[]:production_visual_kit($db,$tenant,$brand,$spec),['resource'=>(int)$image,'logo_path'=>$logoPath,'history'=>production_composition_history($db,$tenant,$brand,$id),'seed'=>'item:'.$id]);
+            $layout = production_compose_still($imgPath, $out, $kind, $spec, $w, $h, !empty($spec['shared_editorial'])?[]:production_visual_kit($db,$tenant,$brand,$spec),['resource'=>(int)$image,'logo_path'=>$logoPath,'history'=>production_composition_history($db,$tenant,$brand,$id),'seed'=>'item:'.$id,'secondary'=>$kind==='meme'?null:production_proposal_collage($db,$row,$spec,(int)$image,$imgPath)]);
             if(isset($spec['composition']))$logoApplied=(bool)array_filter($spec['composition']['document']['pages'][0]['layers'],static fn($l)=>$l['name']==='logo-marca');
             else $logoApplied=$logoPath&&production_brand_mark_apply($config,$out,$logoPath,$w,$h,$kind==='meme'?'meme':(string)($spec['editorial_layout']??'photo'),false);
             $qa = production_qa_image($out, $w, $h, $layout);
@@ -749,6 +768,8 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         if(isset($spec['editorial_layout']))$prov['editorial_layout']=$spec['editorial_layout'];
         if(isset($spec['composition'])){$prov['composition']=$spec['composition'];$prov['screen_body']=$spec['screen_body'];}
         if(isset($spec['editorial_revision']))$prov['editorial_revision']=$spec['editorial_revision'];
+        if(!empty($spec['composition_resources'])){$prov['composition_resources']=$spec['composition_resources'];$prov['rights_review_required']=true;}
+        if(!empty($spec['source_evidence']))$prov['source_evidence']=array_diff_key($spec['source_evidence'],['quote'=>true]);
         if(isset($spec['creative_concept']))$prov['creative_concept']=$spec['creative_concept'];
         if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);

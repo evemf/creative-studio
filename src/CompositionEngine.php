@@ -275,11 +275,12 @@ function composition_collage(array $c): array
     $top = $f['format'] === 'story' ? $f['top'] * .7 : 64; $h = $t['y'] - $top - 78; $w = min($W * .7, $h * 1.02); $x = $flip ? $W - $w - $W * .07 : $W * .07;
     $d = min($h * .54, $W * .35); $dx = $flip ? max($m * .4, $x - $d * .58) : min($W - $d - $m * .4, $x + $w - $d * .42); $dy = $top + $h - $d * .78;
     $shape = $c['dna']['shapes'][0]; if (in_array($shape, ['slantRight', 'quarter'], true)) $shape = 'circle';
-    // The detail zooms on the subject through a larger virtual crop: same picture, second reading.
+    // Prefer a second independent relevant image; otherwise use a detail of the original.
+    $detail = $c; if (!empty($c['secondary']['resource']) && $c['secondary']['resource'] !== $c['resource'] && !empty($c['secondary']['photo'])) { $detail['resource'] = $c['secondary']['resource']; $detail['photo'] = $c['secondary']['photo']; }
     $layers = [cd_rect('papel', $flip ? -$W * .12 : $W * .42, $top - $W * .06, $W * .7, $h * .82, $c['pal']['accent_raw'], ['mask' => $shape]),
         cd_rect('trama', $flip ? $W * .06 : $W * .72, $top + 10, 230, 230, $c['pal']['ink'], ['texture' => 'dots', 'opacity' => .55]),
         composition_image($c, 'image:original', $x, $top, $w, $h, ['rotation' => $tilt, 'stroke' => '#ffffff', 'strokeWidth' => 16, 'depth' => $c['dna']['depth']]),
-        composition_image($c, 'image:detalle', $dx, $dy, $d, $d, ['mask' => 'circle', 'stroke' => $c['pal']['bg'], 'strokeWidth' => 14, 'duoDark' => $c['roles']['dark'], 'duoLight' => cd_mix($c['roles']['accent'], '#ffffff', .55), 'contrast' => 1.15])];
+        composition_image($detail, 'image:detalle', $dx, $dy, $d, $d, ['mask' => 'circle', 'stroke' => $c['pal']['bg'], 'strokeWidth' => 14, 'duoDark' => $c['roles']['dark'], 'duoLight' => cd_mix($c['roles']['accent'], '#ffffff', .55), 'contrast' => 1.15])];
     if ($tilt) $layers[] = cd_rect('cinta', $x + $w * .36, $top - 24, 210, 52, cd_mix($c['pal']['accent_raw'], '#ffffff', .55), ['rotation' => $tilt * 2.2, 'opacity' => .82]);
     return ['background' => $c['pal']['bg'], 'layers' => array_merge(composition_texture($c, $c['pal']['ink'], .13), $layers, $t['layers'])];
 }
@@ -418,7 +419,7 @@ function composition_candidates(array $in): array
         $pick = static fn(int $k, string $what): int => $k > 0 ? (int)(hexdec(substr(hash('sha256', $dna['seed'].'|'.$seed.'|'.$family.'|'.$what), 0, 7)) % $k) : 0;
         $strategy = $in['strategy'] ?? $dna['strategies'][($pick(97, 'colour') < 55 ? 0 : 1 + $pick(max(1, count($dna['strategies']) - 1), 'colour2')) % count($dna['strategies'])];
         $c = ['frame' => composition_frame($network, $in['format']), 'title' => trim($in['title']), 'body' => trim((string)($in['body'] ?? '')), 'kicker' => trim((string)($in['kicker'] ?? '')), 'kicker_name' => $in['kicker_name'] ?? 'kicker', 'resource' => (int)($in['resource'] ?? 0),
-            'photo' => $photo, 'dna' => $dna, 'roles' => $roles, 'pal' => composition_palette($roles, $strategy), 'fonts' => $fonts, 'pick' => $pick];
+            'photo' => $photo, 'secondary' => $in['secondary'] ?? null, 'dna' => $dna, 'roles' => $roles, 'pal' => composition_palette($roles, $strategy), 'fonts' => $fonts, 'pick' => $pick];
         try { $page = ('composition_'.$family)($c); if (!$page) continue; $page = composition_vertical_close($page, $c); $doc = studio_document(['format' => $in['format'], 'pages' => [$page]]); }
         catch (InvalidArgumentException) { continue; }
         $out[] = ['family' => $family, 'strategy' => $strategy, 'document' => $doc];
@@ -483,9 +484,9 @@ function composition_choose(array $in, callable $resolve, array $history = []): 
     foreach (composition_candidates($in) as $cand) {
         $r = composition_review($cand['document'], $in['photo'] ?? null, $resolve); $f = $cand['family'];
         if (!$r['ok']) { $fixed = design_autofix($cand['document'], $resolve)[0]; $again = composition_review($fixed, $in['photo'] ?? null, $resolve); if ($again['ok']) { $cand['document'] = $fixed; $r = $again; } }
-        $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 26 / (1 + $rank);
+        $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 38 / (1 + $rank);
         $chance = (hexdec(substr(hash('sha256', ($in['seed'] ?? $in['title']).'|'.$f), 0, 4)) % 100) / 100 * 20;
-        $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance; $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
+        $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance + ($f === 'collage' && !empty($in['secondary']) ? 22 : 0); $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
         if ($r['ok'] && ($best === null || $total > $best['total'])) $best = $cand + ['review' => $r, 'total' => round($total, 1)];
     }
     if (!$best) return null;
@@ -529,13 +530,13 @@ function composition_history(PDO $db, int $tenant, int $brand, int $except = 0):
  * (the caller keeps its simpler layout). The returned document is the one previewed, edited and exported.
  * @param callable $resolve design media resolver that knows $resource and the brand's logo
  */
-function composition_for_photo(string $file, int $resource, string $format, string $title, string $body, array $kit, string $network, string $seed, callable $resolve, array $history = [], bool $sign = true): ?array
+function composition_for_photo(string $file, int $resource, string $format, string $title, string $body, array $kit, string $network, string $seed, callable $resolve, array $history = [], bool $sign = true, array $options = []): ?array
 {
     if (trim($title) === '' || $format === 'wide') return null;
     if (empty($kit['colors'])) $kit = composition_neutral_kit($file, $seed) + $kit;
     $kit['visual'] ??= brand_visual_system(['name' => (string)($kit['name'] ?? $seed)], [], $kit);
     $photo = photo_focus($file);
-    $in = ['title' => $title, 'body' => $body, 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => $resource, 'photo' => $photo, 'seed' => $seed];
+    $in = ['title' => $title, 'body' => $body, 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => $resource, 'photo' => $photo, 'seed' => $seed, 'secondary' => $options['secondary'] ?? null];
     // Without a logo the brand signs in the type block, as part of the design; with one, the mark gets its own legible place.
     $name = $sign ? mb_substr(trim((string)($kit['name'] ?? '')), 0, 40) : ''; $named = $name === '' ? [] : ['kicker' => $name, 'kicker_name' => 'brand-name']; $logo = $sign && !empty($kit['logo']);
     $best = composition_choose($in + ($logo ? [] : $named), $resolve, $history);
