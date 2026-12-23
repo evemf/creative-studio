@@ -28,3 +28,10 @@ if(in_array('--media',$argv,true)){
   echo "Real WebM camera-style clip converted to vertical H.264/AAC MP4\n";
  }finally{@unlink($in);@unlink($out);}
 }
+
+require_once __DIR__.'/../src/NetworkProfiles.php';
+tr_check(studio_design_launch_option('tiktok','carousel')===['Secuencia de fotos · 9:16','story',5,'feed']);
+tr_check(studio_design_launch_option('instagram','story')[3]==='story');
+tr_check(!isset(studio_design_launch_options('linkedin')['story']));
+tr_check(studio_design_launch_option('instagram','cover')[3]==='feed');
+try{studio_design_launch_option('tiktok','post');throw new RuntimeException('Expected format rejection');}catch(InvalidArgumentException){}

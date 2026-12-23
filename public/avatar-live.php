@@ -34,8 +34,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='voice'){
    $r=['id'=>$rid,'original_name'=>'Veu personal en català','duration'=>narration_duration(studio_config()['ffprobe_binary']??'/usr/bin/ffprobe',asset_root().'/'.$file)];
   }else $r=talking_reel_piper($db,studio_config(),$tenant,$brand,$actor,$text,$voice);
   if($r['duration']>85)throw new InvalidArgumentException('La locución supera 85 segundos. Acorta el guion para una toma.');
-  echo json_encode(['resource'=>$r],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
- }catch(Throwable $e){http_response_code($e instanceof InvalidArgumentException?400:503);echo json_encode(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'El motor de voz seleccionado no ha completado la síntesis. No se ha sustituido por otra voz.']);error_log('Avatar live voice: '.get_class($e));}
+  studio_json_response(['resource'=>$r]);
+ }catch(Throwable $e){http_response_code($e instanceof InvalidArgumentException?400:503);studio_json_response(['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'El motor de voz seleccionado no ha completado la síntesis. No se ha sustituido por otra voz.']);error_log('Avatar live voice: '.get_class($e));}
  exit;
 }
 if($_SERVER['REQUEST_METHOD']==='POST'){

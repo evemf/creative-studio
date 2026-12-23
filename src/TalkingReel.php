@@ -105,7 +105,7 @@ function talking_reel_piper(PDO $db,array $cfg,int $tenant,int $brand,int $actor
   asset_require_space(strlen($r['wav']));$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;
   if(file_put_contents($path,$r['wav'])!==strlen($r['wav'])||!chmod($path,0600))throw new RuntimeException('No se pudo guardar la locución.');
   $engine=$r['engine']??'voz propia';$label=($voice==='ca-ona'?'Ona':'Pau').' · '.$engine.' · '.gmdate('Y-m-d H-i-s').'.wav';
-  $prov=['generated'=>true,'ai_generated'=>true,'engine'=>$engine,'voice'=>$voice,'license'=>$r['licence'],'rights_review_required'=>true,'segments'=>$r['segments']];
+  $prov=['generated'=>true,'ai_generated'=>true,'engine'=>$engine,'voice'=>$voice,'license'=>$r['licence'],'synthesis_profile'=>$r['synthesis_profile']??null,'quality_check'=>$r['quality_check']??null,'rights_review_required'=>true,'segments'=>$r['segments']];
   $db->beginTransaction();$q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? FOR UPDATE');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,$label,'audio/wav',strlen($r['wav']),json_encode($prov,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   $id=(int)$db->lastInsertId();audit($db,$actor,$tenant,'reel.piper_voice','resource:'.$id,['voice'=>$voice]);$db->commit();
