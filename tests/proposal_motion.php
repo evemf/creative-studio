@@ -22,3 +22,10 @@ if($withCta[2]['text']!=='Prueba una composición.')throw new RuntimeException('
 $direct=proposal_motion_scenes($spec+['screen_body'=>'La jerarquía visual permite distinguir la información importante.'],'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7']]);
 if(($direct[1]['text']??'')!=='La jerarquía visual permite distinguir la información importante.')throw new RuntimeException('Verified screen copy lost');
 if(proposal_motion_scenes(['title'=>'Una idea clara','social_caption'=>'Una frase bastante larga pero sin final claro','contextual_auto'=>true],'Studio',[])!==[])throw new RuntimeException('Incomplete sentence should not be animated');
+
+if(is_executable('/usr/bin/ffmpeg')&&is_executable('/usr/bin/ffprobe')&&function_exists('imagecreatetruecolor')){
+ $image=sys_get_temp_dir().'/motion-photo-'.bin2hex(random_bytes(6)).'.png';$video=$image.'.mp4';
+ $im=imagecreatetruecolor(400,300);imagefill($im,0,0,imagecolorallocate($im,200,30,40));imagepng($im,$image);imagedestroy($im);
+ try{$duration=proposal_motion_render($cfg,$scenes,$video,720,1280,$image);if(!production_qa_video(media_streams('/usr/bin/ffprobe',$video),720,1280,$duration,false,'motion_graphics')['passed'])throw new RuntimeException('Photo panel export invalid');}
+ finally{@unlink($image);@unlink($video);}
+}

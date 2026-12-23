@@ -8,14 +8,12 @@ require_once __DIR__.'/ProposalComposition.php';
 function proposal_motion_allowed(array $cfg,array $spec,string $kind):bool {
  return in_array($kind,['story_video','reel_video'],true)&&!empty($spec['contextual_auto'])&&empty($spec['shared_editorial'])
  &&($cfg['campaign_reel_editorial_fallback']??true)===true&&empty($spec['require_neural_video'])&&empty($spec['require_motion_clips'])
- &&empty($spec['audio'])&&empty($spec['audio_spec'])&&is_executable(production_ffmpeg($cfg))&&is_executable(production_ffprobe($cfg));
+ &&($spec['material']['mode']??'auto')==='auto'&&empty($spec['audio'])&&empty($spec['audio_spec'])&&is_executable(production_ffmpeg($cfg))&&is_executable(production_ffprobe($cfg));
 }
 function proposal_motion_scenes(array $spec,string $brand,array $kit):array {
  $title=trim((string)($spec['visual_hook']??$spec['title']??$spec['subject']??''));$caption=trim((string)($spec['social_caption']??''));
  if(!proposal_complete_copy($title,$caption,$brand))return [];
  // Work only with the approved candidate copy. Never invent business facts.
- $body=trim(preg_replace('/(?:^|\s)[#@][\p{L}\p{N}_.-]+/u',' ',$caption)??'');
- $words=preg_split('/\s+/u',$body,-1,PREG_SPLIT_NO_EMPTY);
  $copy=proposal_screen_body($spec);
  if($copy==='')return [];
  $roles=cd_brand_roles($kit);$font=$kit['heading_font']??'modern';
@@ -30,9 +28,11 @@ function proposal_motion_scenes(array $spec,string $brand,array $kit):array {
  return $scenes;
 }
 /** FFmpeg with separate text files: no shell or user-provided filter expressions. */
-function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int $h):float {
+function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int $h,?string $image=null):float {
  if(count($scenes)!==3||$w<320||$h<320||$w>1920||$h>1920||$w%2||$h%2)throw new InvalidArgumentException('Composición tipográfica no válida.');
  $args=[];$filters=[];$labels=[];$files=[];$total=0.;
+ // Optional authorized still is an editorial panel, not synthetic subject motion.
+ $photo=$image!==null&&$h>=$w*1.35&&is_file($image)&&getimagesize($image)!==false;
  try{
   foreach($scenes as $i=>$s){
    $duration=(float)$s['duration'];$total+=$duration;
@@ -52,6 +52,8 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    $x=(int)round($w*.1);$thick=max(3,(int)round($w*.005));$spacing=(int)round($fit['size']*.2);
    // Decoration is anchored to the text block it belongs to, never floating at a fixed height.
    $blockH=(int)round(count($fit['lines'])*$fit['size']*1.2+(count($fit['lines'])-1)*$spacing);$top=(int)round(($h-$blockH)/2);$bottom=$top+$blockH;
+   $hasPhoto=$photo&&$i===1;
+   if($hasPhoto){$top+=(int)round($h*.18);$bottom+=(int)round($h*.18);}
    $textX=$i===1?$x+(int)round($w*.06):$x;
    $decoration=match($i){
     0=>"drawbox=x=$x:y=".max(0,$top-(int)round($fit['size']*.9)).":w=".((int)round($w*.12)).":h=$thick:color=0x$accent:t=fill",
@@ -62,7 +64,14 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    // Three different entrances with eased movement and a calm reading hold.
    $offset=$i===1?"-$travel*pow(max(0\\,1-t/0.55)\\,3)":($i===0?"$travel*pow(max(0\\,1-t/0.55)\\,3)":"-$travel*pow(max(0\\,1-t/0.7)\\,3)");
    $xMotion=$i===1?"$textX+$offset":(string)$textX;
-   $yMotion=$i===1?'(h-text_h)/2':"(h-text_h)/2+$offset";
+   $yMotion=$i===1?($hasPhoto?'(h-text_h)/2+h*0.18':'(h-text_h)/2'):"(h-text_h)/2+$offset";
+   $input="[$i:v]";
+   if($hasPhoto){
+    $pw=(int)floor($w*.8/2)*2;$ph=(int)floor($h*.36/2)*2;$py=(int)round($h*.13);
+    $filters[]="[3:v]scale=$pw:$ph:force_original_aspect_ratio=decrease,pad=$pw:$ph:(ow-iw)/2:(oh-ih)/2:color=0x$bg,setsar=1,format=yuv420p[photo]";
+    $filters[]="[$i:v][photo]overlay=x=$x:y='$py-24*pow(max(0\\,1-t/0.55)\\,3)':shortest=1[panel]";
+    $input='[panel]';
+   }
    // Animate an accent glyph independently of the copy, in the safe lower margin.
    $symbolSize=(int)round($w*.065);$symbolY=(int)round($h*.79);$symbolX=(int)round($w*.1);
    $symbol=$i===0?'→':($i===1?'＋':'•');
@@ -70,15 +79,17 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
    $files[]=$symbolFile;if(!preg_match('#^[A-Za-z0-9_./-]+$#D',$symbolFile))throw new RuntimeException('Ruta temporal inválida.');
    file_put_contents($symbolFile,$symbol);
    $glyph="drawtext=fontfile=$font:textfile=$symbolFile:expansion=none:fontsize=$symbolSize:fontcolor=0x$accent:x='$symbolX+12*sin(t*2)':y=$symbolY:alpha='min(1\\,t/0.4)'";
-   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x='$xMotion':y='$yMotion':alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',$glyph,setsar=1,format=yuv420p[v$i]";
+   $glyph=$hasPhoto?'':','.$glyph;
+   $filter="$input$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x='$xMotion':y='$yMotion':alpha='min(1\,min(t/0.25\,($duration-t)/0.25))'$glyph,setsar=1,format=yuv420p[v$i]";
    $filters[]=$filter;$labels[]="[v$i]";
   }
+  if($photo)$args=array_merge($args,['-loop','1','-framerate','30','-t',(string)$scenes[1]['duration'],'-i',$image]);
   $filters[]=implode('',$labels).'concat=n=3:v=1:a=0[v]';
   media_ffmpeg(production_ffmpeg($cfg),array_merge($args,['-filter_complex_threads','1','-filter_complex',implode(';',$filters),'-map','[v]','-t',(string)$total,'-r','30','-c:v','libx264','-preset','veryfast','-threads','2','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',$out]),180);
   return $total;
  }finally{foreach($files as $file)@unlink($file);}
 }
-function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec):bool {
+function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec,?int $image=null):bool {
  $tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];$id=(int)$row['id'];
  if(!proposal_motion_allowed($cfg,$spec,$row['kind']))return production_item_block($db,$id,'No existe una ruta de vídeo compatible.');
  $q=$db->prepare('SELECT name FROM brands WHERE id=? AND tenant_id=?');$q->execute([$brand,$tenant]);$name=$q->fetchColumn();
@@ -87,14 +98,30 @@ function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec):bo
  if(!$scenes)return production_item_block($db,$id,'El guion necesita un titular y texto originales antes de animarlo.');
  $out=sys_get_temp_dir().'/studio-motion-'.bin2hex(random_bytes(12)).'.mp4';
  try{
-  $w=(int)$spec['width'];$h=(int)$spec['height'];$seconds=proposal_motion_render($cfg,$scenes,$out,$w,$h);
+  $w=(int)$spec['width'];$h=(int)$spec['height'];$imagePath=null;
+  if($h>=$w*1.35){
+   require_once __DIR__.'/CreativeSources.php';
+   if(!$image){
+    $allowed=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+    if($allowed){
+     $need=['title'=>(string)($spec['title']??''),'visuals'=>(string)($spec['image_prompt']??'')];
+     $pick=creative_local_resource($db,$tenant,$brand,$need,'image',$allowed,production_recent_visuals($db,$tenant,$brand,$id),true);
+     $image=(int)($pick['resource']??0);
+    }
+   }
+   if($image){[$candidate]=production_resource_file($db,$tenant,$brand,$image,['image/jpeg','image/png']);if(getimagesize($candidate)!==false)$imagePath=$candidate;}
+  }
+  $seconds=proposal_motion_render($cfg,$scenes,$out,$w,$h,$imagePath);
+  if(!$imagePath)$image=null;
+  if($image){$scenes[1]['asset']=$image;$spec['composition_resources']=[$image];}
+  $spec['visual_hook']=$scenes[0]['text'];$spec['screen_body']=$scenes[1]['text'];
   $qa=production_qa_video(media_streams(production_ffprobe($cfg),$out),$w,$h,$seconds,false,'motion_graphics');
   if(!$qa['passed'])throw new RuntimeException('Control de calidad: '.implode('; ',$qa['failures']));
   $qa['notes'][]='Motion graphics original de tres escenas, no vídeo neuronal.';
   if(empty($spec['engagement_meme']))$qa['editorial_screen']=['revision'=>1,'title'=>$scenes[0]['text'],'body'=>$scenes[1]['text']];
   $spec['motion']='motion_graphics';$spec['seconds']=$seconds;$spec['motion_graphic_attempted']=true;
   $db->prepare("UPDATE production_items SET status='waiting',spec=? WHERE id=? AND tenant_id=? AND brand_id=? AND status IN ('pending','waiting')")->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
-  $resource=production_store($db,$tenant,$brand,$out,'video/mp4','motion-'.$id.'.mp4',['origin'=>'production_item:'.$id,'motion'=>'motion_graphics','motion_scenes'=>$scenes,'composed_with'=>'ffmpeg','generated'=>true,'license'=>'Composición original de Studio']);
+  $resource=production_store($db,$tenant,$brand,$out,'video/mp4','motion-'.$id.'.mp4',['origin'=>'production_item:'.$id,'motion'=>'motion_graphics','motion_scenes'=>$scenes,'composed_with'=>'ffmpeg','generated'=>true,'license'=>$image?'Composición editorial; derechos del recurso original conservados':'Composición original de Studio','image_resource'=>$image,'rights_review_required'=>(bool)$image]);
   return production_item_ready($db,$id,$resource,hash_file('sha256',$out),$qa,$spec);
  }finally{@unlink($out);}
 }

@@ -710,7 +710,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
                 production_compose_clip(production_ffmpeg($config), $clipPath, $audioPath, $out, $w, $h, $seconds, $clipSeconds, !empty($clipInfo['audio']));
             } else {
                 if (!$imgPath) throw new RuntimeException('Falta la imagen de partida');
-                if(($spec['material']['mode']??'auto')==='auto'&&!$audio&&!$voiceResource&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec);
+                if(($spec['material']['mode']??'auto')==='auto'&&!$audio&&!$voiceResource&&proposal_motion_allowed($config,$spec,$kind))return production_motion_graphic($db,$config,$row,$spec,$image);
                 if(!empty($spec['auto_proposal'])||!empty($spec['require_neural_video'])||!empty($spec['shared_editorial']))throw new RuntimeException('No hay un clip válido para esta propuesta de vídeo. Una foto con zoom no es un reel.');
                 production_compose_motion(production_ffmpeg($config), $imgPath, $audioPath, $out, $w, $h, $seconds);
             }
