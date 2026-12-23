@@ -122,9 +122,9 @@ function art_director_choose(array $in): array {
     match ($type) {
         'product', 'promotion' => [$add('photographic', 3, 'producto o promoción: mostrarlo'), $add('mixed', 2, 'producto con gráfica de marca')],
         'storytelling', 'testimonial', 'behind_the_scenes' => [$add('photographic', 2.5, 'historia real'), $add('illustrated', 1, 'relato ilustrable')],
-        'educational', 'tips', 'how_to', 'data' => [$add('typographic', 2, 'contenido formativo legible'), $add('illustrated', 2, 'explicar con una metáfora'), $add('geometric', 1, 'esquema visual')],
-        'inspiration', 'quote', 'opinion' => [$add('typographic', 3, 'mensaje protagonista'), $add('geometric', 1, 'fondo abstracto'), $add('photographic', 1, 'atmósfera')],
-        'culture', 'curiosity', 'trivia' => [$add('illustrated', 2, 'curiosidad ilustrada'), $add('photographic', 1, 'objeto o lugar concreto')],
+        'education', 'educational', 'tips', 'tutorial', 'how_to', 'data' => [$add('typographic', 2, 'contenido formativo legible'), $add('illustrated', 2, 'explicar con una metáfora'), $add('geometric', 1, 'esquema visual')],
+        'reflection', 'inspiration', 'quote', 'opinion' => [$add('typographic', 3, 'mensaje protagonista'), $add('geometric', 1, 'fondo abstracto'), $add('photographic', 1, 'atmósfera')],
+        'quiz', 'culture', 'curiosity', 'trivia' => [$add('illustrated', 2, 'curiosidad ilustrada'), $add('photographic', 1, 'objeto o lugar concreto')],
         'humor' => [$add('photographic', 2, 'reacción reconocible'), $add('illustrated', 1, 'viñeta')],
         default => null,
     };

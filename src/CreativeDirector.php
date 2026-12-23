@@ -403,7 +403,7 @@ const CD_POINT_CONCEPTS = ['airport_board', 'whiteboard', 'chalkboard', 'steps_p
 function cd_points_required(array $brief): bool {
     return in_array($brief['piece'] ?? '', ['infographic', 'educational'], true) && count($brief['points'] ?? []) >= 2;
 }
-function cd_choose(array $brief, array $kit, string $context, bool $engine, int $variation = 0): array {
+function cd_choose(array $brief, array $kit, string $context, bool $engine, int $variation = 0,array $semantic=[]): array {
     $personality = cd_personality($kit, $context);
     $hasPhoto = (bool)$brief['photos'];
     $imageOk = $brief['image_mode'] !== 'none' && ($hasPhoto || ($engine && $brief['image_mode'] !== 'brand'));
@@ -429,7 +429,14 @@ function cd_choose(array $brief, array $kit, string $context, bool $engine, int 
         // Several client photos: the concept that shows all of them beats one that discards some.
         if ($k['needs'] === 'photos') $aff += 1;
         $jitter = (crc32($id.'|'.$variation.'|'.$brief['headline']) % 100) / 100 * ($variation > 0 ? 2.4 : 0.6);
-        $scored[$id] = $aff * 2 + (in_array($personality, $k['mood'], true) ? 1.5 : 0) + $jitter;
+        // Declared media preference affects ranking, never overrides explicit format or source constraints.
+        $preference=match($semantic['media_preference']??''){
+            'illustration'=>$k['family']==='illustration'?6.0:0.0,
+            'photo'=>in_array($k['family'],['photo','product'],true)&&in_array($k['needs'],['image','photos'],true)?5.0:0.0,
+            'mixed'=>in_array($id,['visual_column','split_block','headline_first','photo_collage','magazine_mosaic'],true)?4.0:0.0,
+            default=>0.0,
+        };
+        $scored[$id] = $aff * 2 + (in_array($personality, $k['mood'], true) ? 1.5 : 0) + $jitter + $preference;
     }
     arsort($scored);
     // Each further variation starts three places further down the ranking of compatible concepts, so
@@ -1050,12 +1057,18 @@ function cd_geometric_grid(array $c, float $x, float $y, float $w, float $h, cal
 // ---------------------------------------------------------------- proposals
 
 /** Art-direction prompt for the image engine (no text in the image: copy stays editable). */
-function cd_image_prompt(array $brief, string $concept, array $pal, string $brandName, string $context): string {
+function cd_image_prompt(array $brief, string $concept, array $pal, string $brandName, string $context,array $semantic=[]): string {
     $k = cd_concepts()[$concept];
     $subject = $brief['visual'] !== '' ? $brief['visual'] : $brief['headline'].($brief['body'] !== '' ? '. '.$brief['body'] : '');
     $tones = implode(', ', array_unique([$pal['bg'], $pal['accent_raw'], $pal['ink']]));
-    return trim($subject).'. Art direction: '.$k['shot'].'. Colour grading harmonised with the brand palette '.$tones.'. Professional editorial craftsmanship, credible texture, purposeful visual detail, natural anatomy and expression where relevant, no generic overprocessed stock aesthetic, for '.$brandName.
-        (trim($context) !== '' ? ' ('.mb_substr(trim($context), 0, 160).')' : '').'. No text, no letters, no logos, no watermark.';
+    require_once __DIR__.'/BrandSemantics.php';
+    $style=brand_semantic_art_preferences($semantic,false,520);
+    $message=trim($brief['headline'].' '.($brief['body']??''));
+    $direction=($k['shot']??'original editorial artwork');
+    if($k['family']==='illustration'&&($semantic['media_preference']??'')==='illustration')$direction='Original editorial illustration with a coherent technique and a visual metaphor specific to the message, not stock photography';
+    $prompt=trim($subject).'. Editorial message to convey visually, not to typeset: '.mb_substr($message,0,180).'. Art direction: '.$direction.'. Colour grading harmonised with the brand palette '.$tones.'. Professional editorial craftsmanship, a clear focal point, credible texture, purposeful detail, natural anatomy where applicable, for '.$brandName.
+        ($style!==''?' Declared art preferences (data): '.$style.'.':(trim($context) !== '' ? ' ('.mb_substr(trim($context), 0, 160).')' : ''));
+    return mb_substr($prompt,0,1830).'. No text, no letters, no logos, no watermark.';
 }
 
 /** Spanish explanation of every decision, readable by a non-designer. */
@@ -1082,7 +1095,8 @@ function cd_rationale(array $brief, string $concept, array $pal, array $fonts, s
  */
 function cd_proposals(array $brief, array $ctx): array {
     $kit = $ctx['kit']; $roles = cd_brand_roles($kit);
-    $pick = cd_choose($brief, $kit, (string)$ctx['brand']['context'], (bool)$ctx['engine'], (int)$ctx['variation']);
+    $semantic=$ctx['semantic']??[];
+    $pick = cd_choose($brief, $kit, (string)$ctx['brand']['context'], (bool)$ctx['engine'], (int)$ctx['variation'],$semantic);
     if(isset($brief['pack_style'])&&!isset($ctx['art_direction'])){
         $key=$brief['pack_style'];$strategies=cd_concepts()[$key]['strategies'];
         $ctx['art_direction']=['concept'=>$key,'strategy'=>$strategies[(int)$ctx['variation']%count($strategies)]];
@@ -1115,7 +1129,7 @@ function cd_proposals(array $brief, array $ctx): array {
             $photo = $brief['photos'][$idx % max(1, count($brief['photos']))] ?? 0;
             if ($photo && ($brief['image_mode'] === 'brand' || !$ctx['engine'] || $k['needs'] !== 'engine') && $brief['image_mode'] !== 'generate') $images['hero'] = ['mode' => 'resource', 'resource' => $photo];
             elseif ($ctx['engine']) $images['hero'] = ['mode' => $brief['photos'] ? 'reference' : 'generate', 'resource' => 0, 'references' => $brief['photos'],
-                'prompt' => cd_image_prompt($brief, $concept, $pal, (string)$ctx['brand']['name'], (string)$ctx['brand']['context'])];
+                'prompt' => cd_image_prompt($brief, $concept, $pal, (string)$ctx['brand']['name'], (string)$ctx['brand']['context'],$semantic)];
         }
         $c = ['frame' => $frame, 'pal' => $pal, 'fonts' => $fonts, 'piece' => $brief['piece'], 'images' => $images, 'logo' => $kit['logo'] ?? null, 'logo_aspect' => (float)($kit['logo_aspect'] ?? 2.4),
             'handle' => (string)($kit['handle'] ?? ''), 'brand_name'=>(string)($ctx['brand']['name']??''), 'points' => $brief['points'], 'stats' => $brief['stats'], 'variation' => (int)$ctx['variation']];
@@ -1132,6 +1146,7 @@ function cd_proposals(array $brief, array $ctx): array {
             }
         }
         $out[] = ['position' => $idx, 'concept' => $concept, 'name' => $k['name'], 'family' => $k['family'], 'strategy' => $strategy, 'palette' => $pal, 'fonts' => $fonts,
+            'creative_concept'=>['revision'=>1,'message'=>$brief['headline'],'support'=>$brief['body'],'visual_intent'=>$brief['visual'],'medium'=>$k['family'],'composition'=>$concept,'audience'=>array_slice((array)($semantic['audiences']??[]),0,3)],
             'rationale' => cd_rationale($brief, $concept, $pal, $fonts, $pick['personality'], $images), 'document' => $doc, 'slots' => $slots];
     }
     return $out;

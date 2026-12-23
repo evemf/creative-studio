@@ -284,7 +284,8 @@ function auto_proposal_editorial_plan(PDO $db,array $cfg,array $row,array $plan,
    $base['meme_caption']=proposal_meme_caption($c['meme_caption']);
    if($base['kind']==='post'){$base['kind']='meme';$base['caption']=$base['meme_caption'];}
    $base['editorial_family']='humor';$base['editorial_layout']='photo';
-   $base['image_prompt']=$private?art_director_final_prompt($c,$artChoice,$memory['semantic']??[],$palette,'photo',$isMoving).' Original expressive reaction; room above and below for captions.':$c['image_prompt'].'. Original expressive reaction, clear readable face or gesture, no letters or logos, room above and below for separate captions.';
+   if(isset($base['creative_concept']))$base['creative_concept']['layout']='photo';
+   $base['image_prompt']=$private?art_director_final_prompt(array_replace($c,['image_prompt'=>'Original expressive reaction; room above and below for captions. '.$c['image_prompt']]),$artChoice,$memory['semantic']??[],$palette,'photo',$isMoving):$c['image_prompt'].'. Original expressive reaction, clear readable face or gesture, no letters or logos, room above and below for separate captions.';
    if(isset($base['video_prompt']))$base['require_motion_clips']=true;
   }
   $base['editorial_visual_concept']=$c['image_prompt'];if(isset($base['video_prompt']))$base['editorial_motion_concept']=$c['video_prompt'];$base['editorial_quality']=$accepted['quality'];$base['editorial_origin']=$accepted['origin'];$base['editorial_revision']=9;$base['research_reference_status']=in_array($accepted['origin'],['model','model_repair'],true)?'provided_to_editor':'reference_only';$base['localized_copy']=true;$base['content_language']=$memory['language'];

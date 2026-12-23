@@ -49,9 +49,11 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
     }
     if($brief['image_mode']==='generate'&&!in_array('ai',$sources,true))throw new InvalidArgumentException('La generación con IA está desactivada para esta marca. Revisa sus fuentes creativas.');
     $kit = brand_kit($db, $tenant, $brand);
+    require_once __DIR__.'/BrandSemantics.php';
+    $semantic=brand_semantic(brand_profile($db,$tenant,$brand));
     $engine = (empty($brief['pack_style'])||in_array($brief['pack_style'],['newspaper','editorial_series'],true))&&empty($input['reuse_only'])&&in_array('ai',$sources,true)&&design_engine_available($db, $config);
     $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$user,$brief);}catch(Throwable $e){error_log('Design sequence: '.get_class($e));}
-    $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'engine' => $engine, 'variation' => $variation]);
+    $proposals = cd_proposals($brief, ['kit' => $kit, 'brand' => $row, 'semantic' => $semantic, 'engine' => $engine, 'variation' => $variation]);
     $resolve = design_media_resolver($db, $tenant, $brand);
     $db->beginTransaction();
     try {
@@ -62,7 +64,7 @@ function design_brief_create(PDO $db, array $config, int $tenant, int $brand, in
             [$doc, $changes] = design_autofix(carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence), $resolve);
             $quality = design_quality($doc, $resolve);
             $meta = ['name' => $p['name'], 'family' => $p['family'], 'strategy' => $p['strategy'], 'palette' => $p['palette'], 'fonts' => $p['fonts'],
-                'sequence_resources'=>$sequence,'rationale' => $p['rationale'], 'autofix' => $changes, 'quality' => $quality, 'slots' => $p['slots'], 'jobs' => [], 'diversity' => design_diversity($proposals)];
+                'sequence_resources'=>$sequence,'creative_concept'=>$p['creative_concept']??null,'rationale' => $p['rationale'], 'autofix' => $changes, 'quality' => $quality, 'slots' => $p['slots'], 'jobs' => [], 'diversity' => design_diversity($proposals)];
             $db->prepare('INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,?,?,?,?)')
                 ->execute([$briefId, $tenant, $p['position'], $p['concept'], json_encode($doc, JSON_UNESCAPED_UNICODE), json_encode($meta, JSON_UNESCAPED_UNICODE)]);
         }

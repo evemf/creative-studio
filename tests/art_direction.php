@@ -49,3 +49,15 @@ $prompt=art_director_final_prompt(['image_prompt'=>'Cut paper illustration of a 
 foreach(['Cut paper illustration','reducing food waste','Tactile paper collage','#446633','upper left','No generated text'] as $fragment)if(!str_contains($prompt,$fragment))throw new RuntimeException('Media intent lost: '.$fragment);
 if(str_contains($prompt,'PRIVATE')||str_contains($prompt,'Documentary editorial photography')||mb_strlen($prompt)>1900)throw new RuntimeException('Conflicting or excessive art direction');
 echo "Concept-to-art continuity OK\n";
+
+require_once __DIR__.'/../src/CreativeDirector.php';
+$manual=cd_brief(['headline'=>'Reduce el desperdicio','body'=>'Aprovecha la fruta madura','visual'=>'A spiral of apple peels','image_mode'=>'generate']);
+$manualPal=['bg'=>'#f5efe1','accent_raw'=>'#446633','ink'=>'#111111'];
+$manualSem=['media_preference'=>'illustration','editorial_style'=>'Tactile paper collage','audiences'=>['Familias']];
+$manualPrompt=cd_image_prompt($manual,'headline_first',$manualPal,'Example','', $manualSem);
+foreach(['A spiral of apple peels','Reduce el desperdicio','Tactile paper collage','Original editorial illustration','No text, no letters'] as $fragment)$ok(str_contains($manualPrompt,$fragment),'Manual design brief carries '.$fragment);
+$ok(mb_strlen($manualPrompt)<=1900,'Manual prompt stays within engine budget');
+$baseRank=cd_choose($manual,['heading_font'=>'modern'],'',true);
+$brandRank=cd_choose($manual,['heading_font'=>'modern'],'',true,0,$manualSem);
+$ok($brandRank['considered']['headline_first']>$baseRank['considered']['headline_first'],'Illustration preference affects manual design ranking');
+echo "Manual design semantic continuity OK\n";
