@@ -852,7 +852,7 @@ $('#reel-social-preview').onclick=()=>{
  transport:{toggle:()=>play(),seek:f=>{pause();seek(total()*f);},state:()=>({playing,time:t,duration:total()})},
  onClose:()=>{closed=true;cancelAnimationFrame(frame);pause();}
  });
- function copyFrame(){if(closed||!mirror?.isConnected)return;if(mirror.width!==canvas.width||mirror.height!==canvas.height){mirror.width=canvas.width;mirror.height=canvas.height;}mirror.getContext('2d').drawImage(canvas,0,0);frame=requestAnimationFrame(copyFrame);}
+ function copyFrame(){if(closed)return;if(!mirror?.isConnected){frame=requestAnimationFrame(copyFrame);return;}if(mirror.width!==canvas.width||mirror.height!==canvas.height){mirror.width=canvas.width;mirror.height=canvas.height;}mirror.getContext('2d').drawImage(canvas,0,0);frame=requestAnimationFrame(copyFrame);}
  copyFrame();
 };
 $('#play').onclick = play;

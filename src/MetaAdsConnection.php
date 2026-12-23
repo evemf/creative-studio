@@ -6,7 +6,7 @@ require_once __DIR__.'/SocialConnections.php';
 /** Read-only marketing authorization, intentionally independent of organic posting. */
 function meta_ads_provider_status(array $c):array {
  $base=social_provider_status($c,'facebook');$id=(string)($c['meta_ads_config_id']??'');
- $missing=$base['missing'];if(!preg_match('/^\d+$/D',$id))$missing[]='meta_ads_config_id';
+ $missing=$base['missing'];if(!preg_match('/^\d+$/D',(string)($c['meta_app_id']??'')))$missing[]='meta_app_id (numérico)';if(!preg_match('/^\d+$/D',$id))$missing[]='meta_ads_config_id';
  return ['ready'=>!$missing,'missing'=>$missing,'callback'=>rtrim((string)($c['public_url']??''),'/').'/meta-ads-connect.php'];
 }
 function meta_ads_authorize(array $c,string $state):string {
@@ -39,7 +39,7 @@ function meta_ads_saved(PDO $db,array $c,int $tenant,int $brand):?array {
  if(!$r)return null;if($r['credential']===null)return ['state'=>'disconnected'];
  try{$a=tt_open($r['credential'],$c);}catch(Throwable){return ['state'=>'invalid'];}
  if(($a['scope']??'')!=='ads_read'||!preg_match('/^act_\d{1,30}$/D',(string)($a['account_id']??''))||empty($a['token']))return ['state'=>'invalid'];
- return $a+['state'=>(int)($a['expires_at']??0)>time()?'stored':'expired'];
+ $a['state']=(int)($a['expires_at']??0)>time()?'stored':'expired';return $a;
 }
 function meta_ads_save(PDO $db,array $c,int $tenant,int $brand,int $uid,?array $account):void {
  meta_ads_brand($db,$tenant,$brand);
@@ -48,4 +48,19 @@ function meta_ads_save(PDO $db,array $c,int $tenant,int $brand,int $uid,?array $
  $db->prepare('INSERT INTO meta_ads_connections(tenant_id,brand_id,credential) VALUES(?,?,?) ON DUPLICATE KEY UPDATE credential=VALUES(credential)')->execute([$tenant,$brand,$account===null?null:tt_seal($account,$c)]);
  audit($db,$uid,$tenant,$account===null?'meta_ads.disconnected':'meta_ads.connected','brand:'.$brand,['mode'=>'read_only']);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
+
+/** Verify the exact account and read-only authorization. Never return credentials. */
+function meta_ads_verify(array $c,array $a,?callable $http=null):array {
+ if(($a['state']??'')!=='stored'||($a['scope']??'')!=='ads_read'||!preg_match('/^act_\d{1,30}$/D',(string)($a['account_id']??''))||!is_string($a['token']??null)||$a['token']===''||preg_match('/[\x00-\x20\x7f]/',$a['token'])||(int)($a['expires_at']??0)<=time())return ['state'=>'invalid','detail'=>'Vuelve a autorizar la cuenta publicitaria.'];
+ $get=$http??'meta_get';
+ try{
+  $r=$get($c,'me/permissions',[],$a['token']);$scopes=[];
+  foreach($r['data']??[] as $p)if(($p['status']??'')==='granted'&&is_string($p['permission']??null))$scopes[]=$p['permission'];
+  if(!in_array('ads_read',$scopes,true)||in_array('ads_management',$scopes,true))return ['state'=>'invalid','detail'=>'La autorización ya no cumple el requisito de solo lectura.'];
+  $r=$get($c,$a['account_id'],['fields'=>'id,name,currency,account_status'],$a['token']);
+  if(($r['id']??null)!==$a['account_id'])return ['state'=>'mismatch','detail'=>'Meta devolvió una identidad distinta. Vuelve a conectar.'];
+  return ['state'=>'verified','detail'=>(int)($r['account_status']??0)===1?'Acceso de lectura e identidad confirmados.':'Acceso de lectura confirmado; revisa el estado de la cuenta en Meta.'];
+ }catch(Throwable $e){return ['state'=>'unconfirmed','detail'=>'Meta no confirmó el acceso. Revisa la autorización o inténtalo más tarde.'];}
 }

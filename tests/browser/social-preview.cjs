@@ -45,7 +45,13 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await dlg.getByLabel('Ubicación publicitaria').selectOption('fb_feed');
   ok(await dlg.locator('.ssp-phone[data-placement=fb_feed] .ssp-ad-strip').isVisible(),'Facebook feed ad has separate CTA and headline');
   await dlg.screenshot({path:SHOTS+'/preview-ad-fb-feed.png'});
+  const [briefDownload]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Descargar ficha del anuncio'}).click()]);
+  const briefPath=SHOTS+'/meta-ad-brief.json';await briefDownload.saveAs(briefPath);const brief=JSON.parse(fs.readFileSync(briefPath,'utf8'));
+  ok(brief.placement==='fb_feed'&&brief.headline==='Campaña de prueba'&&brief.call_to_action==='shop_now'&&brief.spend_authorized===false,'ad brief exported without spending authorization');
   await dlg.getByRole('button',{name:'Volver a publicación orgánica'}).click();
   ok(await dlg.locator('.ssp-phone[data-ad=false][data-network=tiktok]').count()===1,'original network restored, no organic mutation');
+  await dlg.getByRole('button',{name:'Simular anuncio Meta'}).click();
+  ok(await dlg.getByLabel('Ubicación publicitaria').inputValue()==='fb_feed'&&await dlg.getByLabel('Titular',{exact:true}).inputValue()==='Campaña de prueba','ad draft remains when switching preview modes');
+  await dlg.getByRole('button',{name:'Volver a publicación orgánica'}).click();
   ok(errors.length === 0, 'no JS errors ' + errors.join(' | ')); await browser.close();
 })();

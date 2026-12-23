@@ -9,12 +9,19 @@ try{
   if(!social_csrf_ok($csrf,$_POST['csrf']??null))throw new InvalidArgumentException('Sesión no válida.');
   $brand=(int)($_POST['brand']??0);meta_ads_brand($db,$tenant,$brand);
   $action=$_POST['action']??'start';
-  if($action==='disconnect'){meta_ads_save($db,$c,$tenant,$brand,$uid,null);header('Location: connections.php#brand-'.$brand);exit;}
+  if($action==='verify'){
+   $last=(int)($_SESSION['meta_ads_probe_at'][$brand]??0);if($last>time()-60)throw new InvalidArgumentException('Espera un minuto antes de repetir la comprobación.');
+   $_SESSION['meta_ads_probe_at'][$brand]=time();
+   $a=meta_ads_saved($db,$c,$tenant,$brand)??[];$r=meta_ads_verify($c,$a);
+   $_SESSION['meta_ads_probe'][$brand]=['at'=>time(),'tenant'=>$tenant,'account'=>$a['account_id']??'','result'=>$r];
+   audit($db,$uid,$tenant,'meta_ads.verified','brand:'.$brand,['state'=>$r['state']]);header('Location: connections.php#brand-'.$brand);exit;
+  }
+  if($action==='disconnect'){unset($_SESSION['meta_ads_probe'][$brand]);meta_ads_save($db,$c,$tenant,$brand,$uid,null);header('Location: connections.php#brand-'.$brand);exit;}
   if($action==='confirm'){
    $f=$_SESSION['meta_ads_candidate']??[];unset($_SESSION['meta_ads_candidate']);if(!social_flow_matches($f,$tenant,$uid,$brand))throw new InvalidArgumentException('Autorización caducada.');
    $id=$_POST['account']??null;if(!is_string($id)||!preg_match('/^act_\d{1,30}$/D',$id))throw new InvalidArgumentException('Cuenta no válida.');
    $a=tt_open($f['credential'],$c)['accounts'][$id]??null;if(!is_array($a))throw new InvalidArgumentException('Cuenta no autorizada.');
-   meta_ads_save($db,$c,$tenant,$brand,$uid,$a);header('Location: connections.php#brand-'.$brand);exit;
+   meta_ads_save($db,$c,$tenant,$brand,$uid,$a);unset($_SESSION['meta_ads_probe'][$brand]);header('Location: connections.php#brand-'.$brand);exit;
   }
   if($action!=='start')throw new InvalidArgumentException('Acción no válida.');
   $state=bin2hex(random_bytes(32));$url=meta_ads_authorize($c,$state);unset($_SESSION['meta_ads_candidate']);

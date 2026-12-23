@@ -28,3 +28,12 @@ $candidates=meta_ads_candidates($cfg,'test-code',$fake);
 paid_check(array_keys($candidates)===['act_123']&&$candidates['act_123']['scope']==='ads_read','only authorized account candidates');
 $write=static function($c,$path,$query,$token='')use($fake){return $path==='me/permissions'?['data'=>[['permission'=>'ads_read','status'=>'granted'],['permission'=>'ads_management','status'=>'granted']]]:$fake($c,$path,$query,$token);};
 try{meta_ads_candidates($cfg,'test-code',$write);throw new RuntimeException('Write scope accepted');}catch(InvalidArgumentException){}
+
+$account=$candidates['act_123']+['state'=>'stored'];
+$probe=static function($c,$path,$q,$token) {return $path==='me/permissions'?['data'=>[['permission'=>'ads_read','status'=>'granted']]]:['id'=>'act_123','account_status'=>1];};
+paid_check(meta_ads_verify($cfg,$account,$probe)['state']==='verified','read-only account probe');
+$mismatch=static function($c,$path,$q,$token)use($probe){return $path==='me/permissions'?$probe($c,$path,$q,$token):['id'=>'act_456'];};
+paid_check(meta_ads_verify($cfg,$account,$mismatch)['state']==='mismatch','wrong identity not confirmed');
+paid_check(meta_ads_verify($cfg,array_replace($account,['expires_at'=>time()-1]),$probe)['state']==='invalid','expired credential never probed');
+paid_check(meta_ads_verify($cfg,$account,$write)['state']==='invalid','new write scope fails read-only verification');
+paid_check(!str_contains(json_encode(meta_ads_verify($cfg,$account,$probe)),'test-token'),'no credential in verification result');

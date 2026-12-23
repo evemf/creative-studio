@@ -59,7 +59,7 @@ function open(opts){
  for(const e of [top,overlay,dots,actions,nav])e.setAttribute('aria-hidden','true');
  const count=Math.max(0,Number(opts.count)||0);let index=Math.max(0,Math.min(count-1,Number(opts.index)||0)),expanded=false;
  const position=node('span');position.setAttribute('aria-live','polite');const prev=button('‹',()=>show(index-1)),next=button('›',()=>show(index+1));prev.setAttribute('aria-label','Pieza anterior');next.setAttribute('aria-label','Pieza siguiente');paging.append(prev,position,next);paging.hidden=count<2;
- let adMode=false,organicPlatform=platform,adPlacement=platform==='facebook'?'fb_feed':'ig_feed';
+ let adMode=false,adVisited=false,organicPlatform=platform,adPlacement=platform==='facebook'?'fb_feed':'ig_feed';
  const ad={objective:'traffic',cta:'learn_more',headline:'',description:'',destination:'',copy:opts.caption||''};
  let avatarUrl=null;if(opts.avatar){const u=new URL(opts.avatar,location.href);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))avatarUrl=u.href;}
  function avatar(){const a=node('span','ssp-avatar',(opts.account||'M').replace(/^@/,'').slice(0,1).toUpperCase());if(avatarUrl){const img=node('img');img.src=avatarUrl;img.alt='';a.replaceChildren(img);}return a;}
@@ -89,6 +89,11 @@ function open(opts){
  adPanel.append(node('p','ssp-ad-hint','Simulación de publicidad pagada, independiente de la publicación orgánica. No cambia el diseño ni activa campañas.'),node('label','','Ubicación publicitaria',placement));
  adField('Objetivo', 'objective',META_OBJECTIVES);
  adField('Texto principal','copy',null,2200);adField('Titular','headline',null,120);adField('Descripción','description',null,160);adField('Destino visible','destination',null,120);adField('Llamada a la acción','cta',META_CTA);
+ const brief=button('Descargar ficha del anuncio',()=>{
+  const p=targetProfile();const record={schema:'eveliax.meta-ad-brief.v1',status:'draft_only',brand:opts.account||'',placement:adPlacement,network:p.network,aspect:p.aspect,objective:ad.objective,primary_text:ad.copy,headline:ad.headline,description:ad.description,destination:ad.destination,call_to_action:ad.cta,source_aspect:opts.sourceAspect||null,media_count:count,spend_authorized:false};
+  const u=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));const a=node('a');a.href=u;a.download='meta-ads-brief.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ });
+ adPanel.append(brief,node('p','ssp-ad-hint','Guarda una ficha local para preparar la campaña. No se guarda en el servidor ni se envía a Meta.'));
  const adAdvice=node('p','ssp-ad-hint');adAdvice.setAttribute('role','status');adPanel.append(adAdvice);
  const connect=node('a','ssp-ad-link','Conectar cuentas de Meta');connect.href='connections.php';connect.target='_blank';connect.rel='noopener';
  const manager=node('a','ssp-ad-link','Abrir Administrador de anuncios');manager.href='https://adsmanager.facebook.com/';manager.target='_blank';manager.rel='noopener noreferrer';
@@ -96,7 +101,7 @@ function open(opts){
  placement.addEventListener('change',()=>{adPlacement=placement.value;platform=META_PLACEMENTS[adPlacement].network;expanded=false;layout();show(index);});
  function setAdMode(on){
   if(on===adMode)return;
-  if(on){organicPlatform=platform;adPlacement=platform==='facebook'?'fb_feed':'ig_feed';placement.value=adPlacement;platform=META_PLACEMENTS[adPlacement].network;}
+  if(on){organicPlatform=platform;if(!adVisited){adPlacement=platform==='facebook'?'fb_feed':'ig_feed';adVisited=true;}placement.value=adPlacement;platform=META_PLACEMENTS[adPlacement].network;}
   else{platform=organicPlatform;select.value=platform;}
   adMode=on;expanded=false;mode.textContent=on?'Volver a publicación orgánica':'Simular anuncio Meta';mode.setAttribute('aria-pressed',String(on));
   title.textContent=on?'Vista publicitaria · Meta Ads':'Vista en redes';networks.hidden=on;adPanel.hidden=!on;
@@ -132,7 +137,7 @@ function open(opts){
    for(let k=0;k<shown;k++){const tile=node('div','ssp-tile');place(k,tile);if(k===shown-1&&count>shown)tile.append(node('span','ssp-more-tiles','+'+(count-shown+1)));content.append(tile);}
   }else{place(index,content);const vid=content.querySelector('video');if(vid)video(vid);}
   position.textContent=count?(index+1)+' / '+count:'';prev.disabled=index===0;next.disabled=index>=count-1;paging.hidden=count<2||collage();
-  progress.replaceChildren();if(kind==='story')for(let k=0;k<Math.min(count,20);k++){const s=node('span');s.dataset.seen=String(k<=index);progress.append(s);}
+  progress.replaceChildren();if(targetProfile().surface==='story')for(let k=0;k<Math.min(count,20);k++){const s=node('span');s.dataset.seen=String(k<=index);progress.append(s);}
   dots.replaceChildren();dots.hidden=count<2||collage()||kind==='story';for(let k=0;k<Math.min(count,20);k++){const s=node('i');s.dataset.on=String(k===index);dots.append(s);}
   const badge=overlay.querySelector('.ssp-counter');if(badge)badge.textContent=(index+1)+'/'+count;
  }
@@ -220,7 +225,7 @@ function open(opts){
 
  // Swipe on touch, tap the sides of a story, arrow keys: the gestures of the real apps.
  let startX=null;media.addEventListener('pointerdown',e=>{startX=e.target.closest('button,video')?null:e.clientX;});
- media.addEventListener('pointerup',e=>{if(startX===null||count<2||collage())return;const dx=e.clientX-startX;startX=null;if(Math.abs(dx)>40)return show(index+(dx<0?1:-1));if(kind==='story'){const r=media.getBoundingClientRect();show(index+(e.clientX-r.left<r.width*.33?-1:1));}});
+ media.addEventListener('pointerup',e=>{if(startX===null||count<2||collage())return;const dx=e.clientX-startX;startX=null;if(Math.abs(dx)>40)return show(index+(dx<0?1:-1));if(targetProfile().surface==='story'){const r=media.getBoundingClientRect();show(index+(e.clientX-r.left<r.width*.33?-1:1));}});
  dlg.addEventListener('keydown',e=>{if(count<2||collage()||e.target.closest('input,select,textarea,video'))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1));}});
  select.addEventListener('change',()=>{platform=select.value;expanded=false;layout();if(!opts.transport)show(index);if(device.value==='grid')renderGrid();opts.onPlatform?.(platform);});
  device.addEventListener('change',setDevice);
