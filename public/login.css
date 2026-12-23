@@ -19,3 +19,10 @@ body.auth-page{margin:0;min-height:100vh;min-height:100svh;display:grid;place-it
 .auth-footer{text-align:center;color:var(--muted);font-size:12px;margin-top:18px}.auth-back{display:block;text-align:center;margin-top:20px}.auth-recovery .auth-submit{margin-top:12px}
 @media(max-width:440px){.auth-shell{padding:16px}.auth-card{padding:25px 22px;border-radius:16px}.auth-logo{width:150px;margin-bottom:18px}}
 @media(max-height:550px){body.auth-page{place-items:start center}.auth-shell{padding-block:18px}.auth-card{padding-block:22px}.auth-header{margin-bottom:16px}.auth-logo{max-height:76px;margin-bottom:12px}}
+
+/* Login only: canvas above the background, below the opaque card and controls. */
+body.auth-ants{isolation:isolate}
+.auth-ants-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:-1;pointer-events:none}
+.auth-ants-toggle{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:5;min-height:36px;padding:0 12px;border:1px solid #ddd8cc;border-radius:8px;background:rgba(255,255,255,.94);color:#5c564b;font:500 12px/1.2 inherit;font-family:inherit;font-size:12px;cursor:pointer}
+.auth-ants-toggle[hidden]{display:none}
+@media(max-width:600px),(max-height:620px){.auth-ants-toggle{position:relative;left:auto;bottom:auto;justify-self:start;margin:0 12px max(12px,env(safe-area-inset-bottom));min-height:44px}}

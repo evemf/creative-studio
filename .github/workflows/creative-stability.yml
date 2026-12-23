@@ -44,6 +44,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install browser test dependency
         run: npm install --prefix "$RUNNER_TEMP/studio-browser" --no-save --ignore-scripts playwright-core@1.51.1
+      - name: Interactive login ants on desktop, tablet and phone
+        run: NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/login_ants_browser.cjs
       - name: Real browser carousel and social preview matrix
         run: |
           NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node tests/social_browser.cjs
