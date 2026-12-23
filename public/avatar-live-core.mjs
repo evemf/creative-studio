@@ -23,10 +23,17 @@ export function lipGeometry(points,aspect=1){
 export function faceValues(result,aspect=1){
  const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
  for(const side of ['left','right'])if(!Object.hasOwn(out,'eyeblink'+side))out['eyeblink'+side]=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);
- const geometry=lipGeometry(result?.faceLandmarks?.[0],aspect);if(geometry)Object.assign(out,geometry);
+ const geometry=lipGeometry(result?.faceLandmarks?.[0],aspect);
+ if(geometry){
+  Object.assign(out,geometry);
+  // Complete geometric evidence can rescue a weak classifier, without
+  // mistaking incomplete landmarks for an open mouth.
+  const measured=mouthOpening(result.faceLandmarks[0],aspect);
+  if(geometry.lipopenratio>.065)out.jawopen=Math.max(out.jawopen,measured*.88);
+ }
  return out;
 }
-const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',visemeaa:'jawopen',visemea:'jawopen',visemeah:'jawopen',moutha:'jawopen',blinkleft:'eyeblinkleft',blinkright:'eyeblinkright',blinkl:'eyeblinkleft',blinkr:'eyeblinkright',eyesclosedl:'eyeblinkleft',eyesclosedr:'eyeblinkright',mouthsmilel:'mouthsmileleft',mouthsmiler:'mouthsmileright',smileleft:'mouthsmileleft',smileright:'mouthsmileright'};
+const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',visemeaa:'jawopen',visemea:'jawopen',visemeah:'jawopen',moutha:'jawopen',blinkleft:'eyeblinkleft',blinkright:'eyeblinkright',blinkl:'eyeblinkleft',blinkr:'eyeblinkright',eyesclosedl:'eyeblinkleft',eyesclosedr:'eyeblinkright',tongue:'tongueout',tongueextend:'tongueout',tongueprotrusion:'tongueout',mouthsmilel:'mouthsmileleft',mouthsmiler:'mouthsmileright',smileleft:'mouthsmileleft',smileright:'mouthsmileright'};
 export function morphKey(name){const k=keyName(name);return ALIASES[k]??k;}
 // One physical control per mesh. Never add an ARKit jaw and a vowel viseme
 // to the same face; both encode overlapping displacement.
@@ -60,21 +67,21 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
  v.jawopen=opening;
  // Opening and closure oppose one another. Lower-lip/stretch morphs
  // overlap jaw displacement; keep a shared conservative deformation budget.
- v.mouthclose=clamp(v.mouthclose??0)*opening;
+ v.mouthclose=clamp(v.mouthclose??0)*opening*(1-opening*.75);
  for(const side of ['left','right']){
   v['mouthlowerdown'+side]=clamp(v['mouthlowerdown'+side]??0)*.35*(1-opening);
-  v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*.35*(1-opening);
-  v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*.65*(1-opening);
+  v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*.65*(1-.6*opening);
+  v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*.95*(1-.35*opening);
  }
  const round=Math.max(v.mouthpucker??0,v.mouthfunnel??0);
- if(round>.01){const p=clamp(v.mouthpucker??0),f=clamp(v.mouthfunnel??0),total=Math.max(1,p+f);v.mouthpucker=p/total;v.mouthfunnel=f/total;}
+ if(round>.01){const p=clamp(v.mouthpucker??0),f=clamp(v.mouthfunnel??0),total=Math.max(1,p+f);v.mouthpucker=p/total;v.mouthfunnel=f/total;for(const side of ['left','right'])v['mouthstretch'+side]*=1-.65*round;}
  return v;
 }
 export function vrmFace(v){
  const jaw=clamp(v.jawopen??0),round=clamp(Math.max(v.mouthpucker??0,v.mouthfunnel??0)),smile=clamp(((v.mouthsmileleft??0)+(v.mouthsmileright??0))/2);
  const vowel=vowelWeights(v);
  return {...vowel,
- blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.45*(1-jaw),angry:clamp(((v.browdownleft??0)+(v.browdownright??0))*.18),sad:clamp(((v.mouthfrownleft??0)+(v.mouthfrownright??0))*.22),surprised:clamp((v.browinnerup??0)*.25*(1-jaw))};
+ blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.85*(1-jaw*.35),angry:clamp(((v.browdownleft??0)+(v.browdownright??0))*.18),sad:clamp(((v.mouthfrownleft??0)+(v.mouthfrownright??0))*.22),surprised:clamp((v.browinnerup??0)*.6*(1-jaw*.35))};
 }
 export function facePose(points){
  if(!points||points.length<468)return null;
@@ -226,4 +233,4 @@ export function expressionPreview(time,delivery='warm'){
 export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4)};}
 export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}
 
-export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1}});
+export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},laugh:{jawopen:.72,mouthsmileleft:.95,mouthsmileright:.95,cheeksquintleft:.65,cheeksquintright:.65,eyesquintleft:.25,eyesquintright:.25},tongue:{jawopen:.8,tongueout:1},frown:{browdownleft:.85,browdownright:.85,mouthfrownleft:.7,mouthfrownright:.7},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1}});

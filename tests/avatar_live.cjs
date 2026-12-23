@@ -26,3 +26,21 @@ test('expanded jaw and upper torso without leg landmarks',async()=>{const {natur
 test('hand mapping, small finger segments, shoulder calibration and missing hands',async()=>{const {handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleHand}=await import('../public/avatar-live-hands.mjs');const a=sampleHand('left','open'),f=sampleHand('left','fist');assert.equal(a.length,21);assert.ok(palmBasis(a));assert.notDeepEqual(handDirection(a,6,7),handDirection(f,6,7));assert.equal(handDirection(null,6,7),null);assert.ok(fingerCandidates('left','Index',2).includes('bip01lfinger12'));const pose=[];pose[15]={x:.7,y:.5};pose[16]={x:.2,y:.5};const img=[{x:.71,y:.5}];assert.deepEqual(Object.keys(handAssignments({landmarks:[img],worldLandmarks:[a],handedness:[[{categoryName:'Right',score:.99}]]},pose)),['left']);assert.deepEqual(handAssignments({},pose),{});pose[0]={x:0,y:-.3,z:0};pose[11]={x:.2,y:0,z:0};pose[12]={x:-.2,y:0,z:0};const n=shoulderLift(pose);pose[11].y=-.05;assert.ok(shoulderDelta(shoulderLift(pose),n).left>.1);});
 
 test('calibrated lip geometry supplements rounded articulation without contaminating morph keys',async()=>{const {naturalFace,FACE_CHECKS,presenterFrame}=await load();const v=naturalFace({jawopen:.2,mouthpucker:.05,lipwidthratio:.25,lipopenratio:.25},{lipwidthratio:.5},1,.85);assert.ok(v.mouthpucker>.35);assert.ok(!('lipwidthratio' in v));assert.ok(naturalFace(FACE_CHECKS.surprise,{},1,.85).jawopen>.7);assert.ok(presenterFrame(1.95,9/16,'gesture').height>presenterFrame(1.95,9/16,'portrait').height);});
+
+test('complete lip geometry rescues weak jaw classifier without suppressing open-mouth smiles',async()=>{
+ const {faceValues,naturalFace,FACE_CHECKS,morphKey}=await load();
+ const p=[];p[61]={x:.4,y:.5};p[291]={x:.6,y:.5};p[13]={x:.5,y:.46};p[14]={x:.5,y:.55};p[33]={x:.3,y:.4};p[263]={x:.7,y:.4};
+ const v=faceValues({faceLandmarks:[p],faceBlendshapes:[{categories:[{categoryName:'jawOpen',score:.1}]}]},4/3);
+ assert.ok(v.jawopen>.6);
+ const laugh=naturalFace(FACE_CHECKS.laugh,{},1,1);assert.ok(laugh.jawopen>.65);assert.ok(laugh.mouthsmileleft>.6);
+ assert.ok(naturalFace(FACE_CHECKS.tongue,{},1,1).tongueout>.9);assert.equal(morphKey('tongueExtend'),'tongueout');
+});
+test('stage camera controls, model capability and articulated cartoon contracts',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=n=>fs.readFileSync(path.join(__dirname,'../public',n),'utf8');
+ const php=read('avatar-live.php'),js=read('avatar-live.mjs'),cartoon=read('avatar-live-cartoon.mjs');
+ for(const mode of ['close','portrait','gesture','full'])assert.ok(php.includes('data-live-shot="'+mode+'"'));
+ assert.ok(php.indexOf('data-live-shot="full"')<php.indexOf('id="live-stage"'));
+ assert.ok(php.includes('id="live-angle"'));assert.ok(js.includes('data-live-shot'));
+ assert.ok(cartoon.includes('handRig:true'));assert.ok(cartoon.includes('tongue:true'));assert.ok(cartoon.includes('palmBasis(points)'));
+ assert.ok(js.includes('sin control de lengua reconocido'));
+});

@@ -22,3 +22,18 @@
 @media(max-width:850px){.live-grid{grid-template-columns:minmax(0,1fr)}.live-monitor{position:static}.live-panel{max-height:none;overflow:visible}.live-head{display:block}.live-stage canvas{max-height:53vh}.live-actions button{flex:1 1 125px}.live-monitor-head{align-items:flex-start}.live-monitor-head label{flex:1 1 180px}}
 
 .live-shortcuts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.live-shortcuts button{width:auto!important;flex:0 1 auto;min-height:36px;font-size:.8rem;padding:6px 10px}.live-monitor{position:static}.live-panel{position:sticky;top:12px;max-height:calc(100vh - 24px)}@media(max-width:850px){.live-panel{position:static;max-height:none}.live-shortcuts button{flex:1 1 92px}}
+
+/* Stage camera controls stay visible without opening advanced settings. */
+.live-shot-controls{display:grid;gap:8px;margin:0 0 10px;padding:12px;border:1px solid var(--border,#ded8cc);border-radius:12px;background:#faf8f4}
+.live-shot-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.88rem}
+#live-shot-description{font-size:.77rem;color:#625f56}
+.live-shot-buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.live-shot-buttons button{width:100%!important;min-height:54px;margin:0;padding:7px 4px;line-height:1.15;font-size:.83rem;border:1px solid #ded8cc;background:#fff;color:#2d2921;border-radius:8px;font-weight:650}
+.live-shot-buttons button small{display:block;font-weight:400;font-size:.69rem;color:#625f56;margin-top:4px}
+.live-shot-buttons button[aria-pressed=true]{border:2px solid var(--studio-accent,#dd9c0e);background:#fff3cc;color:#302a24}
+.live-camera-adjust{display:grid;grid-template-columns:1.2fr 1fr auto;align-items:end;gap:8px}
+.live-camera-adjust label{font-size:.79rem;display:grid;gap:2px;min-width:0;font-weight:600}
+.live-camera-adjust button{width:auto!important;min-height:40px;margin:0;font-size:.79rem}
+.live-camera-adjust select,.live-camera-adjust input{margin:0;width:100%}
+.live-screen-reader-only{position:absolute!important;width:1px!important;height:1px!important;clip-path:inset(50%);overflow:hidden;white-space:nowrap;margin:-1px!important;padding:0!important;border:0!important}
+@media(max-width:520px){.live-shot-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}.live-camera-adjust{grid-template-columns:1fr 1fr}.live-camera-adjust button{grid-column:1/-1}.live-shot-controls{padding:9px}}
