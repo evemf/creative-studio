@@ -22,6 +22,7 @@ const assert=require('node:assert/strict');
    assert.equal(await page.locator('#catalogue-production').count(),0,'no catalogue administration');
    assert.equal(await page.getByText('Guía de configuración').count(),0);
    // The catalogue switch is the single navigation for the current collection; the header views only link elsewhere (no duplicates).
+   assert.equal(await page.locator('.catalogue-collection-switch a').count(),4,'separate global publications, brand publications, brand ideas and global templates');
    const views=page.locator('.proposals-views a');assert.equal(await page.locator('.catalogue-collection-switch a[aria-current=page]').count(),1,'current collection marked once in the catalogue switch');
    assert.equal(await page.locator('.proposals-views a[href^="proposals.php"], .proposals-views a[href^="resources.php"]').count(),0,'no navigation duplicated in the header');
    assert.ok(await views.count()>=2);const vb=await page.locator('.proposals-views').boundingBox();assert.ok(vb.height<40,`views on one line (${vb.height}px)`);

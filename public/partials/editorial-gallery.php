@@ -30,10 +30,10 @@ $galleryArt=['all'=>'Todas las composiciones']+array_map(fn($v)=>$v['name'],cd_c
 $galleryDirection=is_string($_GET['art']??null)&&isset($galleryArt[$_GET['art']])?$_GET['art']:'all';
 $gallerySearch=is_string($_GET['q']??null)?mb_substr(trim($_GET['q']),0,240):'';
 // Ideas and templates are their own collection (every owner): only proposals default to the exclusive brand/global scope.
-$galleryOrigin=is_string($_GET['origin']??null)&&in_array($_GET['origin'],['all','mine','shared'],true)?$_GET['origin']:($galleryFull?($brandOptions?'mine':'shared'):'all');
+$galleryOrigin=is_string($_GET['origin']??null)&&in_array($_GET['origin'],['all','mine','shared'],true)?$_GET['origin']:($galleryFull?((($_GET['templates']??'')==='1'||!$brandOptions)?'shared':'mine'):'all');
 // Full catalogue uses mutually exclusive collections; legacy mixed links resolve to the current scope.
 if($galleryFull&&$galleryOrigin==='all')$galleryOrigin=$galleryBrand?'mine':'shared';
-if($galleryFull&&$galleryOrigin==='shared')$galleryBrand=0;
+if($galleryFull&&$galleryOrigin==='shared'){$galleryBrand=0;$galleryDefaultLanguage=STUDIO_CONTENT_DEFAULT_LOCALE;$galleryEffectiveLanguage=$galleryLanguage==='default'?$galleryDefaultLanguage:$galleryLanguage;}
 // Generic inspiration is multilingual: do not hide it behind the brand's default language.
 if($galleryFull&&($galleryOrigin==='shared'||!$galleryBrand)&&!isset($_GET['language'])){$galleryLanguage='all';$galleryEffectiveLanguage='all';}
 if($galleryFull&&$galleryOrigin==='mine'&&!$galleryBrand&&$galleryLanguage==='default')$galleryEffectiveLanguage='all';
