@@ -1,0 +1,60 @@
+<?php
+declare(strict_types=1);
+/** Visual system, effects vocabulary and composition engine. GD and bundled fonts only: no database, model or network. */
+require_once __DIR__.'/../src/CompositionEngine.php';
+$checks = 0;
+$ok = static function (bool $v, string $m) use (&$checks): void { if (!$v) { fwrite(STDERR, "FAIL $m\n"); exit(1); } $checks++; };
+
+// Synthetic photograph: calm backdrop, one bright detailed subject low and right.
+mt_srand(7); $im = imagecreatetruecolor(1200, 1500); imagefill($im, 0, 0, imagecolorallocate($im, 44, 62, 70));
+for ($i = 0; $i < 500; $i++) imagefilledellipse($im, mt_rand(700, 1000), mt_rand(850, 1200), 34, 34, imagecolorallocate($im, mt_rand(170, 255), mt_rand(60, 160), mt_rand(20, 90)));
+$file = tempnam(sys_get_temp_dir(), 'studio-comp-').'.jpg'; imagejpeg($im, $file, 90); imagedestroy($im);
+register_shutdown_function(static fn() => @unlink($file)); $resolve = static fn(array $l) => $file;
+
+$photo = photo_focus($file);
+$ok($photo['x'] > .6 && $photo['x'] < .8 && $photo['y'] > .55 && $photo['y'] < .8, 'subject located');
+$aim = photo_aim($photo, 500, 1400, .5, .5); $ok($aim['focusX'] > .6, 'crop follows the subject');
+
+$soft = brand_visual_system(['id' => 1, 'name' => 'Llar', 'context' => ''], ['tone' => 'cercano, cálido y natural', 'editorial_style' => 'orgánico, artesanal'], []);
+$bold = brand_visual_system(['id' => 2, 'name' => 'Kick', 'context' => ''], ['tone' => 'enérgico, atrevido, divertido', 'editorial_style' => 'geométrico'], []);
+$law = brand_visual_system(['id' => 3, 'name' => 'Lex', 'context' => ''], ['tone' => 'formal, institucional y sobrio', 'creative_restrictions' => ['sin collage', 'sin duotono']], []);
+$ok($soft['axes']['organic'] > $bold['axes']['organic'] && $bold['axes']['energy'] > $soft['axes']['energy'] && $law['axes']['formal'] > .2, 'profile decides the visual axes');
+$ok($law['families']['collage'] == 0 && $law['families']['duotone_poster'] == 0, 'declared restrictions remove families');
+$ok($soft['reasons'] !== [], 'reasons quote the profile');
+$liked = brand_visual_system(['id' => 1, 'name' => 'Llar'], [], [], ['families' => ['magazine' => .6], 'avoid' => ['tilt'], 'samples' => 9]);
+$plain = brand_visual_system(['id' => 1, 'name' => 'Llar'], [], []);
+$ok($liked['families']['magazine'] > $plain['families']['magazine'] && $liked['tilt'] === 0.0, 'team decisions move the system');
+
+$kit = ['colors' => ['#0d5c4d', '#ffd23f', '#f4f6ef', '#132a26'], 'heading_font' => 'grotesk', 'body_font' => 'modern', 'name' => 'Kick', 'visual' => $bold];
+$message = ['title' => '¿Y si hoy vuelves andando a casa?', 'body' => 'Veinte minutos sin pantalla bastan para mirar tu barrio de otra manera.', 'kit' => $kit, 'resource' => 5, 'photo' => $photo, 'seed' => 'a'];
+foreach (['instagram' => ['portrait', 'story'], 'tiktok' => ['story'], 'linkedin' => ['portrait', 'square'], 'facebook' => ['square']] as $network => $formats) foreach ($formats as $format) {
+    $made = composition_choose(['network' => $network, 'format' => $format] + $message, $resolve);
+    $ok($made !== null && $made['review']['ok'], "$network/$format: a composition passes its review");
+    $frame = composition_frame($network, $format); $names = array_column($made['document']['pages'][0]['layers'], 'name');
+    $ok(in_array('headline', $names, true) && in_array('editorial-body', $names, true) && in_array('image:original', $names, true), "$network/$format: editable layers");
+    foreach ($made['document']['pages'][0]['layers'] as $l) if (in_array($l['name'], ['headline', 'editorial-body'], true)) {
+        $b = DesignRenderer::textBlock($l);
+        $ok($l['y'] >= $frame['top'] - 2 && $l['y'] + $b['height'] <= $frame['bottom'] + 2, "$network/$format: {$l['name']} inside the interface-free area");
+        $ok($l['size'] >= ($l['name'] === 'headline' ? 52 : 40), "$network/$format: {$l['name']} readable on a phone");
+    }
+}
+$first = composition_choose(['network' => 'instagram', 'format' => 'portrait'] + $message, $resolve);
+$ok($first['family'] === composition_choose(['network' => 'instagram', 'format' => 'portrait'] + $message, $resolve)['family'], 'deterministic');
+$used = []; for ($i = 0; $i < 5; $i++) { $r = composition_choose(['network' => 'instagram', 'format' => 'portrait', 'seed' => "p$i"] + $message, $resolve, $used); array_unshift($used, $r['family']); }
+$ok(count(array_unique($used)) >= 4, 'five consecutive pieces do not repeat one structure: '.implode(',', $used));
+
+// A preview at any scale breaks lines exactly like the export.
+foreach ($first['document']['pages'][0]['layers'] as $l) if ($l['name'] === 'headline') $lines = count(DesignRenderer::textBlock($l)['lines']);
+$ok($lines >= 2 && composition_stored(composition_record($first), [5]) == $first['document'], 'stored composition is the same document');
+$ok(composition_stored(composition_record($first), [6]) === null, 'a stored composition never opens foreign images');
+
+// Effects really alter pixels: the mask clips, the depth casts a shadow.
+$page = static fn(array $extra) => studio_document(['format' => 'square', 'pages' => [['background' => '#ffffff', 'layers' => [['type' => 'rect', 'name' => 'r', 'x' => 200, 'y' => 200, 'w' => 600, 'h' => 600, 'color' => '#cc0000'] + $extra]]]]);
+$at = static function (array $doc, int $x, int $y) use ($resolve): int { $i = (new DesignRenderer($resolve))->page($doc, 0, 540, 1); $c = imagecolorat($i, intdiv($x, 2), intdiv($y, 2)); imagedestroy($i); return $c & 0xffffff; };
+$ok($at($page([]), 215, 215) !== 0xffffff && $at($page(['mask' => 'circle']), 215, 215) === 0xffffff && $at($page(['mask' => 'circle']), 500, 500) !== 0xffffff, 'mask clips the corners only');
+$ok($at($page(['depth' => .9]), 500, 822) !== 0xffffff, 'depth casts a shadow outside the box');
+
+$v = composition_video_layers($file, 'story', $message['title'], $message['body'], $kit, 'tiktok', 'v');
+$ok($v['fits'] && !array_filter($v['document']['pages'][0]['layers'], static fn($l) => $l['type'] === 'image'), 'video overlay has type and shapes only');
+$area = 0; foreach ($v['document']['pages'][0]['layers'] as $l) if ($l['type'] === 'text') { $ok($l['y'] >= 238 && $l['y'] + $l['h'] <= 1262 && ($l['y'] + $l['h'] < 840 || $l['x'] + $l['w'] <= 882), 'video text clear of TikTok controls'); }
+echo "Composition engine OK ($checks checks)\n";

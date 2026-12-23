@@ -48,6 +48,17 @@ foreach ([1, 2] as $n) {
     $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document) VALUES(?,?,?)')->execute([(int)$db->lastInsertId(), $t, json_encode($legacy)]);
 }
 
+// A composition of the engine as the third draft, plus its server export: the editor must show the same piece.
+require_once TEST_ROOT.'/src/CompositionEngine.php';
+$q = $db->query("SELECT id,filename FROM brand_resources WHERE original_name='producto.png'"); $product = $q->fetch();
+$resolveFx = static fn(array $l) => $env->dir.'/assets/'.$product['filename'];
+$fxKit = ['name' => 'Cafè Gràcia', 'colors' => ['#7a1f3d', '#f2b134', '#fbf4e6', '#24131a'], 'heading_font' => 'editorial', 'body_font' => 'modern'];
+$fxKit['visual'] = brand_visual_system(['id' => $brand, 'name' => 'Cafè Gràcia'], ['tone' => 'cercano, cálido', 'editorial_style' => 'collage artesanal'], $fxKit);
+$composed = composition_candidates(['title' => 'El café no te despierta: te presta energía', 'body' => 'La cafeína bloquea la señal de cansancio; cuando se va, el sueño sigue ahí.', 'kicker' => 'Cafè Gràcia', 'kit' => $fxKit, 'network' => 'instagram', 'format' => 'portrait', 'resource' => (int)$product['id'], 'photo' => photo_focus($resolveFx([])), 'seed' => 'fx', 'only' => 'collage'])[0]['document'];
+$db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,status) VALUES(?,?,?,'instagram','draft')")->execute([$t, $brand, "El café no crea energía: la pide prestada.\n\nLa cafeína ocupa el sitio de la adenosina, la señal que nos dice que estamos cansados. Cuando se va, el cansancio sigue ahí.\n\n¿A qué hora tomas el último? #café #curiosidades"]);
+$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document) VALUES(?,?,?)')->execute([(int)$db->lastInsertId(), $t, json_encode($composed)]);
+imagepng((new DesignRenderer($resolveFx))->page($composed, 0, null, 2), "$fx/composed.png");
+
 // Shared library pack (photo, transparent sign, three-phase sequence) imported and processed by the library agent, offline.
 exec('STUDIO_CONFIG='.escapeshellarg($env->configFile).' '.escapeshellarg(PHP_BINARY).' '.escapeshellarg(__DIR__.'/library-seed.php'));
 

@@ -90,6 +90,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
   if(!empty($p['shared_original'])&&count($p['files'])===1){
    [$editable,$destinationDoc,$brandResolve]=catalogue_shared_document($db,$tenant,$brand,$actor,$brandName,$p['shared_original'],$network,$p['kind'],$written);
   }
+  if($destinationDoc===null&&in_array($source,['item','saved'],true)&&count($p['files'])===1&&!empty($p['files'][0]['provenance']['composition']))[$destinationDoc,$brandResolve]=catalogue_composition_destination($db,$tenant,$brand,$p['files'][0],$network,$p['kind'])??[null,null];
   foreach($p['files'] as $i=>$f){
    if(studio_license_state($f['license'])==='blocked')throw new InvalidArgumentException('Licencia no compatible.');
    $from=$f['path'];if(!is_file($from)||!is_string($f['hash'])||!hash_equals($f['hash'],hash_file('sha256',$from))||asset_type($from)!==$f['mime'])throw new InvalidArgumentException('No se pudo verificar el archivo original.');
@@ -104,11 +105,26 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$pub,$tenant,$name,$f['mime'],$size,$i+1]);
   }
   if(is_array($editable)){$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub,$tenant,json_encode($editable,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);}
-  if(count($p['files'])===1&&in_array($p['files'][0]['mime'],['image/jpeg','image/png'],true)&&in_array($source,['item','saved'],true)){require_once __DIR__.'/ProposalComposition.php';proposal_seed_image_document($db,$tenant,$brand,$pub,$p['files'][0]['provenance']);}
+  if(count($p['files'])===1&&in_array($p['files'][0]['mime'],['image/jpeg','image/png'],true)&&in_array($source,['item','saved'],true)){require_once __DIR__.'/ProposalComposition.php';proposal_seed_image_document($db,$tenant,$brand,$pub,($destinationDoc!==null?['composition'=>['document'=>$destinationDoc]]:[])+$p['files'][0]['provenance']);}
   if($originalSources)audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$pub,['sources'=>array_values($originalSources),'catalogue_source'=>$source]);
   audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
   $db->commit();return $pub;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
+}
+
+/**
+ * A composed piece prepared for another network is composed again in that network's frame and safe area.
+ * Null when the stored composition already is native to the destination.
+ */
+function catalogue_composition_destination(PDO $db,int $tenant,int $brand,array $file,string $network,string $kind):?array {
+ require_once __DIR__.'/CompositionEngine.php';require_once __DIR__.'/BrandKit.php';
+ $prov=$file['provenance'];$original=(int)($prov['image_resource']??0);$record=$prov['composition'];$dim=@getimagesize($file['path']);if(!$original||!$dim)return null;
+ $frame=delivery_frame($network,$kind,(int)$dim[0],(int)$dim[1]);$from=(string)($record['network']??$network);
+ if($frame===null&&($from===$network||!in_array('linkedin',[$from,$network],true)))return null;
+ [$w,$h]=$frame??[(int)$dim[0],(int)$dim[1]];$resolve=design_media_resolver($db,$tenant,$brand);
+ $path=$resolve(['type'=>'image','resource'=>$original,'asset'=>0]);if(!is_string($path))return null;
+ $made=composition_for_photo($path,$original,composition_format($w,$h),(string)($prov['visual_hook']??''),(string)($prov['screen_body']??''),brand_visual_kit($db,$tenant,$brand),$network,'destination:'.$original.':'.$network,$resolve,composition_history($db,$tenant,$brand));
+ return $made?[$made['document'],$resolve]:null;
 }
 
 /**
@@ -132,9 +148,13 @@ function catalogue_shared_document(PDO $db,int $tenant,int $brand,int $actor,str
   $resource=(int)$db->lastInsertId();
  }
  $d=getimagesize($from);[$w,$h]=delivery_frame($network,$kind,(int)$d[0],(int)$d[1])??[(int)$d[0],(int)$d[1]];
- $kit=brand_kit($db,$tenant,$brand);$hook=proposal_headline_useful((string)$source['hook'],$brandName)?(string)$source['hook']:'';
+ require_once __DIR__.'/CompositionEngine.php';
+ $kit=brand_visual_kit($db,$tenant,$brand);$hook=proposal_headline_useful((string)$source['hook'],$brandName)?(string)$source['hook']:'';
  $layout=in_array($source['layout'],proposal_editorial_styles(),true)?$source['layout']:'lower';
  if($hook!==''&&!$source['meme'])$layout=proposal_file_layout($from,$w,$h,$layout);
+ $resolve=design_media_resolver($db,$tenant,$brand);
+ // The shared idea is composed again for this brand and this network; it is never the catalogue's design with a logo on top.
+ if($hook!==''&&!$source['meme']&&trim((string)($source['body']??''))!==''&&($made=composition_for_photo($from,$resource,composition_format($w,$h),$hook,(string)$source['body'],(empty($kit['configured'])?['colors'=>[]]:[])+$kit,$network,'shared:'.(int)$o['id'].':'.$network,$resolve,composition_history($db,$tenant,$brand)))!==null)return [$made['document'],$made['document'],$resolve];
  // Keep the catalogue's typography and colour until the brand layer below decides what to change.
  $doc=proposal_image_document($resource,$w,$h,$source['meme']?'':$hook,empty($kit['configured'])?[]:$kit,$source['meme']?'photo':$layout,proposal_file_tone($from,$w,$h,$layout),(string)($source['body']??''));
  if($source['meme']){[$W,$H]=DESIGN_FORMATS[$doc['format']];foreach(['top'=>.06,'bottom'=>.76] as $band=>$y){$text=mb_substr(trim((string)($source['meme'][$band]??'')),0,80);if($text==='')continue;

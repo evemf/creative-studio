@@ -119,6 +119,9 @@ function design_quality(array $doc, ?callable $resolve = null): array {
             if ($l['type'] !== 'text' || trim($l['text']) === '') continue;
             $b = DesignRenderer::textBlock($l);
             $box = [$l['x'], $l['y'], $l['w'], $b['height']];
+            // Quarter turns (vertical credits) occupy the box turned around its centre.
+            $turned = abs(fmod(abs((float)$l['rotation']), 180) - 90) < 1;
+            if ($turned) $box = [$l['x'] + $l['w'] / 2 - $b['height'] / 2, $l['y'] + $l['h'] / 2 - $l['w'] / 2, $b['height'], $l['w']];
             $texts[] = ['name' => $name, 'box' => $box];
             $sizes[] = (float)$l['size'];
             $fonts[$l['font']] = true;
@@ -126,8 +129,8 @@ function design_quality(array $doc, ?callable $resolve = null): array {
             if ($b['widest'] > $l['w'] + 2) $issues[] = dq_issue('error', $pi, $name, 'word_too_long', 'Una palabra no cabe en el ancho del texto.');
             if ($l['size'] < 20) $issues[] = dq_issue('error', $pi, $name, 'too_small', sprintf('Texto de %d px: ilegible en el móvil (mínimo 22 px).', $l['size']));
             elseif ($l['size'] < 22) $issues[] = dq_issue('warning', $pi, $name, 'small', sprintf('Texto de %d px: en el límite de legibilidad.', $l['size']));
-            if ($l['x'] < -1 || $l['y'] < -1 || $l['x'] + $b['widest'] > $W + 1 || $l['y'] + $b['height'] > $H + 1) $issues[] = dq_issue('error', $pi, $name, 'off_canvas', 'El texto se sale del formato.');
-            elseif ($l['y'] < $safeTop || $l['y'] + $b['height'] > $safeBottom) $issues[] = dq_issue('warning', $pi, $name, 'safe_zone', $doc['format'] === 'story' ? 'Texto bajo la interfaz de Instagram (zona superior o inferior de la story).' : 'Texto demasiado pegado al borde.');
+            if ($box[0] < -1 || $box[1] < -1 || $box[0] + ($turned ? $box[2] : $b['widest']) > $W + 1 || $box[1] + $box[3] > $H + 1) $issues[] = dq_issue('error', $pi, $name, 'off_canvas', 'El texto se sale del formato.');
+            elseif ($box[1] < $safeTop || $box[1] + $box[3] > $safeBottom) $issues[] = dq_issue('warning', $pi, $name, 'safe_zone', $doc['format'] === 'story' ? 'Texto bajo la interfaz de Instagram (zona superior o inferior de la story).' : 'Texto demasiado pegado al borde.');
             // Contrast on real pixels; text with its own background box is measured against that box.
             if($incomplete&&$l['bg']==='')continue;
             if ($l['bg'] !== '') { $min = dq_ratio(cd_lum($l['color']), cd_lum($l['bg'])); $mean = $min; }

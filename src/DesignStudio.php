@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/Text.php';
 require_once __DIR__.'/BrandKit.php';
+require_once __DIR__.'/DesignEffects.php';
 
 /**
  * Design Studio document (posts, carousels, stories, reel covers).
@@ -77,7 +78,18 @@ function studio_document(array $d): array {
             $a['hidden'] = !empty($l['hidden']);
             $a['name'] = studio_text_prefix((string)($l['name'] ?? ''), 60);
             // Gradient scrim for rectangles: transparent at one end, layer colour at the other.
-            $a['fade'] = in_array($l['fade'] ?? '', ['down', 'up'], true) && $l['type'] === 'rect' ? $l['fade'] : '';
+            $a['fade'] = isset(DESIGN_FADES[(string)($l['fade'] ?? '')]) && $l['type'] === 'rect' ? $l['fade'] : '';
+            // Effects (see DesignEffects.php). Unknown names fall back to none, like any other enumerated property.
+            $pick = static fn(string $key, array $allowed, array $types): string => in_array($l['type'], $types, true) && is_string($l[$key] ?? null) && isset($allowed[$l[$key]]) ? $l[$key] : '';
+            $a['mask'] = $pick('mask', DESIGN_MASKS, ['image', 'rect']);
+            $a['texture'] = $pick('texture', DESIGN_TEXTURES, ['rect']);
+            $a['blend'] = $pick('blend', DESIGN_BLENDS, ['image', 'rect', 'circle']);
+            $a['duoDark'] = $l['type'] === 'image' ? $color($l['duoDark'] ?? '', null, true) : '';
+            $a['duoLight'] = $a['duoDark'] !== '' ? $color($l['duoLight'] ?? '#ffffff') : '';
+            $a['depth'] = in_array($l['type'], ['image', 'rect', 'circle'], true) ? $num($l['depth'] ?? 0, 0, 1, 0) : 0.0;
+            $a['highlight'] = $l['type'] === 'text' ? studio_text_prefix((string)($l['highlight'] ?? ''), 200) : '';
+            $a['highlightColor'] = $a['highlight'] !== '' ? $color($l['highlightColor'] ?? '#ffd23f') : '';
+            $a['highlightStyle'] = $a['highlight'] !== '' && isset(DESIGN_HIGHLIGHTS[(string)($l['highlightStyle'] ?? '')]) ? $l['highlightStyle'] : ($a['highlight'] !== '' ? 'color' : '');
             $layers[] = $a;
         }
         $out[] = ['background' => $color($p['background'] ?? ''), 'background2' => $color($p['background2'] ?? '', null, true), 'layers' => $layers];

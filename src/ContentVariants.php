@@ -34,6 +34,7 @@ function content_variant_source(PDO $db,int $tenant,string $source,int $id):arra
   $dim=getimagesize($output);if(!$dim)throw new RuntimeException('Imagen inválida.');
   $q=$db->prepare('SELECT * FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$original]);$resource=$q->fetch();studio_license_assert_sources([studio_license_resource($resource)]);
   $doc=proposal_image_document($original,(int)$dim[0],(int)$dim[1],(string)($prov['visual_hook']??''),brand_kit($db,$tenant,$brand),(string)($prov['editorial_layout']??'lower'));
+  if(!empty($prov['composition'])){require_once __DIR__.'/CompositionEngine.php';$doc=composition_stored($prov['composition'],[$original,(int)($prov['logo_resource']??0)])??$doc;}
   return ['brand'=>$brand,'name'=>$r['name'],'doc'=>$doc,'caption'=>(string)($r['caption']??$spec['social_caption']??''),'platform'=>$spec['platform']??'instagram','format'=>$r['kind']==='story_image'?'story':'feed','language'=>$spec['content_language']??$r['language']];
  }
  throw new InvalidArgumentException('Origen de traducción no válido.');

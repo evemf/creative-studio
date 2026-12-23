@@ -102,9 +102,20 @@ function studio_network_editorial_caption(string $network,string $text,string $t
  return studio_network_caption_suggestion($network,$text).((mb_strlen($text.$suffix)<=studio_network_caption_limit($network))?$suffix:'');
 }
 
+/**
+ * Area of a 1080×1920 screen free of the app's own interface, and the column of buttons on its right.
+ * TikTok: in-feed template (240 top, 660 bottom, LTR). Reels: 14 % top, 35 % bottom. Stories: 14 % top and the
+ * reply bar. Checked 2026-12-23. Legibility references: the apps move their interface, and no API enforces them.
+ */
+function studio_network_safe_area(string $network,bool $video=false):array {
+ return match(true){
+  $network==='tiktok'=>['m'=>100,'top'=>240,'bottom'=>1260,'rail'=>100,'rail_from'=>840],
+  $video=>['m'=>72,'top'=>270,'bottom'=>1248,'rail'=>130,'rail_from'=>840],
+  default=>['m'=>80,'top'=>270,'bottom'=>1570,'rail'=>0,'rail_from'=>1920]};
+}
 /** Preview-only matrix, derived from the same publishing preparation rules. */
 function studio_social_preview_profiles():array {
- $out=[];foreach(['post','carousel','story','reel'] as $kind)foreach(studio_proposal_networks($kind) as $network){$out[$kind][$network]=studio_proposal_presentation($network,$kind);$out[$kind][$network]['name']=studio_network($network)['name'];$out[$kind][$network]['captionLimit']=studio_network_caption_limit($network);}
+ $out=[];foreach(['post','carousel','story','reel'] as $kind)foreach(studio_proposal_networks($kind) as $network){$out[$kind][$network]=studio_proposal_presentation($network,$kind);$out[$kind][$network]['name']=studio_network($network)['name'];$out[$kind][$network]['captionLimit']=studio_network_caption_limit($network);if($out[$kind][$network]['vertical'])$out[$kind][$network]['safe']=studio_network_safe_area($network,$kind==='reel');}
  return $out;
 }
 

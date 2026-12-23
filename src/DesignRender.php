@@ -200,7 +200,9 @@ final class DesignRenderer
         $rot = (float)($l['rotation'] ?? 0);
         // Text and stickers may draw outside their box (background pad, stroke): give them a margin.
         $pad = in_array($l['type'], ['text', 'sticker'], true) ? (int)ceil(max($l['size'] * 0.6, ($l['strokeWidth'] ?? 0) + 8) * $s) : 0;
-        if (abs($rot) < 0.01 && $l['type'] !== 'image') {
+        $blend = (string)($l['blend'] ?? '');
+        if ((float)($l['depth'] ?? 0) > 0) $this->depth($canvas, $l, $w, $h, $rot);
+        if (abs($rot) < 0.01 && $l['type'] !== 'image' && $blend === '' && ($l['mask'] ?? '') === '' && ($l['texture'] ?? '') === '') {
             $this->draw($canvas, $l, (int)round($l['x'] * $s), (int)round($l['y'] * $s), $w, $h, (float)$l['opacity']);
             return;
         }
@@ -218,8 +220,48 @@ final class DesignRenderer
         }
         $cx = ($l['x'] + $l['w'] / 2) * $s; $cy = ($l['y'] + $l['h'] / 2) * $s;
         $dx = (int)round($cx - imagesx($tmp) / 2); $dy = (int)round($cy - imagesy($tmp) / 2);
+        // imagefill/clip leave untouched pixels fully transparent, so blend modes only touch the drawn shape.
+        if ($blend !== '') imagelayereffect($canvas, $blend === 'multiply' ? IMG_EFFECT_MULTIPLY : IMG_EFFECT_OVERLAY);
         $this->composite($canvas, $tmp, $dx, $dy, (float)$l['opacity']);
+        if ($blend !== '') { imagelayereffect($canvas, IMG_EFFECT_NORMAL); imagealphablending($canvas, true); }
         imagedestroy($tmp);
+    }
+
+    /** Soft shadow of the layer's own outline: blurred at low resolution, then scaled up. */
+    private function depth(GdImage $canvas, array $l, int $w, int $h, float $rot): void
+    {
+        $blur = min(90.0, 26 + 0.06 * min($l['w'], $l['h'])) * $this->s; $k = max(1.0, $blur / 6);
+        $margin = (int)ceil($blur * 2 / $k); $sw = (int)ceil($w / $k); $sh = (int)ceil($h / $k);
+        $m = imagecreatetruecolor($sw + 2 * $margin, $sh + 2 * $margin);
+        $mask = (string)($l['mask'] ?? ''); if ($l['type'] === 'circle') $mask = 'circle';
+        $flat = [];
+        foreach (design_mask_points($mask, $sw, $sh) as [$x, $y]) array_push($flat, (int)round($x) + $margin, (int)round($y) + $margin);
+        imagefilledpolygon($m, $flat, 0xFFFFFF);
+        for ($i = 0; $i < 8; $i++) imagefilter($m, IMG_FILTER_GAUSSIAN_BLUR);
+        $mw = imagesx($m); $mh = imagesy($m); $a = imagecreatetruecolor($mw, $mh); imagealphablending($a, false); imagesavealpha($a, true);
+        $strength = 0.55 * (float)$l['depth'] * (float)$l['opacity'];
+        for ($y = 0; $y < $mh; $y++) for ($x = 0; $x < $mw; $x++) imagesetpixel($a, $x, $y, (127 - (int)round((imagecolorat($m, $x, $y) & 255) / 255 * $strength * 127)) << 24);
+        imagedestroy($m);
+        if (abs($rot) >= 0.01) { $r = imagerotate($a, -$rot, imagecolorallocatealpha($a, 0, 0, 0, 127)); imagedestroy($a); $a = $r; imagesavealpha($a, true); }
+        $dw = (int)round(imagesx($a) * $k); $dh = (int)round(imagesy($a) * $k);
+        $cx = ($l['x'] + $l['w'] / 2) * $this->s; $cy = ($l['y'] + $l['h'] / 2) * $this->s + $blur * 0.45;
+        imagecopyresampled($canvas, $a, (int)round($cx - $dw / 2), (int)round($cy - $dh / 2), 0, 0, $dw, $dh, imagesx($a), imagesy($a));
+        imagedestroy($a);
+    }
+
+    /** Repeating print texture painted in the layer colour. */
+    private function texture(GdImage $im, array $l, int $x, int $y, int $w, int $h, float $opacity): void
+    {
+        $n = DESIGN_TEXTURE_TILE[$l['texture']]; $size = max(1, (int)round($n * $this->s));
+        $tile = imagecreatetruecolor($size, $size); imagealphablending($tile, false); imagesavealpha($tile, true);
+        [$r, $g, $b] = sscanf($l['color'], '#%02x%02x%02x');
+        for ($j = 0; $j < $size; $j++) for ($i = 0; $i < $size; $i++) {
+            $a = design_texture_alpha($l['texture'], (int)floor($i / $this->s), (int)floor($j / $this->s)) * $opacity;
+            imagesetpixel($tile, $i, $j, ((127 - (int)round(127 * $a)) << 24) | ($r << 16) | ($g << 8) | $b);
+        }
+        imagesettile($im, $tile);
+        imagefilledrectangle($im, $x, $y, $x + $w - 1, $y + $h - 1, IMG_COLOR_TILED);
+        imagedestroy($tile);
     }
 
     /** Alpha-aware copy with global opacity. */
@@ -246,7 +288,12 @@ final class DesignRenderer
         switch ($l['type']) {
             case 'rect':
             case 'line':
-                if (($l['fade'] ?? '') !== '') { $this->fade($im, $l, $x, $y, $w, $h, $opacity); break; }
+                if (($l['texture'] ?? '') !== '') { $this->texture($im, $l, $x, $y, $w, $h, $opacity); if (($l['mask'] ?? '') !== '') $this->clipLayer($im, $l, $x, $y, $w, $h); break; }
+                if (($l['fade'] ?? '') !== '') { $this->fade($im, $l, $x, $y, $w, $h, $opacity); if (($l['mask'] ?? '') !== '') $this->clipLayer($im, $l, $x, $y, $w, $h); break; }
+                if (($l['mask'] ?? '') !== '') {
+                    $flat = []; foreach (design_mask_points($l['mask'], $w, $h) as [$px, $py]) array_push($flat, (int)round($x + $px), (int)round($y + $py));
+                    imagefilledpolygon($im, $flat, $this->color($im, $l['color'], $opacity)); break;
+                }
                 $this->roundRect($im, $x, $y, $w, $h, (int)round($l['radius'] * $s), $this->color($im, $l['color'], $opacity));
                 if (!empty($l['stroke']) && $l['strokeWidth'] > 0) $this->strokeRect($im, $x, $y, $w, $h, (int)round($l['strokeWidth'] * $s), $this->color($im, $l['stroke'], $opacity));
                 break;
@@ -279,6 +326,23 @@ final class DesignRenderer
     private function fade(GdImage $im, array $l, int $x, int $y, int $w, int $h, float $opacity): void
     {
         [$r, $g, $b] = sscanf($l['color'], '#%02x%02x%02x');
+        if ($l['fade'] === 'radial') {
+            // Vignette: transparent centre, layer colour at the edges. Drawn small and scaled: gradients carry no detail.
+            $n = 96; $g2 = imagecreatetruecolor($n, $n); imagealphablending($g2, false); imagesavealpha($g2, true);
+            for ($j = 0; $j < $n; $j++) for ($i = 0; $i < $n; $i++) {
+                $t = min(1.0, max(0.0, (hypot(($i + .5) / $n * 2 - 1, ($j + .5) / $n * 2 - 1) - .35) / .95)); $t = $t * $t * (3 - 2 * $t);
+                imagesetpixel($g2, $i, $j, ((127 - (int)round(127 * $t * $opacity)) << 24) | ($r << 16) | ($g << 8) | $b);
+            }
+            imagecopyresampled($im, $g2, $x, $y, 0, 0, $w, $h, $n, $n); imagedestroy($g2);
+            return;
+        }
+        if (in_array($l['fade'], ['left', 'right'], true)) {
+            for ($i = 0; $i < $w; $i++) {
+                $t = $w > 1 ? $i / ($w - 1) : 1; if ($l['fade'] === 'left') $t = 1 - $t; $t = $t * $t * (3 - 2 * $t);
+                imageline($im, $x + $i, $y, $x + $i, $y + $h - 1, imagecolorallocatealpha($im, $r, $g, $b, 127 - (int)round(127 * $t * $opacity)));
+            }
+            return;
+        }
         for ($i = 0; $i < $h; $i++) {
             $t = $h > 1 ? $i / ($h - 1) : 1;
             if (($l['fade'] ?? '') === 'up') $t = 1 - $t;
@@ -286,6 +350,12 @@ final class DesignRenderer
             $c = imagecolorallocatealpha($im, $r, $g, $b, 127 - (int)round(127 * $t * $opacity));
             imageline($im, $x, $y + $i, $x + $w - 1, $y + $i, $c);
         }
+    }
+
+    /** Clip a temporary layer (transparent outside its own drawing) to its mask. */
+    private function clipLayer(GdImage $im, array $l, int $x, int $y, int $w, int $h): void
+    {
+        design_clip_polygon($im, array_map(static fn($p) => [$p[0] + $x, $p[1] + $y], design_mask_points($l['mask'], $w, $h)));
     }
 
     private function roundRect(GdImage $im, int $x, int $y, int $w, int $h, int $r, int $c): void
@@ -344,10 +414,18 @@ final class DesignRenderer
             $this->filters($frame, $l);
         }
         $r = (int)round($l['radius'] * $this->s);
-        if ($r > 1) $this->clipCorners($frame, min($r, intdiv($w, 2), intdiv($h, 2)));
+        if (($l['mask'] ?? '') !== '') design_clip_polygon($frame, design_mask_points($l['mask'], $w, $h));
+        elseif ($r > 1) $this->clipCorners($frame, min($r, intdiv($w, 2), intdiv($h, 2)));
         $this->composite($canvas, $frame, $x, $y, (float)$l['opacity']);
         imagedestroy($frame);
-        if (!empty($l['stroke']) && $l['strokeWidth'] > 0) $this->strokeRect($canvas, $x, $y, $w, $h, (int)round($l['strokeWidth'] * $this->s), $this->color($canvas, $l['stroke'], (float)$l['opacity']));
+        if (!empty($l['stroke']) && $l['strokeWidth'] > 0) {
+            $color = $this->color($canvas, $l['stroke'], (float)$l['opacity']); $t = max(1, (int)round($l['strokeWidth'] * $this->s));
+            if (($l['mask'] ?? '') === '') $this->strokeRect($canvas, $x, $y, $w, $h, $t, $color);
+            else {
+                $flat = []; foreach (design_mask_points($l['mask'], $w, $h) as [$px, $py]) array_push($flat, (int)round($x + $px), (int)round($y + $py));
+                imagesetthickness($canvas, $t); imagepolygon($canvas, $flat, $color); imagesetthickness($canvas, 1);
+            }
+        }
     }
 
     /** Approximations of the CSS filters applied by the editor. */
@@ -362,6 +440,16 @@ final class DesignRenderer
             imagefilter($copy, IMG_FILTER_GRAYSCALE);
             imagecopymerge($im, $copy, 0, 0, 0, 0, imagesx($im), imagesy($im), (int)round(100 * min(1.0, $gray)));
             imagedestroy($copy);
+        }
+        if (($l['duoDark'] ?? '') !== '') {
+            // Linear gradient map dark + (light - dark) × grey, with native operations only.
+            [$dr, $dg, $db] = sscanf($l['duoDark'], '#%02x%02x%02x'); [$lr, $lg, $lb] = sscanf($l['duoLight'], '#%02x%02x%02x');
+            $w = imagesx($im); $h = imagesy($im);
+            imagefilter($im, IMG_FILTER_GRAYSCALE);
+            imagelayereffect($im, IMG_EFFECT_MULTIPLY);
+            imagefilledrectangle($im, 0, 0, $w - 1, $h - 1, imagecolorallocate($im, max(0, $lr - $dr), max(0, $lg - $dg), max(0, $lb - $db)));
+            imagelayereffect($im, IMG_EFFECT_NORMAL); imagealphablending($im, true);
+            imagefilter($im, IMG_FILTER_COLORIZE, $dr, $dg, $db);
         }
         for ($i = 0, $n = (int)min(12, round($l['blur'] * $this->s / 2)); $i < $n; $i++) imagefilter($im, IMG_FILTER_GAUSSIAN_BLUR);
     }
@@ -383,7 +471,8 @@ final class DesignRenderer
     {
         $s = $this->s;
         $px = (float)$l['size'] * $s;
-        $block = self::textBlock(array_merge($l, ['w' => $l['w'] * $s, 'size' => $px, 'letterSpacing' => $l['letterSpacing'] * $s]), $px);
+        // Line breaks are decided once, at design size: a preview at any scale breaks exactly like the export.
+        $block = self::textBlock($l); $block['widest'] *= $s; $block['spacing'] *= $s;
         $file = $block['file']; $lines = $block['lines']; $lh = $px * $l['lineHeight'];
         $w = $l['w'] * $s;
         if (!empty($l['bg'])) {
@@ -394,17 +483,45 @@ final class DesignRenderer
         }
         $ascent = self::ascentRatio($file) * $px;
         $fg = $this->color($im, $l['color'], $opacity);
+        $segments = ($l['highlight'] ?? '') !== '' ? design_highlight_segments($lines, !empty($l['uppercase']) ? mb_strtoupper($l['highlight']) : $l['highlight']) : null;
         foreach ($lines as $i => $line) {
             $lw = self::textWidth($line, $file, $px, $block['spacing']);
             $lx = $l['align'] === 'center' ? $x + ($w - $lw) / 2 : ($l['align'] === 'right' ? $x + $w - $lw : $x);
             $by = $y + $i * $lh + $ascent;
+            $marks = [];
+            if ($segments) {
+                $prefix = '';
+                foreach ($segments[$i] as [$part, $on]) {
+                    if ($on) { $sx = $lx + self::advance($prefix, $part, $file, $px, $block['spacing']); $core = rtrim($part); $marks[] = [$core, $sx, self::textWidth($core, $file, $px, $block['spacing'])]; }
+                    $prefix .= $part;
+                }
+                foreach ($marks as [, $sx, $sw]) {
+                    $mc = $this->color($im, $l['highlightColor'], $opacity);
+                    if ($l['highlightStyle'] === 'marker') imagefilledrectangle($im, (int)round($sx - $px * .1), (int)round($by - $px * .8), (int)round($sx + $sw + $px * .1), (int)round($by + $px * .2), $mc);
+                    if ($l['highlightStyle'] === 'underline') imagefilledrectangle($im, (int)round($sx), (int)round($by + $px * .1), (int)round($sx + $sw), (int)round($by + $px * .19), $mc);
+                }
+            }
             if (!empty($l['shadow'])) $this->glyphs($im, $line, $lx + 0, $by + $px * 0.06, $px, $file, $block['spacing'], $this->color($im, '#000000', 0.35 * $opacity));
             if (!empty($l['stroke']) && $l['strokeWidth'] > 0) {
                 $r = $l['strokeWidth'] * $s / 2; $sc = $this->color($im, $l['stroke'], $opacity);
                 for ($a = 0; $a < 360; $a += 30) $this->glyphs($im, $line, $lx + cos(deg2rad($a)) * $r, $by + sin(deg2rad($a)) * $r, $px, $file, $block['spacing'], $sc);
             }
-            $this->glyphs($im, $line, $lx, $by, $px, $file, $block['spacing'], $fg);
+            if ($marks && $l['highlightStyle'] === 'color') {
+                $prefix = '';
+                foreach ($segments[$i] as [$part, $on]) {
+                    $this->glyphs($im, $part, $lx + self::advance($prefix, $part, $file, $px, $block['spacing']), $by, $px, $file, $block['spacing'], $on ? $this->color($im, $l['highlightColor'], $opacity) : $fg);
+                    $prefix .= $part;
+                }
+            } else $this->glyphs($im, $line, $lx, $by, $px, $file, $block['spacing'], $fg);
         }
+    }
+
+    /** Pen position after $prefix when $next follows, measured on real metrics (trailing spaces included). */
+    private static function advance(string $prefix, string $next, string $file, float $px, float $spacing): float
+    {
+        if ($prefix === '') return 0.0;
+        $probe = mb_substr(ltrim($next), 0, 1); if ($probe === '') return self::textWidth($prefix, $file, $px, $spacing);
+        return self::textWidth($prefix.$probe, $file, $px, $spacing) - self::textWidth($probe, $file, $px, $spacing);
     }
 
     private function glyphs(GdImage $im, string $text, float $x, float $baseline, float $px, string $file, float $spacing, int $color): void

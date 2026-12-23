@@ -8,6 +8,7 @@ const D = JSON.parse(document.getElementById('design-data').textContent);
 const $ = id => document.getElementById(id);
 const FONTS = D.fonts, KIT = D.kit, DIMS = D.formats;
 const EL=D.editorLabels||{};let collageMode=false;const collageSelection=new Map();
+const FX = window.DesignEffects;
 const canvas = $('art'), ctx = canvas.getContext('2d');
 const imgs = new Map();
 let doc = D.document || { format: 'story', pages: [blankPage()] };
@@ -28,7 +29,8 @@ function make(type, extra = {}) {
   return { type, x: Math.round(W * 0.1), y: 120, w: Math.round(W * 0.8), h: 220, rotation: 0, opacity: 1, color: KIT.colors[0] || '#233c35', size: 72,
     text: '', font: KIT.body_font || 'modern', align: 'left', weight: 600, italic: false, uppercase: false, lineHeight: 1.2, letterSpacing: 0,
     bg: '', stroke: '', strokeWidth: 0, shadow: false, radius: 0, asset: 0, resource: 0, fit: 'cover', focusX: 0.5, focusY: 0.5, flipX: false, flipY: false,
-    brightness: 1, contrast: 1, saturate: 1, grayscale: 0, blur: 0, sticker: 'link', locked: false, hidden: false, name: '', ...extra };
+    brightness: 1, contrast: 1, saturate: 1, grayscale: 0, blur: 0, sticker: 'link', locked: false, hidden: false, name: '',
+    fade: '', mask: '', texture: '', blend: '', duoDark: '', duoLight: '', depth: 0, highlight: '', highlightColor: '', highlightStyle: '', ...extra };
 }
 function normalize(d) { d.pages.forEach(p => { p.background2 ??= ''; p.layers = p.layers.map(l => make(l.type, l)); }); return d; }
 doc = normalize(doc);
@@ -68,10 +70,12 @@ function drawText(c, l, x, y) {
     c.save(); c.fillStyle = l.bg; rr(c, bx - pad, y - pad * 0.6, wmax + pad * 2, lines.length * lh + pad * 1.2, l.radius || pad * 0.8); c.fill(); c.restore();
   }
   if (l.shadow) { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = l.size * 0.25; c.shadowOffsetY = l.size * 0.06; }
+  const parts = l.highlight ? FX.highlightSegments(lines, l.uppercase ? l.highlight.toUpperCase() : l.highlight) : null;
   lines.forEach((s, i) => {
     const yy = y + i * lh;
     if (l.stroke && l.strokeWidth) { c.save(); c.shadowColor = 'transparent'; c.lineJoin = 'round'; c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.strokeText(s, tx, yy); c.restore(); }
-    c.fillText(s, tx, yy);
+    const width = parts ? c.measureText(s).width : 0, left = l.align === 'center' ? tx - width / 2 : l.align === 'right' ? tx - width : tx;
+    if (!parts || !FX.paintHighlight(c, l, s, parts[i], left, yy)) c.fillText(s, tx, yy);
   });
   if ('letterSpacing' in c) c.letterSpacing = '0px';
   return lines.length * lh;
@@ -100,20 +104,26 @@ function drawLayer(c, l, editing) {
   c.translate(l.x + l.w / 2, l.y + l.h / 2); c.rotate(l.rotation * Math.PI / 180);
   c.globalAlpha = l.opacity * (l.hidden ? 0.25 : 1);
   const x = -l.w / 2, y = -l.h / 2;
-  if (l.type === 'rect' || l.type === 'line') { rr(c, x, y, l.w, l.h, l.radius); if (l.fade) { const g = c.createLinearGradient(0, y, 0, y + l.h), t = l.color + '00'; const stops = [0, .25, .5, .75, 1].map(v => [v, v * v * (3 - 2 * v)]); for (const [p, a] of stops) g.addColorStop(l.fade === 'up' ? 1 - p : p, l.color + Math.round(a * 255).toString(16).padStart(2, '0')); c.fillStyle = g; } else c.fillStyle = l.color; c.fill(); if (l.stroke && l.strokeWidth) { c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.stroke(); } }
+  if (l.blend) c.globalCompositeOperation = l.blend;
+  if (l.depth > 0 && ['image', 'rect', 'circle'].includes(l.type)) FX.paintDepth(c, l);
+  if (l.type === 'rect' || l.type === 'line') {
+    if (l.texture) FX.paintTexture(c, l, x, y);
+    else if (l.fade) FX.paintFade(c, l, x, y);
+    else { if (l.mask) FX.tracePath(c, l.mask, x, y, l.w, l.h); else rr(c, x, y, l.w, l.h, l.radius); c.fillStyle = l.color; c.fill(); if (!l.mask && l.stroke && l.strokeWidth) { c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.stroke(); } }
+  }
   if (l.type === 'circle') { c.beginPath(); c.ellipse(0, 0, l.w / 2, l.h / 2, 0, 0, Math.PI * 2); c.fillStyle = l.color; c.fill(); if (l.stroke && l.strokeWidth) { c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.stroke(); } }
   if (l.type === 'image') {
     const im = image(l);
-    c.save(); rr(c, x, y, l.w, l.h, l.radius); c.clip();
+    c.save(); if (l.mask) FX.tracePath(c, l.mask, x, y, l.w, l.h); else rr(c, x, y, l.w, l.h, l.radius); c.clip();
     if (loaded(im)) {
       const iw = im.naturalWidth, ih = im.naturalHeight, sc = l.fit === 'contain' ? Math.min(l.w / iw, l.h / ih) : Math.max(l.w / iw, l.h / ih), dw = iw * sc, dh = ih * sc;
-      c.filter = `brightness(${l.brightness}) contrast(${l.contrast}) saturate(${l.saturate}) grayscale(${l.grayscale}) blur(${l.blur}px)`;
+      c.filter = l.duoDark ? `blur(${l.blur}px)` : `brightness(${l.brightness}) contrast(${l.contrast}) saturate(${l.saturate}) grayscale(${l.grayscale}) blur(${l.blur}px)`;
       if (l.flipX || l.flipY) c.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
-      c.drawImage(im, x + (l.w - dw) * l.focusX, y + (l.h - dh) * l.focusY, dw, dh);
+      c.drawImage(l.duoDark ? FX.duotone(im, l) : im, x + (l.w - dw) * l.focusX, y + (l.h - dh) * l.focusY, dw, dh);
       c.filter = 'none';
     } else { c.fillStyle = '#ddd'; c.fillRect(x, y, l.w, l.h); }
     c.restore();
-    if (l.stroke && l.strokeWidth) { rr(c, x, y, l.w, l.h, l.radius); c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.stroke(); }
+    if (l.stroke && l.strokeWidth) { if (l.mask) FX.tracePath(c, l.mask, x, y, l.w, l.h); else rr(c, x, y, l.w, l.h, l.radius); c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth; c.stroke(); }
   }
   if (l.type === 'text') {
     c.fillStyle = l.color;
@@ -198,6 +208,29 @@ function renderQuickEdit(){
  if(!texts.length)root.append(h('p',{className:'hint',textContent:'No hay texto editable en esta página. Añade uno nuevo si lo necesitas.'}));
  const color=h('input',{type:'color',value:P().background,disabled:!D.editable});color.onchange=()=>{remember();P().background=color.value;refresh();};bg.append(color,h('span',{textContent:'Color de fondo'}));
 }
+// Shape, light and print effects shared with the server renderer: what is set here is what gets exported.
+function effectControls(l, box) {
+  if (!['image', 'rect', 'circle', 'text'].includes(l.type)) return;
+  const grid = h('div', { className: 'props' });
+  if (l.type === 'text') {
+    const phrase = h('input', { value: l.highlight, maxLength: 80, placeholder: 'Palabras exactas del texto' });
+    phrase.onchange = () => { remember(); l.highlight = phrase.value.trim(); if (l.highlight) { l.highlightStyle = l.highlightStyle || 'color'; l.highlightColor = l.highlightColor || KIT.colors[1] || '#f4d45a'; } refresh(); if (l.highlight && !l.text.toLowerCase().includes(l.highlight.toLowerCase())) status('Esas palabras no están en el texto: no se destacará nada.'); };
+    grid.append(labeled('Destacar palabras', phrase, true));
+    if (l.highlight) grid.append(labeled('Estilo', choice('highlightStyle', [['color', 'Color'], ['marker', 'Marcador'], ['underline', 'Subrayado']])), labeled('Color destacado', colorRow('highlightColor'), true));
+  } else {
+    if (l.type !== 'circle') grid.append(labeled('Forma del recorte', choice('mask', [['', 'Rectángulo'], ...Object.entries(D.masks)]), true));
+    if (l.type === 'rect') grid.append(labeled('Trama', choice('texture', [['', 'Ninguna'], ['grain', 'Grano'], ['dots', 'Puntos'], ['lines', 'Líneas'], ['grid', 'Cuadrícula']])), labeled('Degradado', choice('fade', [['', 'Ninguno'], ['down', 'Hacia abajo'], ['up', 'Hacia arriba'], ['left', 'Izquierda'], ['right', 'Derecha'], ['radial', 'Radial']])));
+    if (l.type === 'image') {
+      const on = !!l.duoDark, duo = h('button', { type: 'button', textContent: 'Duotono de marca', className: 'toggle' + (on ? ' on' : '') }); duo.setAttribute('aria-pressed', String(on));
+      duo.onclick = () => { remember(); const lum = c => [1, 3, 5].reduce((t, i, k) => t + parseInt(c.slice(i, i + 2), 16) * [.21, .72, .07][k], 0), by = [...(KIT.colors.length > 1 ? KIT.colors : ['#132a26', '#f4d45a'])].sort((a, b) => lum(a) - lum(b)); l.duoDark = on ? '' : by[0]; l.duoLight = on ? '' : by[by.length - 1]; refresh(); };
+      grid.append(h('div', { className: 'wide row' }, duo));
+      if (on) grid.append(labeled('Sombras', colorRow('duoDark'), true), labeled('Luces', colorRow('duoLight'), true));
+    }
+    grid.append(labeled('Fusión', choice('blend', [['', 'Normal'], ['multiply', 'Multiplicar'], ['overlay', 'Superponer']])), labeled('Profundidad', range('depth', 0, 1, 0.05)));
+  }
+  box.append(h('details', { className: 'effects', open: effectsOpen, ontoggle: e => { effectsOpen = e.target.open; } }, h('summary', { textContent: 'Efectos' }), grid));
+}
+let effectsOpen = true;
 function renderInspector() {
   const box = $('inspector'); box.replaceChildren();
   const l = L();
@@ -244,6 +277,7 @@ function renderInspector() {
       const ta = h('input', { value: l.text, maxLength: 80, placeholder: (STICKER[l.sticker] || [])[1] }); ta.onchange = () => { remember(); l.text = ta.value; refresh(); };
       grid.append(labeled('Tipo', choice('sticker', Object.entries(STICKER).map(([k, [ic, t]]) => [k, `${ic} ${t}`])), true), labeled('Texto', ta, true), labeled('Color', colorRow('color'), true));
     }
+    effectControls(l, box);
     const geo = h('div', { className: 'props geometry' });
     geo.append(labeled('X', numberInput('x', -5000, 5000)), labeled('Y', numberInput('y', -5000, 5000)), labeled('Ancho', numberInput('w', 1, 4000)), labeled('Alto', numberInput('h', 1, 4000)),
       labeled('Rotación', numberInput('rotation', -360, 360)), labeled('Opacidad', range('opacity', 0, 1, 0.05)));
@@ -567,6 +601,8 @@ async function attach() {
 
 // ---------- phone frame & view toggles
 const frame = $('phone-frame'), board = frame.parentElement;
+// The guide is the destination network's interface-free area (same numbers the composition engine uses).
+{ const g = document.querySelector('.story-safe'), f = D.frame; if (g && f) { const pc = (v, t) => (v / t * 100).toFixed(2) + '%'; g.style.inset = `${pc(f.top, f.H)} ${pc(f.m, f.W)} ${pc(f.H - f.bottom, f.H)} ${pc(f.m, f.W)}`; if (f.rail) { const r = h('div', { className: 'rail-safe' }); r.style.cssText = `position:absolute;right:0;bottom:0;width:${(f.rail / (f.W - 2 * f.m) * 100).toFixed(2)}%;top:${((f.rail_from - f.top) / (f.bottom - f.top) * 100).toFixed(2)}%;border:1px dashed currentColor;border-right:0;border-bottom:0;background:#0003`; g.append(r); } } }
 function fitPhone() {
   const [w, hh] = dims(), vertical = doc.format === 'story', z = +$('zoom').value / 100;
   frame.classList.toggle('phone', vertical && phone); frame.classList.toggle('guides', vertical && safe && !preview); frame.classList.toggle('social', vertical && phone); frame.classList.toggle('previewing', preview);
@@ -665,9 +701,23 @@ on('save', save); on('attach', attach);
 on('export-menu', () => { const m = document.querySelector('.menu-list'); m.hidden = !m.hidden; });
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelector('.menu-list').hidden = true; });
 on('export', () => exportPages(false, false)); on('export-png', () => exportPages(false, true)); on('export-all', () => exportPages(true, false));
+// Recompose a page for another frame: full-bleed layers fill it, everything else moves as one group at a single scale,
+// so circles stay round, spacing survives and the text block does not drift apart.
 function reflowPage(pg,old,next){
-  const kx=next[0]/old[0],ky=next[1]/old[1],k=Math.min(kx,ky);
-  for(const l of pg.layers){l.x=Math.round(l.x*kx);l.y=Math.round(l.y*ky);l.w=Math.max(1,Math.round(l.w*kx));l.h=Math.max(1,Math.round(l.h*ky));if(l.type==='text')l.size=Math.max(8,Math.round(l.size*k));}
+  const [W,H]=old,[NW,NH]=next,k=Math.min(NW/W,NH/H),offX=(NW-W*k)/2,offY=(NH-H*k)*.42;
+  const axis=(at,size,full,nextFull,off)=>{const start=at<=2,end=at+size>=full-2,a=at*k+off,z=(at+size)*k+off;return start&&end?[Math.min(at*k,0),Math.max(nextFull,nextFull+(at+size-full)*k)]:start?[Math.min(at*k,0),z]:end?[a,nextFull+(at+size-full)*k]:[a,z];};
+  for(const l of pg.layers){
+    if(l.type==='text'){l.size=Math.max(8,Math.round(l.size*k));l.letterSpacing=l.letterSpacing*k;}
+    const shaped=l.type==='circle'||(l.mask&&!/^slant/.test(l.mask))||l.type==='text'||l.type==='sticker'||l.rotation;
+    let [x0,x1]=axis(l.x,l.w,W,NW,offX),[y0,y1]=axis(l.y,l.h,H,NH,offY);
+    if(shaped){
+      x0=l.x*k+offX;y0=l.y*k+offY;let w=l.w*k,hh=l.h*k;
+      // A cropped shape that left the page keeps leaving it, growing in proportion.
+      if(l.type!=='text'&&l.type!=='sticker'){const need=Math.max(1,l.y+l.h>=H-2?(NH-y0)/hh:1,l.x+l.w>=W-2&&offX>0?(NW-x0)/w:1);if(need>1){x0-=w*(need-1)/2;w*=need;hh*=need;}}
+      x1=x0+w;y1=y0+hh;
+    }
+    l.x=Math.round(x0);l.y=Math.round(y0);l.w=Math.max(1,Math.round(x1-x0));l.h=Math.max(1,Math.round(y1-y0));
+  }
   return pg;
 }
 $('format').onchange = () => {
@@ -704,7 +754,7 @@ const socialPreview = window.StudioSocialPreview;
 $('social-preview-open')?.addEventListener('click',()=>{
  if(!socialPreview)return;
  const kind=D.publicationFormat==='story'?'story':doc.pages.length>1?'carousel':'post';
- socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||KIT.name||'Tu marca',caption:D.caption||'',count:doc.pages.length,index:page,sourceAspect:({square:'1:1',portrait:'4:5',story:'9:16',wide:'16:9',landscape:'1.91:1'})[doc.format],renderMedia:(i,host,target)=>{const out=document.createElement('canvas');const format=({'1:1':'square','4:5':'portrait','9:16':'story','16:9':'wide','1.91:1':'landscape'})[target.aspect];const size=DIMS[format]||dims();render(out,reflowPage(clone(doc.pages[i]),dims(),size),false,size);host.append(out);}});
+ socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||D.brandName||'Tu marca',avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:D.caption||'',count:doc.pages.length,index:page,sourceAspect:({square:'1:1',portrait:'4:5',story:'9:16',wide:'16:9',landscape:'1.91:1'})[doc.format],renderMedia:(i,host,target)=>{const out=document.createElement('canvas');const format=({'1:1':'square','4:5':'portrait','9:16':'story','16:9':'wide','1.91:1':'landscape'})[target.aspect];const size=DIMS[format]||dims();render(out,reflowPage(clone(doc.pages[i]),dims(),size),false,size);host.append(out);}});
 });
 if(D.start)openPanel('templates');renderTemplates(); renderMedia(); renderBrand(); refresh();
 if(window.StudioQuickEditor&&D.editable){

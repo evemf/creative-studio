@@ -273,7 +273,10 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
  $q=$db->prepare('SELECT filename FROM publication_assets WHERE publication_id=? AND tenant_id=? ORDER BY position LIMIT 1');$q->execute([$publication,$tenant]);$output=$q->fetchColumn();
  if(!is_string($output)||!preg_match('/^[a-f0-9]{48}$/D',$output)||!($dim=@getimagesize(asset_root().'/'.$output)))return;
  $layout=(string)($provenance['editorial_layout']??'lower');$doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],$hook,brand_kit($db,$tenant,$brand),$layout,proposal_file_tone(asset_root().'/'.$name,(int)$dim[0],(int)$dim[1],$layout),(string)($provenance['screen_body']??''));
- if(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
+ // The composed piece is stored with its layers: the draft opens exactly what was previewed and exported.
+ $stored=null;if(!empty($provenance['composition'])){require_once __DIR__.'/CompositionEngine.php';$stored=composition_stored($provenance['composition'],[$id,(int)($provenance['logo_resource']??0)]);}
+ if($stored!==null)$doc=$stored;
+ elseif(!empty($provenance['meme_caption'])&&is_array($provenance['meme_caption'])){
   $doc=proposal_image_document($id,(int)$dim[0],(int)$dim[1],'',brand_kit($db,$tenant,$brand),'photo');
   [$W,$H]=DESIGN_FORMATS[$doc['format']];
   foreach(['top'=>.06,'bottom'=>.76] as $band=>$y){$text=mb_substr(trim((string)($provenance['meme_caption'][$band]??'')),0,80);if($text==='')continue;
@@ -281,7 +284,7 @@ function proposal_seed_image_document(PDO $db,int $tenant,int $brand,int $public
   $doc=studio_document($doc);
  }
  // Reconstruct identity as separate editable layers instead of losing the mark from the flattened export.
- if(empty($provenance['scene_logo_reference'])){require_once __DIR__.'/LibraryEditorial.php';$doc=library_editorial_brand($doc,brand_kit($db,$tenant,$brand)+['name'=>$brandName],design_media_resolver($db,$tenant,$brand))??$doc;}
+ if($stored===null&&empty($provenance['scene_logo_reference'])){require_once __DIR__.'/LibraryEditorial.php';$doc=library_editorial_brand($doc,brand_kit($db,$tenant,$brand)+['name'=>$brandName],design_media_resolver($db,$tenant,$brand))??$doc;}
  $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1) ON DUPLICATE KEY UPDATE revision=revision')->execute([$publication,$tenant,json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
 }
 

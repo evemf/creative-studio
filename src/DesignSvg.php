@@ -9,7 +9,7 @@ require_once __DIR__.'/DesignRender.php';
 function design_svg_supported(array $doc):bool {
  foreach($doc['pages']??[] as $p)foreach($p['layers']??[] as $l){
   if(!empty($l['hidden']))continue;
-  if(!in_array($l['type']??'',['text','rect','circle','line'],true)||!empty($l['shadow'])||!empty($l['fade']))return false;
+  if(!in_array($l['type']??'',['text','rect','circle','line'],true)||!empty($l['shadow'])||!empty($l['fade'])||design_layer_has_effects($l))return false;
  }
  return !empty($doc['pages']);
 }
