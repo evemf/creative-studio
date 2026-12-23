@@ -121,6 +121,6 @@ export function restArmDirection(name,side){
 }
 export function presenterFrame(height,aspect,mode='portrait'){
  const close=mode==='close';
- const h=height*(close?.29:.43),w=height*(close?.18:.28);
- return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(close?.015:.075)};
+ const h=height*(close ? .25 : .33),w=height*(close ? .16 : .19);
+ return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(close ? .015 : .05)};
 }

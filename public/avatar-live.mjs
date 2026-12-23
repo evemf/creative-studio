@@ -1,15 +1,15 @@
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame} from './avatar-live-core.mjs?v=8';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame} from './avatar-live-core.mjs?v=10';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
-let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0;
+let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0,fetchingPreset=false;
 const say=s=>status.textContent=s;
 const state={yaw:0,pitch:0,roll:0,values:Object.create(null),body:null};
 function buttons(){
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
- $('start').disabled=active||starting||!renderer||loadingModel;$('calibrate').disabled=!active||!tracked||recording;
- $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||!canvas.captureStream||!window.MediaRecorder;
+ $('start').disabled=active||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||recording;
+ $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
  $('stop').disabled=!recording;$('off').disabled=!active;
- $('model').disabled=!!recorder||loadingModel;$('default').disabled=!!recorder||loadingModel;$('character').disabled=!!recorder||loadingModel;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||!!stream;$('jaw-test').disabled=!rig||!!recorder||loadingModel||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder;
+ $('model').disabled=!!recorder||loadingModel||fetchingPreset;$('default').disabled=!!recorder||loadingModel||fetchingPreset;$('character').disabled=!!recorder||loadingModel||fetchingPreset;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('jaw-test').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder;
  $('framing').disabled=!!recorder;platform.disabled=!!recorder||!!blob;aspect.disabled=!!recorder||!!blob;
 }
 function aspectOptions(){
@@ -65,7 +65,18 @@ function buildCharacter(){
  return {group,apply,hasMouth:true};
 }
 function dispose(root){const geo=new Set(),mats=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const t of textures)t.dispose();for(const m of mats)m.dispose();for(const g of geo)g.dispose();}
-async function useOriginal(){if(loadingModel||recorder)return;try{const name=$('character').value==='male'?'human-male.glb':'human-female.glb';const r=await fetch('./vendor/avatar-live/characters/'+name,{cache:'force-cache'});if(!r.ok)throw Error('El personaje humano no está instalado. El muñeco visible es solo una vista técnica de respaldo. Revisa el despliegue.');const model=await r.blob();await loadModel(model,true);}catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}}
+async function useOriginal(){
+ if(loadingModel||recorder||fetchingPreset)return;
+ const preset=$('character').value==='male'?'male':'female';
+ fetchingPreset=true;buttons();say('Cargando personaje humano '+preset+'…');
+ try{
+  const r=await fetch('./vendor/avatar-live/characters/human-'+preset+'.glb',{cache:'force-cache'});
+  if(!r.ok)throw Error('El personaje humano no está instalado. Revisa el despliegue.');
+  const model=await r.blob();fetchingPreset=false;
+  await loadModel(model,preset);
+ }catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}
+ finally{fetchingPreset=false;buttons();}
+}
 async function loadModel(file,bundled=false){
  if(!file||!renderer||recorder||loadingModel)return;loadingModel=true;buttons();say('Preparando modelo 3D local…');let loaded=null;
  try{
@@ -153,7 +164,7 @@ async function loadModel(file,bundled=false){
    if(bone.parent){bone.parent.getWorldQuaternion(parentQ);rotation.premultiply(parentQ.clone().invert()).multiply(parentQ);}
    bone.quaternion.copy(rest).premultiply(rotation);if(limbRests.size)animateLimbs(p);vrm?.update(dt);
   }};
-  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;$('jaw-test').value='0';neutralValues={};lastValues={};state.values=Object.create(null);for(let i=0;i<30;i++)rig.apply({}, {yaw:0,pitch:0,roll:0,body:null},0);$('rig-status').textContent=(next.bodyRig?'Rostro + cuerpo articulado':'Rostro animable')+' · '+keys.size+' controles reconocidos · '+(em?'VRM':keys.has('jawopen')?'GLB facial':'Mandíbula');say((bundled?'Personaje incluido · ': 'Personaje ')+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
+  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;canvas.dataset.presenter=typeof bundled==='string'?bundled:'custom';$('jaw-test').value='0';neutralValues={};lastValues={};state.values=Object.create(null);for(let i=0;i<30;i++)rig.apply({}, {yaw:0,pitch:0,roll:0,body:null},0);$('rig-status').textContent=(next.bodyRig?'Rostro + cuerpo articulado':'Rostro animable')+' · '+keys.size+' controles reconocidos · '+(em?'VRM':keys.has('jawopen')?'GLB facial':'Mandíbula');say((bundled?'Personaje incluido · ': 'Personaje ')+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
  }catch(e){if(loaded)dispose(loaded);say(e.message||'No se pudo cargar el personaje.');}finally{loadingModel=false;buttons();}
 }
 function animate(now){
