@@ -35,6 +35,10 @@ check(count($row) === 1 && (int)$row[0]['brand_id'] === $brand && $row[0]['forma
 $id = (int)$row[0]['id']; $shot = $a->get("design-preview.php?id=$id&page=0");
 check($shot['status'] === 200 && $shot['body'] === $png['body'], 'the draft is exactly the story that was compared');
 check(str_contains($a->get('contents.php')['body'], "design-preview.php?id=$id"), 'the library shows the design instead of an empty card');
+check(str_contains($a->get('home.php')['body'], "design-preview.php?id=$id"), 'and so does the start page');
+$db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,status) VALUES(?,?,'Vídeo corto','tiktok','reel','draft')")->execute([$A, $brand]); $tt = $a->get('contents.php?q=corto')['body'];
+check(str_contains($tt, '<span>Vídeo</span>') && !str_contains($tt, '<span>Reel</span>'), 'a TikTok video is never called a Reel');
+$db->exec("DELETE FROM publications WHERE platform='tiktok'");
 check($a->get("design-preview.php?id=$id&page=7")['status'] === 404, 'unknown page');
 check($b->get("design-preview.php?id=$id")['status'] === 404, 'another client cannot see it');
 check($l->get("design-preview.php?id=$id")['status'] === 404, 'nor a colleague without that brand');

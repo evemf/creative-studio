@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/SavedProposals.php';
 require_once __DIR__.'/../src/CustomerWorkspace.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 session_boot();$db=db();$ctx=auth_context($db);if(!$ctx){header('Location: index.php');exit;}
 $tenant=(int)$ctx['tenant'];$actor=(int)$ctx['user']['id'];$canEdit=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 header("Content-Security-Policy: default-src 'self'; media-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
@@ -36,7 +37,7 @@ $kindLabels=['post'=>'Post','story'=>'Story','reel'=>'Reel','carousel'=>'Carruse
 <section class="content-grid" aria-label="Propuestas guardadas"><?php foreach($rows as $s):
  $files=saved_proposal_files($db,$tenant,(int)$s['id']);$snap=json_decode($s['snapshot'],true)?:[];
  $editUrl=$snap['edit']??'';if($editUrl){$parts=explode('#',$editUrl,2);$editUrl=$parts[0].(str_contains($parts[0],'?')?'&':'?').http_build_query(['brand'=>$s['brand_id'],'network'=>$s['network']]).(isset($parts[1])?'#'.$parts[1]:'');}
- $cardEdit=$canEdit&&brand_access_allows((int)$s['brand_id'],'editor');$format=$kindLabels[$s['kind']]??$s['kind'];$mediaSlides=[];
+ $cardEdit=$canEdit&&brand_access_allows((int)$s['brand_id'],'editor');$format=$s['kind']==='reel'?studio_video_label((string)$s['network']):($kindLabels[$s['kind']]??$s['kind']);$mediaSlides=[];
  foreach($files as $i=>$file)$mediaSlides[]=['url'=>'proposal-favorite.php?file='.(int)$file['id'],'mime'=>$file['mime'],'alt'=>$s['title'].' · '.($i+1)];
  if(!$files&&!empty($snap['preview']))$mediaSlides[]=['url'=>$snap['preview'],'mime'=>'image/jpeg','alt'=>$s['title']];
  $mediaEmpty='Idea sin archivo final';

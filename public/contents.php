@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/CustomerWorkspace.php';
+require_once __DIR__.'/../src/NetworkProfiles.php';
 require_once __DIR__.'/../src/Assets.php';
 session_boot();
 $db=db();
@@ -67,7 +68,7 @@ $direct=$r['origin']==='order';$asset=(int)$r['asset_id'];$mime=(string)$r['mime
 $url=$direct?'resources.php?file='.$asset:'assets.php?id='.$asset;
 $detail='journey.php?id='.(int)$r['parent_id'];
 $formatKey=$r['format'];if($formatKey==='feed'){$formatKey=(int)$r['asset_count']>1?'carousel':(str_starts_with($mime,'video/')?(in_array($r['platform'],['instagram','facebook','tiktok'],true)?'reel':'video'):(str_starts_with($mime,'audio/')?'audio':'feed'));}
-$format=$formats[$formatKey]??$formatKey;$status=$statuses[$r['status']]??$r['status'];
+$format=in_array($formatKey,['reel','reel_video'],true)?studio_video_label((string)$r['platform']):($formats[$formatKey]??$formatKey);$status=$statuses[$r['status']]??$r['status'];
 $mediaSlides=[];foreach($galleryAssets[(int)$r['item_id']]??[] as $i=>$a)$mediaSlides[]=['url'=>'assets.php?id='.(int)$a['id'],'mime'=>$a['mime'],'alt'=>$format.' · '.$r['brand_name'].' · '.($i+1)];
 if(!$mediaSlides&&!empty($r['has_design'])){$n=max(1,min(20,(int)$r['design_pages']));for($i=0;$i<$n;$i++)$mediaSlides[]=['url'=>'design-preview.php?id='.(int)$r['item_id'].'&page='.$i.'&v='.(int)$r['design_revision'],'mime'=>'image/png','alt'=>'Diseño en borrador · '.$r['brand_name'].' · '.($i+1)];}
 $mediaEmpty='Aún sin imagen ni vídeo';

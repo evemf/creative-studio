@@ -20,11 +20,12 @@ $design=function(string $name,int $score,int $errors)use($db,$a,$brand,$actor):i
 $ready=$design('Diseño vectorial terminado',86,0);$broken=$design('Diseño con avisos',90,2);
 $page=$c->get('proposals.php?brand='.$brand);
 check(str_contains($page['body'],'value="design:'.$ready.'"')&&!str_contains($page['body'],'value="design:'.$broken.'"'),'finished vector design shown as a proposal, flawed one kept out');
-check(str_contains($c->get('proposals.php?brand='.$brand.'&templates=1')['body'],'Diseño con avisos'),'flawed design stays in ideas and templates');
+check(str_contains($c->get('proposals.php?brand='.$brand.'&origin=mine&templates=1')['body'],'Diseño con avisos'),'flawed design stays in ideas and templates');
+check(!str_contains($c->get('proposals.php?templates=1')['body'],'Diseño con avisos'),'and never appears in the global catalogue');
 $db->exec('DELETE FROM design_proposals');$db->exec('DELETE FROM design_briefs');
 $page=$c->get('proposals.php?brand='.$brand);
 check($page['status']===200&&substr_count($page['body'],'data-select value="item:')===2&&str_contains($page['body'],'data-bulkbar'),'cards selectable with a bulk bar');
-check(str_contains($page['body'],'data-generate-more')&&str_contains($page['body'],'Propuestas globales')&&str_contains($page['body'],'Propuestas de marca')&&str_contains($page['body'],'Ideas y plantillas'),'generation action and four collections');
+check(str_contains($page['body'],'data-generate-more')&&str_contains($page['body'],'Propuestas globales')&&str_contains($page['body'],'Mis marcas')&&str_contains($page['body'],'Ideas de marca')&&str_contains($page['body'],'Plantillas globales'),'generation action and four collections');
 $post=fn(HttpClient $h,array $f)=>$h->post('proposal-bulk.php',$f);
 check($post($d,['action'=>'discard','items'=>[$items[0]]])['status']===200&&!str_contains($post($d,['action'=>'discard','items'=>[$items[0]]])['body'],'"ok":1'),'foreign tenant cannot act on proposals');
 check((int)$db->query('SELECT COUNT(*) FROM proposal_dismissals')->fetchColumn()===0,'nothing stored for foreign attempt');

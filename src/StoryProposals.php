@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__.'/StoryComposer.php';
+require_once __DIR__.'/DesignStudio.php';
 require_once __DIR__.'/CompositionEngine.php';
 /**
  * Up to three finished stories for one message, each with a different structure of the brand's own system.

@@ -76,6 +76,8 @@ function studio_proposal_format(string $kind,string $network,string $original='p
   default=>throw new InvalidArgumentException('El vídeo se adapta en el editor audiovisual')};
 }
 /** A vertical TikTok photo is a feed post, not an ephemeral Story. */
+/** Reels exist only on Instagram and Facebook; the same file on TikTok or LinkedIn is a video. */
+function studio_video_label(string $network):string{return in_array($network,['instagram','facebook'],true)?'Reel':'Vídeo';}
 function studio_proposal_kind(string $kind,string $network,string $mime=''):string {
  return in_array($network,['tiktok','linkedin'],true)&&$kind==='story'?($mime==='video/mp4'?'reel':'post'):$kind;
 }

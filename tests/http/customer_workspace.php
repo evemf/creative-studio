@@ -32,8 +32,8 @@ foreach(['home.php','contents.php','proposals.php'] as $path){
 $r=$clientA->get('contents.php?state=scheduled&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Post '.$mark)&&str_contains($r['body'],'data-scheduled')&&str_contains($r['body'],'01/01/2031 11:00'),'scheduled publication listed with local date');
 check(str_contains($r['body'],'data-state="scheduled"')&&str_contains($r['body'],'calendar.php?view=day&amp;date=2031-01-01'),'scheduled status and calendar action, not published');
 check(!str_contains($clientA->get('contents.php?state=published&q='.rawurlencode($mark))['body'],'Post '.$mark),'scheduled not shown as published');
-$r=$clientA->get('contents.php?type=pending&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Sin archivo generado'),'gallery labels missing media');
-$r=$clientA->get('proposals.php?templates=1');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');
+$r=$clientA->get('contents.php?type=pending&q='.rawurlencode($mark));check($r['status']===200&&str_contains($r['body'],'Aún sin imagen ni vídeo'),'gallery labels missing media');
+$r=$clientA->get('proposals.php?origin=mine&templates=1');check(str_contains($r['body'],'Imagen pendiente'),'proposal labels unfinished image slot');
 $clientA->get('brand.php?brand='.$brandA);
 $r=$clientA->post('brand.php',['business'=>'1','brand'=>$brandA,'business_name'=>'Updated '.$mark,'business_context'=>'Business tone']);
 check($r['status']===302&&str_contains($r['headers'],'brand.php?brand='.$brandA),'owner updates own brand (post/redirect/get)');
