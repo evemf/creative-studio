@@ -12,6 +12,13 @@ check($r['status']===200,'proposals page loads: '.$r['status'].' '.substr($env->
 check(!str_contains($r['body'],'catalogue-production')&&!str_contains($r['body'],'refresh_catalogue'),'no catalogue administration on proposals page');
 check(str_contains($r['body'],'class="proposals-views"')&&str_contains($r['body'],'saved-proposals.php?brand='.$brand),'views replace header buttons');
 check(!str_contains($r['body'],'Guía de configuración'),'setup guide not in creative header');
+$r=$client->get('proposals.php?brand='.$brand.'&origin=shared');
+check($r['status']===200&&str_contains($r['body'],'data-workspace-brand="0"')&&str_contains($r['body'],'data-gallery-origin="shared"')&&str_contains($r['body'],'Catálogo global · sin marca'),'explicit global scope ignores stale brand id');
+check(!str_contains($r['body'],'data-origin="mine"')&&!str_contains($r['body'],'class="proposals-auto"')&&!str_contains($r['body'],'id="recent-auto-batches"'),'private cards and generation controls never appear in global scope');
+$r=$client->get('proposals.php?brand='.$brand.'&origin=mine&q=manzana');
+check(preg_match('/href="([^"]*)"[^>]*><strong>Propuestas globales<\/strong>/u',$r['body'],$m)===1,'global navigation exists from private collection');
+parse_str(parse_url(html_entity_decode($m[1]),PHP_URL_QUERY),$globalParams);
+check(($globalParams['brand']??null)==='0'&&($globalParams['origin']??null)==='shared'&&($globalParams['q']??null)==='','switching to global clears private search topic');
 check($client->get('proposals.php?brand='.$brand.'&q=%3Cscript%3E')['status']===200,'search accepts arbitrary text');
 check(!str_contains($client->get('proposals.php?q=%3Cscript%3Ex')['body'],'<script>x'),'search value escaped');
 
@@ -58,6 +65,11 @@ $db->prepare('INSERT INTO shared_proposal_media(item_id,batch_id,approved_by,sha
 $url='shared-library-media.php?id='.$item.'&part=composition';
 $actual=$admin->get($url);check($actual['status']===200&&hash('sha256',$actual['body'])===$sha,'shared file endpoint delivers verified JPEG bytes');
 check($client->get($url)['status']!==200,'client cannot fetch the operator media file');
+$sharedUrl='shared-proposal.php?id='.$item;
+check($client->get($sharedUrl)['status']===200,'admitted internal media can be viewed through the shared proposal route');
+$db->prepare("UPDATE brands SET context='Private context' WHERE id=?")->execute([$internal]);
+check($client->get($sharedUrl)['status']===404,'a shared flag alone cannot expose a private workspace asset');
+$db->prepare("UPDATE brands SET context=? WHERE id=?")->execute([AUTO_CATALOGUE_CONTEXT,$internal]);
 check(str_contains($admin->get('resources.php?view=shared')['body'],'Shared media fixture'),'available shared media listed');
 unlink($path);
 check($admin->get($url)['status']===404,'missing shared file rejected');
