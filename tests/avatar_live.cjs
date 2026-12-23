@@ -48,3 +48,14 @@ test('stage camera controls, model capability and articulated cartoon contracts'
 test('Catalan speech uses server-selected voices and existing project handoff',()=>{const fs=require('node:fs');const path=require('node:path');const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');const php=read('public/avatar-live.php'),js=read('public/avatar-live.mjs'),reel=read('public/reel.php');for(const voice of ['ca-ona','ca-pau'])assert.ok(php.includes('value="'+voice+'"'));assert.ok(php.includes('talking_reel_piper('));assert.ok(js.includes('decodeAudioData'));assert.ok(js.includes('destination.stream.getAudioTracks()'));assert.ok(reel.includes('avatar-live.php?project='));assert.ok(!js.includes('speechSynthesis'));});
 
 test('Speech-driven gestures vary with time and are bounded',async()=>{const {spokenGesture}=await import('../public/avatar-live-hands.mjs');const a=spokenGesture(0,.1),b=spokenGesture(2.3,.8,'enthusiastic');assert.notDeepEqual(a.body,b.body);assert.ok(b.hands.left.length===21&&b.hands.right.length===21);assert.ok(Math.abs(b.torso.yaw)<=.06);});
+
+test('scripted acoustic performance follows silence, speech and spectral balance',async()=>{
+ const {scriptedPerformance}=await load(),samples=new Float32Array(1024).fill(.1),quiet=new Float32Array(1024),low=new Float32Array(512).fill(-100),high=new Float32Array(512).fill(-100);
+ low[8]=-15;high[85]=-15;
+ const a=scriptedPerformance(samples,low,48000,1,.1),b=scriptedPerformance(samples,high,48000,1,.1),s=scriptedPerformance(quiet,low,48000,1,.1);
+ assert.ok(a.level>.5&&a.values.jawopen>0&&s.values.jawopen===0);
+ assert.ok(a.values.mouthpucker>b.values.mouthpucker);
+ assert.ok(b.values.mouthclose>a.values.mouthclose);
+ const blink=scriptedPerformance(quiet,low,48000,2.1,.04),release=scriptedPerformance(quiet,low,48000,2.19,.04,blink);
+ assert.ok(release.values.eyeblinkleft>.9&&release.nextBlink>4);
+});

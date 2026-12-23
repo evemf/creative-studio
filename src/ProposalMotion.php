@@ -11,21 +11,17 @@ function proposal_motion_allowed(array $cfg,array $spec,string $kind):bool {
  &&empty($spec['audio'])&&empty($spec['audio_spec'])&&is_executable(production_ffmpeg($cfg))&&is_executable(production_ffprobe($cfg));
 }
 function proposal_motion_scenes(array $spec,string $brand,array $kit):array {
- $title=trim((string)($spec['title']??$spec['subject']??''));$caption=trim((string)($spec['social_caption']??''));
+ $title=trim((string)($spec['visual_hook']??$spec['title']??$spec['subject']??''));$caption=trim((string)($spec['social_caption']??''));
  if(!proposal_complete_copy($title,$caption,$brand))return [];
  // Work only with the approved candidate copy. Never invent business facts.
  $body=trim(preg_replace('/(?:^|\s)[#@][\p{L}\p{N}_.-]+/u',' ',$caption)??'');
  $words=preg_split('/\s+/u',$body,-1,PREG_SPLIT_NO_EMPTY);
- $copy=implode(' ',array_slice($words,0,10));
- if(mb_strlen($copy)>90)$copy=mb_strimwidth($copy,0,90,'…');
- if(proposal_copy_key($copy)===proposal_copy_key($title)&&count($words)>10)$copy=implode(' ',array_slice($words,10,9));
- if(mb_strlen($copy)<8||proposal_copy_key($copy)===proposal_copy_key($title))return [];
+ $copy=proposal_screen_body($spec);
+ if($copy==='')return [];
  $roles=cd_brand_roles($kit);$font=$kit['heading_font']??'modern';
  // Palette variation across three distinct scenes, preserving contrast.
  $cta=trim((string)($spec['editorial_cta']??''));
- // Keep an actual complete idea and actionable closing rather than truncating the caption mid-sentence.
- $sentences=preg_split('/(?<=[.!?])\s+|\R+/u',$body,-1,PREG_SPLIT_NO_EMPTY)?:[];
- foreach($sentences as $sentence){$sentence=trim($sentence);if(mb_strlen($sentence)>=12&&mb_strlen($sentence)<=100&&proposal_copy_key($sentence)!==proposal_copy_key($title)){$copy=$sentence;break;}}
+ // Render the verified screen sentence, rather than a truncated caption.
  $texts=[$title,$copy,$cta!==''&&mb_strlen($cta)<=100?$cta:mb_strimwidth($brand,0,70,'…')];
  $scenes=[];foreach($texts as $i=>$text){
   $bg=$i===1?$roles['light']:$roles['dark'];$ink=cd_ensure_contrast($i===1?$roles['dark']:$roles['light'],$bg,7.0);
@@ -62,8 +58,19 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
     1=>"drawbox=x=$x:y=".max(0,$top-(int)round($fit['size']*.15)).":w=".max($thick,(int)round($w*.012)).":h=".($blockH+(int)round($fit['size']*.3)).":color=0x$accent:t=fill",
     default=>"drawbox=x=$x:y=".min($h-$thick,$bottom+(int)round($fit['size']*.6)).":w=".((int)round($w*.2)).":h=$thick:color=0x$accent:t=fill"
    };
-   $offset=($s['textAnimation']??'fade')==='pop'?'48*max(0\,1-t/0.4)':'0';
-   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x=$textX:y=(h-text_h)/2+$offset:alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',setsar=1,format=yuv420p[v$i]";
+   $travel=(int)round($w*.075);
+   // Three different entrances with eased movement and a calm reading hold.
+   $offset=$i===1?"-$travel*pow(max(0\\,1-t/0.55)\\,3)":($i===0?"$travel*pow(max(0\\,1-t/0.55)\\,3)":"-$travel*pow(max(0\\,1-t/0.7)\\,3)");
+   $xMotion=$i===1?"$textX+$offset":(string)$textX;
+   $yMotion=$i===1?'(h-text_h)/2':"(h-text_h)/2+$offset";
+   // Animate an accent glyph independently of the copy, in the safe lower margin.
+   $symbolSize=(int)round($w*.065);$symbolY=(int)round($h*.79);$symbolX=(int)round($w*.1);
+   $symbol=$i===0?'→':($i===1?'＋':'•');
+   $symbolFile=tempnam(sys_get_temp_dir(),'studio-motion-');if($symbolFile===false)throw new RuntimeException('Temporal no disponible.');
+   $files[]=$symbolFile;if(!preg_match('#^[A-Za-z0-9_./-]+$#D',$symbolFile))throw new RuntimeException('Ruta temporal inválida.');
+   file_put_contents($symbolFile,$symbol);
+   $glyph="drawtext=fontfile=$font:textfile=$symbolFile:expansion=none:fontsize=$symbolSize:fontcolor=0x$accent:x='$symbolX+12*sin(t*2)':y=$symbolY:alpha='min(1\\,t/0.4)'";
+   $filter="[$i:v]$decoration,drawtext=fontfile=$font:textfile=$file:expansion=none:fontsize=".$fit['size'].":fontcolor=0x$ink:line_spacing=$spacing:x='$xMotion':y='$yMotion':alpha='min(1\,min(t/0.25\,($duration-t)/0.25))',$glyph,setsar=1,format=yuv420p[v$i]";
    $filters[]=$filter;$labels[]="[v$i]";
   }
   $filters[]=implode('',$labels).'concat=n=3:v=1:a=0[v]';
@@ -84,6 +91,7 @@ function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec):bo
   $qa=production_qa_video(media_streams(production_ffprobe($cfg),$out),$w,$h,$seconds,false,'motion_graphics');
   if(!$qa['passed'])throw new RuntimeException('Control de calidad: '.implode('; ',$qa['failures']));
   $qa['notes'][]='Motion graphics original de tres escenas, no vídeo neuronal.';
+  if(empty($spec['engagement_meme']))$qa['editorial_screen']=['revision'=>1,'title'=>$scenes[0]['text'],'body'=>$scenes[1]['text']];
   $spec['motion']='motion_graphics';$spec['seconds']=$seconds;$spec['motion_graphic_attempted']=true;
   $db->prepare("UPDATE production_items SET status='waiting',spec=? WHERE id=? AND tenant_id=? AND brand_id=? AND status IN ('pending','waiting')")->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
   $resource=production_store($db,$tenant,$brand,$out,'video/mp4','motion-'.$id.'.mp4',['origin'=>'production_item:'.$id,'motion'=>'motion_graphics','motion_scenes'=>$scenes,'composed_with'=>'ffmpeg','generated'=>true,'license'=>'Composición original de Studio']);
@@ -94,7 +102,7 @@ function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec):bo
 function production_recover_motion(PDO $db,array $cfg,?int $tenant=null):int {
  if(($cfg['campaign_reel_editorial_fallback']??true)!==true||!is_executable(production_ffmpeg($cfg))||!is_executable(production_ffprobe($cfg)))return 0;
  $scope=$tenant?' AND i.tenant_id='.(int)$tenant:'';
- $rows=$db->query("SELECT i.*,o.user_id FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id JOIN tenants t ON t.id=i.tenant_id AND t.active=1 WHERE i.kind IN ('reel_video','story_video') AND i.status IN ('failed','blocked') AND i.result_resource_id IS NULL AND i.publication_id IS NULL AND (i.lease_until IS NULL OR i.lease_until<UTC_TIMESTAMP()) AND JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.contextual_auto'))='true' AND JSON_EXTRACT(i.spec,'$.motion_graphic_attempted') IS NULL AND (i.error LIKE 'Imagen:%' OR i.error LIKE 'Vídeo:%' OR i.error LIKE 'Vídeo neuronal:%' OR i.error LIKE 'La imagen no se pudo generar:%' OR i.error LIKE 'El vídeo neuronal no se pudo generar: failed%' OR i.error LIKE 'Generación propia: failed%' OR i.error LIKE 'No hay un recurso adecuado%')$scope ORDER BY i.updated_at DESC,i.id DESC LIMIT 8")->fetchAll();
+ $rows=$db->query("SELECT i.*,o.user_id FROM production_items i JOIN production_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id AND o.brand_id=i.brand_id JOIN tenants t ON t.id=i.tenant_id AND t.active=1 WHERE i.kind IN ('reel_video','story_video') AND i.status IN ('failed','blocked') AND i.result_resource_id IS NULL AND i.publication_id IS NULL AND (i.lease_until IS NULL OR i.lease_until<UTC_TIMESTAMP()) AND JSON_UNQUOTE(JSON_EXTRACT(i.spec,'$.contextual_auto'))='true' AND JSON_EXTRACT(i.spec,'$.motion_graphic_attempted') IS NULL AND (i.error LIKE 'No hay un clip válido%' OR i.error LIKE 'El vídeo neuronal no se completó (failed)%' OR i.error LIKE 'Imagen:%' OR i.error LIKE 'Vídeo:%' OR i.error LIKE 'Vídeo neuronal:%' OR i.error LIKE 'La imagen no se pudo generar:%' OR i.error LIKE 'El vídeo neuronal no se pudo generar: failed%' OR i.error LIKE 'Generación propia: failed%' OR i.error LIKE 'No hay un recurso adecuado%')$scope ORDER BY i.updated_at DESC,i.id DESC LIMIT 8")->fetchAll();
  foreach($rows as $row){
   $spec=json_decode($row['spec'],true)?:[];if(!proposal_motion_allowed($cfg,$spec,$row['kind']))continue;
   $spec['motion_graphic_attempted']=true;$claim=$db->prepare("UPDATE production_items SET status='waiting',spec=?,lease_until=UTC_TIMESTAMP()+INTERVAL 10 MINUTE WHERE id=? AND tenant_id=? AND status=? AND (lease_until IS NULL OR lease_until<UTC_TIMESTAMP())");

@@ -18,3 +18,7 @@ echo "Motion graphics: original editable scenes and MP4 OK\n";
 
 $withCta=proposal_motion_scenes($spec+['editorial_cta'=>'Prueba una composición.'],'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7'],'heading_font'=>'modern']);
 if($withCta[2]['text']!=='Prueba una composición.')throw new RuntimeException('Editorial closing lost');
+
+$direct=proposal_motion_scenes($spec+['screen_body'=>'La jerarquía visual permite distinguir la información importante.'],'Studio',['colors'=>['#1b2024','#a17d3d','#f6f1e7']]);
+if(($direct[1]['text']??'')!=='La jerarquía visual permite distinguir la información importante.')throw new RuntimeException('Verified screen copy lost');
+if(proposal_motion_scenes(['title'=>'Una idea clara','social_caption'=>'Una frase bastante larga pero sin final claro','contextual_auto'=>true],'Studio',[])!==[])throw new RuntimeException('Incomplete sentence should not be animated');

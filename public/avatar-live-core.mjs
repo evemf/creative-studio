@@ -234,3 +234,31 @@ export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r|
 export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}
 
 export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},laugh:{jawopen:.72,mouthsmileleft:.95,mouthsmileright:.95,cheeksquintleft:.65,cheeksquintright:.65,eyesquintleft:.25,eyesquintright:.25},tongue:{jawopen:.8,tongueout:1},frown:{browdownleft:.85,browdownright:.85,mouthfrownleft:.7,mouthfrownright:.7},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1}});
+
+
+// Acoustic performance, not phoneme alignment or inferred emotion.
+// Use attack/release envelopes, spectral balance and irregular blink timing.
+export function scriptedPerformance(samples,bins,sampleRate,time,dt,previous={}){
+ const t=Math.max(0,Number(time)||0),step=clamp(dt,0,.1);
+ let sum=0;for(const x of samples)if(Number.isFinite(x))sum+=x*x;
+ const rms=Math.sqrt(sum/Math.max(1,samples.length));
+ const target=clamp((rms-.009)*8.5),level=smooth(previous.level??0,target,temporalAlpha(step,target>(previous.level??0)?.035:.11));
+ const accent=smooth(previous.accent??0,clamp((target-(previous.level??0))*3),temporalAlpha(step,.12));
+ let low=0,mid=0,high=0;
+ const hz=sampleRate/(2*Math.max(1,bins.length));
+ for(let i=1;i<bins.length;i++){
+  const f=i*hz,v=Number.isFinite(bins[i])?Math.pow(10,clamp(bins[i],-100,0)/10):0;
+  if(f>=180&&f<650)low+=v;else if(f>=650&&f<2300)mid+=v;else if(f>=2300&&f<5500)high+=v;
+ }
+ const total=low+mid+high+1e-8,round=clamp(low/total),wide=clamp(mid/total),hiss=clamp(high/total);
+ // Irregular blinks are independent of speech; no identical periodic loop.
+ let next=previous.nextBlink??2.1,blinkAt=previous.blinkAt??-10,index=previous.index??0;
+ if(t>=next){blinkAt=t;index++;next=t+2.6+1.9*(.5+.5*Math.sin(index*12.9898));}
+ const elapsed=t-blinkAt,blink=elapsed>=0&&elapsed<.18?Math.sin(Math.PI*elapsed/.18):0;
+ const jaw=level*(.65+.24*wide-.18*hiss),side=Math.sin(t*.47+.6),breath=Math.sin(t*1.1)*.012;
+ const values=applyGaze({jawopen:jaw,mouthclose:level*hiss*.24,mouthpucker:level*round*.66,mouthfunnel:level*round*.35,
+ mouthstretchleft:level*wide*.32,mouthstretchright:level*wide*.29,mouthpressleft:level*hiss*.13,mouthpressright:level*hiss*.13,
+ eyeblinkleft:blink,eyeblinkright:blink*.97,browinnerup:accent*.22,browouterupleft:accent*.15,browouterupright:accent*.10},side*.12,Math.sin(t*.39)*.07);
+ const pose={yaw:side*(.045+level*.045),pitch:breath-accent*.08,roll:Math.sin(t*.31)*.03+accent*.015};
+ return {level,accent,nextBlink:next,blinkAt,index,values,pose};
+}

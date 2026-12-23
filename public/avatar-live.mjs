@@ -1,6 +1,6 @@
 import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=1';
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS} from './avatar-live-core.mjs?v=16';
-import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=15';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance} from './avatar-live-core.mjs?v=17';
+import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=16';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
 let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0,fetchingPreset=false,calibrationSamples=[],lastTrackedAt=0,lastRenderAt=0,bodyNeutral=null,bodyCurrent=null,recordedKey=false,handLandmarker=null,handsEnabled=false,handPoints={},poseImage=null,lastHands=0,lastHandFrame=-1,shoulderNeutral=null,shoulderCurrent=null;
@@ -290,11 +290,11 @@ function animate(now){
  setText($('hands-status'),!stream?'Manos: cámara apagada':!handsEnabled?'Manos: desactivadas o no compatibles':Object.keys(state.hands).length?'Manos: '+Object.keys(state.hands).length+' detectadas':'Manos: muéstralas dentro del encuadre');
  if(scripted){
   scripted.analyser.getFloatTimeDomainData(scripted.samples);
-  let energy=0;for(const sample of scripted.samples)energy+=sample*sample;
-  const rms=Math.sqrt(energy/scripted.samples.length),jaw=clamp((rms-.012)*8,0,.92),t=scripted.context.currentTime-scripted.start;
-  const blink=Math.max(0,1-Math.abs((t%4.6)-4.3)*8);
-  state.values=smoothPerformance(state.values,{jawopen:jaw,eyeblinkleft:blink,eyeblinkright:blink,browinnerup:jaw*.25,mouthpucker:jaw*(.2+.22*Math.sin(t*3.1)),mouthstretchleft:jaw*.24,mouthstretchright:jaw*.24},dt,.28);
-  const pose={yaw:Math.sin(t*.72)*.095,pitch:Math.sin(t*1.16)*.045,roll:Math.sin(t*.57)*.035,...spokenGesture(t,jaw,$('delivery').value)};
+  scripted.analyser.getFloatFrequencyData(scripted.bins);
+  const t=scripted.context.currentTime-scripted.start;
+  const performance=scripted.performance=scriptedPerformance(scripted.samples,scripted.bins,scripted.context.sampleRate,t,dt,scripted.performance);
+  state.values=smoothPerformance(state.values,performance.values,dt,.42);
+  const pose={...performance.pose,...spokenGesture(t,performance.level,$('delivery').value,performance.accent)};
   const f=directPerformance(state.values,pose,{delivery:$('delivery').value,contact:Number($('contact').value)});
   rig?.apply(f.values,f.pose,dt);$('jaw-meter').value=Math.round((state.values.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();
  }else if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
@@ -348,7 +348,7 @@ async function recordSpeech(){
   const response=await fetch('resources.php?file='+speechResource.id,{credentials:'same-origin'});if(!response.ok)throw Error('Locución no disponible.');
   const buffer=await context.decodeAudioData(await response.arrayBuffer());if(buffer.duration>85||buffer.duration<.5)throw Error('La locución debe durar entre 0,5 y 85 s.');
   const source=context.createBufferSource(),analyser=context.createAnalyser(),destination=context.createMediaStreamDestination();analyser.fftSize=1024;source.buffer=buffer;source.connect(analyser);analyser.connect(destination);analyser.connect(context.destination);
-  scripted={context,source,analyser,destination,samples:new Float32Array(analyser.fftSize),start:context.currentTime};
+  scripted={context,source,analyser,destination,samples:new Float32Array(analyser.fftSize),bins:new Float32Array(analyser.frequencyBinCount),performance:{},start:context.currentTime};
   discard();recordedKey=$('key-mode').checked;recordBytes=0;recordError='';chunks=[];state.values={};demoUntil=0;
   recordStream=new MediaStream([...canvas.captureStream(25).getVideoTracks(),destination.stream.getAudioTracks()[0].clone()]);
   const type=recorderType(MediaRecorder);recorder=new MediaRecorder(recordStream,{...(type?{mimeType:type}:{}),videoBitsPerSecond:Number($('quality').value),audioBitsPerSecond:96000});
