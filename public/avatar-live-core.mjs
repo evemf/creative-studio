@@ -64,3 +64,17 @@ export function validateGlb(buffer){
  return j;
 }
 export function recorderType(MR){return ['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MR.isTypeSupported(t))??'';}
+
+/** Convert MediaPipe world-space segment into camera-facing 3D direction. */
+export function poseDirection(points,a,b){
+ const p=points?.[a],q=points?.[b];
+ if(!p||!q||[p,q].some(v=>[v.x,v.y,v.z].some(n=>!Number.isFinite(n))||(v.visibility??1)<.6||(v.presence??1)<.6))return null;
+ const x=q.x-p.x,y=p.y-q.y,z=p.z-q.z,length=Math.hypot(x,y,z);
+ return length>.025?[x/length,y/length,z/length]:null;
+}
+export const POSE_SEGMENTS=Object.freeze([
+ ['leftUpperArm','leftLowerArm',11,13],['leftLowerArm','leftHand',13,15],
+ ['rightUpperArm','rightLowerArm',12,14],['rightLowerArm','rightHand',14,16],
+ ['leftUpperLeg','leftLowerLeg',23,25],['leftLowerLeg','leftFoot',25,27],
+ ['rightUpperLeg','rightLowerLeg',24,26],['rightLowerLeg','rightFoot',26,28]
+]);
