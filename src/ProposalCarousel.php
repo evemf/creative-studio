@@ -4,6 +4,8 @@ require_once __DIR__.'/DesignProposals.php';
 require_once __DIR__.'/CarouselSequence.php';
 require_once __DIR__.'/CreativeSources.php';
 require_once __DIR__.'/DesignSvg.php';
+require_once __DIR__.'/CompositionEngine.php';
+require_once __DIR__.'/BrandSemantics.php';
 /** Interpret visual intent independently of editorial subject. A lesson about
  * CSS does not become an airport board merely because it occupies slot three.
  * These are supported layout capabilities, not a catalogue of finished posts. */
