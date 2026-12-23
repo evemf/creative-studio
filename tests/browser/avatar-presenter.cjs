@@ -38,6 +38,12 @@ const path=require('node:path');
    assert.ok(comparison.foreground/comparison.total>.15,name+' presenter is visibly rendered: '+JSON.stringify(comparison));
    assert.ok(comparison.center>40,name+' facial render changes between closed/open mouth: '+JSON.stringify(comparison));
    await jaw(0);
+   await page.locator('#live-delivery').evaluate(e=>e.closest('details').open=true);
+   await page.locator('#live-delivery').selectOption('warm');
+   const warm=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-warm.png')});
+   assert.notDeepEqual(warm,closed,'voluntary warm expression changes actual rendered frame');
+   assert.match(await page.locator('#live-capabilities').innerText(),/Mirada: compatible/);
+   await page.locator('#live-delivery').selectOption('natural');
    console.log(name+' real presenter articulation render OK',comparison);
   }
   await page.setViewportSize({width:390,height:844});
