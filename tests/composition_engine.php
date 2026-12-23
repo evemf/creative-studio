@@ -75,3 +75,10 @@ $ok(composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>
 $cover=composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>'art_direction_cover']+$message);
 $ok(count($cover)===1,'editorial cover built with real layers');
 $ok(composition_review($cover[0]['document'],$photo,$resolve,'art_direction_cover')['ok'],'editorial cover passes rendered checks');
+
+$storyboard=composition_carousel([
+ ['role'=>'cover','headline'=>'Una idea clara','body'=>'Un ejemplo explica el concepto.'],
+ ['role'=>'point','n'=>1,'headline'=>'Observa el detalle','body'=>'Compara las imágenes antes de elegir.'],
+ ['role'=>'close','headline'=>'Ponlo en práctica','body'=>'']
+],$kit,'portrait','instagram','editorial-test',5,$photo,[1=>['resource'=>6,'photo'=>$photo]]);
+$ok(in_array(6,array_column($storyboard['pages'][1]['layers'],'resource'),true),'interior page has its own editable image');

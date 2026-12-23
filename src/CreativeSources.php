@@ -18,6 +18,12 @@ function creative_resource_origin(array $r):string {
  $p=json_decode((string)($r['provenance']??''),true);if(!is_array($p))$p=[];
  return resource_origin($r)==='brand'?'brand':'library';
 }
+/** Match the actual subject, not rendering boilerplate. */
+function creative_piece_from_spec(array $spec):array {
+ $subject=trim((string)($spec['visual_subject']??''));
+ return ['title'=>(string)($spec['subject']??$spec['title']??$spec['visual_hook']??''),
+  'visuals'=>$subject!==''?$subject.' '.(string)($spec['screen_body']??''):(string)($spec['editorial_visual_concept']??$spec['image_prompt']??'')];
+}
 function creative_local_resource(PDO $db,int $tenant,int $brand,array $piece,string $kind,array $sources,array $used=[],bool $strictFresh=false):?array {
  require_once __DIR__.'/Campaigns.php';require_once __DIR__.'/BrandEditorialFit.php';
  $mimes=$kind==='video'?"mime='video/mp4'":"mime IN ('image/jpeg','image/png')";

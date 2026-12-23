@@ -1,0 +1,3 @@
+# Editorial resource selection
+
+Brand retrieval includes up to 24 relevant resource metadata records from a bounded pool prioritized by owned uploads. Production uses the declared visual subject rather than generic rendering boilerplate. Private carousel interiors can select up to three distinct subject-relevant assets, resolved within the same tenant and brand. Editable layouts alternate image and text placement for those pages. Single still designs requesting photo/illustration can fall through to the existing authorized generation path rather than silently presenting a text-only fallback. Existing budgets, source restrictions and approvals remain. Metadata matching does not constitute visual verification. Final aesthetic quality requires reviewing generated pieces.

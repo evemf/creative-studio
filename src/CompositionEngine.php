@@ -658,7 +658,7 @@ function composition_video_layers(string $frame, string $format, string $title, 
  * swipe completes a figure the previous page left open. Every page keeps its own hierarchy and editable layers.
  * @param list<array{role:string,headline:string,body?:string,n?:int}> $copies as returned by cd_pages_copy()
  */
-function composition_carousel(array $copies, array $kit, string $format, string $network, string $seed, int $resource = 0, ?array $photo = null): array
+function composition_carousel(array $copies, array $kit, string $format, string $network, string $seed, int $resource = 0, ?array $photo = null,array $pageAssets=[]): array
 {
     $dna = $kit['visual']; $roles = cd_brand_roles($kit); $f = composition_frame($network, $format); [$W, $H, $m] = [$f['W'], $f['H'], $f['m']];
     $n = count($copies); $base = hexdec(substr(hash('sha256', $dna['seed'].'|'.$seed), 0, 7)); $strategy = $dna['strategies'][$base % count($dna['strategies'])]; $pal = composition_palette($roles, $strategy);
@@ -681,6 +681,13 @@ function composition_carousel(array $copies, array $kit, string $format, string 
             $t = type_block($c, [$m, $high + $height * .3, $W - 2 * $m, $height * .7], ['anchor' => 'bottom', 'max' => .14]); $layers = $t['layers'];
             if ($photo && $t['y'] - $high > 320) { $d = min($W * .56, $t['y'] - $high - 60); array_unshift($layers, composition_image($c, 'image:cierre', $m, $high, $d, $d, ['mask' => $shapes[0], 'duoDark' => $inv['bg'], 'duoLight' => $inv['accent_raw']])); }
             $pages[$i] = ['background' => $inv['bg'], 'layers' => $layers]; continue;
+        } elseif(isset($pageAssets[$i])) {
+            $a=$pageAssets[$i];$c['photo']=$a['photo'];$c['resource']=$a['resource'];$c['kicker']=(string)($copy['n']??$i);$c['kicker_name']='page-number';
+            $textH=$height*.49;$imageH=$height-$textH-32;$flip=$i%2===1;$width=$W-2*$m-$f['rail'];
+            $textY=$flip?$high:$high+$imageH+32;$imageY=$flip?$high+$textH+32:$high;
+            $t=type_block($c,[$m,$textY,$width,$textH],['max'=>.09,'body'=>40,'highlight'=>'color']);
+            if(!$t['fits'])return composition_carousel($copies,$kit,$format,$network,$seed,$resource,$photo,[]);
+            $layers=array_merge([composition_image($c,'image:page-'.$i,$m,$imageY,$width,$imageH)],$t['layers']);
         } else {
             $number = (string)($copy['n'] ?? $i); $top = $i % 2 === 1; $size = 360;
             // Text sits opposite to the shape that enters this page, and swaps on the next one.
@@ -704,10 +711,11 @@ function composition_carousel(array $copies, array $kit, string $format, string 
     if ($photo) {
         // The picture leaves the cover and ends on page two: the reason to swipe is visible.
         $second = $H; foreach ($pages[1]['layers'] ?? [] as $l) if ($l['type'] === 'text') $second = min($second, $l['y']);
-        $height = $coverTop - 50; $over = $second - 40 >= $height * .72 ? .4 : 0; $ph = $over ? min($height, $second - 40) : $height; $pw = $W * (1 + $over);
+        $height = $coverTop - 50; $over = !isset($pageAssets[1])&&$second - 40 >= $height * .72 ? .4 : 0; $ph = $over ? min($height, $second - 40) : $height; $pw = $W * (1 + $over);
         $cross('image:original', 0, 0, $pw, $ph, composition_image($c = ['photo' => $photo, 'resource' => $resource], 'image:original', 0, 0, $pw, $ph, ['atX' => .4]));
     }
     for ($i = $photo ? 2 : 1; $i < $n; $i++) {
+        if(isset($pageAssets[$i])||isset($pageAssets[$i-1]))continue;
         $best = null;
         foreach ([.62, .5, .38, .28] as $share) { $size = $W * $share; [$a, $b] = $band($i, $size / 2); if ($b - $a >= $size * .62) { $best = [$size, $a, $b]; break; } }
         if (!$best) continue;
@@ -738,8 +746,16 @@ function composition_proposal(array $brief, array $kit, callable $resolve, strin
     $second=(int)($brief['photos'][1]??0);if($second&&$second!==$resource&&($file2=$resolve(['type'=>'image','resource'=>$second,'asset'=>0])))$secondary=['resource'=>$second,'photo'=>photo_focus($file2)];
     $label = ''; $family = 'panorama'; $strategy = $kit['visual']['strategies'][0];
     if (in_array($brief['format'], ['carousel', 'vertical_carousel'], true)) {
-        $doc = composition_carousel(cd_pages_copy($brief), $kit, $frame['format'], $network, $seed, $resource, $photo);
-        $label = 'Secuencia continua: las figuras cruzan de una página a la siguiente';
+        $copies=cd_pages_copy($brief);$pageAssets=[];
+        foreach((array)($brief['page_photos']??[]) as $index=>$id){
+            $index=(int)$index;$id=(int)$id;
+            if($index<1||$index>=count($copies)-1||$id<=0||!($file=$resolve(['type'=>'image','resource'=>$id,'asset'=>0])))continue;
+            $pageAssets[$index]=['resource'=>$id,'photo'=>photo_focus($file)];
+        }
+        $doc = composition_carousel($copies, $kit, $frame['format'], $network, $seed, $resource, $photo,$pageAssets);
+        $used=false;foreach($doc['pages'] as $page)foreach($page['layers'] as $l)if(str_starts_with($l['name'],'image:page-'))$used=true;
+        if($used)$family='editorial_storyboard';
+        $label = $used?'Secuencia editorial: imágenes propias de cada mensaje':'Secuencia continua: las figuras cruzan de una página a la siguiente';
     } else {
         $name = mb_substr(trim((string)($kit['name'] ?? '')), 0, 40); $logo = !empty($kit['logo']);
         $made = composition_choose(['title' => $brief['headline'], 'body' => $brief['body'], 'kit' => $kit, 'network' => $network, 'format' => $frame['format'], 'resource' => $resource, 'photo' => $photo, 'seed' => $seed,'secondary'=>$secondary,'intent'=>['genre'=>$brief['editorial_play']['genre']??'auto','medium'=>$brief['creative_concept']['medium']??'']] + ($name !== '' && !$logo ? ['kicker' => $name, 'kicker_name' => 'brand-name'] : []), $resolve, $history);
