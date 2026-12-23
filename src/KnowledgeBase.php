@@ -408,7 +408,8 @@ function knowledge_search(PDO $db, int $tenant, string $query, array $opt = [], 
     if ($query === '' || mb_strlen($query) > 4000) return ['mode' => 'none', 'hits' => [], 'stats' => $stats];
     $brand = $opt['brand'] ?? null; $agent = $opt['agent'] ?? null; $limit = max(1, min(20, (int)($opt['limit'] ?? 6)));
     if ($agent !== null && !preg_match('/^[a-z0-9_-]{2,60}$/D', $agent)) $agent = null;
-    $where = 'c.tenant_id=? AND (c.brand_id IS NULL'.($brand ? ' OR c.brand_id=?' : '').') AND (c.agent_key IS NULL'.($agent ? ' OR c.agent_key=?' : '').')';
+    if(!empty($opt['brand_only'])&&(!$brand||(int)$brand<1))throw new InvalidArgumentException('La búsqueda documental requiere una marca');
+    $where = 'c.tenant_id=? AND '.(!empty($opt['brand_only'])?'c.brand_id=?':'(c.brand_id IS NULL'.($brand ? ' OR c.brand_id=?' : '').')').' AND (c.agent_key IS NULL'.($agent ? ' OR c.agent_key=?' : '').')';
     $args = [$tenant]; if ($brand) $args[] = (int)$brand; if ($agent) $args[] = $agent;
     if (!empty($opt['kinds'])) { $kinds = array_values(array_intersect($opt['kinds'], array_keys(KNOWLEDGE_KINDS))); if ($kinds) { $where .= ' AND s.kind IN ('.implode(',', array_fill(0, count($kinds), '?')).')'; array_push($args, ...$kinds); } }
     if (!empty($opt['exclude_suspicious'])) $where .= ' AND c.suspicious=0';

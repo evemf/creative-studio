@@ -16,7 +16,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
  try{
   if(!$galleryCanEdit||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new InvalidArgumentException('Sesión o permisos inválidos');
   if(($_POST['action']??'')==='keyword_collection'){
-   $brief=creative_discovery_brief($_POST['search_brief']??null);$target=(int)($_POST['brand']??0);
+   $topic=creative_discovery_brief($_POST['search_brief']??null);$genre=is_string($_POST['editorial_genre']??null)?$_POST['editorial_genre']:'auto';$brief=editorial_request_encode($genre,$topic);$target=(int)($_POST['brand']??0);
    $kind=is_string($_POST['kind']??null)?$_POST['kind']:'post';$network=is_string($_POST['platform']??null)?$_POST['platform']:'all';
    $locale=content_language_validate($_POST['language']??'');
    if(($_POST['brand']??null)==='0'){
@@ -25,9 +25,11 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
     if(empty($result['created']))$_SESSION['proposal_gallery_notice']=$result['message'];
     studio_local_redirect('catalogue-admin.php',[],'');
    }
-   $result=auto_proposal_more($db,$tenant,$target,(int)$ctx['user']['id'],$network,'auto',$kind,false,false,$locale,$brief);
+   if(!brand_access_allows($target,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
+   $mode=($_POST['output_mode']??'')==='ideas'?'ideas':'auto';
+   $result=auto_proposal_more($db,$tenant,$target,(int)$ctx['user']['id'],$network,$mode,$kind,false,false,$locale,$brief);
    if(!empty($result['busy']))throw new InvalidArgumentException($result['message']);
-   studio_local_redirect('proposals.php',['brand'=>$target,'origin'=>'mine','batch'=>(int)$result['batch'],'language'=>$locale?:'default','format'=>$kind,'q'=>$brief],'recent-auto-batches');
+   studio_local_redirect('proposals.php',['brand'=>$target,'origin'=>'mine','templates'=>$mode==='ideas'?1:0,'batch'=>(int)$result['batch'],'language'=>$locale?:'default','format'=>$kind,'q'=>$topic],'recent-auto-batches');
   }
   if(($_POST['action']??'')==='retry_editorial'){
    auto_proposal_retry_editorial($db,$tenant,(int)($_POST['batch']??0),(int)$ctx['user']['id']);

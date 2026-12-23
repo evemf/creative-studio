@@ -119,6 +119,7 @@ function brand_editorial_current(array $profile,array $entry):bool {
  $fit=brand_editorial_fit($profile,$entry);
  if($fit['excluded'])return false;
  if(!empty($entry['brand_signature'])&&!empty($profile['signature'])&&!hash_equals($profile['signature'],(string)$entry['brand_signature']))return false;
+ if(!empty($entry['document_grounded']))return true; // explicit, source-checked document work need not repeat a filename or brand keyword
  if(!empty($entry['explicit_topic'])){
   $topic=trim((string)($entry['search_keywords']??''));
   return $topic===''||creative_discovery_topic_matches(brand_editorial_actual_copy($entry),$topic);

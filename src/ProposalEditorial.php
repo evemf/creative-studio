@@ -4,6 +4,7 @@ require_once __DIR__.'/ProposalComposition.php';
 require_once __DIR__.'/LanguageDetect.php';
 require_once __DIR__.'/ContentLanguage.php';
 require_once __DIR__.'/CarouselCopy.php';
+require_once __DIR__.'/EditorialPlaybook.php';
 
 /** One editorial contract for model output, repair, local editorial concepts and admission. */
 function proposal_editorial_text(mixed $value,int $max):string {
@@ -24,7 +25,7 @@ function proposal_editorial_history_entry(array $candidate):array {
  return ['title'=>mb_substr((string)($candidate['title']??''),0,100),
   'caption'=>mb_substr((string)($candidate['social_caption']??''),0,400),
   'image_prompt'=>mb_substr((string)($candidate['editorial_visual_concept']??''),0,1300),
-  'video_prompt'=>mb_substr((string)($candidate['editorial_motion_concept']??''),0,900)];
+  'video_prompt'=>mb_substr((string)($candidate['editorial_motion_concept']??''),0,900),'visual_subject'=>mb_substr((string)($candidate['visual_subject']??''),0,140)];
 }
 /** Sources are newest-first. Keep the latest ideas at the end so a partial
  * repair sees the accepted siblings as well as the most recent prior proposals. */
@@ -36,7 +37,7 @@ function proposal_editorial_prompt_history(array $history):array {
  return array_map(static fn($p)=>['title'=>mb_substr((string)($p['title']??''),0,100),
   'caption'=>mb_substr((string)($p['caption']??''),0,160),
   'visual_concept'=>mb_substr((string)($p['image_prompt']??''),0,180),
-  'motion_concept'=>mb_substr((string)($p['video_prompt']??''),0,180)],array_slice($history,-8));
+  'motion_concept'=>mb_substr((string)($p['video_prompt']??''),0,180),'visual_subject'=>mb_substr((string)($p['visual_subject']??''),0,140)],array_slice($history,-8));
 }
 function proposal_editorial_quality(array $candidate,array $memory,array $seen,string $kind):array {
  require_once __DIR__.'/BrandEditorialFit.php';
@@ -47,6 +48,9 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  $cta=proposal_editorial_text($candidate['cta']??null,140);
  $angle=proposal_editorial_text($candidate['angle']??null,180);
  $fail=[];$points=[];
+ $proof=null;if(!empty($memory['require_source_evidence'])){if(!($proof=editorial_source_proof($candidate,$memory['editorial_sources']??[])))$fail[]='missing_source_evidence';}
+ $subject=proposal_copy_key((string)($candidate['visual_subject']??''));
+ if($subject!=='')foreach($seen as $prior){$old=proposal_copy_key((string)($prior['visual_subject']??''));if($old!==''&&($subject===$old||proposal_editorial_similarity($subject,$old)>=.75)){$fail[]='near_duplicate_subject';break;}}
  $slides=carousel_copy_normalize($candidate['carousel_slides']??null);$slideText=carousel_copy_text($slides);
  if($kind==='carousel'&&!empty($memory['require_carousel_slides'])&&(!$slides||mb_strlen($cta)>40))$fail[]='missing_carousel_slides';
  if($slides){$hook=carousel_copy_key($title);$action=carousel_copy_key($cta);foreach($slides as $slide)if(in_array(carousel_copy_key($slide['title']),[$hook,$action],true)||carousel_copy_key($slide['body'])===$action)$fail[]='repeated_carousel_message';}
@@ -109,7 +113,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  }elseif(!empty($memory['require_brand_relevance'])){
   if(brand_editorial_seed_terms($memory)?!brand_editorial_primary_matches($memory,$actualCopy):(empty($copyFit['matched'])&&empty($copyFit['related'])&&empty($copyFit['semantic_matched'])&&empty($copyFit['semantic_related'])))$fail[]='brand_topic_unrelated';
  }
- return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
+ return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language,'source_evidence'=>$proof];
 }
 
 /** Reserve one existing slot for humor without increasing production quotas. */
@@ -162,6 +166,7 @@ function proposal_editorial_candidates(array $response,array $slots):array {
   }
   $candidate['hashtags']=is_array($raw['hashtags']??null)?implode(' ',array_slice(array_filter($raw['hashtags'],'is_string'),0,8)):'';
   $candidate['stock_topic']=is_string($raw['stock_topic']??null)?$raw['stock_topic']:null;
+  foreach(['visual_subject'=>140,'evidence_ref'=>40,'evidence_quote'=>280] as $field=>$max){$v=proposal_editorial_text($raw[$field]??null,$max);if($v!=='')$candidate[$field]=$v;}
   if(!empty($slots[$slot]['engagement_meme']))$candidate['meme_caption']=proposal_meme_caption($raw['meme_caption']??null);
   // Do not convert an arbitrary caption into a made-up headline or visual direction.
   $out[$slot][]=$candidate;
@@ -273,7 +278,7 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
   }
   if($best!==null){
    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
-   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??''];
+   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'','visual_subject'=>$best['visual_subject']??''];
   }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'seen'=>$seen];
@@ -313,7 +318,7 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
    // If the text engine cannot supply humor, preserve the normal editorial format.
    // A local non-humorous fallback must never be labelled a meme.
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
-   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt'],'video_prompt'=>$candidate['video_prompt']??''];unset($diagnostics[$slot]);break;
+   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt'],'video_prompt'=>$candidate['video_prompt']??'','visual_subject'=>$candidate['visual_subject']??''];unset($diagnostics[$slot]);break;
   }
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'unfilled'=>array_keys(array_diff_key($slots,$accepted))];

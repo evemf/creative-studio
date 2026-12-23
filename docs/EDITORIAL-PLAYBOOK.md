@@ -1,0 +1,5 @@
+# Editorial playbook
+
+The existing gallery's topic generator now separates topic, editorial genre, format, destination, language, and idea/production output. Each batch receives distinct editorial/visual devices. Automatic pieces retain the source brand and keyword policy but should use nonliteral metaphors instead of repeating literal objects. Historical or manually saved items are never deleted.
+
+Document mode retrieves fresh indexed document/manual passages strictly scoped to the selected brand and runs text inference with the self-hosted policy. Fact, quiz and proverb modes reuse relevant cited trivia-bank records. Missing evidence is a real failure, not a fabricated answer. Every accepted sourced piece needs a matching source reference and exact excerpt. The proof is internal and requires human verification of the claim and suitability for public release; exact excerpt matching alone is not semantic fact checking. Public fact references are credited in the caption. Private source text is not intended for public captions or external media prompts. Existing permissions and generation quotas remain unchanged.
