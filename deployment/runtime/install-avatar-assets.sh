@@ -49,6 +49,18 @@ async function download(url,max){
  for(const b of ['hips','head','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'])if(!bones.has(b))throw Error('Missing presenter bone: '+b);
  for(const p of ['a','i','u','e','o','blink'])if(!presets.has(p))throw Error('Missing presenter expression: '+p);
  await fs.writeFile(process.argv[2],a);
+ const male=await download('https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/HairSample_Male.vrm',25000000);
+ const maleHash=crypto.createHash('sha1').update('blob '+male.length+'\0').update(male).digest('hex');
+ if(maleHash!=='46e8c583ce5df3b8ee167141b59ba3ad583a2687')throw Error('Male presenter blob identity mismatch');
+ if(male.readUInt32LE(0)!==0x46546c67||male.readUInt32LE(4)!==2)throw Error('Male presenter not GLB2');
+ const mj=JSON.parse(male.subarray(20,20+male.readUInt32LE(12)).toString()),mv=mj.extensions?.VRM;
+ if(!mv||!(mj.skins??[]).length)throw Error('Male presenter has no skin');
+ const mb=new Set((mv.humanoid?.humanBones??[]).map(b=>b.bone)),mp=new Set((mv.blendShapeMaster?.blendShapeGroups??[]).filter(g=>g.binds?.length).map(g=>g.presetName));
+ for(const b of ['hips','head','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg','leftFoot','rightFoot'])if(!mb.has(b))throw Error('Missing male bone: '+b);
+ for(const p of ['a','i','u','e','o','blink'])if(!mp.has(p))throw Error('Missing male expression: '+p);
+ const malePath=require('node:path').join(require('node:path').dirname(process.argv[2]),'presenter-male.vrm');
+ await fs.writeFile(malePath,male);
+ await fs.writeFile(malePath+'.license.txt','VRoid Project — HairSample_Male — CC0 1.0\nhttps://hub.vroid.com/characters/1328209514665111973\nGit blob: '+maleHash+'\n');
  const pose=await download('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',10000000);
  await fs.writeFile(process.argv[3],pose);
  await fs.writeFile(process.argv[2]+'.license.txt','VRoid Project — HairSample_Female — CC0 1.0\nhttps://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use\nSource: madjin/vrm-samples, e16eb187100149a315ad92c3c9968f1d5baa6c7d\nGit blob: '+hash+'\n');
@@ -57,4 +69,4 @@ NODE
 test -s "$out/three/build/three.module.js"
 test -s "$out/vision/vision_bundle.mjs"
 sha256sum "$out/vision/face_landmarker.task" > "$out/vision/model-sha256.txt"
-printf '%s\n' 'three 0.169.0 (MIT)' 'three-vrm 3.2.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 and Pose Landmarker Lite float16/1 (see model cards)' 'VRoid Project HairSample_Female (CC0 1.0)' > "$out/VERSIONS.txt"
+printf '%s\n' 'three 0.169.0 (MIT)' 'three-vrm 3.2.0 (MIT)' 'MediaPipe Tasks Vision 0.10.21 (Apache-2.0)' 'Google Face Landmarker float16/1 and Pose Landmarker Lite float16/1 (see model cards)' 'VRoid Project HairSample_Female and HairSample_Male (CC0 1.0)' > "$out/VERSIONS.txt"
