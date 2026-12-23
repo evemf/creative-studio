@@ -42,7 +42,7 @@ const path=require('node:path');
    await page.locator('#live-delivery').selectOption('warm');
    const warm=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-warm.png')});
    assert.notDeepEqual(warm,closed,'voluntary warm expression changes actual rendered frame');
-   assert.match(await page.locator('#live-capabilities').innerText(),/Mirada: compatible/);
+   assert.match(await page.locator('#live-capabilities').textContent(),/Mirada: compatible/);
    await page.locator('#live-delivery').selectOption('natural');
    const reset=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-neutral-reset.png')});
    assert.notDeepEqual(reset,warm,'neutral profile clears the staged smile');
