@@ -44,6 +44,8 @@ const path=require('node:path');
    assert.notDeepEqual(warm,closed,'voluntary warm expression changes actual rendered frame');
    assert.match(await page.locator('#live-capabilities').innerText(),/Mirada: compatible/);
    await page.locator('#live-delivery').selectOption('natural');
+   const reset=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-neutral-reset.png')});
+   assert.notDeepEqual(reset,warm,'neutral profile clears the staged smile');
    console.log(name+' real presenter articulation render OK',comparison);
   }
   await page.setViewportSize({width:390,height:844});

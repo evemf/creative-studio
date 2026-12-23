@@ -23,11 +23,12 @@ const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',vise
 export function morphKey(name){const k=keyName(name);return ALIASES[k]??k;}
 // One physical control per mesh. Never add an ARKit jaw and a vowel viseme
 // to the same face; both encode overlapping displacement.
+const FACIAL_KEYS=new Set(['browdownleft','browdownright','browinnerup','browouterupleft','browouterupright','cheekpuff','cheeksquintleft','cheeksquintright','eyeblinkleft','eyeblinkright','eyelookdownleft','eyelookdownright','eyelookinleft','eyelookinright','eyelookoutleft','eyelookoutright','eyelookupleft','eyelookupright','eyesquintleft','eyesquintright','eyewideleft','eyewideright','jawforward','jawleft','jawopen','jawright','mouthclose','mouthdimpleleft','mouthdimpleright','mouthfrownleft','mouthfrownright','mouthfunnel','mouthleft','mouthlowerdownleft','mouthlowerdownright','mouthpressleft','mouthpressright','mouthpucker','mouthright','mouthrolllower','mouthrollupper','mouthshruglower','mouthshrugupper','mouthsmileleft','mouthsmileright','mouthstretchleft','mouthstretchright','mouthupperupleft','mouthupperupright','nosesneerleft','nosesneerright','tongueout']);
 export function morphBindings(dictionary){
  const entries=Object.entries(dictionary).map(([name,index])=>({name:keyName(name),key:morphKey(name),index}));
  const chosen=new Map();
  for(const e of entries){
-  if(e.name.startsWith('viseme')&&e.key!=='jawopen')continue;
+  if(!FACIAL_KEYS.has(e.key)||(e.name.startsWith('viseme')&&e.key!=='jawopen'))continue;
   const rank=e.name===e.key?3:e.name.startsWith('viseme')?1:2;
   if(!chosen.has(e.key)||chosen.get(e.key).rank<rank)chosen.set(e.key,{...e,rank});
  }
@@ -36,7 +37,7 @@ export function morphBindings(dictionary){
 export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
  const v=Object.create(null);
  for(const [key,value] of Object.entries(values)){
-  const zero=clamp(baseline[key]??0,0,.8);
+  const zero=key.startsWith('eyeblink')||key.startsWith('eyelook')?0:clamp(baseline[key]??0,0,.8);
   const x=clamp((value-zero-.015)/Math.max(.2,1-zero));
   v[key]=clamp(x*gain);
  }
