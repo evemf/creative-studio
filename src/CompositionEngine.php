@@ -406,6 +406,63 @@ function composition_vertical_close(array $page, array $c): array
  * @param array{title:string,body?:string,kicker?:string,kit:array,network?:string,format:string,resource?:int,photo?:array,seed?:string,only?:?string} $in
  * @return list<array{family:string,strategy:string,document:array}>
  */
+/** The editorial genre is a composition decision, not just prompt decoration.
+ * Positive affinities never override a brand restriction or a failing render. */
+function composition_intent_affinity(string $family,array $intent):float {
+ $genre=(string)($intent['genre']??'auto');$medium=(string)($intent['medium']??'');
+ $groups=[
+  'tutorial'=>['editorial_column','magazine','strips','editorial_diptych'],
+  'document'=>['editorial_column','magazine','art_direction_cover'],
+  'comparison'=>['editorial_diptych','editorial_column','slant_split','strips'],
+  'quiz'=>['glyph_poster','type_monument','art_direction_cover'],
+  'fact'=>['magazine','art_direction_cover','editorial_column'],
+  'proverb'=>['type_monument','glyph_poster','art_direction_cover'],
+  'reflection'=>['art_direction_cover','type_monument','editorial_column'],
+  'product'=>['art_direction_cover','immersive','shape_window'],
+  'story'=>['art_direction_cover','editorial_diptych','immersive'],
+  'humor'=>['collage','editorial_diptych','glyph_poster'],
+ ];
+ $wanted=$groups[$genre]??[];$rank=array_search($family,$wanted,true);
+ $score=$rank===false?0:18-3*$rank;
+ if($medium==='illustrated'&&in_array($family,['art_direction_cover','editorial_column','shape_window'],true))$score+=8;
+ if($medium==='mixed'&&in_array($family,['editorial_diptych','collage'],true))$score+=8;
+ if($medium==='typographic'&&in_array($family,['type_monument','glyph_poster','editorial_column'],true))$score+=8;
+ return $score;
+}
+/** Distinct layouts use the same editable document primitives and safe-area grid
+ * as the rest of the studio. They are never flattened into a decorative bitmap. */
+function composition_art_direction_cover(array $c):array {
+ $f=$c['frame'];[$W,$H,$m]=[$f['W'],$f['H'],$f['m']];$height=$f['bottom']-$f['top'];
+ $pal=$c['pal'];$t=type_block($c,[$m,$f['top'],$W-2*$m-$f['rail'],$height*.48],['max'=>.132,'measure'=>$W*.82,'highlight'=>'color']);
+ if(!$t['fits'])return [];
+ $y=$t['y']+$t['h']+36;$h=$H-$y-$m;
+ if($h<.30*$H)return [];
+ // Magazine-like cover: deliberately quiet headline and a full, unmasked artwork.
+ $layers=[cd_rect('editorial-rule',$m,$y-17,$W-2*$m,4,$pal['accent_raw']),
+  composition_image($c,'image:original',$m,$y,$W-2*$m,$h,['atY'=>.5])];
+ return ['background'=>$pal['bg'],'layers'=>array_merge($layers,$t['layers'])];
+}
+function composition_editorial_diptych(array $c):array {
+ $f=$c['frame'];[$W,$H,$m]=[$f['W'],$f['H'],$f['m']];$second=$c['secondary']??[];
+ if(empty($second['resource'])||$second['resource']===$c['resource']||empty($second['photo']))return [];
+ $height=$f['bottom']-$f['top'];$t=type_block($c,[$m,$f['bottom']-$height*.46,$W-2*$m-$f['rail'],$height*.46],['anchor'=>'bottom','max'=>.12,'measure'=>$W*.84]);
+ if(!$t['fits'])return [];
+ $top=$f['format']==='story'?max($m,$f['top']*.55):$m;$h=$t['y']-$top-50;if($h<$H*.26)return [];
+ $gap=18;$total=$W-2*$m-$gap;$w=$total*.58;$detail=$c;$detail['resource']=(int)$second['resource'];$detail['photo']=$second['photo'];
+ $flip=$c['pick'](2,'diptych-side')===1;$x=$flip?$m+$total-$w+$gap:$m;$sx=$flip?$m:$m+$w+$gap;
+ $layers=[composition_image($c,'image:original',$x,$top,$w,$h),composition_image($detail,'image:detalle',$sx,$top+$h*.16,$total-$w,$h*.84),cd_rect('editorial-rule',$m,$t['y']-24,$W-2*$m,4,$c['pal']['accent_raw'])];
+ return ['background'=>$c['pal']['bg'],'layers'=>array_merge($layers,$t['layers'])];
+}
+function composition_editorial_column(array $c):array {
+ $f=$c['frame'];[$W,$H,$m]=[$f['W'],$f['H'],$f['m']];if($f['format']==='story')return [];
+ $span=$W-2*$m;$gap=40;$textW=$span*.53;$imageW=$span-$textW-$gap;$height=$f['bottom']-$f['top'];
+ $flip=$c['pick'](2,'column-side')===1;$tx=$flip?$m+$imageW+$gap:$m;$ix=$flip?$m:$m+$textW+$gap;
+ $t=type_block($c,[$tx,$f['top']+30,$textW,$height-60],['max'=>.102,'measure'=>$textW,'highlight'=>'color']);
+ if(!$t['fits'])return [];
+ $layers=[composition_image($c,'image:original',$ix,$f['top'],$imageW,$height,['atY'=>.48]),cd_rect('editorial-rule',$tx,$f['top'],$textW,5,$c['pal']['accent_raw'])];
+ return ['background'=>$c['pal']['bg'],'layers'=>array_merge($layers,$t['layers'])];
+}
+
 function composition_candidates(array $in): array
 {
     $kit = $in['kit']; $dna = $kit['visual'] ?? brand_visual_system(['name' => $kit['name'] ?? ''], [], $kit);
@@ -454,7 +511,7 @@ function composition_subject_visible(array $page, array $photo, int $W, int $H):
 }
 
 /** Measured review of a real render. `ok` is false for anything that should never be proposed. */
-function composition_review(array $doc, ?array $photo, callable $resolve): array
+function composition_review(array $doc, ?array $photo, callable $resolve, string $family=''): array
 {
     [$W, $H] = DESIGN_FORMATS[$doc['format']]; $q = design_quality($doc, $resolve); $page = $doc['pages'][0]; $notes = [];
     $im = (new DesignRenderer($resolve))->page($doc, 0, 216, 1); $w = imagesx($im); $h = imagesy($im);
@@ -467,7 +524,9 @@ function composition_review(array $doc, ?array $photo, callable $resolve): array
     foreach ($page['layers'] as $l) if ($l['name'] === 'headline') { $b = DesignRenderer::textBlock($l); $head = $b['widest'] * $b['height'] / ($W * $H); $headSize = $l['size']; }
     $subject = $photo ? composition_subject_visible($page, $photo, $W, $H) : 1.0;
     $score = 100.0 - 30 * $q['errors'] - 5 * $q['warnings'];
-    if ($empty > .3) { $score -= 70 * ($empty - .3); $notes[] = 'espacio vacío sin función'; }
+    // An editorial margin is part of the design, not missing content.
+    $emptyLimit=in_array($family,['art_direction_cover','editorial_column','magazine','type_monument'],true)?.48:.30;
+    if ($empty > $emptyLimit) { $score -= 70 * ($empty - $emptyLimit); $notes[] = 'gran área plana; comprobar equilibrio visual'; }
     if ($head < .1) { $score -= 200 * (.1 - $head); $notes[] = 'titular con poca presencia'; }
     if ($photo && $subject < .75) { $score -= 60 * (.75 - $subject); $notes[] = 'sujeto parcialmente tapado o recortado'; }
     return ['ok' => $q['errors'] === 0 && (!$photo || $subject >= .42) && $headSize >= 52, 'score' => round(max(0, $score), 1), 'subject_visible' => round($subject, 2), 'empty' => round($empty, 2), 'headline' => round($head, 3), 'issues' => array_column($q['issues'], 'code'), 'notes' => $notes];
@@ -482,16 +541,17 @@ function composition_choose(array $in, callable $resolve, array $history = []): 
     $dna = $in['kit']['visual'] ?? brand_visual_system(['name' => $in['kit']['name'] ?? ''], [], $in['kit']); $in['kit']['visual'] = $dna;
     $fit = COMPOSITION_NETWORK_FIT[$in['network'] ?? 'instagram'] ?? []; $best = null; $tried = [];
     foreach (composition_candidates($in) as $cand) {
-        $r = composition_review($cand['document'], $in['photo'] ?? null, $resolve); $f = $cand['family'];
-        if (!$r['ok']) { $fixed = design_autofix($cand['document'], $resolve)[0]; $again = composition_review($fixed, $in['photo'] ?? null, $resolve); if ($again['ok']) { $cand['document'] = $fixed; $r = $again; } }
+        $f = $cand['family']; $intent=$in['intent']??[]; $r = composition_review($cand['document'], $in['photo'] ?? null, $resolve, $f);
+        if (!$r['ok']) { $fixed = design_autofix($cand['document'], $resolve)[0]; $again = composition_review($fixed, $in['photo'] ?? null, $resolve, $f); if ($again['ok']) { $cand['document'] = $fixed; $r = $again; } }
         $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 38 / (1 + $rank);
         $chance = (hexdec(substr(hash('sha256', ($in['seed'] ?? $in['title']).'|'.$f), 0, 4)) % 100) / 100 * 20;
-        $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance + ($f === 'collage' && !empty($in['secondary']) ? 22 : 0); $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
+        $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance + (in_array($f,['collage','editorial_diptych'],true) && !empty($in['secondary']) ? 22 : 0) + composition_intent_affinity($f,$intent); $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
         if ($r['ok'] && ($best === null || $total > $best['total'])) $best = $cand + ['review' => $r, 'total' => round($total, 1)];
     }
     if (!$best) return null;
     $best['considered'] = $tried; $best['label'] = COMPOSITION_FAMILIES[$best['family']];
     $best['network'] = $in['network'] ?? 'instagram'; $best['why'] = array_slice($dna['reasons'], 0, 3);
+    if(composition_intent_affinity($best['family'],$in['intent']??[])>0)$best['why'][]='Estructura adaptada al género editorial y medio visual';
     return $best;
 }
 
@@ -532,11 +592,11 @@ function composition_history(PDO $db, int $tenant, int $brand, int $except = 0):
  */
 function composition_for_photo(string $file, int $resource, string $format, string $title, string $body, array $kit, string $network, string $seed, callable $resolve, array $history = [], bool $sign = true, array $options = []): ?array
 {
-    if (trim($title) === '' || $format === 'wide') return null;
+    if (trim($title) === '') return null;
     if (empty($kit['colors'])) $kit = composition_neutral_kit($file, $seed) + $kit;
     $kit['visual'] ??= brand_visual_system(['name' => (string)($kit['name'] ?? $seed)], [], $kit);
     $photo = photo_focus($file);
-    $in = ['title' => $title, 'body' => $body, 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => $resource, 'photo' => $photo, 'seed' => $seed, 'secondary' => $options['secondary'] ?? null];
+    $in = ['title' => $title, 'body' => $body, 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => $resource, 'photo' => $photo, 'seed' => $seed, 'secondary' => $options['secondary'] ?? null, 'intent'=>$options['intent']??[]];
     // Without a logo the brand signs in the type block, as part of the design; with one, the mark gets its own legible place.
     $name = $sign ? mb_substr(trim((string)($kit['name'] ?? '')), 0, 40) : ''; $named = $name === '' ? [] : ['kicker' => $name, 'kicker_name' => 'brand-name']; $logo = $sign && !empty($kit['logo']);
     $best = composition_choose($in + ($logo ? [] : $named), $resolve, $history);
@@ -673,15 +733,16 @@ function composition_carousel(array $copies, array $kit, string $format, string 
 /** Engine proposal in the shape of cd_proposals(), for the flows that store design proposals. Null when it is not a clear pass. */
 function composition_proposal(array $brief, array $kit, callable $resolve, string $seed, array $history = []): ?array
 {
-    $network = (string)($brief['platform'] ?? 'instagram'); $resource = (int)($brief['photos'][0] ?? 0); $photo = null; $frame = cd_frame($brief['format']);
+    $network = (string)($brief['platform'] ?? 'instagram'); $resource = (int)($brief['photos'][0] ?? 0); $photo = null; $secondary=null; $frame = cd_frame($brief['format']);
     if ($resource) { $file = $resolve(['type' => 'image', 'resource' => $resource, 'asset' => 0]); if (!is_string($file)) return null; $photo = photo_focus($file); }
+    $second=(int)($brief['photos'][1]??0);if($second&&$second!==$resource&&($file2=$resolve(['type'=>'image','resource'=>$second,'asset'=>0])))$secondary=['resource'=>$second,'photo'=>photo_focus($file2)];
     $label = ''; $family = 'panorama'; $strategy = $kit['visual']['strategies'][0];
     if (in_array($brief['format'], ['carousel', 'vertical_carousel'], true)) {
         $doc = composition_carousel(cd_pages_copy($brief), $kit, $frame['format'], $network, $seed, $resource, $photo);
         $label = 'Secuencia continua: las figuras cruzan de una página a la siguiente';
     } else {
         $name = mb_substr(trim((string)($kit['name'] ?? '')), 0, 40); $logo = !empty($kit['logo']);
-        $made = composition_choose(['title' => $brief['headline'], 'body' => $brief['body'], 'kit' => $kit, 'network' => $network, 'format' => $frame['format'], 'resource' => $resource, 'photo' => $photo, 'seed' => $seed] + ($name !== '' && !$logo ? ['kicker' => $name, 'kicker_name' => 'brand-name'] : []), $resolve, $history);
+        $made = composition_choose(['title' => $brief['headline'], 'body' => $brief['body'], 'kit' => $kit, 'network' => $network, 'format' => $frame['format'], 'resource' => $resource, 'photo' => $photo, 'seed' => $seed,'secondary'=>$secondary,'intent'=>['genre'=>$brief['editorial_play']['genre']??'auto','medium'=>$brief['creative_concept']['medium']??'']] + ($name !== '' && !$logo ? ['kicker' => $name, 'kicker_name' => 'brand-name'] : []), $resolve, $history);
         if (!$made) return null;
         $doc = $made['document']; $family = $made['family']; $label = $made['label']; $strategy = $made['strategy'];
     }

@@ -143,8 +143,8 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
  $body=proposal_screen_body($item);if(count($points)<2){if($body==='')return false;$points=[];}
  $kicker=mb_substr(trim((string)($row['name']??'')),0,40);
  $brief=cd_brief(['platform'=>$batch['platform']==='all'?'instagram':$batch['platform'],'piece'=>$piece,'body'=>$body,'kicker'=>$kicker,'format'=>(($item['kind']??'')==='story_image'?'story':'portrait'),'headline'=>$headline,'points'=>$points,'cta'=>$cta,'visual'=>mb_substr(trim((string)($item['editorial_visual_concept']??$item['image_prompt']??'')),0,500),'image_mode'=>$photos?'brand':'none','photos'=>$photos]);
- $brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];if(isset($item['source_evidence']))$brief['source_evidence']=$item['source_evidence'];if(!empty($item['document_grounded']))$brief['document_grounded']=true;if(isset($item['editorial_play']))$brief['editorial_play']=$item['editorial_play'];
- $ctx=['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index];
+ $brief['creative_concept']=$item['creative_concept']??['medium'=>$treatment];$brief['content_language']=$plan['language'];$brief['auto_design']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_slot']=$index;$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];if(isset($item['source_evidence']))$brief['source_evidence']=$item['source_evidence'];if(!empty($item['document_grounded']))$brief['document_grounded']=true;if(isset($item['editorial_play']))$brief['editorial_play']=$item['editorial_play'];
+ $ctx=['kit'=>$kit,'brand'=>$row,'semantic'=>brand_semantic(brand_profile($db,$tenant,$brand)),'engine'=>false,'variation'=>$id+$index];
  $candidates=cd_proposals($brief,$ctx);
  if($graphic&&!cd_points_required($brief)){
   $preferred=$treatment==='geometric'?'geo_illustration':'type_poster';$strategies=cd_concepts()[$preferred]['strategies'];
@@ -167,6 +167,9 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   $candidates=array_merge($forced,$candidates);
  }
  if(count($points)<2&&($own=proposal_composition($db,$tenant,$brand,$brief,$resolve,'design:'.$id.':'.$index)))array_unshift($candidates,$own);
+ // Review the actual documents, not the order in which the director returned them.
+ $best=null;$bestScore=-INF;$history=composition_design_history($db,$tenant,$brand);
+ $intent=['genre'=>$item['editorial_play']['genre']??$item['content_type']??'auto','medium'=>$treatment];
  foreach($candidates as $p){
   if($p['slots'])continue;
   // If a real photograph was chosen, it must actually appear in the composition.
@@ -176,7 +179,15 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   // Never persist an automatic still whose actual preview has no visible text.
   // Leave the slot available for the existing neural fallback if no concept renders.
   if(!design_preview_has_visible_text($doc,0,$resolve))continue;
-  $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'resource_photo_design':'graphic_design','art_direction'=>$item['art_direction']??null,'selected_source'=>$selectedSource,'native_svg'=>design_svg_supported($doc)];
+  $family=(string)$p['family'];$fit=composition_intent_affinity($family,$intent);
+  $repeat=0.;foreach(array_slice($history,0,8) as $rank=>$used)if($used===$family)$repeat+=20/(1+$rank);
+  $score=100-5*(int)($quality['warnings']??0)+$fit-$repeat+($p['concept']==='composition'?5:0);
+  if($graphic&&in_array($p['concept'],['geo_illustration','type_poster'],true))$score+=8;
+  if($score>$bestScore){$bestScore=$score;$best=[$p,$doc,$changes,$quality];}
+ }
+ if(!$best)return false;
+ [$p,$doc,$changes,$quality]=$best;
+ $meta=['name'=>$p['name'],'family'=>$p['family'],'strategy'=>$p['strategy'],'palette'=>$p['palette'],'fonts'=>$p['fonts'],'rationale'=>$p['rationale'],'autofix'=>$changes,'quality'=>$quality,'slots'=>[],'jobs'=>[],'technique'=>$photos?'resource_photo_design':'graphic_design','art_direction'=>$item['art_direction']??null,'selected_source'=>$selectedSource,'native_svg'=>design_svg_supported($doc),'selection'=>['method'=>'reviewed_candidates','score'=>round($bestScore,1),'considered'=>count($candidates),'genre'=>$intent['genre']]];
   $db->beginTransaction();try{
    $db->prepare('INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief,variation) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,json_encode($brief,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
    $bid=(int)$db->lastInsertId();
@@ -184,6 +195,4 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
    $db->commit();
   }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
   return true;
- }
- return false;
 }

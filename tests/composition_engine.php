@@ -64,3 +64,14 @@ $v = composition_video_layers($file, 'story', $message['title'], $message['body'
 $ok($v['fits'] && !array_filter($v['document']['pages'][0]['layers'], static fn($l) => $l['type'] === 'image'), 'video overlay has type and shapes only');
 $area = 0; foreach ($v['document']['pages'][0]['layers'] as $l) if ($l['type'] === 'text') { $ok($l['y'] >= 238 && $l['y'] + $l['h'] <= 1262 && ($l['y'] + $l['h'] < 840 || $l['x'] + $l['w'] <= 882), 'video text clear of TikTok controls'); }
 echo "Composition engine OK ($checks checks)\n";
+
+
+$ok(composition_intent_affinity('editorial_diptych',['genre'=>'comparison','medium'=>'mixed'])>composition_intent_affinity('immersive',['genre'=>'comparison','medium'=>'mixed']),'actual composition rank follows editorial intent');
+$ok($law['families']['editorial_diptych']==0,'no collage restriction includes the new two-image layout');
+$dip=composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>'editorial_diptych','secondary'=>['resource'=>6,'photo'=>$photo]]+$message);
+$ok(count($dip)===1,'diptych with two distinct resources');
+$ok(in_array(6,array_column($dip[0]['document']['pages'][0]['layers'],'resource'),true),'second image editable independently');
+$ok(composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>'editorial_diptych']+$message)===[],'no fabricated second image');
+$cover=composition_candidates(['network'=>'instagram','format'=>'portrait','only'=>'art_direction_cover']+$message);
+$ok(count($cover)===1,'editorial cover built with real layers');
+$ok(composition_review($cover[0]['document'],$photo,$resolve,'art_direction_cover')['ok'],'editorial cover passes rendered checks');

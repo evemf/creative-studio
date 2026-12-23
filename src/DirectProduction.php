@@ -349,7 +349,7 @@ function production_compose_designed(string $imgPath,string $out,array &$spec,in
     if(empty($ctx['logo_path'])){unset($kit['logo']);$logo=0;}
     $extra=$ctx['secondary']??null;
     $resolve=static fn(array $l):?string=>(int)$l['resource']===$resource?$imgPath:($logo&&(int)$l['resource']===$logo?$ctx['logo_path']:($extra&&(int)$l['resource']===(int)$extra['resource']?$extra['path']:null));
-    try{$made=composition_for_photo($imgPath,$resource,$format,(string)$spec['visual_hook'],$body,$kit,(string)($spec['platform']??'instagram'),(string)($ctx['seed']??$spec['visual_hook']),$resolve,(array)($ctx['history']??[]),true,$extra?['secondary'=>['resource'=>(int)$extra['resource'],'photo'=>photo_focus($extra['path'])]]:[]);}
+    try{$made=composition_for_photo($imgPath,$resource,$format,(string)$spec['visual_hook'],$body,$kit,(string)($spec['platform']??'instagram'),(string)($ctx['seed']??$spec['visual_hook']),$resolve,(array)($ctx['history']??[]),true,['intent'=>['genre'=>$spec['editorial_play']['genre']??$spec['content_type']??'auto','medium'=>$spec['creative_concept']['medium']??$spec['art_direction']['treatment']??'']]+($extra?['secondary'=>['resource'=>(int)$extra['resource'],'photo'=>photo_focus($extra['path'])]]:[]));}
     catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Composition engine: '.get_class($e).' '.$e->getMessage());return null;}
     if(!$made)return null;
     $renderer=new DesignRenderer($resolve);$im=$renderer->page($made['document'],0,$w,2);
