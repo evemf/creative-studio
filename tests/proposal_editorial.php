@@ -149,6 +149,6 @@ $slotFocus=['p'=>['kind'=>'post','editorial_focus'=>['automatització']]];
 $first=['slot'=>'p','kind'=>'post']+$local[0];
 $next=['slot'=>'p','kind'=>'post','visual_medium'=>'illustrated','visual_concept'=>'A visual metaphor for mapping steps']+$local[1];
 $bad=proposal_editorial_select(['items'=>[$first]],$slotFocus,$focused,[]);
-editorial_assert(in_array('assigned_theme_unrelated',$bad['diagnostics']['p']??[],true),'Assigned theme ignored');
+editorial_assert(isset($bad['accepted']['p']),'An otherwise relevant idea was discarded just for a rotating topic hint');
 $parsed=proposal_editorial_candidates(['items'=>[$next]],$slotFocus);
 editorial_assert(($parsed['p'][0]['visual_medium']??null)==='illustrated'&&($parsed['p'][0]['visual_concept']??null)==='A visual metaphor for mapping steps','Creative concept not retained');

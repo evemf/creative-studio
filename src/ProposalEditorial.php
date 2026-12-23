@@ -259,15 +259,17 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
   $best=null;$bestReport=null;$reasons=[];
   foreach($candidates[$slot]??[] as $candidate){
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
-   // A selected topic must be developed in actual copy, not only hashtags.
+   // The slot focus is a ranking preference, not a second hard rejection.
+   // The brand-wide relevance and explicit search requirements remain mandatory.
+   $focusMatch=false;
    if(!empty($memory['require_brand_relevance'])&&empty($memory['explicit_search_topic'])&&!empty($base['editorial_focus'])){
     $copy=$candidate['title'].' '.$candidate['social_caption'].' '.proposal_screen_body($candidate).' '.carousel_copy_text($candidate['carousel_slides']??[]);
-    $matches=false;foreach($base['editorial_focus'] as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed)){$matches=true;break;}
-    if(!$matches){$reasons[]='assigned_theme_unrelated';continue;}
+    foreach($base['editorial_focus'] as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed)){$focusMatch=true;break;}
    }
+   $report['assigned_focus_match']=$focusMatch;
    if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null)){$reasons[]='missing_meme_punchline';continue;}
    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
-   if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0)))>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0)))){$best=$candidate;$bestReport=$report;}
+   if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0))+($focusMatch?8:0))>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0))+(!empty($bestReport['assigned_focus_match'])?8:0))){$best=$candidate;$bestReport=$report;}
   }
   if($best!==null){
    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
