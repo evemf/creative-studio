@@ -13,6 +13,11 @@ foreach(['es','ca','en'] as $lang){
   if($p['kind']==='reel'&&($e['mime']!=='video/mp4'||!str_starts_with($e['preview'],'teaching-video-preview.php?')||!$e['poster']))throw new RuntimeException('Non-playable reel');
  }
 }
+$kitchen=teaching_presets('ca')['presenter-kitchen'];
+foreach($kitchen['steps'] as $i=>$step){
+ $svg=teaching_preset_svg('presenter-kitchen','ca',$i);
+ if(!str_contains($svg,'#cb4b36')||!str_contains($svg,($i+1).' / '.count($kitchen['steps'])))throw new RuntimeException('Culinary example missing themed illustration or progress');
+}
 if(in_array('--render',$argv,true)){
  $work=sys_get_temp_dir().'/studio-teaching-test-'.bin2hex(random_bytes(8));mkdir($work,0700);
  try{teaching_preview_render('cinema-story','es',$work.'/result.mp4',$work);}finally{foreach(glob($work.'/*')?:[] as $f)unlink($f);rmdir($work);}

@@ -116,6 +116,8 @@ function teaching_template_entries(string $language='es'):array {
 function teaching_preset_svg(string $id,string $language='es',int $page=0):string {
  $p=teaching_presets($language)[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  if($page<0||$page>=count($p['steps']))throw new InvalidArgumentException('Página no disponible');
+ // The culinary example uses a different, subject-specific illustration for each scene.
+ if($id==='presenter-kitchen')return teaching_kitchen_svg($p,$page);
  $photo=teaching_photo_catalog()[$p['style']]??null;
  [$bg,$ink,$accent]=match($p['style']){'photo_chalk'=>['#184934','#f9f4e3','#e6ce84'],'paper'=>['#f5eddb','#392f26','#ad552f'],'digital'=>['#10263d','#f7f6f1','#76e4d4'],default=>['#eef2ee','#253d45','#267b73']};
  if($photo)[$bg,,$ink,$accent]=$photo['colors'];
@@ -138,4 +140,29 @@ function teaching_preset_svg(string $id,string $language='es',int $page=0):strin
  $art.=$text([sprintf('%d',$i+1)],$x,$y,36,45,$accent,700).$text($lines,$x+($photo?65:102),$y,$photo?36:43,$photo?43:54,$ink,400);$y+=count($lines)*($photo?43:54)+65;}
  $foot=$photo?(int)($h*$photo['bottom']):$h-110;$art.=$text([$p['footer']],$x,$foot,31,40,$accent,700);if($paged)$art.=$text([($page+1).' / '.count($p['steps'])],$x,$foot+42,27,34,$accent,600);$art.='</g>';
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'.$w.'" height="'.$h.'" viewBox="0 0 '.$w.' '.$h.'">'.$art.'</svg>';
+}
+
+/** Original vector art for a culinary video example. All text is from the selected language preset. */
+function teaching_kitchen_svg(array $p,int $page):string {
+ $esc=static fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_XML1,'UTF-8');
+ $wrap=static function(string $value,int $max):array{$out=[];$line='';foreach(explode(' ',$value) as $word){if($line!==''&&mb_strlen($line.' '.$word)>$max){$out[]=$line;$line='';}$line.=($line===''?'':' ').$word;}if($line!=='')$out[]=$line;return $out;};
+ $text=static function(array $lines,int $x,int $y,int $size,int $lh,string $ink,int $weight=400)use($esc):string{$out='';foreach($lines as $i=>$line)$out.='<text x="'.$x.'" y="'.($y+$i*$lh).'" fill="'.$ink.'" font-size="'.$size.'" font-weight="'.$weight.'">'.$esc($line).'</text>';return $out;};
+ $ink='#173c32';$cream='#fff0d6';$orange='#ef8149';$green='#64894b';
+ $tomato='<circle r="82" fill="#cb4b36"/><path d="M0 -76L-30 -105 -22 -58 -74 -55 -22 -25 0 -49 48 -25 26 -68 65 -89 13 -81Z" fill="#527343"/><ellipse cx="-24" cy="-23" rx="21" ry="13" fill="#ee9c77" opacity=".65"/>';
+ $carrot='<path d="M-65 -50 Q0 -94 65 -50 L0 195Z" fill="#e78740"/><path d="M-5 -54Q-115 -135 -65 -166Q-18 -137 0 -65Q30 -179 76 -155Q88 -102 12 -51Z" fill="#527343"/><path d="M-40 7L0 19M-20 66L10 77" stroke="#b65c2b" stroke-width="8"/>';
+ $leaf='<path d="M0 126Q-200 28 -90 -130Q60 -156 128 -60Q122 80 0 126Z" fill="#7ea95e"/><path d="M0 125L-49 -96M-14 40L74 -40M-31 -26L-88 -12" fill="none" stroke="#476e3d" stroke-width="9"/>';
+ $art=match($page){
+  0=>'<g transform="translate(160 40) rotate(-9 380 280)"><rect x="0" y="0" width="760" height="520" rx="48" fill="#d9b786"/><path d="M34 100H726M34 470H726" stroke="#b58d57" stroke-width="5"/><g transform="translate(460 275) rotate(24)">'.$carrot.'</g><g transform="translate(200 195) rotate(-18)">'.$leaf.'</g><g transform="translate(290 345)">'.$tomato.'</g><g transform="translate(562 136) scale(.8)">'.$tomato.'</g><circle cx="666" cy="420" r="55" fill="#f5d166"/></g>',
+  1=>'<ellipse cx="540" cy="325" rx="386" ry="291" fill="#e5c290"/><ellipse cx="540" cy="307" rx="345" ry="260" fill="#fff9e9" stroke="#d4d8c6" stroke-width="14"/><g transform="translate(424 285) rotate(-24)">'.$leaf.'</g><g transform="translate(600 340) rotate(23) scale(.76)">'.$leaf.'</g><g transform="translate(640 200) scale(.8)">'.$tomato.'</g><g transform="translate(474 435) scale(.7)">'.$tomato.'</g><g transform="translate(700 395) rotate(-42) scale(.64)">'.$carrot.'</g><circle cx="326" cy="336" r="55" fill="#f5d166"/>',
+  default=>'<g transform="translate(190 45)"><rect x="40" y="90" width="620" height="440" rx="55" fill="#c6d9cd" stroke="#45685d" stroke-width="10"/><rect x="78" y="125" width="544" height="360" rx="40" fill="#fff5da"/><path d="M350 135V475" stroke="#93ad98" stroke-width="12"/><g transform="translate(225 305) scale(.9)">'.$leaf.'</g><g transform="translate(465 250) scale(.65)">'.$tomato.'</g><g transform="translate(470 410) rotate(75) scale(.65)">'.$carrot.'</g><rect x="20" y="48" width="660" height="100" rx="29" fill="#5c8c79" stroke="#45685d" stroke-width="8"/><rect x="230" y="75" width="240" height="36" rx="18" fill="#dce8df"/></g>'
+ };
+ $out='<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="'.$cream.'"/><path d="M0 0H1080V610L0 740Z" fill="'.$ink.'"/><g font-family="Arial,sans-serif">';
+ $out.=$text([$p['tag']],80,188,30,38,'#f3c58b',700);
+ $out.=$text($wrap($p['title'],18),80,303,85,96,'#fff0d6',700);
+ $out.='<g transform="translate(0 655)">'.$art.'</g><path d="M80 1330H1000" stroke="'.$green.'" stroke-width="4"/><circle cx="133" cy="1430" r="51" fill="'.$orange.'"/>';
+ $out.=$text([sprintf('%02d',$page+1)],103,1448,44,48,$ink,700);
+ $out.=$text($wrap($p['steps'][$page],30),220,1400,49,60,$ink,600);
+ $out.=$text([($page+1).' / '.count($p['steps'])],80,1720,31,42,$ink,700);
+ $out.='<rect x="80" y="1760" width="920" height="12" rx="6" fill="#d4c6a9"/><rect x="80" y="1760" width="'.(int)(920*($page+1)/count($p['steps'])).'" height="12" rx="6" fill="'.$orange.'"/></g></svg>';
+ return $out;
 }

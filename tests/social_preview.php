@@ -10,3 +10,5 @@ foreach (['9:16'=>'story','4:5'=>'portrait','1:1'=>'square'] as $aspect=>$format
 }
 if(studio_preview_format_for_aspect('9:16',true)!=='vertical_carousel'||studio_preview_format_for_aspect('4:5',true)!=='carousel'||studio_preview_format_for_aspect('original')!==null||studio_preview_format_for_aspect('invalid')!==null)throw new RuntimeException('Wrong carousel/original preview format');
 echo "Social preview matrix OK\n";
+
+if($p['reel']['instagram']['label']!=='Reel'||$p['reel']['facebook']['label']!=='Reel'||$p['reel']['tiktok']['label']==='Reel'||$p['reel']['linkedin']['label']==='Reel')throw new RuntimeException('Video surfaces must be named natively');

@@ -177,10 +177,10 @@
  function updateCaptionPreview(card,caption){for(const node of card.querySelectorAll('[data-caption-summary],[data-caption-full]'))node.textContent=caption;}
  document.addEventListener('input',e=>{if(e.target.matches('[data-caption-edit]')){const card=e.target.closest('[data-proposal-card]');if(card)updateCaptionPreview(card,e.target.value);}});
  function updateCard(card){
-  syncHeart(card);const bid=brandId(card);let n=selected(card);if(!n)return;const radios=[...card.querySelectorAll('[data-proposal-network]')];const available=radios.filter(r=>connections?.[bid]?.[r.value]);if(available.length&&!available.includes(n)){available[0].checked=true;n=available[0];}const name=names[n.value];if(!name)return;
+  syncHeart(card);const bid=brandId(card);let n=selected(card);if(!n)return;const name=names[n.value];if(!name)return;
   card.querySelector('[data-destination-name]').textContent=name;
-  card.querySelector('[data-destination-route]').textContent=n.dataset.route||'';
-  const format=card.querySelector('[data-target-format]');if(format)format.textContent=card.dataset.format==='reel'&&!card.querySelector('.landing-preview video')?'Guion de reel':n.dataset.formatLabel||'';
+  card.querySelector('[data-destination-route]').textContent=n.dataset.route||'';const adaptation=card.querySelector('[data-adaptation-status]');if(adaptation)adaptation.textContent=n.value===card.dataset.originalNetwork?'Formato original':'Adaptación · revisar encuadre y exportar';
+  const format=card.querySelector('[data-target-format]');if(format)format.textContent=(card.dataset.format==='reel'?(card.querySelector('.landing-preview video')?(card.dataset.collection==='concept'?'Ejemplo · ':''):'Guion · '):'')+(n.dataset.formatLabel||'');
   const editor=card.querySelector('[data-caption-edit]');if(editor&&editor.dataset.network!==n.value){editor._variants??={};if(editor.dataset.network)editor._variants[editor.dataset.network]=editor.value;editor.value=editor._variants[n.value]??n.dataset.captionSuggestion??editor.value;editor.dataset.network=n.value;editor.maxLength=n.value==='linkedin'?3000:2200;}
   updateCaptionPreview(card,editor?.value??n.dataset.captionSuggestion??'');
   card.dataset.targetAspect=n.dataset.aspect||'original';card.dataset.targetSurface=n.dataset.surface||'feed';

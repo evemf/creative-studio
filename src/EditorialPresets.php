@@ -58,6 +58,37 @@ function editorial_extended_presets():array {
 function editorial_preset_document(string $id,array $kit=[],?string $format=null):array {
  $p=editorial_presets()[$id]??throw new InvalidArgumentException('Plantilla no disponible');
  $format??=$p['format'];if(!isset(DESIGN_FORMATS[$format]))throw new InvalidArgumentException('Formato no disponible');
+ if($id==='tech-data'){
+  // A native, editable infographic rather than an empty text checklist.
+  [$w,$h]=DESIGN_FORMATS[$format];$unit=min($w,$h);
+  $roles=cd_brand_roles($kit?:['colors'=>['#123640','#158579','#e7f2ef']]);$pal=cd_palette($roles,'paper');$dark=cd_palette($roles,'deep');
+  $bg=$pal['bg'];$ink=$pal['ink'];$accent=$dark['accent'];$on=$dark['bg'];$light=$dark['ink'];
+  $r=static fn($name,$x,$y,$ww,$hh,$color,$extra=[])=>array_replace(['type'=>'rect','name'=>$name,'x'=>$x*$w,'y'=>$y*$h,'w'=>$ww*$w,'h'=>$hh*$h,'color'=>$color],$extra);
+  $t=static fn($name,$value,$x,$y,$ww,$hh,$size,$color,$extra=[])=>array_replace(['type'=>'text','name'=>$name,'text'=>$value,'x'=>$x*$w,'y'=>$y*$h,'w'=>$ww*$w,'h'=>$hh*$h,'size'=>$size*$unit,'color'=>$color,'font'=>'modern','weight'=>600,'lineHeight'=>1.12],$extra);
+  $layers=[
+   $r('header-background',0,0,1,.32,$on),
+   $t('category','PRIVACIDAD DIGITAL',.075,.075,.85,.035,.025,$light,['weight'=>700,'letterSpacing'=>3]),
+   $t('headline',$p['title'],.075,.13,.85,.16,.085,$light,['weight'=>800,'font'=>'grotesk']),
+   $r('visual-panel',.075,.35,.85,.26,$on,['radius'=>25]),
+   $r('phone-outline',.17,.37,.31,.22,$light,['radius'=>26]),
+   $r('phone-screen',.185,.385,.28,.19,$on,['radius'=>18]),
+   $r('profile-card',.21,.405,.23,.055,$accent,['radius'=>12]),
+   $r('data-line-1',.21,.482,.19,.014,$light,['radius'=>7]),
+   $r('data-line-2',.21,.515,.14,.014,$light,['radius'=>7]),
+   $r('data-line-3',.21,.548,.20,.014,$light,['radius'=>7]),
+   $r('lock-shackle',.64,.385,.17,.10,$light,['radius'=>40]),
+   $r('lock-hole',.666,.404,.118,.074,$on,['radius'=>28]),
+   $r('lock-body',.59,.465,.27,.11,$accent,['radius'=>24]),
+   $r('lock-keyhole',.713,.491,.024,.044,$on,['radius'=>7]),
+   $t('step-one-number','01',.075,.65,.115,.065,.060,$ink,['weight'=>800]),
+   $t('step-one',$p['points'][0],.22,.65,.70,.075,.042,$ink),
+   $r('separator',.075,.741,.85,.002,$ink,['opacity'=>.28]),
+   $t('step-two-number','02',.075,.763,.115,.065,.060,$ink,['weight'=>800]),
+   $t('step-two',$p['points'][1],.22,.763,.70,.075,.042,$ink),
+   $t('cta',$p['cta'],.075,.865,.85,.055,.036,$ink,['weight'=>700])
+  ];
+  return studio_document(['format'=>$format,'pages'=>[['background'=>$bg,'layers'=>$layers]]]);
+ }
  if(isset($p['art_direction'])){
   $brief=cd_brief(['platform'=>'instagram','piece'=>$p['piece'],'format'=>$p['kind']==='carousel'?($format==='story'?'vertical_carousel':'carousel'):$format,'headline'=>$p['title'],'body'=>$p['body'],'points'=>$p['points'],'cta'=>$p['cta'],'image_mode'=>'none']);
   $proposals=cd_proposals($brief,['kit'=>!empty($kit['colors'])?$kit:($kit+['colors'=>$p['palette']??[]]),'brand'=>['name'=>'','context'=>''],'engine'=>false,'variation'=>0,'art_direction'=>$p['art_direction']]);
