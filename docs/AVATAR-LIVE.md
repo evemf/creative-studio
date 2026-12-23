@@ -6,3 +6,7 @@ Assets built into runtime image using install-avatar-assets.sh: Three.js 0.169.0
 
 
 The existing reel compositor now includes three additional editable text styles (kinetic title, presenter lower-third, editorial title), with conservative vertical social margins and the selected brand kit accent/typeface. The same renderer draws preview and exported frames. These are native Studio motion graphics, not HyperFrames integration; there is no promise of exact platform UI overlays or high-fidelity neural video.
+
+Mouth correction: visible jaw/lip geometry, landmark-based mouth-opening fallback and on-screen diagnostic, with a manual no-camera animation test. Imports now accept up to 50 MB, VRM 0/1 via pinned three-vrm 3.2.0 (MIT), standard mouth visemes and common GLB aliases, optional Draco and Meshopt. VRM supports portrait and full-body framing; body tracking is not implemented. Unsupported compressed textures, remote assets and models without mouth articulation remain rejected. User must verify asset rights. VRoid Studio can export VRM characters; no third-party avatar is bundled. Real camera and VRM visual acceptance remains necessary.
+
+Advanced models: up to 150 MiB local file, 5000 nodes, 2000 meshes and 512 MiB conservative expanded geometry estimate. This is not a GPU-memory guarantee. Texture limits after decode are 8192 per side and 96 megapixels aggregate. Compressed geometry supported. No automatic decimation of the user's original asset. Real-time speed depends on browser/device and rig. Portrait mode also works for recognized GLB head bones.
