@@ -4,6 +4,7 @@ require_once __DIR__.'/KnowledgeBase.php';
 require_once __DIR__.'/OpenResearch.php';
 require_once __DIR__.'/BrandKit.php';
 require_once __DIR__.'/AgentMediaTools.php';
+require_once __DIR__.'/Agents/PaidMedia.php';
 
 /**
  * Real tools an agent may be authorised to use. Every handler runs inside the tenant and brand of
@@ -32,6 +33,9 @@ function agent_tools(): array {
         'recent_publications' => ['label' => 'Leer publicaciones aprobadas', 'risk' => 'read',
             'description' => 'Devuelve los textos de las últimas publicaciones publicadas o programadas de la marca.',
             'input' => ['limit' => ['int', false, 10]], 'handler' => 'agent_tool_recent_publications'],
+        'paid_media_insights' => ['label'=>'Consultar Meta Ads','risk'=>'read','description'=>'Lee estadísticas reales de campañas de la marca (solo Ollama local). Indica desconexión, moneda, periodo, evento, datos ausentes y paginación. No escribe en Meta.','input'=>['period'=>['enum',false,['last_7d','last_30d','last_90d']]],'handler'=>'agent_tool_paid_media_insights'],
+        'paid_media_budget' => ['label'=>'Calcular propuesta de presupuesto','risk'=>'read','description'=>'Distribuye exactamente un presupuesto indicado por el usuario en unidades monetarias menores enteras, entre prueba y campaña principal. No autoriza gasto.','input'=>['total_minor'=>['int',true,100000000],'days'=>['int',true,365],'currency'=>['string',true,3]],'handler'=>'agent_tool_paid_media_budget'],
+        'paid_media_team' => ['label'=>'Consultar equipo publicitario','risk'=>'read','description'=>'Lista especialistas reales activos de esta empresa con modelos locales y carga observada, para delegar diseño, copy, vídeo, análisis y revisión.','input'=>[],'handler'=>'agent_tool_paid_media_team'],
         'brand_performance' => ['label'=>'Consultar rendimiento observado','risk'=>'read',
             'description'=>'Evidencia comparativa a siete días de las publicaciones de esta marca, por canal, formato y métrica. Sin inferencia causal ni datos de otras marcas; vacío si no hay muestra suficiente.',
             'input'=>[], 'handler'=>'agent_tool_brand_performance'],

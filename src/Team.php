@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-function team_roles():array{return agent_registry()+['voice'=>['Especialista de voz','Grabación y recursos vocales','Grabación, perfiles autorizados y narraciones; síntesis según motor y presupuesto'],'designer'=>['Diseñador de marca','Branding y merchandising','Arte final, identidad y mockups de producto'],'social'=>['Inteligencia social','Investigación competitiva','Observatorio de perfiles profesionales']];}
+function team_roles():array{return agent_registry()+['voice'=>['Especialista de voz','Grabación y recursos vocales','Grabación, perfiles autorizados y narraciones; síntesis según motor y presupuesto'],'designer'=>['Diseñador de marca','Branding y merchandising','Arte final, identidad y mockups de producto'],'social'=>['Inteligencia social','Investigación competitiva','Observatorio de perfiles profesionales'],'paid_media'=>['Director de publicidad digital','Meta Ads y experimentación','Estrategia, campañas en borrador, estadísticas y coordinación del equipo']];}
 function team_name(string $name):string {
  $name=trim($name); if($name==='' || !preg_match('/^[^\p{C}]{1,100}$/u',$name))throw new InvalidArgumentException('Introduce un nombre válido de hasta 100 caracteres');return $name;
 }
@@ -84,7 +84,7 @@ function team_activate_specialists(PDO $db,int $tenant,int $user):array {
  $models=array_values(array_filter($models,fn($m)=>$m['provider']==='ollama'&&$m['cost_class']==='self_hosted'&&in_array($m['model'],['qwen3.5:9b','qwen3.5:4b'],true)));
  if(!$models)throw new InvalidArgumentException('Habilita primero Qwen 3.5 en el catálogo de Ollama');
  usort($models,fn($a,$b)=>($b['model']==='qwen3.5:9b')<=>($a['model']==='qwen3.5:9b'));
- $map=['strategy'=>'strategist','research'=>'researcher','script'=>'scriptwriter','copy'=>'copywriter','creative'=>'creative_director','media'=>'multimedia_producer','quality'=>'reviewer','designer'=>'brand_designer','voice'=>'voice_specialist','publisher'=>'publication_specialist','analytics'=>'analytics_specialist','social'=>'social_specialist'];
+ $map=['strategy'=>'strategist','research'=>'researcher','script'=>'scriptwriter','copy'=>'copywriter','creative'=>'creative_director','media'=>'multimedia_producer','quality'=>'reviewer','designer'=>'brand_designer','voice'=>'voice_specialist','publisher'=>'publication_specialist','analytics'=>'analytics_specialist','social'=>'social_specialist','paid_media'=>'paid_media_director'];
  $created=[];$existing=[];$stages=['strategy'=>'strategy','script'=>'script','copy'=>'copy','creative'=>'creative','quality'=>'review'];
  $lock='studio_specialists_'.$tenant;$l=$db->prepare('SELECT GET_LOCK(?,0)');$l->execute([$lock]);if((int)$l->fetchColumn()!==1)throw new RuntimeException('Activación ya en curso');
  try{foreach(team_list($db,$tenant) as $w){

@@ -41,6 +41,8 @@ return [
     'instagram_app_id' => '', 'instagram_app_secret' => '', 'instagram_graph_version' => 'v23.0',
     'meta_instagram_config_id' => '',
     'meta_app_id' => '', 'meta_app_secret' => '', 'meta_graph_version' => 'v23.0',
+    // Optional read-only Meta Ads mapping: tenant => brand => account_id, token (ads_read), conversion_action.
+    // Keep credentials outside version control; Coolify uses STUDIO_META_ADS_ACCOUNTS JSON.
     'facebook_accounts' => [], 'instagram_accounts' => [],
     'tiktok_client_key' => '', 'tiktok_client_secret' => '',
     'linkedin_client_id' => '', 'linkedin_client_secret' => '',
