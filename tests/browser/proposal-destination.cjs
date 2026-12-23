@@ -40,8 +40,14 @@ const assert=require('node:assert/strict');
     assert.equal(await ssp.locator('.ssp-networks button[data-network=instagram]').getAttribute('aria-pressed'),'true','Instagram marked as the active network');
     await ssp.locator('.ssp-phone[data-network=instagram]').waitFor();
     await ssp.locator('select[aria-label="Dispositivo"]').selectOption('grid');
-    assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),9,'profile grid shows nine cells');
-    assert.equal(await ssp.locator('.ssp-cell-current img, .ssp-cell-current video').count(),1,'the piece is in the first grid cell');
+    if(JSON.parse(await card.locator('[data-preview-info]').getAttribute('data-preview-info')).kind==='story'){
+     // Stories never reach the profile grid: the preview says so instead of drawing a false one.
+     assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),0,'a story is not drawn in the grid');
+     assert.match(await ssp.locator('.ssp-grid-note').innerText(),/stories no aparecen/i);
+    }else{
+     assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),9,'profile grid shows nine cells');
+     assert.equal(await ssp.locator('.ssp-cell-current img, .ssp-cell-current video').count(),1,'the piece is in the first grid cell');
+    }
     await page.screenshot({path:(process.env.STUDIO_SHOTS||'/tmp')+'/social-grid-'+(viewport.width<500?'mobile':'desktop')+'.png'});
     await ssp.getByRole('button',{name:'Cerrar'}).click();
    }else{
@@ -52,6 +58,16 @@ const assert=require('node:assert/strict');
    assert.equal(await card.locator('[data-proposal-network]:checked').inputValue(),'instagram');
    assert.equal(await card.locator('[data-destination-name]').textContent(),'Instagram');
    assert.equal(await card.locator('select[name=network]').count(),0);
+   // A feed piece does occupy the grid, whatever the first card was.
+   const infos=await page.locator('[data-preview-info]').evaluateAll(a=>a.map(e=>JSON.parse(e.dataset.previewInfo)));
+   const feed=infos.findIndex(x=>!['story','reel'].includes(x.kind)&&(x.networks||[]).includes('instagram'));
+   assert.ok(feed>=0,'the collection offers a feed piece for Instagram: '+JSON.stringify(infos.map(x=>x.kind)));
+   const feedCard=page.locator('[data-proposal-card]').filter({has:page.locator('[data-preview-info]')}).nth(feed);
+   await feedCard.locator('[data-proposal-network][value=instagram]').check();await feedCard.locator('[data-preview-open]').click();await ssp.waitFor();
+   await ssp.locator('select[aria-label="Dispositivo"]').selectOption('grid');
+   assert.equal(await ssp.locator('.ssp-grid .ssp-cell').count(),9,'nine grid cells for a feed piece');
+   assert.equal(await ssp.locator('.ssp-cell-current img, .ssp-cell-current video, .ssp-cell-current canvas').count(),1,'the feed piece is in the first cell');
+   await ssp.getByRole('button',{name:'Cerrar'}).click();
    // Media cards, when present in the fixture, must submit the same radio selection.
    await page.goto(base+'/proposals.php');
    const cards=page.locator('[data-proposal-card]:has(.landing-card-form)');

@@ -55,5 +55,13 @@ $after = brand_visual_kit($db, $t, $a)['visual'];
 check($after['learned'] === 4 && $after['families']['collage'] < $before, 'repeated discards lower that family for the brand');
 check(brand_visual_kit($db, $t, $b)['visual'] == $foreign, 'decisions of one brand never reach another');
 check(composition_history($db, $t, $b) === [] && composition_history($db, $t, $a) !== [], 'recent structures are tracked per brand');
+// Automatic designs teach too.
+$db->prepare("INSERT INTO design_briefs(tenant_id,brand_id,user_id,brief) VALUES(?,?,?,'{}')")->execute([$t, $b, $user]); $brief = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO design_proposals(brief_id,tenant_id,position,concept,document,meta) VALUES(?,?,0,'composition','{\"pages\":[]}','{\"family\":\"glyph_poster\"}')")->execute([$brief, $t]); $design = (string)$db->lastInsertId();
+require_once TEST_ROOT.'/src/ProposalActions.php'; proposal_dismiss_set($db, $t, $user, 'design', $design, true);
+$taught = brand_visual_kit($db, $t, $b)['visual'];
+check($taught['learned'] === 1 && $taught['families']['glyph_poster'] < $foreign['families']['glyph_poster'], 'a discarded automatic design lowers its family');
+check(brand_visual_kit($db, $t, $a)['visual'] == $after, 'and again only for its own brand');
+foreach ([$a, $b] as $id) { $kit = brand_visual_kit($db, $t, $id); foreach (array_keys(BRAND_STYLE_SAMPLES) as $n) check(composition_style_sample($kit, [], 'Hecho a mano con calma', $n) !== null, 'brand page sample composed'); }
 @unlink($out);
 echo 'Brand composition from production to draft OK ('.test_checks()." checks)\n";

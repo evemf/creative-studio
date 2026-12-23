@@ -24,6 +24,21 @@ $work = $root.'/work'; mkdir($work);
 shared_upload_zip("$root/pack.zip", $work);
 $ids = reusable_background_import_pack($db, $work);
 shared_upload_cleanup($work);
+// The visual tagger runs through its real path with a fixed answer, so the result does not depend on a model being up.
+$vision = static fn(): array => [200, json_encode(['message' => ['content' => json_encode(['description' => 'Recurso gráfico con un motivo central y espacio libre alrededor.', 'tags' => ['recurso', 'motivo'], 'tags_ca' => ['recurs', 'motiu'], 'tags_en' => ['resource', 'motif'],
+    'objects' => ['motivo'], 'themes' => ['diseño'], 'setting' => 'neutro', 'mood' => ['calma'], 'style' => 'gráfico', 'composition' => 'centrada', 'text_space' => ['top'], 'uses' => ['reflexión'], 'actions' => [], 'motion' => [], 'shot' => 'general', 'concepts' => [], 'ideas' => []], JSON_UNESCAPED_UNICODE)]])];
+$cfg = ['ollama_url' => 'http://127.0.0.1:11999', 'ollama_owned_hardware_confirmed' => true, 'allow_api' => true] + studio_config();
+for ($i = 0; $i < 3; $i++) resource_tag_batch($db, $cfg, 4, $vision);
 // Offline: no vision provider configured, so only pixel analysis, derivation and composition run.
 $out = library_agent_tick($db, studio_config() + ['allow_api' => false], 0, 8);
+// Compositions need model-written recipes. Offline, the fixture supplies one through the same validator and store the worker uses.
+require_once __DIR__.'/../../src/LibraryRecipes.php';
+$recipes = 0;
+foreach (library_recipe_targets(reusable_background_rows($db), library_derived_rows($db)) as $signature => $target) {
+    if (in_array($target['layout'], ['sequence', 'video'], true)) continue;
+    $valid = library_recipe_validate(['recipes' => [['genre' => 'reflection', 'title' => 'Cómo separar lo urgente de lo importante', 'body' => 'Antes de empezar otra tarea, distingue las decisiones reversibles de los compromisos que requieren tiempo.', 'cta' => 'Revisa tu siguiente decisión.']]], $target);
+    if (!$valid) continue;
+    library_recipe_store($db, $target, 0, ['signature' => $signature, 'version' => LIBRARY_RECIPE_VERSION, 'status' => 'ready', 'recipes' => $valid]); $recipes++;
+}
+$out['recipes'] = $recipes; $out['composed'] = library_editorial_refresh($db, 8);
 echo 'Library seed: ', count($ids), ' originals · ', json_encode($out), "\n";

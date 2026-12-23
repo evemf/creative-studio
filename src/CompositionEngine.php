@@ -695,3 +695,24 @@ function composition_design_history(PDO $db, int $tenant, int $brand): array
     $q = $db->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.family')) FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id WHERE b.tenant_id=? AND b.brand_id=? AND p.concept='composition' ORDER BY p.id DESC LIMIT 8");
     $q->execute([$tenant, $brand]); return array_values(array_filter($q->fetchAll(PDO::FETCH_COLUMN), 'is_string'));
 }
+
+/** Destinations shown on the brand page. */
+const BRAND_STYLE_SAMPLES = [['instagram', 'portrait'], ['linkedin', 'square'], ['tiktok', 'story']];
+
+/** First declared sentence that fits a headline; the brand's name when there is none. Never written for the brand. */
+function composition_brand_line(array $kit, array $semantic, string $context): string
+{
+    foreach ([$semantic['values'] ?? '', $context, $semantic['brand_story'] ?? ''] as $raw) foreach (is_array($raw) ? [implode(', ', array_filter($raw, 'is_string'))] : [(string)$raw] as $text) {
+        $line = trim((string)(preg_split('/(?<=[.!?])\s+|[\n;:]/u', trim($text), 2)[0] ?? ''), " .\t");
+        if (mb_strlen($line) >= 10 && mb_strlen($line) <= 70) return mb_strtoupper(mb_substr($line, 0, 1)).mb_substr($line, 1);
+    }
+    return (string)$kit['name'];
+}
+function composition_style_sample(array $kit, array $semantic, string $context, int $n): ?array
+{
+    [$network, $format] = BRAND_STYLE_SAMPLES[$n]; $line = composition_brand_line($kit, $semantic, $context); $none = static fn() => null;
+    $in = ['title' => $line, 'body' => '', 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => 0, 'photo' => null, 'seed' => 'sample-'.$n] + ($line !== $kit['name'] ? ['kicker' => mb_substr((string)$kit['name'], 0, 40), 'kicker_name' => 'brand-name'] : []);
+    // Each sample avoids the family of the previous ones, as consecutive real pieces do.
+    $history = []; for ($i = 0; $i < $n; $i++) $history[] = array_values(array_intersect(array_keys($kit['visual']['families']), ['type_monument', 'shape_field', 'glyph_poster']))[($kit['visual']['seed'] + $i) % 3];
+    return composition_choose($in, $none, $history)['document'] ?? null;
+}

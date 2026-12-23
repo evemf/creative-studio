@@ -38,6 +38,12 @@ const VISUAL_FEATURES = [
     'photo_full' => 'foto(?:graf\w*)? (?:completa|a sang|a sangre|protagonist)|full.?bleed', 'white_space' => 'espacio en blanco|espai en blanc|white space|aire|minimal|net[ae]?\b|limpi',
 ];
 
+/** What each graphic resource is called on screen. */
+const VISUAL_FEATURE_LABELS = [
+    'collage' => 'collage y recortes', 'texture' => 'texturas', 'duotone' => 'duotono', 'tilt' => 'elementos inclinados', 'depth' => 'sombras y relieve', 'marker' => 'subrayados y rotulador',
+    'uppercase' => 'titulares en mayúsculas', 'gradient' => 'degradados', 'organic_shapes' => 'formas orgánicas', 'geometric_shapes' => 'formas geométricas', 'photo_full' => 'fotografía a sangre', 'white_space' => 'espacio en blanco',
+];
+
 const COMPOSITION_FAMILIES = [
     'immersive' => 'Fotografía envolvente', 'shape_window' => 'Ventana con forma propia', 'bleed_shape' => 'Gran forma a sangre', 'slant_split' => 'Corte diagonal',
     'collage' => 'Collage por capas', 'duotone_poster' => 'Cartel en duotono', 'strips' => 'Franjas en ritmo', 'magazine' => 'Página de revista',
@@ -86,9 +92,9 @@ function brand_visual_system(array $brand, array $semantic, array $kit, array $t
     $feature = [];
     foreach (VISUAL_FEATURES as $name => $re) {
         $feature[$name] = preg_match('/(?:'.$re.')/u', $banned) ? -1 : (preg_match('/(?:'.$re.')/u', $wanted) ? 1 : 0);
-        if ($feature[$name] && $name !== 'white_space') $reasons[] = [3.5, $feature[$name] > 0 ? 'Preferencia declarada: '.$name : 'Restricción respetada: '.$name];
+        if ($feature[$name] && $name !== 'white_space') $reasons[] = [3.5, $feature[$name] > 0 ? 'Preferencia declarada: '.VISUAL_FEATURE_LABELS[$name] : 'Restricción respetada: '.VISUAL_FEATURE_LABELS[$name]];
     }
-    foreach ((array)($taste['avoid'] ?? []) as $name) if (isset(VISUAL_FEATURES[$name]) && $feature[$name] < 1) { $feature[$name] = -1; $reasons[] = [3.2, 'El equipo suele retirarlo al editar: '.$name]; }
+    foreach ((array)($taste['avoid'] ?? []) as $name) if (isset(VISUAL_FEATURES[$name]) && $feature[$name] < 1) { $feature[$name] = -1; $reasons[] = [3.2, 'El equipo suele retirarlo al editar: '.VISUAL_FEATURE_LABELS[$name]]; }
     $accessible = (bool)preg_match('/lectura facil|accessib|accesib|contrast|baixa visio|baja vision/u', visual_plain(visual_flatten($semantic['accessibility_preferences'] ?? '')));
 
     [$energy, $organic, $formal] = array_values($axes);
@@ -162,8 +168,23 @@ function visual_taste(PDO $db, int $tenant, int $brand): array
     $q->execute([$tenant, $brand]);
     $rows = [];
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) if (isset(COMPOSITION_FAMILIES[$r['family']])) $rows[(int)$r['id']] = $r;
-    if (!$rows) return $empty;
-    $in = implode(',', array_fill(0, count($rows), '?')); $ids = array_keys($rows); $signal = array_fill_keys($ids, 0.0); $seen = [];
+    $sum = $n = [];
+    // Automatic designs of the same engine: discarded, kept, taken to a draft, published.
+    $q = $db->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.family')) family,u.status,d.source_id dismissed,s.source_id saved
+        FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id LEFT JOIN publications u ON u.id=p.publication_id AND u.tenant_id=p.tenant_id
+        LEFT JOIN proposal_dismissals d ON d.tenant_id=p.tenant_id AND d.source='design' AND d.source_id=CAST(p.id AS CHAR) LEFT JOIN saved_proposals s ON s.tenant_id=p.tenant_id AND s.brand_id=b.brand_id AND s.source='design' AND s.source_id=CAST(p.id AS CHAR)
+        WHERE b.tenant_id=? AND b.brand_id=? AND p.concept='composition' ORDER BY p.id DESC LIMIT 120");
+    $q->execute([$tenant, $brand]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $kept = $r['status'] !== null && !in_array($r['status'], ['trashed', 'purged'], true);
+        if (!isset(COMPOSITION_FAMILIES[$r['family']]) || (!$kept && $r['dismissed'] === null && $r['saved'] === null)) continue;
+        $f = $r['family']; $n[$f] = ($n[$f] ?? 0) + 1;
+        $sum[$f] = ($sum[$f] ?? 0) + ($kept ? 1.0 : 0) + ($r['status'] === 'published' ? 1.0 : 0) + ($r['saved'] !== null ? 1.0 : 0) - ($r['dismissed'] !== null ? 1.5 : 0);
+    }
+    if (!$rows && !$n) return $empty;
+    $ids = array_keys($rows); $signal = array_fill_keys($ids, 0.0); $seen = []; $removed = [];
+    if ($rows) {
+    $in = implode(',', array_fill(0, count($rows), '?')); 
     $add = static function (int $id, float $v) use (&$signal, &$seen): void { if (isset($signal[$id])) { $signal[$id] += $v; $seen[$id] = true; } };
     $q = $db->prepare("SELECT item_id,SUM(CASE rating WHEN 'positive' THEN 1 ELSE -1 END) net FROM creative_feedback WHERE tenant_id=? AND brand_id=? AND item_id IN ($in) GROUP BY item_id");
     $q->execute([$tenant, $brand, ...$ids]); foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $add((int)$r['item_id'], $r['net'] <=> 0 ? ($r['net'] > 0 ? 1.5 : -2.0) : 0.0);
@@ -171,7 +192,7 @@ function visual_taste(PDO $db, int $tenant, int $brand): array
     $q->execute([$tenant, ...array_map('strval', $ids)]); foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) $add((int)$id, -1.5);
     $q = $db->prepare("SELECT source_id FROM saved_proposals WHERE tenant_id=? AND brand_id=? AND source='item' AND source_id IN ($in)");
     $q->execute([$tenant, $brand, ...array_map('strval', $ids)]); foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $id) $add((int)$id, 1.0);
-    $removed = []; $publications = [];
+    $publications = [];
     foreach ($rows as $id => $r) {
         if (!$r['publication_id'] || in_array($r['status'], ['trashed', 'purged'], true)) continue;
         $add($id, 1.0); if ($r['status'] === 'published') { $add($id, 1.0); $publications[(int)$r['publication_id']] = $id; }
@@ -185,12 +206,12 @@ function visual_taste(PDO $db, int $tenant, int $brand): array
         $rates = []; foreach ($m as $pub => $v) { $base = max($v['reach'] ?? 0, $v['views'] ?? 0); if ($base >= 50) $rates[$pub] = (($v['likes'] ?? 0) + 2 * ($v['comments'] ?? 0) + 3 * ($v['shares'] ?? 0) + 3 * ($v['saved'] ?? 0)) / $base; }
         if (count($rates) >= 6) { $sorted = array_values($rates); sort($sorted); $median = max(1e-6, $sorted[intdiv(count($sorted), 2)]); foreach ($rates as $pub => $rate) $add($publications[$pub], max(-1.0, min(1.5, log($rate / $median + 1e-6, 2)))); }
     }
-    $sum = $n = [];
+    }
     foreach ($seen as $id => $_) { $f = $rows[$id]['family']; $sum[$f] = ($sum[$f] ?? 0) + $signal[$id]; $n[$f] = ($n[$f] ?? 0) + 1; }
     $families = [];
     // Shrunk towards neutral: one like or one discard nudges, it never decides.
     foreach ($sum as $f => $v) $families[$f] = round(max(-0.6, min(0.8, $v / ($n[$f] + 3))), 3);
-    return ['families' => $families, 'avoid' => array_keys(array_filter($removed, static fn($c) => $c >= 2)), 'samples' => count($seen)];
+    return ['families' => $families, 'avoid' => array_keys(array_filter($removed, static fn($c) => $c >= 2)), 'samples' => array_sum($n)];
 }
 
 /** Graphic resources present in the proposal and gone from the version the team saved. */
