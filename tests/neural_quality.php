@@ -28,3 +28,12 @@ try{
  neural_qa_reject(fn()=>neural_quality_inspect([],$motion,'video',['frames'=>121,'fps'=>24]));
  echo "Neural output admission: moving clip, frozen clip, image, geometry and duration verified\n";
 }finally{foreach(glob("$dir/*") as $p)unlink($p);rmdir($dir);}
+
+require_once __DIR__.'/../src/VisualReview.php';
+$review=visual_review_validate(['relevance'=>100,'composition'=>45,'technical'=>100,'artifacts'=>100,'issues'=>[]]);
+neural_qa_assert($review['recommendation']==='improve');
+$review=visual_review_validate(['relevance'=>90,'composition'=>85,'technical'=>90,'artifacts'=>85,'issues'=>[]]);
+neural_qa_assert($review['recommendation']==='review');
+$brief=visual_review_brief(['title'=>'Headline','screen_body'=>'Exact visible editorial sentence.','image_prompt'=>str_repeat('visual ',400),'social_caption'=>'Useful caption','creative_concept'=>['visual_intent'=>'Metaphor for the subject']]);
+neural_qa_assert(str_contains($brief,'Exact visible editorial sentence.')&&str_contains($brief,'Useful caption')&&str_contains($brief,'Metaphor for the subject')&&mb_strlen($brief)<=1900);
+echo "Creative visual review checks the actual message and critical dimensions\n";

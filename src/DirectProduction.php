@@ -180,7 +180,8 @@ function production_owned_if_better(PDO $db, array $config, ?string $owned): ?st
     if ($owned === null) return null;
     $ownedQ = (int)(media_generation_routes($config)['image:'.$owned]['quality'] ?? 50);
     try { $r = image_engine_route($db, $config, 'generate'); } catch (Throwable) { return $owned; }
-    $extQ = (int)(image_engine_catalog()[$r['engine']]['models'][$r['model']]['quality'] ?? 0);
+    // Use the external route's actual reliability-adjusted ranking, not just its advertised quality.
+    $extQ = (int)($r['score'] ?? image_engine_catalog()[$r['engine']]['models'][$r['model']]['quality'] ?? 0);
     return $ownedQ >= $extQ ? $owned : null;
 }
 
@@ -721,7 +722,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         if(!empty($spec['private_editorial'])){
             require_once __DIR__.'/VisualReview.php';
             // Optional owned vision model; a missing model is not a successful visual review.
-            $review=visual_review_file($db,$config,$out,$mime,(string)($spec['title']??'').". ".(string)($spec['image_prompt']??'')." Caption: ".(string)($spec['social_caption']??''));
+            $review=visual_review_file($db,$config,$out,$mime,visual_review_brief($spec));
             $spec['visual_review']=$review;
             $qa['visual_review']=$review;
             if(($review['status']??'')==='reviewed'){

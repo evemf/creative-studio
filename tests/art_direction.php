@@ -61,3 +61,9 @@ $baseRank=cd_choose($manual,['heading_font'=>'modern'],'',true);
 $brandRank=cd_choose($manual,['heading_font'=>'modern'],'',true,0,$manualSem);
 $ok($brandRank['considered']['headline_first']>$baseRank['considered']['headline_first'],'Illustration preference affects manual design ranking');
 echo "Manual design semantic continuity OK\n";
+
+if(extension_loaded('gd')){
+ $flat=imagecreatetruecolor(160,160);imagefill($flat,0,0,0x446633);ob_start();imagepng($flat);$flatBytes=ob_get_clean();imagedestroy($flat);
+ $measurement=image_ops_generated_review($flatBytes,1080,1920);
+ $ok($measurement['status']==='measured'&&$measurement['channel_spread']<1.5&&$measurement['crop_fraction']>.2&&count($measurement['review_warnings'])>=2,'Generated image review records uniform output and composition crop');
+}

@@ -251,3 +251,28 @@ function image_auto_focus(string $path, float $frameW, float $frameH): array {
     $focus=round($bestAt/($n-$window),3);
     return $horizontal?['focusX'=>$focus,'focusY'=>0.5]:['focusX'=>0.5,'focusY'=>$focus];
 }
+
+
+/** Technical evidence only, not a claim of artistic quality. Record the actual
+ * pixels and target crop without additional inference or a paid retry. */
+function image_ops_generated_review(string $bytes,int $targetW=0,int $targetH=0):array {
+ $info=@getimagesizefromstring($bytes);
+ if(!$info||$info[0]*$info[1]>40000000)return ['status'=>'unavailable'];
+ $im=@imagecreatefromstring($bytes);if(!$im)return ['status'=>'unavailable'];
+ $sample=imagecreatetruecolor(48,48);
+ imagecopyresampled($sample,$im,0,0,0,0,48,48,imagesx($im),imagesy($im));imagedestroy($im);
+ $sum=[0,0,0];$sq=[0,0,0];$dark=0;$bright=0;$n=48*48;
+ for($y=0;$y<48;$y++)for($x=0;$x<48;$x++){
+  $p=imagecolorat($sample,$x,$y);$rgb=[($p>>16)&255,($p>>8)&255,$p&255];
+  foreach($rgb as $i=>$v){$sum[$i]+=$v;$sq[$i]+=$v*$v;}
+  $lum=.2126*$rgb[0]+.7152*$rgb[1]+.0722*$rgb[2];if($lum<8)$dark++;if($lum>247)$bright++;
+ }
+ imagedestroy($sample);$spread=0.;
+ foreach($sum as $i=>$v)$spread=max($spread,sqrt(max(0,$sq[$i]/$n-($v/$n)**2)));
+ $crop=$targetW>0&&$targetH>0?1-min(($info[0]/$info[1])/($targetW/$targetH),($targetW/$targetH)/($info[0]/$info[1])):null;
+ $issues=[];
+ if($spread<1.5)$issues[]='Imagen casi uniforme: comprobar si falta el sujeto.';
+ if($bright/$n>.85||$dark/$n>.85)$issues[]='Amplia zona muy clara u oscura: comprobar si es intencional.';
+ if($crop!==null&&$crop>.20)$issues[]='El recorte al formato final puede ocultar parte de la composición.';
+ return ['status'=>'measured','width'=>$info[0],'height'=>$info[1],'channel_spread'=>round($spread,2),'dark_fraction'=>round($dark/$n,3),'bright_fraction'=>round($bright/$n,3),'crop_fraction'=>$crop===null?null:round($crop,3),'review_warnings'=>$issues,'assessment'=>'technical_only'];
+}

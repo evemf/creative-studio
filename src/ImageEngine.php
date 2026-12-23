@@ -161,9 +161,11 @@ function image_engine_units(string $engine, string $model, int $w, int $h, int $
 }
 
 /** Success rate of the last 50 finished jobs of an engine/model (null = no history). */
-function image_engine_history(PDO $db, string $engine, string $model): ?float {
-    $s = $db->prepare("SELECT status FROM image_jobs WHERE engine=? AND model=? AND status IN ('completed','failed') ORDER BY id DESC LIMIT 50");
-    $s->execute([$engine, $model]);
+function image_engine_history(PDO $db, string $engine, string $model,?string $operation=null): ?float {
+    $sql="SELECT status FROM image_jobs WHERE engine=? AND model=? AND status IN ('completed','failed')";
+    $args=[$engine,$model];if($operation!==null){$sql.=" AND operation=?";$args[]=$operation;}
+    $s = $db->prepare($sql." ORDER BY id DESC LIMIT 50");
+    $s->execute($args);
     $r = $s->fetchAll(PDO::FETCH_COLUMN);
     return $r ? count(array_filter($r, fn($x) => $x === 'completed')) / count($r) : null;
 }
@@ -183,7 +185,7 @@ function image_engine_route(PDO $db, array $config, string $op, int $refs = 0, s
             if ($refs > $m['max_refs']) { $rejected[] = [$cat['label'].' · '.$model, 'No admite '.$refs.' imágenes de referencia']; continue; }
             $why = image_engine_blocker($db, $config, $engine);
             if ($why !== null) { $rejected[] = [$cat['label'].' · '.$model, $why]; continue; }
-            $hist = image_engine_history($db, $engine, $model);
+            $hist = image_engine_history($db, $engine, $model,$op);
             $score = $m['quality'] + ($hist === null ? 0 : (int)round(($hist - 0.9) * 40));
             if ($profile === 'economy' && $engine === 'cloudflare') $score -= $model === CF_KLEIN ? 10 : 0;
             if (!$best || $score > $best['score']) $best = ['engine' => $engine, 'model' => $model, 'score' => $score, 'label' => $cat['label'], 'license' => $m['license'], 'history' => $hist];
@@ -408,6 +410,7 @@ function image_job_run(PDO $db, array $config, int $id, ?callable $http = null):
         $cat = image_engine_catalog()[$j['engine']];
         $provenance = ['job' => $id, 'operation' => $j['operation'], 'engine' => $cat['label'], 'model' => $j['model'], 'license' => $cat['models'][$j['model']]['license'] ?? '',
             'prompt' => $j['prompt'], 'seed' => $j['model'] === CF_SCHNELL ? null : ($params['seed'] ?? null), 'source' => $j['source_resource_id'] ? (int)$j['source_resource_id'] : null, 'references' => $params['references'] ?? [], 'created' => gmdate('c')];
+        if(in_array($j['operation'],['generate','reference'],true))$provenance['technical_image_review']=image_ops_generated_review($bytes,(int)($params['width']??0),(int)($params['height']??0));
         $identityNote = '';
         if(isset($params['avatar_id'])){
             $current=avatar_job_references($db,(int)$j['tenant_id'],(int)$j['brand_id'],(int)$params['avatar_id'],$params['avatar_hashes']??[]);

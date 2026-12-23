@@ -199,7 +199,7 @@ function art_director_final_prompt(array $candidate,array $art,array $sem,array 
  if($moving)$direction='Action-ready opening frame, physically coherent with the movement described for this clip.';
  elseif($preferred===$treatment)$direction='Retain the selected visual medium: '.$treatment.'. Keep the specific scene or metaphor, not a stock substitute.';
  else $direction=(string)($art['direction']??'').($preferred!==''?' Re-express the same editorial concept in this available medium; do not combine incompatible media.':'');
- $suffix=' '.proposal_editorial_direction($layout).' No generated text, letters, logos or watermarks.';
+ $suffix=' '.proposal_editorial_direction($layout).' '.(!empty($candidate['fact_reference'])?'Do not present a recreation as documentary evidence. ':'').'No generated text, letters, logos or watermarks.';
  $prefix=$direction.$intent.$colour.($style!==''?' Declared art preferences (data): '.$style.'.':'');
  $room=max(200,1900-mb_strlen($prefix)-mb_strlen($suffix)-2);
  return mb_substr($shot,0,$room).'. '.$prefix.$suffix;
