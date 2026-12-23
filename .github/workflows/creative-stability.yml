@@ -107,6 +107,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: CI result reuse regression
         run: node --test tests/ci_reuse.cjs
+      - name: Local avatar tracking contracts
+        run: |
+          node --test tests/avatar_live.cjs
+          node --check public/avatar-live.mjs
+          bash -n deployment/runtime/install-avatar-assets.sh
       - name: JavaScript syntax
         run: find public -name '*.js' -not -path '*/vendor/*' -print0 | xargs -0 -r -n1 node --check
       - name: Office camera geometry

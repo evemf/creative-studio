@@ -1,9 +1,14 @@
+FROM node:22-bookworm-slim AS avatar-assets
+COPY deployment/runtime/install-avatar-assets.sh /tmp/install-avatar-assets.sh
+RUN bash /tmp/install-avatar-assets.sh /avatar-assets
+
 FROM php:8.4-apache-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends libpng-dev libjpeg62-turbo-dev libfreetype6-dev libonig-dev libcurl4-openssl-dev libzip-dev ffmpeg espeak-ng ca-certificates fonts-dejavu-core util-linux poppler-utils && docker-php-ext-configure gd --with-freetype --with-jpeg && docker-php-ext-install -j2 gd mbstring curl pdo_mysql pcntl zip && a2enmod headers && rm -rf /var/lib/apt/lists/*
 COPY deployment/runtime/studio.conf /etc/apache2/sites-available/000-default.conf
 COPY deployment/runtime/php.ini /usr/local/etc/php/conf.d/zz-studio.ini
 WORKDIR /app
 COPY . /app
+COPY --from=avatar-assets /avatar-assets /app/public/vendor/avatar-live
 # Fail the image build instead of starting with an incomplete database schema.
 RUN test -s /app/schema.sql
 # Deployed build identity for /version.php (Coolify supplies these build arguments).

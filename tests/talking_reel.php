@@ -10,7 +10,10 @@ tr_check($d['scenes'][0]['clipVolume']===1.0&&$d['scenes'][0]['asset']===42&&!$d
 $d=talking_reel_document($text);tr_check(count($d['scenes'])===2&&$d['scenes'][0]['text']==='Què és un projecte?'&&$d['subtitles']);
 try{talking_reel_document($text,42,91);throw new RuntimeException('Expected rejection');}catch(InvalidArgumentException){}
 try{talking_reel_document('');throw new RuntimeException('Expected rejection');}catch(InvalidArgumentException){}
-echo "Talking reel script, vertical timeline and source audio OK\n";
+$native=talking_reel_document($text,42,3,'linkedin','4:5');tr_check($native['platform']==='linkedin'&&$native['aspect']==='4:5');
+tr_check(talking_reel_format('facebook','16:9')===[1280,720]);
+try{talking_reel_format('tiktok','1:1');throw new RuntimeException('Expected format rejection');}catch(InvalidArgumentException){}
+echo "Talking reel script, platform-native timeline and source audio OK\n";
 
 if(in_array('--media',$argv,true)){
  $in=tempnam(sys_get_temp_dir(),'tr-in-');$out=tempnam(sys_get_temp_dir(),'tr-out-');
