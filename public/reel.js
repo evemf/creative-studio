@@ -139,7 +139,7 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
     const appear=active&&mode==='fade'?Math.min(1,lt/.3):1;
     c.save();
     if(mode==='pop'&&active){const scale=.94+.06*Math.min(1,lt/.35);c.translate(W/2,H/2);c.scale(scale,scale);c.translate(-W/2,-H/2);}
-    if(lesson)drawLessonText(c,W,H,s,appear);else drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
+    if(lesson)drawLessonText(c,W,H,s,appear);else if(['kinetic','lower_third','editorial'].includes(s.textStyle))drawMotionTitle(c,W,H,s,active?lt:Math.min(.7,s.duration),appear,mode==='write'?reveal:1);else drawText(c,W,H,s,k,appear,mode==='write'?reveal:1);c.restore();
   }
   if (doc.logo && (s.logoResource||KIT.logo) && s.logoPlacement!=='hidden') { const lg = mediaFor(s.logoResource||KIT.logo); if (ready(lg)) {
     const custom=s.logoPlacement==='custom',ratio=lg.naturalHeight/lg.naturalWidth;
@@ -203,6 +203,39 @@ function drawLessonText(c,W,H,s,appear){
  }
  fitted(s.text,tx,py+18*u,Math.max(20*u,tw),ph-36*u,(s.textSize||48)*u,bodyInk,700);
  if(s.lessonFooter){const fy=H*.865,fw=wide?area:W*.38;c.fillStyle=dark?'#354b40':'#fff';roundRect(c,x,fy,fw,H*.07,7*u);c.fill();fitted(s.lessonFooter,x+10*u,fy+8*u,fw-20*u,H*.07-16*u,22*u,ink,600);}
+ c.restore();
+}
+// Motion typography: editable brand-aware typography, rendered by the same scene
+// compositor in preview and export. Social overlays are not painted into the file.
+function drawMotionTitle(c,W,H,s,lt,appear,reveal){
+ const vertical=H>W*1.35,overlay=vertical&&['instagram','facebook','tiktok'].includes(doc.platform);
+ const left=W*.075,right=W*(overlay?.20:.075),top=H*(overlay?.13:.07),bottom=H*(overlay?.23:.08),safeW=W-left-right,safeH=H-top-bottom;
+ const unit=Math.min(W,H)/720,lower=s.textStyle==='lower_third',editorial=s.textStyle==='editorial';
+ const pad=22*unit,limit=safeW-2*pad,cap=safeH*(lower?.36:.7);
+ const font=s.font||KIT.heading_font||'modern',weight=lower?700:800;
+ let size=(s.textSize||(lower?40:editorial?65:86))*unit,lines=[],lh;
+ const setFont=()=>{c.font=weight+' '+size+'px '+fontStack(font);};
+ const split=()=>wrap(c,s.text,limit).flatMap(line=>{
+  if(c.measureText(line).width<=limit)return [line];
+  const parts=[];let buf='';for(const ch of Array.from(line)){if(buf&&c.measureText(buf+ch).width>limit){parts.push(buf);buf='';}buf+=ch;}if(buf)parts.push(buf);return parts;
+ });
+ for(let i=0;i<48;i++){setFont();lines=split();lh=size*1.16;if(lines.length*lh<=cap||size<=10*unit)break;size*=.9;}
+ const block=lines.length*lh;
+ if(block>cap){size*=cap/block;setFont();lh=size*1.16;}
+ const height=lines.length*lh+pad*2,x=left,y=s.textPos==='top'?top:s.textPos==='middle'?top+(safeH-height)/2:top+safeH-height;
+ const entrance=Math.min(1,Math.max(0,lt/Math.min(.55,s.duration))),ease=1-Math.pow(1-entrance,3);
+ const accent=s.boardAccent||KIT.colors?.[0]||'#227b78';
+ c.save();c.globalAlpha*=appear;c.translate(0,(1-ease)*18*unit);c.textAlign='left';c.textBaseline='middle';
+ if(lower||editorial){
+  c.fillStyle=s.textBg+'e8';roundRect(c,x,y,safeW,height,lower?14*unit:4*unit);c.fill();
+  c.fillStyle=accent;c.fillRect(x,y,Math.max(4,6*unit),height*ease);
+  if(editorial){c.fillRect(x+pad,y+pad*.45,(safeW-pad*2)*ease,2*unit);}
+ }else{
+  const g=c.createLinearGradient(x,y,x+safeW,y+height);g.addColorStop(0,s.textBg+'ed');g.addColorStop(1,s.textBg+'45');c.fillStyle=g;roundRect(c,x,y,safeW,height,12*unit);c.fill();
+  c.fillStyle=accent;c.fillRect(x+pad,y+height-pad*.35,(safeW-pad*2)*ease,5*unit);
+ }
+ setFont();c.fillStyle=s.textColor;let budget=Math.ceil(lines.reduce((n,l)=>n+Array.from(l).length,0)*reveal);
+ lines.forEach((line,i)=>{const a=Array.from(line),visible=a.slice(0,Math.max(0,budget)).join('');budget-=a.length;c.fillText(visible,x+pad,y+pad+lh*(i+.5),limit);});
  c.restore();
 }
 function drawText(c, W, H, s, k, appear, reveal=1) {
@@ -419,10 +452,10 @@ function renderScenePanel() {
   text.onchange = () => { commit('', before); before = JSON.stringify(doc); refresh(false); };
   pane.append(field('Texto en pantalla', text, 'wide'));
   if(window.StudioQuickEditor&&D.canEdit)pane.append(window.StudioQuickEditor.emojiGrid(emoji=>{if(exporting||!D.canEdit)return;pause();commit();s.text=(s.text+' '+emoji).trim().slice(0,2000);if(s.textStyle==='none')s.textStyle='title';doc.subtitles=true;syncProject();refresh();}));
-  pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['none', 'Sin texto']], s.textStyle, v => update('textStyle', v))));
+  pane.append(field('Estilo', select([['subtitle', 'Subtítulo con fondo'], ['title', 'Titular grande'], ['caption', 'Etiqueta'], ['kinetic','Titular cinético'], ['lower_third','Rótulo de presentador'], ['editorial','Titular editorial'], ['none', 'Sin texto']], s.textStyle, v => {if(!D.canEdit||exporting)return;pause();commit();s.textStyle=v;if(['kinetic','lower_third','editorial'].includes(v)){s.boardAccent=KIT.colors?.[0]||s.boardAccent||'#227b78';s.textPos=v==='lower_third'?'bottom':'middle';s.font=KIT.heading_font||s.font;s.boardStyle='none';doc.subtitles=true;}refresh(true);})));
   pane.append(field('Animación del texto',select([['fade','Fundido'],['write','Escritura progresiva'],['pop','Impacto'],['none','Sin animación']],s.textAnimation||'fade',v=>update('textAnimation',v))));
   pane.append(field('Composición gráfica',select([['none','Sin decoración'],['whiteboard','Pizarra blanca'],['promo_series','Promocional bold'],['airport_board','Terminal · Pizarra verde'],['lesson_editorial','Microformación · editorial arena'],['lesson_culture','Curiosidades · estudio verde']],s.boardStyle||'none',v=>update('boardStyle',v,true))));
-  if(s.boardStyle&&s.boardStyle!=='none')pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
+  if((s.boardStyle&&s.boardStyle!=='none')||['kinetic','lower_third','editorial'].includes(s.textStyle))pane.append(field('Color del rotulador / acento',swatches(s.boardAccent||'#227b78',v=>update('boardAccent',v,true)),'wide'));
   if(['lesson_editorial','lesson_culture'].includes(s.boardStyle)){
    for(const [key,label,max] of [['lessonLabel','Etiqueta superior',60],['lessonTitle','Titular',120],['lessonNumber','Número o símbolo',12],['lessonFooter','Firma inferior',100]]){
     const input=el('input',{type:'text',maxLength:max,value:s[key]||''});let before=null;input.onfocus=()=>{before=JSON.stringify(doc);};input.oninput=()=>{if(!D.canEdit||exporting)return;s[key]=input.value;draw();};input.onchange=()=>{if(before&&before!==JSON.stringify(doc))commit('',before);before=null;renderTimeline();};pane.append(field(label,input,'wide'));
@@ -439,6 +472,7 @@ function renderScenePanel() {
   pane.append(field('Tamaño (0 = automático)', size));
   pane.append(field('Color del texto', swatches(s.textColor, c => update('textColor', c, true)), 'wide'));
   pane.append(field('Fondo del texto', swatches(s.textBg, c => update('textBg', c, true)), 'wide'));
+  if(['kinetic','lower_third','editorial'].includes(s.textStyle))pane.append(el('p',{className:'hint',textContent:'Composición adaptada al encuadre y márgenes conservadores del canal. Revisa el resultado en la vista social; utiliza textos breves para mantener legibilidad.'}));
   pane.append(el('h3',{textContent:'Presentador y capas'}));
   renderOverlays(pane,s);
   const avatarLink=el('a',{href:'avatar.php?brand='+encodeURIComponent(D.brand),textContent:'Crear un avatar o clip con voz',target:'_blank',rel:'noopener'});const audioLink=el('button',{type:'button',className:'secondary',textContent:'Añadir voz en off o música'});audioLink.onclick=()=>document.querySelector('[data-tab=audio]').click();pane.append(avatarLink,audioLink);

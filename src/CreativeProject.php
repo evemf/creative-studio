@@ -11,7 +11,7 @@ require_once __DIR__.'/BrandKit.php';
  */
 const REEL_ASPECTS = ['9:16', '4:5', '1:1', '16:9'];
 const REEL_TEXT_POS = ['top', 'middle', 'bottom'];
-const REEL_TEXT_STYLE = ['subtitle', 'title', 'caption', 'none'];
+const REEL_TEXT_STYLE = ['subtitle', 'title', 'caption', 'none', 'kinetic', 'lower_third', 'editorial'];
 const REEL_MOTION = ['none', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right'];
 const REEL_TRANSITION = ['cut', 'fade', 'slide', 'zoom'];
 const REEL_MAX_SECONDS = 180;

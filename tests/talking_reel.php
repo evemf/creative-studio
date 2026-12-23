@@ -13,7 +13,8 @@ try{talking_reel_document('');throw new RuntimeException('Expected rejection');}
 $native=talking_reel_document($text,42,3,'linkedin','4:5');tr_check($native['platform']==='linkedin'&&$native['aspect']==='4:5');
 tr_check(talking_reel_format('facebook','16:9')===[1280,720]);
 try{talking_reel_format('tiktok','1:1');throw new RuntimeException('Expected format rejection');}catch(InvalidArgumentException){}
-echo "Talking reel script, platform-native timeline and source audio OK\n";
+foreach(['kinetic','lower_third','editorial'] as $style){$project=creative_project(['scenes'=>[['duration'=>3,'text'=>'Hola','textStyle'=>$style]]],[]);tr_check($project['scenes'][0]['textStyle']===$style);}
+echo "Talking reel script, platform-native timeline, motion typography and source audio OK\n";
 
 if(in_array('--media',$argv,true)){
  $in=tempnam(sys_get_temp_dir(),'tr-in-');$out=tempnam(sys_get_temp_dir(),'tr-out-');

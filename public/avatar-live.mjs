@@ -8,7 +8,7 @@ function buttons(){
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
  $('start').disabled=active||starting||!renderer;$('calibrate').disabled=!active||!tracked||recording;
  $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||!canvas.captureStream||!window.MediaRecorder;
- $('stop').disabled=!recording;$('off').disabled=!active&&!starting;
+ $('stop').disabled=!recording;$('off').disabled=!active;
  $('model').disabled=!!recorder||loadingModel;$('default').disabled=!!recorder||loadingModel;
  platform.disabled=!!recorder||!!blob;aspect.disabled=!!recorder||!!blob;
 }
@@ -18,7 +18,13 @@ function aspectOptions(){
  if(!permitted.includes(aspect.value))aspect.value='9:16';
  resize();
 }
-function resize(){if(!renderer||recorder)return;const [w,h]=FORMATS[aspect.value]??FORMATS['9:16'];renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();}
+function frameCamera(){
+ if(!rig||!camera)return;
+ const box=new THREE.Box3().setFromObject(rig.group),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),tan=Math.tan(camera.fov*Math.PI/360);
+ const z=Math.max(2.5,size.y*.57/tan,size.x*.57/(tan*camera.aspect))+Math.max(0,size.z*.5);
+ camera.position.set(center.x,center.y,z+center.z);camera.lookAt(center);camera.updateProjectionMatrix();
+}
+function resize(){if(!renderer||recorder)return;const [w,h]=FORMATS[aspect.value]??FORMATS['9:16'];renderer.setSize(w,h,false);camera.aspect=w/h;frameCamera();render();}
 function render(){if(!renderer)return;camera.zoom=Number($('zoom').value);camera.updateProjectionMatrix();scene.background.set($('color').value);renderer.render(scene,camera);}
 function material(color,roughness=.65){return new THREE.MeshStandardMaterial({color,roughness});}
 function ellipsoid(parent,geo,mat,xyz,scale){const m=new THREE.Mesh(geo,mat);m.position.set(...xyz);m.scale.set(...scale);parent.add(m);return m;}
@@ -48,7 +54,7 @@ function buildCharacter(){
  return {group,apply};
 }
 function dispose(root){const geo=new Set(),mats=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const t of textures)t.dispose();for(const m of mats)m.dispose();for(const g of geo)g.dispose();}
-function useOriginal(){if(imported){scene.remove(imported.group);dispose(imported.group);imported=null;}rig=original;scene.add(original.group);render();}
+function useOriginal(){if(imported){scene.remove(imported.group);dispose(imported.group);imported=null;}rig=original;scene.add(original.group);frameCamera();render();}
 async function loadModel(file){
  if(!file||!renderer||recorder)return;loadingModel=true;buttons();say('Preparando modelo 3D local…');let loaded=null;
  try{
@@ -63,7 +69,7 @@ async function loadModel(file){
   const group=new THREE.Group(),scale=1.95/size.y;
   loaded.scale.multiplyScalar(scale);loaded.position.sub(center.multiplyScalar(scale));group.add(loaded);const bone=head??loaded,rest=bone.quaternion.clone();
   const next={group,apply(v,p){for(const [o,i,k] of morphs)o.morphTargetInfluences[i]=clamp(v[k]??0);bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll)));}};
-  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;say('Personaje importado · '+keys.size+' controles faciales. Calibra antes de grabar.');render();
+  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;say('Personaje importado · '+keys.size+' controles faciales. Calibra antes de grabar.');frameCamera();render();
  }catch(e){if(loaded)dispose(loaded);say(e.message||'No se pudo cargar el personaje.');}finally{loadingModel=false;buttons();}
 }
 function animate(now){
@@ -79,7 +85,7 @@ function animate(now){
    $('indicator').textContent=tracked?'Rostro detectado · procesamiento local':'No se detecta el rostro';buttons();
   }catch(e){say('Error de seguimiento. Apaga la cámara y vuelve a activarla.');stopCamera();}
  }
- rig?.apply(state.values,state);render();
+ if(stream||recorder){rig?.apply(state.values,state);render();}
 }
 async function startCamera(){
  if(starting||stream)return;starting=true;buttons();say('Cargando seguimiento facial local…');let localStream=null;
@@ -100,7 +106,7 @@ function record(){
  if(!form.elements.consent.checked){say('Confirma los derechos antes de grabar.');return;}
  discard();recordBytes=0;recordError='';chunks=[];
  try{
-  const c=canvas.captureStream(25),audio=stream.getAudioTracks()[0];if(!audio||audio.readyState!=='live')throw Error('Necesitas un micrófono activo.');
+  const audio=stream.getAudioTracks()[0];if(!audio||audio.readyState!=='live')throw Error('Necesitas un micrófono activo.');const c=canvas.captureStream(25);
   recordStream=new MediaStream([...c.getVideoTracks(),audio.clone()]);
   const type=recorderType(MediaRecorder);recorder=new MediaRecorder(recordStream,{...(type?{mimeType:type}:{}),videoBitsPerSecond:3000000,audioBitsPerSecond:96000});
   recorder.ondataavailable=e=>{if(e.data.size){recordBytes+=e.data.size;if(recordBytes>45*1024*1024){recordError='La toma supera el límite de tamaño.';stopRecording();}else chunks.push(e.data);}};
@@ -110,9 +116,11 @@ function record(){
   recorder.start(500);timer=setTimeout(stopRecording,85000);say('Grabando únicamente el personaje y el micrófono · máximo 85 s.');buttons();
  }catch(e){recordStream?.getTracks().forEach(t=>t.stop());recordStream=null;recorder=null;say(e.message||'Este navegador no permite grabar el lienzo.');buttons();}
 }
-form.addEventListener('submit',e=>{if(recorder){e.preventDefault();say('Detén la grabación primero.');return;}if(!blob&&!$('file').files.length){e.preventDefault();say('Graba o selecciona una toma.');return;}platform.disabled=false;aspect.disabled=false;stopCamera();});
+form.addEventListener('submit',e=>{if(recorder){e.preventDefault();say('Detén la grabación primero.');return;}if(!blob&&!$('file').files.length){e.preventDefault();say('Graba o selecciona una toma.');return;}stopCamera();platform.disabled=false;aspect.disabled=false;});
 form.addEventListener('formdata',e=>{if(blob&&!$('file').files.length)e.formData.set('video',blob,'personaje.'+(blob.type.includes('mp4')?'mp4':'webm'));});
 $('file').addEventListener('change',()=>{if($('file').files.length)discard();});
+$('color').addEventListener('input',render);$('zoom').addEventListener('input',render);
+form.elements.brand.addEventListener('change',()=>{const color=form.elements.brand.selectedOptions[0]?.dataset.color;if(/^#[0-9a-f]{6}$/i.test(color||'')){$('color').value=color;render();}});
 platform.addEventListener('change',aspectOptions);aspect.addEventListener('change',resize);$('model').addEventListener('change',()=>loadModel($('model').files[0]));$('default').addEventListener('click',useOriginal);
 $('start').addEventListener('click',startCamera);$('calibrate').addEventListener('click',()=>{if(lastPose){neutral={...lastPose};say('Posición neutra calibrada.');}});$('record').addEventListener('click',record);$('stop').addEventListener('click',stopRecording);$('off').addEventListener('click',stopCamera);$('discard').addEventListener('click',discard);$('full').addEventListener('click',()=>{if($('stage').requestFullscreen)$('stage').requestFullscreen().catch(()=>say('Pantalla completa no disponible.'));});window.addEventListener('pagehide',()=>{stopCamera();cancelAnimationFrame(raf);landmarker?.close();});
 async function init(){
