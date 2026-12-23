@@ -42,7 +42,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $options=story_alternatives(brand_visual_kit($db,$tenant,$brand),$text,$resource,design_media_resolver($db,$tenant,$brand),$history,$round);
   if(!$options)throw new InvalidArgumentException('No hemos encontrado una composición legible para este mensaje. Acórtalo un poco o prueba otra imagen.');
   $_SESSION['story_alternatives']=['key'=>bin2hex(random_bytes(12)),'tenant'=>$tenant,'brand'=>$brand,'resource'=>$resource,'text'=>$text,'round'=>$round,'options'=>$options];
-  header('Location: story-create.php?brand='.$brand.'#propuestas');exit;
+  studio_local_redirect('story-create.php',['brand'=>$brand],'propuestas');
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();$error=$e instanceof InvalidArgumentException?$e->getMessage():'No se ha podido preparar la story. Inténtalo de nuevo.';if(!$e instanceof InvalidArgumentException)error_log('Story create: '.$e->getMessage());}
 }
 $selected=(int)($_POST['brand']??$_GET['brand']??$draft['brand']??($allowed[0]??0));if(!in_array($selected,$allowed,true))$selected=$allowed[0]??0;
