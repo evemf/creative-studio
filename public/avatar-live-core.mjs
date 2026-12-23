@@ -35,18 +35,32 @@ export function facePose(points){
 }
 export function deltaPose(p,neutral){return {yaw:clamp((p.yaw-neutral.yaw)*1.8,-.7,.7),pitch:clamp((p.pitch-neutral.pitch)*1.6,-.5,.5),roll:clamp(p.roll-neutral.roll,-.6,.6)};}
 export function smooth(previous,next,amount=.28){return previous+(next-previous)*amount;}
+export const MAX_MODEL_BYTES=150*1024*1024;
+export function modelBudget(j){
+ const nodes=(j.nodes??[]).length,meshes=(j.meshes??[]).length,accessors=j.accessors??[];
+ if(nodes>5000||meshes>2000||accessors.length>20000)throw Error('Modelo fuera del límite: '+nodes+' nodos, '+meshes+' mallas, '+accessors.length+' atributos. Máximo 5000/2000/20000.');
+ const sizes={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},lanes={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT2:4,MAT3:9,MAT4:16};
+ let bytes=0;
+ for(const a of accessors){
+  if(!Number.isSafeInteger(a.count)||a.count<0||!sizes[a.componentType]||!lanes[a.type])throw Error('Atributo GLB inválido.');
+  // Conservative estimate: allow aligned/expanded 32-bit attributes, even for compressed files.
+  bytes+=a.count*lanes[a.type]*Math.max(4,sizes[a.componentType]);
+  if(bytes>512*1024*1024)throw Error('Geometría expandida superior a 512 MiB. Reduce la resolución de mallas o morph targets, no solo el tamaño del archivo.');
+ }
+ return {nodes,meshes,geometryMiB:Math.ceil(bytes/1048576),heavy:bytes>96*1024*1024||meshes>200||nodes>600};
+}
 export function validateGlb(buffer){
- if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<20||buffer.byteLength>50*1024*1024)throw Error('GLB vacío o superior a 50 MB.');
+ if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<20||buffer.byteLength>MAX_MODEL_BYTES)throw Error('GLB vacío o superior a 150 MiB.');
  const d=new DataView(buffer);
  if(d.getUint32(0,true)!==0x46546c67||d.getUint32(4,true)!==2||d.getUint32(8,true)!==buffer.byteLength)throw Error('Usa un GLB 2.0 autocontenido.');
  const len=d.getUint32(12,true);
- if(d.getUint32(16,true)!==0x4e4f534a||len<2||len>4*1024*1024||20+len>buffer.byteLength)throw Error('Cabecera GLB no válida.');
+ if(d.getUint32(16,true)!==0x4e4f534a||len<2||len>12*1024*1024||20+len>buffer.byteLength)throw Error('Cabecera GLB no válida.');
  const j=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,len)));
  if(j.asset?.version!=='2.0')throw Error('Versión GLB no compatible.');
  // Only embedded bufferViews/BIN, not remote, relative, or data URLs. No compressed custom loaders.
  if([...(j.buffers??[]),...(j.images??[])].some(x=>x.uri!==undefined))throw Error('Exporta todos los recursos dentro del GLB; no se admiten URLs externas.');
  if((j.extensionsRequired??[]).some(e=>!['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_specular','KHR_materials_ior','KHR_materials_emissive_strength','KHR_materials_transmission','KHR_materials_volume','KHR_mesh_quantization','KHR_draco_mesh_compression','EXT_meshopt_compression','VRM','VRMC_vrm','VRMC_materials_mtoon','VRMC_springBone','VRMC_node_constraint','VRMC_materials_hdr_emissiveMultiplier'].includes(e)))throw Error('El GLB exige una extensión no compatible. Exporta sin KTX2 u otras extensiones no admitidas.');
- if((j.nodes??[]).length>600||(j.meshes??[]).length>200||(j.accessors??[]).some(a=>a.count>1500000))throw Error('Personaje demasiado complejo para la captura local.');
+ modelBudget(j);
  return j;
 }
 export function recorderType(MR){return ['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MR.isTypeSupported(t))??'';}

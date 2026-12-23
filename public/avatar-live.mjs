@@ -1,4 +1,4 @@
-import {FORMATS,clamp,keyName,faceValues,morphKey,vrmFace,facePose,deltaPose,smooth,validateGlb,recorderType} from './avatar-live-core.mjs';
+import {FORMATS,clamp,keyName,faceValues,morphKey,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType} from './avatar-live-core.mjs';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
 let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0;
@@ -59,15 +59,16 @@ function useOriginal(){if(imported){scene.remove(imported.group);dispose(importe
 async function loadModel(file){
  if(!file||!renderer||recorder)return;loadingModel=true;buttons();say('Preparando modelo 3D local…');let loaded=null;
  try{
-  if(file.size>50*1024*1024)throw Error('Modelo superior a 50 MB.');
-  const bytes=await file.arrayBuffer(),spec=validateGlb(bytes),isVrm=!!(spec.extensions?.VRM||spec.extensions?.VRMC_vrm);
+  if(file.size>MAX_MODEL_BYTES)throw Error('Modelo superior a 150 MiB.');
+  const bytes=await file.arrayBuffer(),spec=validateGlb(bytes),isVrm=!!(spec.extensions?.VRM||spec.extensions?.VRMC_vrm),budget=modelBudget(spec);
+  say('Cargando '+budget.meshes+' mallas · geometría estimada '+budget.geometryMiB+' MiB…');
   const manager=new THREE.LoadingManager();manager.setURLModifier(u=>{if(!u.startsWith('blob:')&&!u.startsWith('data:'))throw Error('Recurso externo no permitido.');return u;});
   const loader=new GLTFLoader(manager);
   const used=spec.extensionsUsed??[];
   let draco=null;
   if(used.includes('KHR_draco_mesh_compression')||(spec.extensionsRequired??[]).includes('KHR_draco_mesh_compression')){
    const {DRACOLoader}=await import('three/addons/loaders/DRACOLoader.js');
-   draco=new DRACOLoader();draco.setDecoderPath('./vendor/avatar-live/three/examples/jsm/libs/draco/gltf/');loader.setDRACOLoader(draco);
+   draco=new DRACOLoader();draco.setWorkerLimit(2);draco.setDecoderPath('./vendor/avatar-live/three/examples/jsm/libs/draco/gltf/');loader.setDRACOLoader(draco);
   }
   if(used.includes('EXT_meshopt_compression')||(spec.extensionsRequired??[]).includes('EXT_meshopt_compression')){
    const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');loader.setMeshoptDecoder(MeshoptDecoder);
@@ -79,24 +80,25 @@ async function loadModel(file){
   if(isVrm&&!vrm)throw Error('El archivo VRM no contiene una identidad humanoide compatible.');
   if(vrm){VRMUtils.rotateVRM0(vrm);vrm.update(0);loaded=vrm.scene;}
   const morphs=[],keys=new Set();let head=null,jawBone=null;
-  loaded.traverse(o=>{if(!head&&/^(head|mixamorighead|bip_head)$/i.test(o.name))head=o;if(!jawBone&&o.isBone&&/^(jaw|jawbone|bip_jaw|mixamorigjaw)$/i.test(o.name))jawBone=o;
+  loaded.traverse(o=>{if(!head&&o.isBone&&/(?:^|[:_.-])head$/i.test(o.name))head=o;if(!jawBone&&o.isBone&&/(?:^|[:_.-])jaw(?:bone)?$/i.test(o.name))jawBone=o;
    if(o.morphTargetDictionary&&o.morphTargetInfluences)for(const [n,i] of Object.entries(o.morphTargetDictionary)){const k=morphKey(n);keys.add(k);morphs.push([o,i,k]);}});
-  const em=vrm?.expressionManager,hasPreset=!!em?.getExpression('aa');
+  const em=vrm?.expressionManager,hasPreset=!!em?.getExpression('aa')||!!em?.getExpression('jawOpen');
   if(!hasPreset&&!keys.has('jawopen')&&!jawBone)throw Error('Modelo sin apertura de boca reconocida. Usa un VRM con expresión aa o un GLB con jawOpen, mouthOpen, viseme_aa o hueso Jaw.');
+  const textures=new Set();let pixels=0;loaded.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){for(const t of Object.values(m)){if(!t?.isTexture||textures.has(t))continue;textures.add(t);const im=t.image;if(im?.width&&im?.height){pixels+=im.width*im.height;if(im.width>8192||im.height>8192)throw Error('Textura superior a 8192 píxeles por lado. Reduce esa textura.');}}}});if(pixels>96*1024*1024)throw Error('Texturas demasiado grandes en conjunto (más de 96 megapíxeles). Reduce las texturas.');
   const group=new THREE.Group(),box=new THREE.Box3().setFromObject(loaded),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
   if(!Number.isFinite(size.y)||size.y<.001||!Number.isFinite(center.x))throw Error('Geometría no válida.');
   const scale=1.95/size.y;loaded.scale.multiplyScalar(scale);loaded.position.sub(center.multiplyScalar(scale));group.add(loaded);
   const bone=vrm?.humanoid?.getNormalizedBoneNode('head')??head??loaded,rest=bone.quaternion.clone(),jawRest=jawBone?.quaternion.clone();
-  const next={group,hasMouth:true,focus:vrm?bone:null,apply(v,p,dt=0){
+  const next={group,hasMouth:true,focus:(vrm||head)?bone:null,apply(v,p,dt=0){
    if(em){const values=vrmFace(v);if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
     for(const [k,value] of Object.entries(values))if(em.getExpression(k))em.setValue(k,clamp(value));
     // Custom ARKit expressions, when explicitly supplied by the VRM.
     for(const name of ['jawOpen','mouthSmileLeft','mouthSmileRight','eyeBlinkLeft','eyeBlinkRight','browInnerUp'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
-   }else for(const [o,i,k] of morphs){if(k in v||k==='jawopen')o.morphTargetInfluences[i]=clamp(v[k]??0);}
+   }if(!hasPreset)for(const [o,i,k] of morphs){if(k in v||k==='jawopen')o.morphTargetInfluences[i]=clamp(v[k]??0);}
    if(jawBone&&!hasPreset&&!keys.has('jawopen'))jawBone.quaternion.copy(jawRest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(v.jawopen??0)*.35,0,0)));
    bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll)));vrm?.update(dt);
   }};
-  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;say('Personaje '+(isVrm?'VRM':'GLB')+' importado · boca compatible. Prueba las expresiones antes de grabar.');frameCamera();render();
+  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;say('Personaje '+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
  }catch(e){if(loaded)dispose(loaded);say(e.message||'No se pudo cargar el personaje.');}finally{loadingModel=false;buttons();}
 }
 function animate(now){

@@ -8,6 +8,7 @@ cd "$tmp"
 npm install --ignore-scripts --no-audit --no-fund --save-exact three@0.169.0 @mediapipe/tasks-vision@0.10.21 @pixiv/three-vrm@3.2.0
 mkdir -p "$out/three" "$out/vision" "$out/vrm"
 cp node_modules/@pixiv/three-vrm/lib/three-vrm.module.js "$out/vrm/"
+test -s "$out/vrm/three-vrm.module.js"
 cp node_modules/@pixiv/three-vrm/LICENSE "$out/vrm/"
 cp -R node_modules/three/build node_modules/three/examples "$out/three/"
 cp node_modules/three/LICENSE "$out/three/"
