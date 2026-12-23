@@ -85,6 +85,13 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y ffmpeg
           fi
           php -r 'exit(extension_loaded("gd") ? 0 : 1);'
+      - name: Install pinned avatar assets for browser acceptance
+        run: bash deployment/runtime/install-avatar-assets.sh public/vendor/avatar-live
+      - name: Human presenter rendering and articulation
+        env:
+          STUDIO_SUITE: "avatar*"
+        run: |
+          NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" STUDIO_SHOTS="$RUNNER_TEMP/catalogue-shots" php tests/browser/run.php
       - name: Desktop and mobile editorial catalogue
         run: |
           NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" STUDIO_SHOTS="$RUNNER_TEMP/catalogue-shots" php tests/browser/run.php

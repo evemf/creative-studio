@@ -1,15 +1,15 @@
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS} from './avatar-live-core.mjs?v=7';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview} from './avatar-live-core.mjs?v=12';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
-let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0;
+let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0,fetchingPreset=false,calibrationSamples=[],lastTrackedAt=0,lastRenderAt=0;
 const say=s=>status.textContent=s;
 const state={yaw:0,pitch:0,roll:0,values:Object.create(null),body:null};
 function buttons(){
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
- $('start').disabled=active||starting||!renderer||loadingModel;$('calibrate').disabled=!active||!tracked||recording;
- $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||!canvas.captureStream||!window.MediaRecorder;
+ $('start').disabled=active||starting||!renderer||loadingModel||fetchingPreset;$('calibrate').disabled=!active||!tracked||recording;
+ $('record').disabled=!active||!tracked||recording||!!recorder||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
  $('stop').disabled=!recording;$('off').disabled=!active;
- $('model').disabled=!!recorder||loadingModel;$('default').disabled=!!recorder||loadingModel;$('character').disabled=!!recorder||loadingModel;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder;
+ $('model').disabled=!!recorder||loadingModel||fetchingPreset;$('default').disabled=!!recorder||loadingModel||fetchingPreset;$('character').disabled=!!recorder||loadingModel||fetchingPreset;$('quality').disabled=!!recorder||!!blob;$('noise').disabled=active||starting;$('echo').disabled=active||starting;$('demo').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('jaw-test').disabled=!rig||!!recorder||loadingModel||fetchingPreset||!!stream;$('body').disabled=!rig?.bodyRig||active||starting||!!recorder;
  $('framing').disabled=!!recorder;platform.disabled=!!recorder||!!blob;aspect.disabled=!!recorder||!!blob;
 }
 function aspectOptions(){
@@ -20,10 +20,20 @@ function aspectOptions(){
 }
 function frameCamera(){
  if(!rig||!camera)return;
+ rig.group.updateMatrixWorld(true);
  const box=new THREE.Box3().setFromObject(rig.group),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),tan=Math.tan(camera.fov*Math.PI/360);
- if(rig.focus&&$('framing').value==='portrait'){rig.group.updateMatrixWorld(true);rig.focus.getWorldPosition(center);center.y-=size.y*.07;size.set(size.y*.45,size.y*.58,size.y*.22);}
- const z=Math.max(.6,size.y*.57/tan,size.x*.57/(tan*camera.aspect))+Math.max(0,size.z*.5);
- camera.position.set(center.x,center.y,z+center.z);camera.lookAt(center);camera.updateProjectionMatrix();
+ const mode=$('framing').value;
+ if(rig.faceCenter&&mode!=='full'){
+  center.copy(rig.faceCenter);
+  const height=rig.height||size.y,frame=presenterFrame(height,camera.aspect,mode);
+  const distance=frame.height/(2*tan)+height*.018;
+  camera.position.set(center.x,center.y+height*.015,center.z+distance);
+  camera.lookAt(center.x,center.y-frame.offset,center.z);
+ }else{
+  const z=Math.max(.6,size.y*.55/tan,size.x*.55/(tan*camera.aspect))+Math.max(0,size.z*.5);
+  camera.position.set(center.x,center.y,z+center.z);camera.lookAt(center);
+ }
+ camera.updateProjectionMatrix();
 }
 function resize(){if(!renderer||recorder)return;const [w,h]=FORMATS[aspect.value]??FORMATS['9:16'];renderer.setSize(w,h,false);camera.aspect=w/h;frameCamera();render();}
 function render(){if(!renderer)return;camera.zoom=Number($('zoom').value);camera.updateProjectionMatrix();scene.background.set($('color').value);renderer.toneMappingExposure=Number($('exposure').value);renderer.render(scene,camera);}
@@ -55,7 +65,18 @@ function buildCharacter(){
  return {group,apply,hasMouth:true};
 }
 function dispose(root){const geo=new Set(),mats=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){mats.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const t of textures)t.dispose();for(const m of mats)m.dispose();for(const g of geo)g.dispose();}
-async function useOriginal(){if(loadingModel||recorder)return;try{const name=$('character').value==='male'?'presenter-male.vrm':'presenter.vrm';const r=await fetch('./vendor/avatar-live/characters/'+name,{cache:'force-cache'});if(!r.ok)throw Error('El personaje completo no está instalado. Revisa el despliegue.');const model=await r.blob();await loadModel(model,true);}catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}}
+async function useOriginal(){
+ if(loadingModel||recorder||fetchingPreset)return;
+ const preset=$('character').value==='male'?'male':'female';
+ fetchingPreset=true;buttons();say('Cargando personaje humano '+preset+'…');
+ try{
+  const r=await fetch('./vendor/avatar-live/characters/human-'+preset+'.glb',{cache:'force-cache'});
+  if(!r.ok)throw Error('El personaje humano no está instalado. Revisa el despliegue.');
+  const model=await r.blob();fetchingPreset=false;
+  await loadModel(model,preset);
+ }catch(e){say(e.message||'No se pudo cargar el personaje incluido.');}
+ finally{fetchingPreset=false;buttons();}
+}
 async function loadModel(file,bundled=false){
  if(!file||!renderer||recorder||loadingModel)return;loadingModel=true;buttons();say('Preparando modelo 3D local…');let loaded=null;
  try{
@@ -79,64 +100,120 @@ async function loadModel(file,bundled=false){
   loaded=gltf.scene;const vrm=gltf.userData.vrm;
   if(isVrm&&!vrm)throw Error('El archivo VRM no contiene una identidad humanoide compatible.');
   if(vrm){VRMUtils.rotateVRM0(vrm);vrm.update(0);loaded=vrm.scene;}
-  const morphs=[],keys=new Set();let head=null,jawBone=null;
+  const morphs=[],vowels=[],keys=new Set();let head=null,jawBone=null;
   loaded.traverse(o=>{if(!head&&o.isBone&&/(?:^|[:_.-])(?:head|cabeza)$/i.test(o.name))head=o;if(!jawBone&&o.isBone&&/(?:^|[:_.-])jaw(?:bone)?$/i.test(o.name))jawBone=o;
-   if(o.morphTargetDictionary&&o.morphTargetInfluences)for(const {key:k,index:i} of morphBindings(o.morphTargetDictionary)){keys.add(k);morphs.push([o,i,k]);}});
+   if(o.morphTargetDictionary&&o.morphTargetInfluences){const vb=visemeBindings(o.morphTargetDictionary);for(const {index,key} of vb)vowels.push([o,index,key]);const used=new Set(vb.map(x=>x.index));for(const {key:k,index:i} of morphBindings(o.morphTargetDictionary)){keys.add(k);if(!used.has(i))morphs.push([o,i,k]);}}});
   const em=vrm?.expressionManager,hasJawExpression=!!em?.getExpression('jawOpen'),hasPreset=!!em?.getExpression('aa')||hasJawExpression;
   if(!hasPreset&&!keys.has('jawopen')&&!jawBone)throw Error('Modelo sin apertura de boca reconocida. Usa un VRM con expresión aa o un GLB con jawOpen, mouthOpen, viseme_aa o hueso Jaw.');
   const textures=new Set();let pixels=0;loaded.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){for(const t of Object.values(m)){if(!t?.isTexture||textures.has(t))continue;textures.add(t);const im=t.image;if(im?.width&&im?.height){pixels+=im.width*im.height;if(im.width>8192||im.height>8192)throw Error('Textura superior a 8192 píxeles por lado. Reduce esa textura.');}}}});if(pixels>96*1024*1024)throw Error('Texturas demasiado grandes en conjunto (más de 96 megapíxeles). Reduce las texturas.');
   const group=new THREE.Group(),box=new THREE.Box3().setFromObject(loaded),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
   if(!Number.isFinite(size.y)||size.y<.001||!Number.isFinite(center.x))throw Error('Geometría no válida.');
   const scale=1.95/size.y;loaded.scale.multiplyScalar(scale);loaded.position.sub(center.multiplyScalar(scale));group.add(loaded);
+  const rawHead=vrm?.humanoid?.getRawBoneNode('head')??head;
   const bone=vrm?.humanoid?.getNormalizedBoneNode('head')??head??loaded,rest=bone.quaternion.clone(),jawRest=jawBone?.quaternion.clone();
-  const limbRests=new Map();
-  if(vrm)for(const [name,child] of POSE_SEGMENTS){const b=vrm.humanoid.getNormalizedBoneNode(name),end=vrm.humanoid.getNormalizedBoneNode(child);if(b&&end)limbRests.set(name,{b,end,rest:b.quaternion.clone()});}
+  // Resolve the actual face surface, not the normalized VRM control rig or whole-body bounds.
+  group.updateMatrixWorld(true);
+  const faceBox=new THREE.Box3(),vertex=new THREE.Vector3();
+  if(rawHead||bundled)loaded.traverse(o=>{
+   if(!o.isMesh||!o.getVertexPosition||!o.morphTargetDictionary)return;
+   for(const name of ['jawOpen','eyeBlinkLeft','eyeBlinkRight']){
+    const idx=Object.entries(o.morphTargetDictionary).find(([k])=>keyName(k)===keyName(name))?.[1];
+    const attr=o.geometry.morphAttributes.position?.[idx];if(!attr)continue;
+    const stride=Math.max(1,Math.floor(attr.count/180000));
+    for(let i=0;i<attr.count;i+=stride){if(Math.abs(attr.getX(i))+Math.abs(attr.getY(i))+Math.abs(attr.getZ(i))<1e-4)continue;faceBox.expandByPoint(o.localToWorld(o.getVertexPosition(i,vertex)));}
+   }
+  });
+  const whole=new THREE.Box3().setFromObject(group),height=whole.getSize(new THREE.Vector3()).y;
+  let faceCenter=null;
+  if(!faceBox.isEmpty()&&faceBox.getSize(new THREE.Vector3()).y<height*.35)faceCenter=faceBox.getCenter(new THREE.Vector3());
+  else if(rawHead){faceCenter=rawHead.getWorldPosition(new THREE.Vector3());faceCenter.y=Math.max(faceCenter.y,whole.max.y-height*.13);}
+  const limbRests=new Map(),bones=new Map();
+  loaded.traverse(o=>{if(o.isBone)bones.set(keyName(o.name),o);});
+  function resolveBone(name){
+   if(vrm)return vrm.humanoid.getNormalizedBoneNode(name);
+   const side=name.startsWith('left')?'l':'r',part=name.replace(/^(left|right)/,'');
+   const suffix={UpperArm:'upperarm',LowerArm:'forearm',Hand:'hand',UpperLeg:'thigh',LowerLeg:'calf',Foot:'foot'}[part];
+   return bones.get(keyName(name))??bones.get('bip01'+side+suffix)??null;
+  }
+  for(const [name,child] of POSE_SEGMENTS){const b=resolveBone(name),end=resolveBone(child);if(b&&end){const dir=end.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3()));limbRests.set(name,{b,end,rest:b.quaternion.clone(),side:Math.sign(dir.x)||(name.startsWith('left')?1:-1)});}}
   const target=new THREE.Vector3(),from=new THREE.Vector3(),pos=new THREE.Vector3(),parentQ=new THREE.Quaternion(),q=new THREE.Quaternion();
+  const eyeControls=[];
+  for(const side of ['left','right']){
+   const l=side==='left',eye=vrm?.humanoid?.getRawBoneNode(side+'Eye')??bones.get(l?'bip01leye':'bip01reye')??bones.get(side+'eye')??bones.get('eye'+(l?'l':'r'));
+   const horizontal=keys.has('eyelookin'+side)&&keys.has('eyelookout'+side),vertical=keys.has('eyelookup'+side)&&keys.has('eyelookdown'+side);
+   if(eye)eyeControls.push({eye,rest:eye.quaternion.clone(),horizontal:!em&&horizontal,vertical:!em&&vertical});
+  }
+  const vrmGaze=!!em&&['lookLeft','lookRight','lookUp','lookDown'].every(k=>em.getExpression(k));
+  function aimEyes(v){
+   if(vrmGaze)return;
+   const g=gazeVector(v);
+   for(const e of eyeControls){
+    if(e.horizontal&&e.vertical)continue;
+    const r=new THREE.Quaternion().setFromEuler(new THREE.Euler(e.vertical?0:-g.y*.38,e.horizontal?0:g.x*.42,0));
+    if(e.eye.parent){e.eye.parent.getWorldQuaternion(parentQ);r.premultiply(parentQ.clone().invert()).multiply(parentQ);}
+    e.eye.quaternion.copy(e.rest).premultiply(r);
+   }
+  }
+  const capabilities={gaze:vrmGaze||eyeControls.length>0||keys.has('eyelookinleft')&&keys.has('eyelookinright'),emotion:!!em?.getExpression('happy')||keys.has('mouthsmileleft')||keys.has('browinnerup'),blink:!!em?.getExpression('blink')||keys.has('eyeblinkleft')||keys.has('eyeblinkright'),vowels:vowels.length>0||!!em?.getExpression('aa')};
+
   function animateLimbs(p){
    for(const [name,,a,b] of POSE_SEGMENTS){
     const l=limbRests.get(name);if(!l)continue;
     const previous=l.b.quaternion.clone();
-    const dir=poseDirection(p.body,a,b);
+    const dir=poseDirection(p.body,a,b)??restArmDirection(name,l.side);
     l.b.quaternion.copy(l.rest);l.b.updateWorldMatrix(true,true);
     if(dir&&l.b.parent){
      l.b.parent.getWorldQuaternion(parentQ).invert();
      l.b.getWorldPosition(pos);l.end.getWorldPosition(from).sub(pos).applyQuaternion(parentQ).normalize();
      target.set(...dir).applyQuaternion(parentQ).normalize();
      if(from.lengthSq()>.5){q.setFromUnitVectors(from,target);l.b.quaternion.premultiply(q);}
-    }else if(name.endsWith('UpperArm')){
-     // Natural resting pose, rather than a permanent T-pose.
-     l.b.quaternion.multiply(q.setFromEuler(new THREE.Euler(0,0,name.startsWith('left')?-1.05:1.05)));
     }
     const goal=l.b.quaternion.clone();l.b.quaternion.copy(previous).slerp(goal,.24);l.b.updateWorldMatrix(true,true);
    }
   }
-  const next={group,hasMouth:true,bodyRig:limbRests.size===POSE_SEGMENTS.length,focus:(vrm||head)?bone:null,apply(v,p,dt=0){
-   if(em){const values=vrmFace(v);if(hasJawExpression){for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;}if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
+  const next={group,hasMouth:true,bodyRig:limbRests.size===POSE_SEGMENTS.length,capabilities,faceCenter,height,apply(v,p,dt=0){
+   if(em){const values=vrmFace(v);if(vrmGaze){const g=gazeVector(v);Object.assign(values,{lookLeft:Math.max(0,g.x),lookRight:Math.max(0,-g.x),lookUp:Math.max(0,g.y),lookDown:Math.max(0,-g.y)});}if(em.getExpression('mouthSmileLeft')||em.getExpression('mouthSmileRight'))values.happy=0;if(em.getExpression('browInnerUp'))values.surprised=0;if(hasJawExpression){for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;}if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
     for(const [k,value] of Object.entries(values))if(em.getExpression(k))em.setValue(k,clamp(value));
     // Custom ARKit expressions, when explicitly supplied by the VRM.
     for(const name of ['jawOpen','mouthSmileLeft','mouthSmileRight','eyeBlinkLeft','eyeBlinkRight','browInnerUp'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
-   }if(!em)for(const [o,i,k] of morphs){o.morphTargetInfluences[i]=clamp(v[k]??0);}
+   }if(!em){for(const [o,i,k] of morphs){o.morphTargetInfluences[i]=clamp(v[k]??0);}const weights=vowelWeights(v);for(const [o,i,k] of vowels)o.morphTargetInfluences[i]=clamp(weights[k]??0);}
    if(jawBone&&!hasPreset&&!keys.has('jawopen'))jawBone.quaternion.copy(jawRest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(v.jawopen??0)*.35,0,0)));
-   bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll)));if(vrm)animateLimbs(p);vrm?.update(dt);
+   // Head rotation in camera/world axes, converted into parent-local space.
+   const rotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch,-p.yaw,-p.roll));
+   if(bone.parent){bone.parent.getWorldQuaternion(parentQ);rotation.premultiply(parentQ.clone().invert()).multiply(parentQ);}
+   bone.quaternion.copy(rest).premultiply(rotation);if(limbRests.size)animateLimbs(p);vrm?.update(dt);group.updateMatrixWorld(true);aimEyes(v);
   }};
-  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;neutralValues={};lastValues={};state.values=Object.create(null);for(let i=0;i<30;i++)rig.apply({}, {yaw:0,pitch:0,roll:0,body:null},0);$('rig-status').textContent=(next.bodyRig?'Rostro + cuerpo articulado':'Rostro animable')+' · '+keys.size+' controles reconocidos · '+(em?'VRM':keys.has('jawopen')?'GLB facial':'Mandíbula');say((bundled?'Personaje incluido · ': 'Personaje ')+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
+  scene.remove(rig.group);if(imported)dispose(imported.group);imported=next;rig=next;scene.add(group);loaded=null;canvas.dataset.presenter=typeof bundled==='string'?bundled:'custom';$('jaw-test').value='0';neutralValues={};lastValues={};state.values=Object.create(null);calibrationSamples=[];lastTrackedAt=0;for(let i=0;i<30;i++)rig.apply({}, {yaw:0,pitch:0,roll:0,body:null},0);$('rig-status').textContent=(next.bodyRig?'Rostro + cuerpo articulado':'Rostro animable')+' · '+keys.size+' controles reconocidos · '+(em?'VRM':keys.has('jawopen')?'GLB facial':'Mandíbula');$('capabilities').textContent=['Mirada: '+(capabilities.gaze?'compatible':'sin controles reconocidos'),'Parpadeo: '+(capabilities.blink?'compatible':'limitado'),'Expresión: '+(capabilities.emotion?'compatible':'limitada'),'Boca: '+(capabilities.vowels?'formas vocálicas':'mandíbula / controles faciales')].join(' · ');say((bundled?'Personaje incluido · ': 'Personaje ')+(isVrm?'VRM':'GLB')+' importado · '+budget.meshes+' mallas · '+budget.geometryMiB+' MiB de geometría estimada. '+(budget.heavy?'Modelo avanzado: el rendimiento depende de tu GPU. ':'')+'Prueba las expresiones antes de grabar.');frameCamera();render();
  }catch(e){if(loaded)dispose(loaded);say(e.message||'No se pudo cargar el personaje.');}finally{loadingModel=false;buttons();}
 }
 function animate(now){
  raf=requestAnimationFrame(animate);
+ const dt=lastRenderAt?Math.min(.1,(now-lastRenderAt)/1000):1/60;lastRenderAt=now;
  if(stream&&video.readyState>=2&&landmarker&&now-lastDetect>=50&&video.currentTime!==lastFrame){
   lastDetect=now;lastFrame=video.currentTime;
   try{
    const r=landmarker.detectForVideo(video,now),pose=facePose(r.faceLandmarks?.[0]);
    tracked=!!pose;
-   if(pose){lastPose=pose;neutral??=pose;const p=deltaPose(pose,neutral);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],p[k]);lastValues=faceValues(r,video.videoWidth/Math.max(1,video.videoHeight));const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value));
-    const alpha=Number($('smoothing').value);for(const k of new Set([...Object.keys(state.values),...Object.keys(values)]))state.values[k]=smooth(state.values[k]??0,values[k]??0,alpha);
-   }else{lastPose=null;for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0);for(const k of Object.keys(state.values))state.values[k]=smooth(state.values[k],0);}
+   if(pose){
+    const sampleDt=lastTrackedAt?Math.min(.15,(now-lastTrackedAt)/1000):.05;lastTrackedAt=now;
+    lastPose=pose;neutral??=pose;const p=deltaPose(pose,neutral);
+    for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],p[k],temporalAlpha(sampleDt,.13));
+    lastValues=faceValues(r,video.videoWidth/Math.max(1,video.videoHeight));
+    calibrationSamples.push({...lastValues});if(calibrationSamples.length>12)calibrationSamples.shift();
+    const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value));
+    state.values=smoothPerformance(state.values,values,sampleDt,Number($('smoothing').value));
+   }else{lastPose=null;calibrationSamples=[];for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,.22);state.values=smoothPerformance(state.values,{},.05);}
    $('jaw-meter').value=tracked?Math.round((state.values.jawopen??0)*100):0;$('jaw-value').textContent=$('jaw-meter').value+' %';$('indicator').textContent=tracked?'Rostro detectado · procesamiento local':'No se detecta el rostro';buttons();
   }catch(e){say('Error de seguimiento. Apaga la cámara y vuelve a activarla.');stopCamera();}
  }
  if(stream&&bodyEnabled&&poseLandmarker&&rig?.bodyRig&&video.readyState>=2&&now-lastBody>=120&&video.currentTime!==lastBodyFrame){lastBody=now;lastBodyFrame=video.currentTime;try{bodyPoints=poseLandmarker.detectForVideo(video,now).worldLandmarks?.[0]??null;}catch{bodyPoints=null;bodyEnabled=false;say('Seguimiento corporal detenido; el rostro sigue disponible.');}}state.body=now-lastBody<600?bodyPoints:null;
- if(stream||recorder){rig?.apply(state.values,state,1/60);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){const remaining=demoUntil-now,j=remaining>0?Math.pow(Math.sin(remaining/145),2):0;const blink=remaining>0&&Math.abs(remaining-2400)<130?1:0;const points=rig?.bodyRig&&remaining>0?Array.from({length:33},()=>null):null;if(points){const t=remaining/1000;points[12]={x:-.2,y:0,z:0};points[14]={x:-.45,y:.12,z:0};points[16]={x:-.45+.12*Math.sin(t*7),y:-.22,z:0};}rig?.apply(naturalFace({jawopen:j,eyeblinkleft:blink,eyeblinkright:blink},{},Number($('strength').value),Number($('jaw-limit').value)),{yaw:remaining>0 ? .15*Math.sin(remaining/600) : 0,pitch:0,roll:0,body:points},1/60);$('jaw-meter').value=Math.round(naturalFace({jawopen:j},{},Number($('strength').value),Number($('jaw-limit').value)).jawopen*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();if(remaining<=0){demoUntil=0;say('Prueba de apertura terminada. Activa la cámara para comprobar el seguimiento.');}}
+ if(stream||recorder){if(now-lastTrackedAt>350){if(tracked){tracked=false;lastPose=null;calibrationSamples=[];$('indicator').textContent='Seguimiento interrumpido · rostro en reposo';buttons();}state.values=smoothPerformance(state.values,{},dt);for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],0,temporalAlpha(dt,.2));}const f=directPerformance(state.values,state,{delivery:tracked?$('delivery').value:'natural',contact:tracked?Number($('contact').value):0});rig?.apply(f.values,f.pose,dt);render();if(audioAnalyser&&now-lastMeter>100){lastMeter=now;audioAnalyser.getFloatTimeDomainData(audioBuffer);let peak=0;for(const sample of audioBuffer)peak=Math.max(peak,Math.abs(sample));$('audio-meter').value=Math.round(peak*100);$('audio-value').textContent=peak>.95?'Saturación · baja la ganancia':peak>.025?'Señal de voz':'Señal baja / silencio';}}else if(demoUntil){
+  const remaining=demoUntil-now,preview=expressionPreview((6000-Math.max(0,remaining))/1000);
+  const values=remaining>0?naturalFace(preview.values,{},Number($('strength').value),Number($('jaw-limit').value)):{jawopen:0};
+  const f=directPerformance(values,remaining>0?preview.pose:{yaw:0,pitch:0,roll:0,body:null},{delivery:remaining>0?$('delivery').value:'natural',contact:Number($('contact').value)});
+  rig?.apply(f.values,f.pose,dt);$('jaw-meter').value=Math.round((values.jawopen??0)*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();
+  if(remaining<=0){demoUntil=0;say('Demostración silenciosa terminada. Activa la cámara para interpretar con tu voz real.');}
+ }
 }
 async function startCamera(){
  if(starting||stream)return;starting=true;buttons();say('Cargando seguimiento facial local…');let localStream=null;
@@ -146,7 +223,7 @@ async function startCamera(){
   bodyEnabled=$('body').checked&&!!rig?.bodyRig;bodyPoints=null;lastBody=0;lastBodyFrame=-1;
   if(bodyEnabled&&!poseLandmarker){try{const vision=await import('./vendor/avatar-live/vision/vision_bundle.mjs');const files=await vision.FilesetResolver.forVisionTasks('./vendor/avatar-live/vision/wasm');poseLandmarker=await vision.PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/avatar-live/vision/pose_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:1});}catch{bodyEnabled=false;$('body').checked=false;say('No se pudo cargar el seguimiento corporal. Se mantiene la captura facial.');}}
   localStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:{echoCancellation:$('echo').checked,noiseSuppression:$('noise').checked,autoGainControl:false}});
-  video.srcObject=localStream;await video.play();stream=localStream;localStream=null;neutral=null;neutralValues={};lastValues={};state.values=Object.create(null);
+  video.srcObject=localStream;await video.play();stream=localStream;localStream=null;neutral=null;neutralValues={};lastValues={};calibrationSamples=[];lastTrackedAt=0;state.values=Object.create(null);
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audioCtx=new Audio();await audioCtx.resume();audioSource=audioCtx.createMediaStreamSource(stream);audioGain=audioCtx.createGain();audioGain.gain.value=Number($('gain').value);audioAnalyser=audioCtx.createAnalyser();audioAnalyser.fftSize=1024;audioBuffer=new Float32Array(audioAnalyser.fftSize);audioDestination=audioCtx.createMediaStreamDestination();audioSource.connect(audioGain);audioGain.connect(audioAnalyser);audioGain.connect(audioDestination);}}catch{closeAudio();say('Micrófono directo: procesamiento de audio no disponible.');}lastFrame=-1;lastDetect=0;
   for(const t of stream.getTracks())t.addEventListener('ended',()=>{say('La cámara o el micrófono se desconectaron.');stopCamera();},{once:true});
   say('Mira de frente con expresión neutra y calibra. La vista solo muestra el personaje.');
@@ -180,13 +257,15 @@ $('file').addEventListener('change',()=>{if($('file').files.length)discard();});
 $('framing').addEventListener('change',()=>{if(!recorder){frameCamera();render();}});$('color').addEventListener('input',render);$('zoom').addEventListener('input',render);
 form.elements.brand.addEventListener('change',()=>{const color=form.elements.brand.selectedOptions[0]?.dataset.color;if(/^#[0-9a-f]{6}$/i.test(color||'')){$('color').value=color;render();}});
 platform.addEventListener('change',aspectOptions);aspect.addEventListener('change',resize);$('model').addEventListener('change',()=>loadModel($('model').files[0]));$('default').addEventListener('click',useOriginal);$('character').addEventListener('change',useOriginal);$('exposure').addEventListener('input',render);$('gain').addEventListener('input',()=>{if(audioGain)audioGain.gain.value=Number($('gain').value);});
-$('demo').addEventListener('click',()=>{if(!rig||stream||recorder)return;demoUntil=performance.now()+4600;say('Prueba sin cámara: boca, parpadeos y brazos si el personaje tiene esqueleto.');});$('start').addEventListener('click',()=>{demoUntil=0;startCamera();});$('calibrate').addEventListener('click',()=>{if(lastPose){neutral={...lastPose};neutralValues={...lastValues};state.values=Object.create(null);say('Rostro neutro calibrado. Abre y cierra la boca con naturalidad.');}});$('record').addEventListener('click',record);$('stop').addEventListener('click',stopRecording);$('off').addEventListener('click',stopCamera);$('discard').addEventListener('click',discard);$('full').addEventListener('click',()=>{if($('stage').requestFullscreen)$('stage').requestFullscreen().catch(()=>say('Pantalla completa no disponible.'));});window.addEventListener('pagehide',()=>{stopCamera();cancelAnimationFrame(raf);landmarker?.close();poseLandmarker?.close();});
+for(const control of ['delivery','contact'])$(control).addEventListener('change',()=>{if(!rig||stream||recorder||loadingModel)return;demoUntil=0;const f=directPerformance({jawopen:0},{yaw:0,pitch:0,roll:0,body:null},{delivery:$('delivery').value,contact:Number($('contact').value)});rig.apply(f.values,f.pose,0);render();});
+$('jaw-test').addEventListener('input',()=>{if(!rig||stream||recorder||loadingModel)return;demoUntil=0;const v=naturalFace({jawopen:Number($('jaw-test').value)},{},Number($('strength').value),Number($('jaw-limit').value));rig.apply(v,{yaw:0,pitch:0,roll:0,body:null},0);$('jaw-meter').value=Math.round(v.jawopen*100);$('jaw-value').textContent=$('jaw-meter').value+' %';render();});
+$('demo').addEventListener('click',()=>{if(!rig||stream||recorder)return;demoUntil=performance.now()+6000;say('Demostración silenciosa de mirada, gestos y formas de boca. No es sincronización de voz.');});$('start').addEventListener('click',()=>{demoUntil=0;startCamera();});$('calibrate').addEventListener('click',()=>{if(lastPose){neutral={...lastPose};neutralValues=neutralMedian(calibrationSamples.length?calibrationSamples:[lastValues]);state.values=Object.create(null);say('Rostro neutro calibrado. Abre y cierra la boca con naturalidad.');}});$('record').addEventListener('click',record);$('stop').addEventListener('click',stopRecording);$('off').addEventListener('click',stopCamera);$('discard').addEventListener('click',discard);$('full').addEventListener('click',()=>{if($('stage').requestFullscreen)$('stage').requestFullscreen().catch(()=>say('Pantalla completa no disponible.'));});window.addEventListener('pagehide',()=>{stopCamera();cancelAnimationFrame(raf);landmarker?.close();poseLandmarker?.close();});
 async function init(){
  if(form.dataset.ready!=='1'){say('Recursos de captura todavía no instalados. Puedes subir una toma existente.');return;}
  try{THREE=await import('three');({GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'));renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:false});renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
  scene=new THREE.Scene();scene.background=new THREE.Color($('color').value);camera=new THREE.PerspectiveCamera(33,720/1280,.01,100);camera.position.set(0,.08,4.7);camera.lookAt(0,.03,0);
- scene.add(new THREE.HemisphereLight(0xfff4e3,0x596680,2.3));for(const [color,power,pos] of [[0xffdfc1,3.8,[3,4,5]],[0xb5dcff,2.2,[-4,1,1]],[0xfff0cc,3,[0,3,-4]]]){const l=new THREE.DirectionalLight(color,power);l.position.set(...pos);scene.add(l);}
- original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Cargando la presentadora completa incluida…');await useOriginal();
+ scene.add(new THREE.HemisphereLight(0xffffff,0x687785,1.6));for(const [color,power,pos] of [[0xfff4e5,2.1,[2,3,5]],[0xe0edff,1.0,[-3,1,4]],[0xffffff,1.2,[0,3,-3]]]){const l=new THREE.DirectionalLight(color,power);l.position.set(...pos);scene.add(l);}
+ original=buildCharacter();rig=original;scene.add(rig.group);aspectOptions();$('full').disabled=!$('stage').requestFullscreen;buttons();raf=requestAnimationFrame(animate);say('Cargando el presentador humano incluido…');await useOriginal();
  }catch(e){say('No se pudo iniciar el render 3D. '+(e.message??''));renderer=null;buttons();}
 }
 init();

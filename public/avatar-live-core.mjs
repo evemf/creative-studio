@@ -16,17 +16,19 @@ export function mouthOpening(points,aspect=1){
 }
 export function faceValues(result,aspect=1){
  const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
+ for(const side of ['left','right'])if(!Object.hasOwn(out,'eyeblink'+side))out['eyeblink'+side]=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);
  return out;
 }
 const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',visemeaa:'jawopen',visemea:'jawopen',visemeah:'jawopen',moutha:'jawopen',blinkleft:'eyeblinkleft',blinkright:'eyeblinkright',blinkl:'eyeblinkleft',blinkr:'eyeblinkright',eyesclosedl:'eyeblinkleft',eyesclosedr:'eyeblinkright',mouthsmilel:'mouthsmileleft',mouthsmiler:'mouthsmileright',smileleft:'mouthsmileleft',smileright:'mouthsmileright'};
 export function morphKey(name){const k=keyName(name);return ALIASES[k]??k;}
 // One physical control per mesh. Never add an ARKit jaw and a vowel viseme
 // to the same face; both encode overlapping displacement.
+const FACIAL_KEYS=new Set(['browdownleft','browdownright','browinnerup','browouterupleft','browouterupright','cheekpuff','cheeksquintleft','cheeksquintright','eyeblinkleft','eyeblinkright','eyelookdownleft','eyelookdownright','eyelookinleft','eyelookinright','eyelookoutleft','eyelookoutright','eyelookupleft','eyelookupright','eyesquintleft','eyesquintright','eyewideleft','eyewideright','jawforward','jawleft','jawopen','jawright','mouthclose','mouthdimpleleft','mouthdimpleright','mouthfrownleft','mouthfrownright','mouthfunnel','mouthleft','mouthlowerdownleft','mouthlowerdownright','mouthpressleft','mouthpressright','mouthpucker','mouthright','mouthrolllower','mouthrollupper','mouthshruglower','mouthshrugupper','mouthsmileleft','mouthsmileright','mouthstretchleft','mouthstretchright','mouthupperupleft','mouthupperupright','nosesneerleft','nosesneerright','tongueout']);
 export function morphBindings(dictionary){
  const entries=Object.entries(dictionary).map(([name,index])=>({name:keyName(name),key:morphKey(name),index}));
  const chosen=new Map();
  for(const e of entries){
-  if(e.name.startsWith('viseme')&&e.key!=='jawopen')continue;
+  if(!FACIAL_KEYS.has(e.key)||(e.name.startsWith('viseme')&&e.key!=='jawopen'))continue;
   const rank=e.name===e.key?3:e.name.startsWith('viseme')?1:2;
   if(!chosen.has(e.key)||chosen.get(e.key).rank<rank)chosen.set(e.key,{...e,rank});
  }
@@ -35,7 +37,7 @@ export function morphBindings(dictionary){
 export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
  const v=Object.create(null);
  for(const [key,value] of Object.entries(values)){
-  const zero=clamp(baseline[key]??0,0,.8);
+  const zero=key.startsWith('eyeblink')||key.startsWith('eyelook')?0:clamp(baseline[key]??0,0,.8);
   const x=clamp((value-zero-.015)/Math.max(.2,1-zero));
   v[key]=clamp(x*gain);
  }
@@ -55,9 +57,9 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
 }
 export function vrmFace(v){
  const jaw=clamp(v.jawopen??0),round=clamp(Math.max(v.mouthpucker??0,v.mouthfunnel??0)),smile=clamp(((v.mouthsmileleft??0)+(v.mouthsmileright??0))/2);
- const vowel={aa:jaw*(1-round),oh:jaw*round,ou:round*(1-jaw)*.35,ih:0,ee:0};
+ const vowel=vowelWeights(v);
  return {...vowel,
- blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.45*(1-jaw)};
+ blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.45*(1-jaw),angry:clamp(((v.browdownleft??0)+(v.browdownright??0))*.18),sad:clamp(((v.mouthfrownleft??0)+(v.mouthfrownright??0))*.22),surprised:clamp((v.browinnerup??0)*.25*(1-jaw))};
 }
 export function facePose(points){
  if(!points||points.length<468)return null;
@@ -93,7 +95,7 @@ export function validateGlb(buffer){
  if(j.asset?.version!=='2.0')throw Error('Versión GLB no compatible.');
  // Only embedded bufferViews/BIN, not remote, relative, or data URLs. No compressed custom loaders.
  if([...(j.buffers??[]),...(j.images??[])].some(x=>x.uri!==undefined))throw Error('Exporta todos los recursos dentro del GLB; no se admiten URLs externas.');
- if((j.extensionsRequired??[]).some(e=>!['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_specular','KHR_materials_ior','KHR_materials_emissive_strength','KHR_materials_transmission','KHR_materials_volume','KHR_mesh_quantization','KHR_draco_mesh_compression','EXT_meshopt_compression','VRM','VRMC_vrm','VRMC_materials_mtoon','VRMC_springBone','VRMC_node_constraint','VRMC_materials_hdr_emissiveMultiplier'].includes(e)))throw Error('El GLB exige una extensión no compatible. Exporta sin KTX2 u otras extensiones no admitidas.');
+ if((j.extensionsRequired??[]).some(e=>!['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_specular','KHR_materials_ior','KHR_materials_emissive_strength','KHR_materials_transmission','KHR_materials_volume','KHR_mesh_quantization','EXT_texture_webp','KHR_draco_mesh_compression','EXT_meshopt_compression','VRM','VRMC_vrm','VRMC_materials_mtoon','VRMC_springBone','VRMC_node_constraint','VRMC_materials_hdr_emissiveMultiplier'].includes(e)))throw Error('El GLB exige una extensión no compatible. Exporta sin KTX2 u otras extensiones no admitidas.');
  modelBudget(j);
  return j;
 }
@@ -112,3 +114,95 @@ export const POSE_SEGMENTS=Object.freeze([
  ['leftUpperLeg','leftLowerLeg',23,25],['leftLowerLeg','leftFoot',25,27],
  ['rightUpperLeg','rightLowerLeg',24,26],['rightLowerLeg','rightFoot',26,28]
 ]);
+
+// Aim the arm down in scene coordinates, regardless of the authored local axes.
+export function restArmDirection(name,side){
+ if(!/(UpperArm|LowerArm)$/.test(name))return null;
+ const sign=side<0?-1:1;
+ return [sign*(name.endsWith('UpperArm')?.24:.12),-.97,name.endsWith('LowerArm')?.16:0];
+}
+export function presenterFrame(height,aspect,mode='portrait'){
+ const close=mode==='close';
+ const h=height*(close ? .25 : .33),w=height*(close ? .16 : .19);
+ return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(close ? .015 : .05)};
+}
+
+// Presenter retargeting is independent of the model. Never infer the speaker's
+// emotion from biometric data: these are voluntary expression controls and
+// optional artistic direction, not emotion recognition.
+export const DELIVERY=Object.freeze({
+ natural:{},warm:{mouthsmileleft:.16,mouthsmileright:.18,cheeksquintleft:.06,cheeksquintright:.06,browinnerup:.045},
+ serious:{browdownleft:.09,browdownright:.09,mouthpressleft:.06,mouthpressright:.06},
+ enthusiastic:{mouthsmileleft:.23,mouthsmileright:.23,browinnerup:.12,browouterupleft:.07,browouterupright:.07},
+ empathetic:{browinnerup:.16,mouthsmileleft:.07,mouthsmileright:.07}
+});
+export function gazeVector(v){
+ return {x:clamp(((v.eyelookoutleft??0)-(v.eyelookinleft??0)+(v.eyelookinright??0)-(v.eyelookoutright??0))*.5,-1,1),
+ y:clamp(((v.eyelookupleft??0)+(v.eyelookupright??0)-(v.eyelookdownleft??0)-(v.eyelookdownright??0))*.5,-1,1)};
+}
+export function applyGaze(v,x,y){
+ x=clamp(x,-1,1);y=clamp(y,-1,1);
+ return {...v,eyelookoutleft:Math.max(0,x),eyelookinleft:Math.max(0,-x),eyelookinright:Math.max(0,x),eyelookoutright:Math.max(0,-x),
+ eyelookupleft:Math.max(0,y),eyelookupright:Math.max(0,y),eyelookdownleft:Math.max(0,-y),eyelookdownright:Math.max(0,-y)};
+}
+export function directPerformance(values,pose,{delivery='natural',contact=.65,style=1}={}){
+ let v={...values};const jaw=clamp(v.jawopen??0);
+ for(const [k,amount] of Object.entries(DELIVERY[delivery]??{})){
+  const oral=k.startsWith('mouth'),weight=clamp(style)*amount*(oral?1-jaw:1);
+  v[k]=clamp((v[k]??0)+weight*(1-(v[k]??0)));
+ }
+ // Preserve a deliberate glance in faithful mode. Presenter mode partially
+ // compensates head rotation, not by freezing the head or crossing the eyes.
+ const k=clamp(contact),g=gazeVector(v),head={...pose,
+ yaw:clamp(pose.yaw??0,-.7,.7)*(1-.3*k),pitch:clamp(pose.pitch??0,-.5,.5)*(1-.25*k),roll:clamp(pose.roll??0,-.6,.6)*(1-.25*k)};
+ const x=clamp(g.x*(1-k)+head.yaw/.48*k,-.8,.8),y=clamp(g.y*(1-k)+head.pitch/.42*k,-.65,.65);
+ if(k>0)v=applyGaze(v,x,y);
+ return {values:v,pose:head};
+}
+export function temporalAlpha(dt,tau){return 1-Math.exp(-clamp(dt,0,.2)/Math.max(.008,tau));}
+export function smoothPerformance(previous,target,dt,response=.35){
+ const out=Object.create(null),scale=.35/clamp(response,.15,.65);
+ for(const key of new Set([...Object.keys(previous),...Object.keys(target)])){
+  const a=previous[key]??0,b=target[key]??0;
+  // Blink closure and release must not be delayed by head smoothing.
+  const tau=key.startsWith('eyeblink')?(b>a?.025:.045):key.startsWith('mouth')||key.startsWith('jaw')?(b>a?.045:.06):key.startsWith('eyelook')?.065:.105;
+  out[key]=smooth(a,b,temporalAlpha(dt,tau*scale));
+ }
+ return out;
+}
+export function neutralMedian(samples){
+ const out={};if(!samples.length)return out;
+ for(const k of new Set(samples.flatMap(s=>Object.keys(s)))){
+  // Do not calibrate away a blink or intentional gaze.
+  if(k.startsWith('eyeblink')||k.startsWith('eyelook'))continue;
+  const a=samples.map(s=>s[k]??0).sort((a,b)=>a-b);out[k]=a[Math.floor(a.length/2)];
+ }
+ return out;
+}
+export function landmarkBlink(points,side,aspect=1){
+ const ids=side==='left'?[362,385,387,263,373,380]:[33,160,158,133,153,144];
+ const p=ids.map(i=>points?.[i]);if(p.some(x=>!x||!Number.isFinite(x.x)||!Number.isFinite(x.y)))return 0;
+ const dist=(a,b)=>Math.hypot((a.x-b.x)*aspect,a.y-b.y),w=dist(p[0],p[3]);
+ if(w<.012)return 0;
+ return clamp((.25-(dist(p[1],p[5])+dist(p[2],p[4]))/(2*w))/.18);
+}
+export function vowelWeights(v){
+ const jaw=clamp(v.jawopen??0),round=clamp(Math.max(v.mouthpucker??0,v.mouthfunnel??0)),wide=clamp(((v.mouthstretchleft??0)+(v.mouthstretchright??0)+(v.mouthsmileleft??0)+(v.mouthsmileright??0))*.65);
+ const spread=wide*(1-round),open=jaw*(1-round)*(1-spread),narrow=round*(1-jaw);
+ return {aa:open,oh:jaw*round,ou:narrow*.28,ee:jaw*spread*.55,ih:jaw*spread*.45};
+}
+// Only use the vowel family on meshes without a native jaw morph.
+// These weights are visual approximations from captured lip shape, not speech phonemes.
+export function visemeBindings(dictionary){
+ const entries=Object.entries(dictionary),native=entries.some(([n])=>morphKey(n)==='jawopen'&&!keyName(n).startsWith('viseme'));
+ if(native)return [];
+ const names={visemeaa:'aa',visemea:'aa',visemeah:'aa',visemee:'ee',visemei:'ih',visemeo:'oh',visemeu:'ou',visemepp:'closed',visemesil:'silence'};
+ return entries.flatMap(([n,index])=>names[keyName(n)]?[{index,key:names[keyName(n)]}]:[]);
+}
+export function expressionPreview(time,delivery='warm'){
+ // A silent staged demonstration, deliberately not labelled speech or lip sync.
+ const t=Math.max(0,time),beat=Math.max(0,Math.sin(t*7.1))*.75;
+ const blink=Math.max(0,1-Math.abs(t%3.8-2.1)/.115);
+ const values={jawopen:beat,mouthpucker:Math.max(0,Math.sin(t*3.1))*.48,mouthstretchleft:Math.max(0,Math.cos(t*2.7))*.35,mouthstretchright:Math.max(0,Math.cos(t*2.7))*.35,eyeblinkleft:blink,eyeblinkright:blink,browinnerup:Math.max(0,Math.sin(t*1.7))*.18};
+ return {values,pose:{yaw:.09*Math.sin(t*.95),pitch:.045*Math.sin(t*1.8),roll:.035*Math.sin(t*.7),body:null}};
+}
