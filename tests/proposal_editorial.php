@@ -143,3 +143,12 @@ editorial_assert(!brand_editorial_current($fruitMemory,['title'=>'Programació w
 editorial_assert(!brand_editorial_current($fruitMemory,['title'=>'Programació web','caption'=>'Aprèn a crear una API','explicit_topic'=>true,'search_keywords'=>'manzana']),'Unrelated earlier explicit result entered inventory');
 editorial_assert(brand_editorial_current($fruitMemory,['title'=>'Com triar les pomes','caption'=>'Conserva-les a casa']),'Related current work disappeared');
 echo "Current primary and explicit subject gate, no hashtag substitution\n";
+
+$focused=['name'=>'Example','language'=>'ca','require_brand_relevance'=>true,'semantic'=>['keywords_primary'=>['web','automatització']]];
+$slotFocus=['p'=>['kind'=>'post','editorial_focus'=>['automatització']]];
+$first=['slot'=>'p','kind'=>'post']+$local[0];
+$next=['slot'=>'p','kind'=>'post','visual_medium'=>'illustrated','visual_concept'=>'A visual metaphor for mapping steps']+$local[1];
+$bad=proposal_editorial_select(['items'=>[$first]],$slotFocus,$focused,[]);
+editorial_assert(in_array('assigned_theme_unrelated',$bad['diagnostics']['p']??[],true),'Assigned theme ignored');
+$parsed=proposal_editorial_candidates(['items'=>[$next]],$slotFocus);
+editorial_assert(($parsed['p'][0]['visual_medium']??null)==='illustrated'&&($parsed['p'][0]['visual_concept']??null)==='A visual metaphor for mapping steps','Creative concept not retained');

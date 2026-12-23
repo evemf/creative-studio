@@ -85,3 +85,8 @@ echo "PASS brand semantics\n";
  $ai=brand_inference_validate(['suggestions'=>[['field'=>'niche','value'=>'Comercio local de fruta'],['field'=>'values','value'=>'Proximidad'],['field'=>'photo_style','value'=>'Luz natural mediterránea'],['field'=>'slogan','value'=>'De l’hort al teu cistell.'],['field'=>'palette','value'=>'#526B3D, #F5EFE1, #BD6344, #594331'],['field'=>'products','value'=>'Falso producto'],['field'=>'content_types','value'=>'invalid']]],[],['configured'=>false]);
  bs_assert(count($ai)===5&&!in_array('products',array_column($ai,'field'),true),'review-only inference accepts creative suggestions, not product claims');
  echo "PASS brand AI suggestion validation\n";
+
+$preferences=brand_semantic_art_preferences(['photo_style'=>'Llum lateral natural','editorial_style'=>'Collage de paper','video_style'=>'Pla seqüència','contact_channels'=>'PRIVATE CONTACT','commercial_conditions'=>'PRIVATE PRICE']);
+bs_assert(str_contains($preferences,'Collage de paper')&&str_contains($preferences,'Llum lateral natural')&&!str_contains($preferences,'PRIVATE')&&!str_contains($preferences,'Pla seqüència'),'Image prompts receive only relevant art preferences');
+bs_assert(str_contains(brand_semantic_art_preferences(['video_style'=>'Pla seqüència','music_style'=>'Acústica'],true),'Pla seqüència'),'Motion preferences preserved');
+bs_assert(mb_strlen(brand_semantic_art_preferences(['photo_style'=>str_repeat('x',1000),'editorial_style'=>str_repeat('y',1000)],false,120))<=120,'Art preferences bounded');

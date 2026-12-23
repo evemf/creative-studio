@@ -41,3 +41,11 @@ if (extension_loaded('gd')) {
         $ok($focus['focusX']>0.6 && $focus['focusY']===0.5,'right hand detail preserved in portrait crop');
     } finally { @unlink($tmp); }
 }
+
+require_once __DIR__.'/../src/ArtDirector.php';
+$choice=art_director_choose(['kind'=>'post','text'=>'Ideas para una frutería','brand_text'=>'fruta y verduras','preferred_treatment'=>'illustrated','capabilities'=>['image_engine'=>true,'stock'=>true]]);
+if($choice['treatment']!=='illustrated')throw new RuntimeException('The editorial illustration was overridden');
+$prompt=art_director_final_prompt(['image_prompt'=>'Cut paper illustration of a spiral of apple peels','visual_medium'=>'illustrated','visual_concept'=>'The spiral illustrates reducing food waste'], $choice,['editorial_style'=>'Tactile paper collage','contact_channels'=>'PRIVATE'],['#446633'],'upper');
+foreach(['Cut paper illustration','reducing food waste','Tactile paper collage','#446633','upper left','No generated text'] as $fragment)if(!str_contains($prompt,$fragment))throw new RuntimeException('Media intent lost: '.$fragment);
+if(str_contains($prompt,'PRIVATE')||str_contains($prompt,'Documentary editorial photography')||mb_strlen($prompt)>1900)throw new RuntimeException('Conflicting or excessive art direction');
+echo "Concept-to-art continuity OK\n";

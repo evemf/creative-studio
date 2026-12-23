@@ -413,7 +413,7 @@ function production_step(PDO $db, array $config, array $row): bool {
             }
         }
         if($materialMode==='auto'&&in_array($kind,PRODUCTION_VISUAL,true)&&!$row['source_resource_id']&&!$row['image_job_id']&&empty($row['owned_image_job_id'])){
-            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['image_prompt']??''),'meme'=>$kind==='meme'||!empty($spec['engagement_meme'])];
+            $piece=['title'=>(string)($spec['subject']??$spec['title']??''),'visuals'=>(string)($spec['editorial_visual_concept']??$spec['image_prompt']??''),'meme'=>$kind==='meme'||!empty($spec['engagement_meme'])];
             if(!empty($spec['stock_topic'])){require_once __DIR__.'/AutoStock.php';$piece['title']=AUTO_STOCK_TOPICS[$spec['stock_topic']]??$piece['title'];}
             $kindMedia=in_array($kind,PRODUCTION_VIDEO,true)?'video':'image';
             // Explicit direct requests retain their normal engine unless brand sources were saved.
@@ -424,6 +424,9 @@ function production_step(PDO $db, array $config, array $row): bool {
             // backgrounds never replace a photograph, and an illustration is generated, not stocked.
             if(!empty($spec['art_direction'])){require_once __DIR__.'/ArtDirector.php';$treatment=$spec['art_direction']['treatment']??'';
                 $pickSources=$treatment==='illustrated'&&in_array('ai',$sources,true)&&$kindMedia==='image'?[]:art_director_sources($spec['art_direction'],$pickSources);}
+            // Prefer a new original or a relevant owned asset to broadly matching stock.
+            // The existing stock fallback still applies when no neural route is available.
+            if($privateEditorial&&!empty($spec['creative_concept'])&&empty($piece['meme']))$pickSources=array_values(array_diff($pickSources,['stock']));
             try{
                 $picked=creative_pick_resource($db,$config,$tenant,$brand,$user,$piece,$kindMedia,(int)$spec['width'],(int)$spec['height'],$pickSources,$used,$fresh);
                 // Brand-owned material first; a relevant image can condition a new video.
@@ -745,6 +748,7 @@ function production_compose(PDO $db, array $config, array $row, array $spec, ?in
         if(isset($spec['editorial_layout']))$prov['editorial_layout']=$spec['editorial_layout'];
         if(isset($spec['composition'])){$prov['composition']=$spec['composition'];$prov['screen_body']=$spec['screen_body'];}
         if(isset($spec['editorial_revision']))$prov['editorial_revision']=$spec['editorial_revision'];
+        if(isset($spec['creative_concept']))$prov['creative_concept']=$spec['creative_concept'];
         if(isset($spec['selected_source'])){$prov['selected_source']=$spec['selected_source'];$prov['rights_review_required']=true;}
         $resource = production_store($db, $tenant, $brand, $out, $mime, $label.'-'.$id.($mime === 'video/mp4' ? '.mp4' : '.jpg'), $prov);
         return production_item_ready($db, $id, $resource, hash_file('sha256', $out), $qa, $spec);

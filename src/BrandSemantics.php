@@ -240,6 +240,23 @@ function brand_semantic_digest(array $sem,string $purpose,int $budget=1400): arr
  return $out;
 }
 
+/** Send only relevant declared art preferences to media engines, not the
+ * entire brand document or private commercial and contact information. */
+function brand_semantic_art_preferences(array $sem,bool $motion=false,int $budget=650):string {
+ $keys=$motion?['video_style','music_style','editorial_style','creative_preferences','creative_restrictions','accessibility_preferences']:['editorial_style','photo_style','visual_references','creative_preferences','creative_restrictions','accessibility_preferences'];
+ $out=[];$remaining=max(0,$budget);
+ foreach($keys as $key){
+  $raw=$sem[$key]??null;
+  if(is_array($raw))$raw=implode('; ',array_filter($raw,'is_string'));
+  if(!is_string($raw)||trim($raw)===''||$remaining<32)continue;
+  $value=trim(preg_replace('/\s+/u',' ',$raw)??'');
+  $prefix=str_replace('_',' ',$key).': ';
+  $part=$prefix.mb_substr($value,0,min(180,max(0,$remaining-mb_strlen($prefix)-2)));
+  $out[]=$part;$remaining-=mb_strlen($part)+2;
+ }
+ return implode('; ',$out);
+}
+
 /** Prompt block for a digest; empty string when there is nothing declared. */
 function brand_semantic_prompt(array $sem,string $purpose,int $budget=1400): string {
  $d=brand_semantic_digest($sem,$purpose,$budget);

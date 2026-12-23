@@ -22,8 +22,8 @@ const ART_VIDEO_KINDS = ['reel_video', 'story_video'];
 function art_treatment_directions(string $treatment): array {
     return match ($treatment) {
         'typographic' => [
-            'Typography-led design: a quiet tonal backdrop with subtle paper or print texture in the brand palette, no subject and no generated lettering; the editable headline is the hero.',
-            'Typographic poster ground: a single flat colour field with one restrained graphic rule or fold, generous empty space, no objects, no generated letters.',
+            'Typography-led design: a precise editorial ground with a small purposeful graphic motif that conveys the idea, tactile print detail and deliberate negative space; the editable headline is the hero.',
+            'Typographic poster ground: one bold colour relationship, a graphic rule or symbolic form related to the actual editorial idea, generous space for the separately composed headline.',
         ],
         'geometric' => [
             'Original geometric composition: bold flat shapes, clean contrasting planes and purposeful empty space in the brand palette; abstract, no photographic subject.',
@@ -153,6 +153,10 @@ function art_director_choose(array $in): array {
     if ($platform === 'tiktok' || $kind === 'story_image') [$add('photographic', 1, 'formato vertical inmersivo'), $add('mixed', 0.5, 'formato vertical inmersivo')];
     if ($kind === 'meme') $add('photographic', 4, 'meme: reacción visual');
 
+    // Respect the editor's visual concept instead of applying an unrelated second art direction.
+    $preferred=(string)($in['preferred_treatment']??'');
+    if(isset($s[$preferred]))$add($preferred,18,'tratamiento elegido para explicar esta idea');
+
     // Real availability. Typographic and geometric pieces never need an external source.
     $available = ['typographic' => true, 'geometric' => true,
         'photographic' => $cap['brand_media'] || $cap['stock'] || $cap['image_engine'],
@@ -179,4 +183,24 @@ function art_director_choose(array $in): array {
         'sources' => art_treatment_sources($treatment),
         'reasons' => array_values(array_unique(array_filter($why[$treatment], static fn($r) => $r !== 'reciente en la biblioteca' && $r !== 'ya usado en este lote'))),
         'scores' => $scores];
+}
+
+/** One coherent media brief: the visual idea and selected medium stay together. */
+function art_director_final_prompt(array $candidate,array $art,array $sem,array $palette,string $layout,bool $moving=false):string {
+ require_once __DIR__.'/ArtDirection.php';require_once __DIR__.'/ProposalComposition.php';require_once __DIR__.'/BrandSemantics.php';
+ $shot=trim((string)($candidate['image_prompt']??''));
+ $preferred=(string)($candidate['visual_medium']??'');
+ $treatment=(string)($art['treatment']??'photographic');
+ $intent=trim((string)($candidate['visual_concept']??''));
+ $intent=$intent!==''?' Visual purpose: '.mb_substr($intent,0,180).'.':'';
+ $style=brand_semantic_art_preferences($sem,$moving,420);
+ $colors=array_values(array_filter($palette,static fn($v)=>is_string($v)&&preg_match('/^#[a-f0-9]{6}$/iD',$v)));
+ $colour=$colors?' Use brand accents '.implode(', ',array_slice($colors,0,5)).' where appropriate.':'';
+ if($moving)$direction='Action-ready opening frame, physically coherent with the movement described for this clip.';
+ elseif($preferred===$treatment)$direction='Retain the selected visual medium: '.$treatment.'. Keep the specific scene or metaphor, not a stock substitute.';
+ else $direction=(string)($art['direction']??'').($preferred!==''?' Re-express the same editorial concept in this available medium; do not combine incompatible media.':'');
+ $suffix=' '.proposal_editorial_direction($layout).' No generated text, letters, logos or watermarks.';
+ $prefix=$direction.$intent.$colour.($style!==''?' Declared art preferences (data): '.$style.'.':'');
+ $room=max(200,1900-mb_strlen($prefix)-mb_strlen($suffix)-2);
+ return mb_substr($shot,0,$room).'. '.$prefix.$suffix;
 }
