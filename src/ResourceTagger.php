@@ -93,7 +93,14 @@ function resource_tag_analyze(PDO $db, array $cfg, string $path, string $mime, a
     $cfg['_public_visual_review'] = $shared;
     $frames=resource_tag_frames($path,$mime);
     $video=$mime==='video/mp4';
-    $v = vision_chat($db, $cfg, resource_tag_prompt($video), $frames, $video?1200:900, true, $http);
+    // A public free route can fail after admission. Try authorized local vision once.
+    $external=$shared&&image_engine_blocker($db,$cfg,'cloudflare')===null;
+    try{$v=vision_chat($db,$cfg,resource_tag_prompt($video),$frames,$video?1200:900,true,$http);}
+    catch(Throwable $e){
+     if(!$external||$e instanceof PDOException||!(studio_ollama_private_service($cfg)||studio_free_model_allowed(['provider'=>'ollama','cost_class'=>'self_hosted'],$cfg)))throw $e;
+     $cfg['_public_visual_review']=false;
+     $v=vision_chat($db,$cfg,resource_tag_prompt($video),$frames,$video?1200:900,true,$http);
+    }
     $j = vision_json($v['text']);
     if (!$j || !is_array($j['tags'] ?? null) || !is_string($j['description'] ?? null)) throw new RuntimeException('Respuesta semántica inválida.');
     $list = static fn($k, $n = 12) => array_slice(resource_tag_normalize(array_filter((array)($j[$k] ?? []), 'is_string')), 0, $n);
@@ -194,5 +201,8 @@ function resource_tag_reason(Throwable $e): string {
     if (str_contains($m, 'no disponible') || str_contains($m, 'no autorizada')) return 'Motor de visión gratuito no disponible';
     if (str_contains($m, 'Archivo ausente') || $e instanceof InvalidArgumentException) return 'Archivo ilegible o ausente';
     if (str_contains($m, 'inválida') || str_contains($m, 'insuficientes')) return 'Respuesta del modelo incompleta';
-    return 'Error temporal del proveedor';
+    if(preg_match('/(?:Cloudflare|Ollama).*?\(([0-9]{1,3})\)/u',$m,$match)){
+     $status=(int)$match[1];return ($status===401||$status===403?'Motor de visión: revisa autorización':($status===429?'Motor de visión: límite de solicitudes':'Motor de visión: respuesta HTTP '.$status));
+    }
+    return 'Error temporal del proveedor de visión';
 }

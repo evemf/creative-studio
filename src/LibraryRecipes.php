@@ -158,6 +158,13 @@ function library_recipe_generate(PDO $db,array $cfg,int $tenant,array $target):a
     return library_recipe_validate($response,$target);
 }
 
+function library_recipe_failure(Throwable $e):string {
+ $m=mb_strtolower($e->getMessage());
+ if(str_contains($m,'invalid_output')||str_contains($m,'recetas editoriales válidas')||str_contains($m,'contenido admisible'))return 'Respuesta editorial rechazada por calidad';
+ if(str_contains($m,'quota')||str_contains($m,'cuota')||str_contains($m,'rate_limited'))return 'Cuota o límite temporal del motor editorial';
+ if(str_contains($m,'sin modelos')||str_contains($m,'authorization')||str_contains($m,'blocked'))return 'No hay modelo editorial autorizado y disponible';
+ return 'Motor editorial no disponible temporalmente';
+}
 /** Persist the editorial plan before rendering. No static fallback on failed model calls. */
 function library_recipe_tick(PDO $db,array $cfg,int $limit=1,?callable $generate=null):int {
     if($limit<1||!$db->query("SELECT GET_LOCK('studio_library_recipes',0)")->fetchColumn())return 0;
@@ -182,8 +189,9 @@ function library_recipe_tick(PDO $db,array $cfg,int $limit=1,?callable $generate
                 library_agent_log($db,0,'recipe','shared:'.$anchor['id'],'done',count($recipes).' recetas originales generadas por IA');
             }catch(Throwable $e){
                 if($e instanceof PDOException)throw $e;
-                $record=['signature'=>$signature,'version'=>LIBRARY_RECIPE_VERSION,'status'=>'deferred','retry_at'=>time()+3600];
-                library_agent_log($db,0,'recipe','shared:'.$anchor['id'],'deferred','Motor editorial no disponible o calidad insuficiente; sin textos predefinidos.');
+                $attempts=(int)($stored['attempts']??0)+1;$wait=min(21600,900*2**min(5,$attempts-1));$reason=library_recipe_failure($e);
+                $record=['signature'=>$signature,'version'=>LIBRARY_RECIPE_VERSION,'status'=>'deferred','retry_at'=>time()+$wait,'attempts'=>$attempts,'last_error'=>$reason];
+                library_agent_log($db,0,'recipe','shared:'.$anchor['id'],'deferred',$reason.' · intento '.$attempts.' · próximo intento '.gmdate('Y-m-d H:i:s',time()+$wait).' UTC');
             }
             library_recipe_store($db,$target,0,$record);
         }

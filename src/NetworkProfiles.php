@@ -128,3 +128,19 @@ function studio_preview_format_for_aspect(string $aspect,bool $carousel=false):?
   default=>null,
  };
 }
+
+
+/** Blank graphic creation uses native destination semantics, not only dimensions. */
+function studio_design_launch_options(string $network):array {
+ studio_network($network);
+ $base=['post'=>['Post cuadrado · 1:1','square',1,'feed'],'vertical'=>['Post vertical · 4:5','portrait',1,'feed'],'carousel'=>['Carrusel / multiimagen · 4:5','portrait',5,'feed']];
+ if($network==='tiktok')return ['photo_vertical'=>['Foto para TikTok · 9:16','story',1,'feed'],'carousel'=>['Secuencia de fotos · 9:16','story',5,'feed']];
+ if(in_array($network,['instagram','facebook'],true))$base['story']=['Story · 9:16','story',1,'story'];
+ if(in_array($network,['linkedin','facebook'],true))$base['wide']=['Gráfico horizontal · 16:9','wide',1,'feed'];
+ if($network==='instagram'){$base['carousel'][0]='Carrusel · 4:5';$base['cover']=['Portada de reel · 9:16','story',1,'feed'];}
+ else $base['carousel'][0]='Publicación multiimagen · 4:5';
+ return $base;
+}
+function studio_design_launch_option(string $network,string $kind):array {
+ return studio_design_launch_options($network)[$kind]??throw new InvalidArgumentException('Elige un formato compatible con '.studio_network($network)['name'].'. Para vídeo utiliza el editor audiovisual.');
+}
