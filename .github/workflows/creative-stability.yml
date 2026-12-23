@@ -225,6 +225,7 @@ jobs:
           php tests/proposal_context.php
           php tests/content_locale_variants.php
           php tests/proposal_editorial.php
+          php tests/editorial_playbook.php
           php tests/brand_semantics.php
 
       - name: Stock media URL regression
