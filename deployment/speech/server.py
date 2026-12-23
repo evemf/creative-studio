@@ -289,9 +289,12 @@ def transcribe(file: UploadFile = File(...), language: str | None = Form(default
                 samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
             # Decoded by ffmpeg above: PyAV is not involved (its API changes across versions).
             short_clip = len(samples) <= 30 * 16000
+            # A silent recording must not produce invented subtitle text.
+            if not len(samples) or float(np.max(np.abs(samples))) < 0.001:
+                return {"language": language or "", "duration": round(len(samples)/16000, 3), "segments": []}
             # Short independent utterances can lose quiet syllables under VAD;
             # preserve the complete waveform. Long recordings retain VAD.
-            segs, info = whisper().transcribe(samples, language=language, vad_filter=not short_clip, condition_on_previous_text=not short_clip, word_timestamps=True, beam_size=5)
+            segs, info = whisper().transcribe(samples, language=language, vad_filter=not short_clip, condition_on_previous_text=not short_clip and language != 'ca', word_timestamps=True, beam_size=5)
             out = [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip(),
                     "words": [{"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word} for w in (s.words or [])]} for s in segs]
             return {"language": info.language, "duration": round(info.duration, 3), "segments": out}

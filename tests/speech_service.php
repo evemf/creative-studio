@@ -55,3 +55,8 @@ if (!function_exists('studio_config')) { function studio_config(): array { retur
 $ok(local_narration_binary() === LOCAL_NARRATION_SERVICE, 'Piper service selected over espeak');
 @unlink($tmp); @unlink($cfgFile);
 echo "Speech service adapter OK ($n checks; transporte local declarado)\n";
+
+$ok(speech_caption_lines('L’àvia explica il·lusions i històries màgiques amb precisió.')===['L’àvia explica il·lusions i històries','màgiques amb precisió.'],'Catalan wrapping preserves Unicode');
+$timed=speech_segments_srt([['start'=>0,'end'=>5,'text'=>'Bon dia! Com estàs?','words'=>[['start'=>.1,'end'=>.4,'word'=>'Bon'],['start'=>.5,'end'=>.9,'word'=>'dia!'],['start'=>2,'end'=>2.3,'word'=>'Com'],['start'=>2.4,'end'=>2.8,'word'=>'estàs?']]]]);
+$ok(str_contains($timed,'00:00:00,100 --> 00:00:00,900')&&str_contains($timed,'00:00:02,000 --> 00:00:02,800'),'measured word timing and pauses preserved');
+$throws(RuntimeException::class,fn()=>speech_transcribe($svc,__FILE__,'ca',static fn()=>[200,json_encode(['language'=>'es','duration'=>1,'segments'=>[]])]),'wrong transcription language refused');

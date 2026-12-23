@@ -127,6 +127,7 @@ function speech_transcribe(array $svc, string $path, ?string $language = null, ?
     $body = ['file' => new CURLFile($path, 'application/octet-stream', 'media')];
     if ($language !== null) $body['language'] = $language;
     $d = speech_call($svc, '/transcribe', $body, false, 600, $http);
+    if($language!==null&&($d['language']??null)!==$language)throw new RuntimeException('La transcripción no conserva el idioma solicitado');
     $out = [];
     foreach ((array)($d['segments'] ?? []) as $s) {
         if (!is_array($s)||!is_numeric($s['start'] ?? null) || !is_numeric($s['end'] ?? null)) continue;
@@ -153,18 +154,42 @@ function speech_segments_srt(array $segments): string {
     foreach ($segments as $s) {
         $text = trim(preg_replace('/\s+/u', ' ', (string)$s['text']) ?? '');
         if ($text === '' || $s['end'] <= $s['start']) continue;
+        $timed=$s['words']??[];
+        if($timed&&implode(' ',array_column($timed,'word'))===$text){
+            $cue=[];$flush=static function()use(&$cue,&$out,&$n):void{
+                if(!$cue)return;
+                $lines=speech_caption_lines(implode(' ',array_column($cue,'word')));
+                $out[]=++$n."\n".speech_srt_time($cue[0]['start']).' --> '.speech_srt_time($cue[count($cue)-1]['end'])."\n".implode("\n",$lines)."\n";$cue=[];
+            };
+            foreach($timed as $word){
+                if($cue&&(count(speech_caption_lines(implode(' ',array_column([...$cue,$word],'word'))))>2||$word['start']-$cue[count($cue)-1]['end']>.65||$word['end']-$cue[0]['start']>5))$flush();
+                $cue[]=$word;
+            }
+            $flush();continue;
+        }
         $words = explode(' ', $text); $cues = []; $cur = '';
-        foreach ($words as $w) { if ($cur !== '' && mb_strlen($cur.' '.$w) > 84) { $cues[] = $cur; $cur = $w; } else $cur = trim($cur.' '.$w); }
+        foreach ($words as $w) { if ($cur !== '' && count(speech_caption_lines($cur.' '.$w)) > 2) { $cues[] = $cur; $cur = $w; } else $cur = trim($cur.' '.$w); }
         $cues[] = $cur;
         $total = array_sum(array_map('mb_strlen', $cues)); $t = (float)$s['start']; $span = (float)$s['end'] - (float)$s['start'];
         foreach ($cues as $c) {
             $d = $span * mb_strlen($c) / max(1, $total);
-            $lines = mb_strlen($c) > 42 ? wordwrap($c, 42, "\n", true) : $c;
+            $lines = implode("\n",speech_caption_lines($c));
             $out[] = ++$n."\n".speech_srt_time($t).' --> '.speech_srt_time($t + $d)."\n".$lines."\n";
             $t += $d;
         }
     }
     return implode("\n", $out);
+}
+/** UTF-8 wrapping: preserve Catalan accents, apostrophes and middle dots. */
+function speech_caption_lines(string $text,int $limit=42):array {
+ $lines=[];$line='';
+ foreach(preg_split('/\s+/u',trim($text),-1,PREG_SPLIT_NO_EMPTY)?:[] as $word){
+  if($line!==''&&mb_strlen($line.' '.$word)>$limit){$lines[]=$line;$line='';}
+  while(mb_strlen($word)>$limit){$lines[]=mb_substr($word,0,$limit);$word=mb_substr($word,$limit);}
+  if($word!=='')$line=$line===''?$word:$line.' '.$word;
+ }
+ if($line!=='')$lines[]=$line;
+ return $lines;
 }
 function speech_srt_time(float $s): string {
     $ms = (int)round(max(0, $s) * 1000);
