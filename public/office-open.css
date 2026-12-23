@@ -218,3 +218,6 @@ body main.office .office-viewport:has(#team-floor.scene-map){align-items:safe ce
 .office #team-floor.scene-map .scene-person[data-state="Sin especialista IA"] .scene-state-dot{background:#929292}
 .office #office-pages{align-items:center;gap:4px}
 .office #office-pages button{min-width:28px;padding:4px 8px}
+
+/* Idle simulation is distinct from real task execution. */
+.office #office-auto-idle[aria-pressed=true]{border-color:#54856e;color:var(--studio-text,#274c3a);background:#dcecd6}.office #team-floor.scene-map .scene-standing[data-state=Disponible]>strong{background:#edf4e9;color:#385d43}.office #team-floor.scene-map .scene-moving{pointer-events:none}

@@ -16,3 +16,11 @@ assert.deepEqual(camera.spritePlan(12,'blue',true),{folder:'avatars/11/wardrobe/
 assert.deepEqual(camera.spritePlan(12,null,true),{folder:'avatars/12',key:'seat',frames:[1]});
 
 assert.equal(camera.sceneSeats.length,12);assert.equal(new Set(camera.sceneSeats.map(p=>p.join(','))).size,12);assert(camera.sceneSeats.slice(0,4).every(p=>p[0]<25));assert(camera.sceneSeats.slice(4).every(p=>p[0]>75));
+
+assert.equal(camera.idleDecision('Disponible',true,11999,false),'hold');
+assert.equal(camera.idleDecision('Disponible',true,12000,false),'rest');
+assert.equal(camera.idleDecision('Disponible',true,20000,true),'hold');
+for(const state of ['Trabajando','En cola','Autorización','Revisión','Estado sin confirmar','Sin especialista IA'])assert.equal(camera.idleDecision(state,true,60000,true),'return');
+assert.equal(camera.idleDecision('Disponible',false,60000,true),'return');
+const rest=[40.3,43.8],seat=camera.sceneSeats[0],path=camera.sceneWalkPath(seat,rest);assert.deepEqual(path[0],seat);assert.deepEqual(path.at(-1),rest);assert.deepEqual(camera.sceneWalkPath(rest,seat),path.slice().reverse());assert(path.length>=3);
+console.log('Office available/working transition and aisle routing OK');
