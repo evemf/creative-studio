@@ -199,6 +199,13 @@ function design_adapt(PDO $db, array $config, int $tenant, array $p, string $for
     $brief['format'] = $format;
     if (in_array($format,['carousel','vertical_carousel'],true) && !$brief['points'] && $brief['body'] === '') $brief['body'] = $brief['headline'];
     $brief = cd_brief($brief);
+    if ($p['concept'] === 'composition') {
+        // Composed again for the new frame with the same picture and message, not stretched.
+        require_once __DIR__.'/CompositionEngine.php';
+        $made = composition_proposal($brief, brand_visual_kit($db, $tenant, (int)$p['brand_id']), design_media_resolver($db, $tenant, (int)$p['brand_id']), 'design:'.(int)$p['id'].':'.$format);
+        if (!$made) throw new InvalidArgumentException('No hay una composición con suficiente calidad para este formato. Edita el diseño o acorta el texto.');
+        return $made['document'];
+    }
     $meta = json_decode($p['meta'], true);
     $row = design_brand_row($db, $tenant, (int)$p['brand_id']);
     $kit = brand_kit($db, $tenant, (int)$p['brand_id']);

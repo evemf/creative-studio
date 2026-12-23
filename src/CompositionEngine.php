@@ -589,3 +589,109 @@ function composition_video_layers(string $frame, string $format, string $title, 
     }
     return ['mode' => $mode, 'fits' => $t['fits'], 'document' => studio_document(['format' => $format, 'pages' => [['background' => $roles['dark'], 'layers' => $layers]]])];
 }
+
+// ---------------------------------------------------------------- carousels
+
+/**
+ * A carousel drawn as one long strip: brand shapes and the photograph cross from one page to the next, so each
+ * swipe completes a figure the previous page left open. Every page keeps its own hierarchy and editable layers.
+ * @param list<array{role:string,headline:string,body?:string,n?:int}> $copies as returned by cd_pages_copy()
+ */
+function composition_carousel(array $copies, array $kit, string $format, string $network, string $seed, int $resource = 0, ?array $photo = null): array
+{
+    $dna = $kit['visual']; $roles = cd_brand_roles($kit); $f = composition_frame($network, $format); [$W, $H, $m] = [$f['W'], $f['H'], $f['m']];
+    $n = count($copies); $base = hexdec(substr(hash('sha256', $dna['seed'].'|'.$seed), 0, 7)); $strategy = $dna['strategies'][$base % count($dna['strategies'])]; $pal = composition_palette($roles, $strategy);
+    $fonts = ['head' => $kit['heading_font'] ?? 'grotesk', 'body' => $kit['body_font'] ?? 'modern']; $shapes = array_values(array_diff($dna['shapes'], ['slantRight', 'slantLeft'])) ?: ['circle']; $name = mb_substr(trim((string)($kit['name'] ?? '')), 0, 40);
+    $pick = static fn(int $k, string $w): int => $k > 0 ? (int)(hexdec(substr(hash('sha256', $base.$w), 0, 7)) % $k) : 0;
+    $tones = [$pal['accent_raw'], cd_mix($pal['accent_raw'], $pal['bg'], .5), cd_mix($roles['primary'], $pal['bg'], .25)];
+    $strip = []; $pages = []; $low = $f['bottom']; $high = $f['top'];
+    // Elements in strip coordinates: x runs over all pages.
+    $cross = static function (string $label, float $x, float $y, float $w, float $h, array $layer) use (&$strip): void { $strip[] = compact('label', 'x', 'y', 'w', 'h', 'layer'); };
+    foreach ($copies as $i => $copy) {
+        $c = ['frame' => $f, 'title' => trim($copy['headline']), 'body' => trim((string)($copy['body'] ?? '')), 'kicker' => $i === 0 ? $name : '', 'kicker_name' => 'brand-name', 'dna' => $dna, 'roles' => $roles, 'pal' => $pal, 'fonts' => $fonts, 'pick' => $pick, 'photo' => $photo, 'resource' => $resource];
+        $role = $copy['role']; $height = $low - $high; $layers = [];
+        if ($role === 'cover') {
+            if ($photo) {
+                $t = type_block($c, [$m, $low - $height * .44, $W - 2 * $m, $height * .44], ['anchor' => 'bottom', 'max' => .13]); $coverTop = $t['y'];
+            } else $t = type_block($c, [$m, $high + $height * .2, $W - 2 * $m, $height * .8], ['anchor' => 'bottom', 'max' => .17]);
+            $layers = $t['layers'];
+        } elseif ($role === 'close') {
+            $inv = composition_palette($roles, $strategy === 'deep' ? 'pop' : 'deep'); $c['pal'] = $inv; $c['kicker'] = $name;
+            $t = type_block($c, [$m, $high + $height * .3, $W - 2 * $m, $height * .7], ['anchor' => 'bottom', 'max' => .14]); $layers = $t['layers'];
+            if ($photo && $t['y'] - $high > 320) { $d = min($W * .56, $t['y'] - $high - 60); array_unshift($layers, composition_image($c, 'image:cierre', $m, $high, $d, $d, ['mask' => $shapes[0], 'duoDark' => $inv['bg'], 'duoLight' => $inv['accent_raw']])); }
+            $pages[$i] = ['background' => $inv['bg'], 'layers' => $layers]; continue;
+        } else {
+            $number = (string)($copy['n'] ?? $i); $top = $i % 2 === 1; $size = 360;
+            // Text sits opposite to the shape that enters this page, and swaps on the next one.
+            $numeral = cd_text('numero', $number, $m - 8, 0, 420, $size, $fonts['head'], 800, cd_ensure_contrast($pal['accent_raw'], $pal['bg'], 3.0), ['size' => $size, 'lineHeight' => 1]);
+            $t = type_block($c, [$m, $high + $size + 50, $W - 2 * $m, $height - $size - 50], ['anchor' => 'top', 'max' => mb_strlen($c['title']) > 60 ? .076 : .1, 'body' => 44, 'measure' => $W * .78]);
+            $used = $size + 50 + $t['h']; $start = $top ? $low - $used : $high + min(60, ($height - $used) / 2); $numeral['y'] = $start; $shift = $start + $size + 50 - $t['y'];
+            foreach ($t['layers'] as $l) { $l['y'] += $shift; $layers[] = $l; } array_unshift($layers, $numeral);
+        }
+        $pages[$i] = ['background' => $pal['bg'], 'layers' => $layers];
+    }
+    // Free vertical band around a join, given what both pages write near it.
+    $band = static function (int $i, float $reach) use (&$pages, $W, $H): array {
+        $busy = [];
+        foreach ([[$i - 1, $W - $reach, $W], [$i, 0, $reach]] as [$p, $x0, $x1]) foreach ($pages[$p]['layers'] ?? [] as $l) {
+            if ($l['type'] === 'rect') continue; $b = $l['type'] === 'text' ? DesignRenderer::textBlock($l) : ['widest' => $l['w'], 'height' => $l['h']];
+            if ($l['x'] < $x1 + 20 && $l['x'] + $b['widest'] > $x0 - 20) $busy[] = [$l['y'] - 34, $l['y'] + max($l['h'], $b['height']) + 34];
+        }
+        sort($busy); $at = 0.0; $best = [0.0, 0.0]; foreach ([...$busy, [$H, $H]] as [$a, $b]) { if ($a - $at > $best[1] - $best[0]) $best = [$at, $a]; $at = max($at, $b); }
+        return $best;
+    };
+    if ($photo) {
+        // The picture leaves the cover and ends on page two: the reason to swipe is visible.
+        $second = $H; foreach ($pages[1]['layers'] ?? [] as $l) if ($l['type'] === 'text') $second = min($second, $l['y']);
+        $height = $coverTop - 50; $over = $second - 40 >= $height * .72 ? .4 : 0; $ph = $over ? min($height, $second - 40) : $height; $pw = $W * (1 + $over);
+        $cross('image:original', 0, 0, $pw, $ph, composition_image($c = ['photo' => $photo, 'resource' => $resource], 'image:original', 0, 0, $pw, $ph, ['atX' => .4]));
+    }
+    for ($i = $photo ? 2 : 1; $i < $n; $i++) {
+        $best = null;
+        foreach ([.62, .5, .38, .28] as $share) { $size = $W * $share; [$a, $b] = $band($i, $size / 2); if ($b - $a >= $size * .62) { $best = [$size, $a, $b]; break; } }
+        if (!$best) continue;
+        [$size, $a, $b] = $best;
+        // Against an edge the figure bleeds off the page; between two texts it floats centred in the gap.
+        $y = $a <= 0 ? min($b - $size, $size * -.12) : ($b >= $H ? max($a, $H - $size * .88) : ($a + $b - $size) / 2); if ($a > 0 && $b < $H && $b - $a < $size) continue;
+        $mask = $shapes[$i % count($shapes)];
+        if ($photo && $i === intdiv($n, 2) + 1) { $cross("image:detalle-$i", $i * $W - $size / 2, $y, $size, $size, composition_image(['photo' => $photo, 'resource' => $resource], "image:detalle-$i", 0, 0, $size, $size, ['mask' => $mask])); continue; }
+        $cross("trazo-$i", $i * $W - $size / 2, $y, $size, $size, ['type' => 'rect', 'color' => $tones[$pick(2, "t$i")], 'mask' => $mask]);
+        $cross("trazo-trama-$i", $i * $W - $size / 2, $y, $size, $size, ['type' => 'rect', 'color' => $pal['bg'], 'mask' => $mask, 'texture' => $dna['texture'] ?: 'lines', 'opacity' => .3]);
+        $small = $size * .34; [$a2, $b2] = [$y + $size * .7, $y + $size * .7 + $small]; [$fa, $fb] = $band($i, $size / 2 + $small);
+        if ($a2 > $fa && $b2 < $fb) $cross("contrapunto-$i", $i * $W + $size * ($i % 2 ? .22 : -.56), $a2, $small, $small, ['type' => 'rect', 'color' => $pal['ink'], 'mask' => $shapes[($i + 1) % count($shapes)]]);
+    }
+    foreach ($pages as $i => &$page) {
+        $under = $page['background'] === $pal['bg'] ? composition_texture(['dna' => $dna, 'frame' => $f], $pal['ink'], .1) : [];
+        foreach ($strip as $s) { $x = $s['x'] - $i * $W; if ($x < $W && $x + $s['w'] > 0) $under[] = ['name' => $s['label'], 'x' => $x, 'y' => $s['y'], 'w' => $s['w'], 'h' => $s['h']] + $s['layer']; }
+        $page['layers'] = array_merge($under, $page['layers']);
+    }
+    unset($page);
+    return studio_document(['format' => $format, 'pages' => array_values($pages)]);
+}
+
+/** Engine proposal in the shape of cd_proposals(), for the flows that store design proposals. Null when it is not a clear pass. */
+function composition_proposal(array $brief, array $kit, callable $resolve, string $seed, array $history = []): ?array
+{
+    $network = (string)($brief['platform'] ?? 'instagram'); $resource = (int)($brief['photos'][0] ?? 0); $photo = null; $frame = cd_frame($brief['format']);
+    if ($resource) { $file = $resolve(['type' => 'image', 'resource' => $resource, 'asset' => 0]); if (!is_string($file)) return null; $photo = photo_focus($file); }
+    $label = ''; $family = 'panorama'; $strategy = $kit['visual']['strategies'][0];
+    if (in_array($brief['format'], ['carousel', 'vertical_carousel'], true)) {
+        $doc = composition_carousel(cd_pages_copy($brief), $kit, $frame['format'], $network, $seed, $resource, $photo);
+        $label = 'Secuencia continua: las figuras cruzan de una página a la siguiente';
+    } else {
+        $name = mb_substr(trim((string)($kit['name'] ?? '')), 0, 40); $logo = !empty($kit['logo']);
+        $made = composition_choose(['title' => $brief['headline'], 'body' => $brief['body'], 'kit' => $kit, 'network' => $network, 'format' => $frame['format'], 'resource' => $resource, 'photo' => $photo, 'seed' => $seed] + ($name !== '' && !$logo ? ['kicker' => $name, 'kicker_name' => 'brand-name'] : []), $resolve, $history);
+        if (!$made) return null;
+        $doc = $made['document']; $family = $made['family']; $label = $made['label']; $strategy = $made['strategy'];
+    }
+    if (!empty($kit['logo'])) { require_once __DIR__.'/LibraryEditorial.php'; $doc = library_editorial_brand($doc, $kit, $resolve) ?? $doc; }
+    $reasons = $kit['visual']['reasons'] ? ' Según el perfil de la marca: '.implode('; ', array_slice($kit['visual']['reasons'], 0, 3)).'.' : '';
+    return ['position' => 0, 'concept' => 'composition', 'name' => $label, 'family' => $family, 'strategy' => $strategy, 'palette' => composition_palette(cd_brand_roles($kit), $strategy),
+        'fonts' => ['head' => $kit['heading_font'] ?? 'grotesk', 'body' => $kit['body_font'] ?? 'modern', 'accent' => $kit['body_font'] ?? 'modern'], 'rationale' => $label.'.'.$reasons, 'document' => $doc, 'slots' => []];
+}
+/** Families of the brand's latest engine designs, newest first. */
+function composition_design_history(PDO $db, int $tenant, int $brand): array
+{
+    $q = $db->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(p.meta,'$.family')) FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id WHERE b.tenant_id=? AND b.brand_id=? AND p.concept='composition' ORDER BY p.id DESC LIMIT 8");
+    $q->execute([$tenant, $brand]); return array_values(array_filter($q->fetchAll(PDO::FETCH_COLUMN), 'is_string'));
+}

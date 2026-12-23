@@ -15,6 +15,12 @@ function proposal_carousel_style(array $item):string {
  if(preg_match('/\b(?:chalkboard|blackboard|pizarra (?:negra|verde|de tiza)|pissarra (?:negra|verda|de guix))\b/iu',$visual))return 'chalkboard';
  return 'editorial_series';
 }
+/** Composition engine for automatic designs; the established concepts stay as fallback. */
+function proposal_composition(PDO $db,int $tenant,int $brand,array $brief,callable $resolve,string $seed):?array {
+ require_once __DIR__.'/CompositionEngine.php';
+ try{return composition_proposal($brief,brand_visual_kit($db,$tenant,$brand),$resolve,$seed,composition_design_history($db,$tenant,$brand));}
+ catch(RuntimeException|InvalidArgumentException $e){if($e instanceof PDOException)throw $e;error_log('Composition proposal: '.$e->getMessage());return null;}
+}
 /** Build real, editable, multipage documents with the existing graphic engine. */
 function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
  $tenant=(int)$batch['tenant_id'];$brand=(int)$batch['brand_id'];$actor=(int)$batch['user_id'];$id=(int)$batch['id'];
@@ -45,6 +51,8 @@ function proposal_carousel_store(PDO $db,array $batch,array $plan):int {
   $brief['content_language']=$plan['language'];$brief['auto_carousel']=true;$brief['brand_signature']=$item['brand_signature']??null;$brief['explicit_topic']=!empty($item['explicit_topic']);$brief['auto_batch_id']=$id;$brief['search_keywords']=$item['search_keywords']??'';$brief['social_caption']=$caption;if(isset($item['fact_reference']))$brief['fact_reference']=$item['fact_reference'];
   $sequence=[];try{$sequence=carousel_sequence_resources($db,$tenant,$brand,$actor,$brief);}catch(Throwable $e){error_log('Carousel sequence: '.get_class($e));}
   $ps=cd_proposals($brief,['kit'=>$kit,'brand'=>$row,'engine'=>false,'variation'=>$id+$index]);
+  // The continuous strip in the brand's own system goes first; literal formats (newspaper, boards) keep their dedicated engine.
+  if($style==='editorial_series'&&!$sequence&&empty($brief['quiz'])&&($own=proposal_composition($db,$tenant,$brand,$brief,$resolve,'carousel:'.$id.':'.$index)))array_unshift($ps,$own);
   foreach($ps as $p){
    if($p['slots']||count($p['document']['pages'])<3)continue;
    $decorated=carousel_sequence_decorate($p['document'],cd_pages_copy($brief),$sequence);
@@ -158,6 +166,7 @@ function proposal_single_design_store(PDO $db,array $batch,array $plan,array $it
   $forced=cd_proposals($brief,$ctx+['art_direction'=>['concept'=>$preferred,'strategy'=>$strategies[($id+$index)%count($strategies)]]]);
   $candidates=array_merge($forced,$candidates);
  }
+ if(count($points)<2&&($own=proposal_composition($db,$tenant,$brand,$brief,$resolve,'design:'.$id.':'.$index)))array_unshift($candidates,$own);
  foreach($candidates as $p){
   if($p['slots'])continue;
   // If a real photograph was chosen, it must actually appear in the composition.
