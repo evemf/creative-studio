@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/MediaTools.php';
 require_once __DIR__.'/CreativeDirector.php';
 require_once __DIR__.'/ProposalComposition.php';
+require_once __DIR__.'/MotionStudio.php';
 
 /** Original typography-based motion graphics, not synthetic photographic footage. */
 function proposal_motion_allowed(array $cfg,array $spec,string $kind):bool {
@@ -89,6 +90,29 @@ function proposal_motion_render(array $cfg,array $scenes,string $out,int $w,int 
   return $total;
  }finally{foreach($files as $file)@unlink($file);}
 }
+/** Animated piece in the brand's own compositions; null leaves the simpler typographic video as fallback. */
+function proposal_motion_designed(PDO $db,array $cfg,array $row,array $spec,array $scenes,?int $image,string $out,int $w,int $h):?array {
+ $tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];$id=(int)$row['id'];
+ try{
+  $kit=brand_visual_kit($db,$tenant,$brand);$resolve=design_media_resolver($db,$tenant,$brand);$photos=$image?[$image]:[];
+  if($image){
+   // A second authorised picture of the brand gives the middle of the story its own image.
+   require_once __DIR__.'/CreativeSources.php';$allowed=array_values(array_intersect(creative_sources($db,$tenant,$brand),['brand','library']));
+   $more=$allowed?creative_local_resource($db,$tenant,$brand,['title'=>(string)($spec['title']??''),'visuals'=>(string)($spec['image_prompt']??'')],'image',$allowed,production_recent_visuals($db,$tenant,$brand,$id)+[$image=>true],true):null;
+   if(!empty($more['resource'])&&(int)$more['resource']!==$image)$photos[]=(int)$more['resource'];
+  }
+  $close=(string)$scenes[2]['text'];
+  $board=motion_storyboard(motion_script((string)$scenes[0]['text'],(string)$scenes[1]['text'],$close===$kit['name']?'':$close,(string)$kit['name']),$kit,(string)($spec['platform']??'instagram'),motion_format($w,$h),'motion:'.$id,$photos,$resolve);
+  if(!$board)return null;
+  $seconds=motion_render($cfg,$board,$kit,$out,$w,$h,$resolve);
+  $list=[];$used=[];
+  foreach($board['scenes'] as $i=>$s){
+   $list[]=['asset'=>0,'duration'=>$s['seconds'],'text'=>$s['text'],'color'=>$s['document']['pages'][0]['background'],'textAnimation'=>$i%2?'fade':'pop']+$scenes[min($i,2)];
+   foreach($s['document']['pages'][0]['layers'] as $l)if(in_array((int)($l['resource']??0),$photos,true))$used[(int)$l['resource']]=true;
+  }
+  return ['seconds'=>$seconds,'scenes'=>$list,'documents'=>array_column($board['scenes'],'document'),'families'=>array_column($board['scenes'],'family'),'resources'=>array_keys($used)];
+ }catch(Throwable $e){if($e instanceof PDOException)throw $e;error_log('Motion composition: '.$e->getMessage());return null;}
+}
 function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec,?int $image=null):bool {
  $tenant=(int)$row['tenant_id'];$brand=(int)$row['brand_id'];$id=(int)$row['id'];
  if(!proposal_motion_allowed($cfg,$spec,$row['kind']))return production_item_block($db,$id,'No existe una ruta de vídeo compatible.');
@@ -111,17 +135,21 @@ function production_motion_graphic(PDO $db,array $cfg,array $row,array $spec,?in
    }
    if($image){[$candidate]=production_resource_file($db,$tenant,$brand,$image,['image/jpeg','image/png']);if(getimagesize($candidate)!==false)$imagePath=$candidate;}
   }
-  $seconds=proposal_motion_render($cfg,$scenes,$out,$w,$h,$imagePath);
   if(!$imagePath)$image=null;
-  if($image){$scenes[1]['asset']=$image;$spec['composition_resources']=[$image];}
-  $spec['visual_hook']=$scenes[0]['text'];$spec['screen_body']=$scenes[1]['text'];
+  $hook=$scenes[0]['text'];$body=$scenes[1]['text'];
+  $designed=proposal_motion_designed($db,$cfg,$row,$spec,$scenes,$image,$out,$w,$h);
+  if($designed){$seconds=$designed['seconds'];$scenes=$designed['scenes'];$used=$designed['resources'];$image=$used[0]??null;}
+  else{$seconds=proposal_motion_render($cfg,$scenes,$out,$w,$h,$imagePath);$used=$image?[$image]:[];if($image)$scenes[1]['asset']=$image;}
+  if($used)$spec['composition_resources']=$used;
+  if($designed)$spec['composition']=['family'=>$designed['families'][0],'families'=>$designed['families'],'motion'=>true];
+  $spec['visual_hook']=$hook;$spec['screen_body']=$body;
   $qa=production_qa_video(media_streams(production_ffprobe($cfg),$out),$w,$h,$seconds,false,'motion_graphics');
   if(!$qa['passed'])throw new RuntimeException('Control de calidad: '.implode('; ',$qa['failures']));
-  $qa['notes'][]='Motion graphics original de tres escenas, no vídeo neuronal.';
-  if(empty($spec['engagement_meme']))$qa['editorial_screen']=['revision'=>1,'title'=>$scenes[0]['text'],'body'=>$scenes[1]['text']];
+  $qa['notes'][]='Animación gráfica original de '.count($scenes).' escenas, no vídeo neuronal.';
+  if(empty($spec['engagement_meme']))$qa['editorial_screen']=['revision'=>1,'title'=>$hook,'body'=>$body];
   $spec['motion']='motion_graphics';$spec['seconds']=$seconds;$spec['motion_graphic_attempted']=true;
   $db->prepare("UPDATE production_items SET status='waiting',spec=? WHERE id=? AND tenant_id=? AND brand_id=? AND status IN ('pending','waiting')")->execute([json_encode($spec,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id,$tenant,$brand]);
-  $resource=production_store($db,$tenant,$brand,$out,'video/mp4','motion-'.$id.'.mp4',['origin'=>'production_item:'.$id,'motion'=>'motion_graphics','motion_scenes'=>$scenes,'composed_with'=>'ffmpeg','generated'=>true,'license'=>$image?'Composición editorial; derechos del recurso original conservados':'Composición original de Studio','image_resource'=>$image,'rights_review_required'=>(bool)$image]);
+  $resource=production_store($db,$tenant,$brand,$out,'video/mp4','motion-'.$id.'.mp4',['origin'=>'production_item:'.$id,'motion'=>'motion_graphics','motion_scenes'=>$scenes]+($designed?['motion_documents'=>$designed['documents']]:[])+['composed_with'=>'ffmpeg','generated'=>true,'license'=>$image?'Composición editorial; derechos del recurso original conservados':'Composición original de Studio','image_resource'=>$image,'rights_review_required'=>(bool)$image]);
   return production_item_ready($db,$id,$resource,hash_file('sha256',$out),$qa,$spec);
  }finally{@unlink($out);}
 }

@@ -587,6 +587,7 @@ function design_preview_has_visible_text(array $doc, int $page, callable $resolv
 /** Resolver for a tenant: brand resources by id, publication assets by id. Never crosses tenants. */
 function design_media_resolver(PDO $db, int $tenant, int $brand): callable
 {
+    require_once __DIR__.'/Assets.php';
     return static function (array $l) use ($db, $tenant, $brand): ?string {
         if ($l['resource']) {
             $s = $db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp')");

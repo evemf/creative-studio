@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+// Story comparison and saved-design previews over HTTP: real renders, choice kept exactly, brand and tenant isolation.
+require __DIR__.'/lib.php';
+$db = test_db_fresh();
+$A = test_tenant($db, 'Cliente A'); $B = test_tenant($db, 'Cliente B');
+$pwA = http_user($db, $A, 'editor-a@example.test', 'editor'); $pwL = http_user($db, $A, 'limited-a@example.test', 'editor'); $pwB = http_user($db, $B, 'editor-b@example.test', 'editor');
+$add = $db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)');
+$add->execute([$A, 'Taller Nord', 'Taller de bicicletas']); $brand = (int)$db->lastInsertId(); $add->execute([$A, 'Otra', '']); $other = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO user_brand_access(user_id,brand_id,role) SELECT id,?,'editor' FROM users WHERE email='limited-a@example.test'")->execute([$other]);
+$env = new HttpEnv($db);
+$a = new HttpClient($env); $a->login('editor-a@example.test', $pwA);
+$l = new HttpClient($env); $l->login('limited-a@example.test', $pwL);
+$b = new HttpClient($env); $b->login('editor-b@example.test', $pwB);
+$text = 'Abrimos los sábados. Trae tu bici y la revisamos contigo.';
+$r = $a->post('story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'resource' => '0', 'text' => $text]);
+if (in_array($r['status'], [301, 302, 303], true)) $r = $a->get('story-create.php?brand='.$brand);
+check(preg_match_all('/story-create\.php\?preview=(\d)&amp;k=([a-f0-9]{24})/', $r['body'], $m) === 3, 'three alternatives to compare');
+$key = $m[2][0]; // With one of the brand's photographs too, and never with someone else's.
+$name = bin2hex(random_bytes(24)); $im = imagecreatetruecolor(900, 1200); imagefill($im, 0, 0, imagecolorallocate($im, 120, 150, 140)); imagefilledellipse($im, 450, 700, 500, 500, imagecolorallocate($im, 220, 170, 90)); imagejpeg($im, $env->dir.'/assets/'.$name, 90);
+$db->prepare("INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes) VALUES(?,?,?,'taller.jpg','image/jpeg',?)")->execute([$A, $brand, $name, filesize($env->dir.'/assets/'.$name)]); $photo = (int)$db->lastInsertId();
+$with = $a->post('story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'resource' => (string)$photo, 'text' => $text]); check(in_array($with['status'], [302, 303], true), 'a brand photograph can be composed: '.substr($env->log(), -600)); $with = $a->get('story-create.php?brand='.$brand);
+check(substr_count($with['body'], 'story-create.php?preview=') === 3, 'alternatives with a photograph: '.substr($env->log(), -600));
+$a->post('story-create.php', ['action' => 'compose', 'brand' => (string)$other, 'resource' => (string)$photo, 'text' => $text]);
+check(str_contains($a->post('story-create.php', ['action' => 'compose', 'brand' => (string)$other, 'resource' => (string)$photo, 'text' => $text])['body'], 'Selecciona una imagen de tu marca'), 'a photograph of another brand is refused');
+$a->post('story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'resource' => '0', 'text' => $text]); $r = $a->get('story-create.php?brand='.$brand); preg_match('/preview=0&amp;k=([a-f0-9]{24})/', $r['body'], $mk); $key = $mk[1];
+$png = $a->get("story-create.php?preview=1&k=$key");
+check($png['status'] === 200 && (getimagesizefromstring($png['body'])[1] ?? 0) === 960, 'previews are real vertical renders');
+check($b->get("story-create.php?preview=1&k=$key")['status'] === 404, 'another session cannot see them');
+$a->post('story-create.php', ['action' => 'choose', 'key' => str_repeat('0', 24), 'option' => '1']);
+check(!(int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn(), 'a stale comparison creates nothing');
+$a->post('story-create.php', ['action' => 'choose', 'key' => $key, 'option' => '1']);
+$row = $db->query('SELECT p.id,p.brand_id,p.format,p.status,p.caption,d.document FROM publications p JOIN studio_documents d ON d.publication_id=p.id')->fetchAll();
+check(count($row) === 1 && (int)$row[0]['brand_id'] === $brand && $row[0]['format'] === 'story' && $row[0]['status'] === 'draft' && $row[0]['caption'] === $text, 'the choice becomes one editable draft');
+$id = (int)$row[0]['id']; $shot = $a->get("design-preview.php?id=$id&page=0");
+check($shot['status'] === 200 && $shot['body'] === $png['body'], 'the draft is exactly the story that was compared');
+check(str_contains($a->get('contents.php')['body'], "design-preview.php?id=$id"), 'the library shows the design instead of an empty card');
+check($a->get("design-preview.php?id=$id&page=7")['status'] === 404, 'unknown page');
+check($b->get("design-preview.php?id=$id")['status'] === 404, 'another client cannot see it');
+check($l->get("design-preview.php?id=$id")['status'] === 404, 'nor a colleague without that brand');
+$l->post('story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'resource' => '0', 'text' => $text]);
+$b->post('story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'resource' => '0', 'text' => $text]);
+check((int)$db->query('SELECT COUNT(*) FROM publications')->fetchColumn() === 1 && !str_contains($b->get('story-create.php')['body'], 'preview=0'), 'no access to other brands');
+check($a->request('POST', 'story-create.php', ['action' => 'compose', 'brand' => (string)$brand, 'text' => 'x'])['status'] === 403, 'CSRF required');
+$env->stop();
+echo 'HTTP story design OK ('.test_checks()." checks)\n";

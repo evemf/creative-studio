@@ -10,7 +10,7 @@ function editorial_quiz_phase(int $position):array {
 }
 function editorial_quiz_slots(int $year):array {
  $out=[];for($day=1;$day<=31;$day++)foreach(['07:00','22:00','22:01'] as $i=>$time){
- $phase=['Pregunta','Respuesta','Explicación'][$i];$title=$phase.' · '.sprintf('%02d/01',$day);
+ $phase=['Pregunta','Respuesta','Explicación'][$i];$title=$phase.' · '.$day.' de enero';
  $out[]=['position'=>count($out)+1,'when'=>sprintf('%04d-01-%02dT%s',$year,$day,$time),'title'=>$title,'format'=>'story','brief'=>seasonal_editorial_brief('Cultura general diaria','Aprender y participar','Contenido vinculado a una pregunta verificada reservada al preparar la saga.','Plantilla vertical común, opciones A/B/C en orden fijo, identidad de marca y zonas seguras.','Descubre la respuesta o explicación en la siguiente pieza.','story',$phase)];
  }return $out;
 }

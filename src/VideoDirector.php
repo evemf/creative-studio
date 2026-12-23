@@ -46,7 +46,7 @@ function director_route(array $cfg,array $doc,array $shot,array $excluded=[]):st
   if(!in_array($r['workflow_builder']??'',DIRECTOR_BUILDERS,true))continue;
   $routes[$key]=director_route_score($info,$r,$doc['aspect'],$doc['profile']);
  }
- if(!$routes)throw new RuntimeException('No hay motor neuronal autorizado compatible con este plano.');
+ if(!$routes)throw new RuntimeException('No hay motor de vídeo disponible para este plano.');
  ksort($routes);arsort($routes,SORT_NUMERIC);return substr((string)array_key_first($routes),6);
 }
 function director_reference(PDO $db,int $tenant,int $brand,int $id):void {

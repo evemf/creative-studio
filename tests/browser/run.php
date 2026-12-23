@@ -70,6 +70,8 @@ foreach (glob(__DIR__.'/'.(getenv('STUDIO_SUITE') ?: '*').'.cjs') as $suite) {
     $out = []; exec($vars.' node '.escapeshellarg($suite).' 2>&1', $out, $code);
     $results[basename($suite)] = $code;
     echo '== ', basename($suite), ($code ? ' FAIL' : ' PASS'), "\n", implode("\n", $out), "\n";
+    // Server-side cause of a failure (access lines left out): the page only shows a friendly message.
+    if ($code) echo implode("\n", array_slice(array_filter(explode("\n", $env->log()), static fn($l) => $l !== '' && !preg_match('/(Accepted|Closing|\[\d{3}\]: )/', $l)), -8)), "\n";
 }
 $out = []; exec($vars.' sh '.escapeshellarg(__DIR__.'/all-pages.sh').' 2>&1', $out, $code);
 $results['all-pages.sh'] = $code;

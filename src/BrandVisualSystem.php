@@ -47,7 +47,7 @@ const VISUAL_FEATURE_LABELS = [
 const COMPOSITION_FAMILIES = [
     'immersive' => 'Fotografía envolvente', 'shape_window' => 'Ventana con forma propia', 'bleed_shape' => 'Gran forma a sangre', 'slant_split' => 'Corte diagonal',
     'collage' => 'Collage por capas', 'duotone_poster' => 'Cartel en duotono', 'strips' => 'Franjas en ritmo', 'magazine' => 'Página de revista',
-    'note_card' => 'Nota sobre la escena', 'inset_echo' => 'Imagen y eco', 'type_monument' => 'Tipografía monumental', 'shape_field' => 'Campo de formas', 'glyph_poster' => 'Signo gigante',
+    'note_card' => 'Nota sobre la escena', 'inset_echo' => 'Imagen y eco', 'type_monument' => 'Tipografía monumental', 'shape_field' => 'Campo de formas', 'echo_rings' => 'Ondas concéntricas', 'glyph_poster' => 'Signo gigante',
     'art_direction_cover' => 'Portada de dirección artística', 'editorial_diptych' => 'Díptico editorial de dos imágenes', 'editorial_column' => 'Columna editorial asimétrica',
 ];
 
@@ -121,7 +121,7 @@ function brand_visual_system(array $brand, array $semantic, array $kit, array $t
         'note_card' => 0.7 + 0.7 * max(0, $organic) - 0.7 * $formal,
         'inset_echo' => 0.6 + 0.4 * max(0, $formal),
         'art_direction_cover'=>1.05+.55*max(0,$formal), 'editorial_diptych'=>.95+.5*max(0,$energy)+.8*$feature['collage'], 'editorial_column'=>1.05+.7*max(0,$formal),
-        'type_monument' => 1.0 + 0.7 * max(0, $energy), 'shape_field' => 1.0 + 0.3 * abs($organic), 'glyph_poster' => 0.8 - 0.3 * $formal,
+        'type_monument' => 1.0 + 0.7 * max(0, $energy), 'shape_field' => 1.0 + 0.3 * abs($organic), 'echo_rings' => 1.0, 'glyph_poster' => 0.8 - 0.3 * $formal,
     ];
     if ($feature['collage'] < 0) $weights['collage'] = $weights['editorial_diptych'] = 0;
     if ($feature['duotone'] < 0) $weights['duotone_poster'] = $weights['inset_echo'] = 0;

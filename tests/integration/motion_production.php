@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+// A designed animation end to end: rendered with the brand's resources, stored, and reopened scene by scene.
+require __DIR__.'/bootstrap.php';
+require_once TEST_ROOT.'/src/DirectProduction.php';
+require_once TEST_ROOT.'/src/ProposalMotion.php';
+require_once TEST_ROOT.'/src/PublicationVideo.php';
+$db = test_db_fresh(); $cfg = studio_config(); $a = test_tenant($db, 'A');
+$db->prepare('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)')->execute([$a, 'Taller Nord', 'Taller de bicicletas']); $brand = (int)$db->lastInsertId();
+$dir = sys_get_temp_dir().'/studio-motion-'.getmypid(); mkdir($dir, 0700); register_shutdown_function(static fn() => exec('rm -rf '.escapeshellarg($dir)));
+$im = imagecreatetruecolor(900, 1200); imagefill($im, 0, 0, imagecolorallocate($im, 120, 150, 140)); imagefilledellipse($im, 450, 700, 500, 500, imagecolorallocate($im, 220, 170, 90)); imagejpeg($im, "$dir/p.jpg", 90); imagedestroy($im);
+$photo = production_store($db, $a, $brand, "$dir/p.jpg", 'image/jpeg', 'taller.jpg', ['origin' => 'upload']);
+$scenes = proposal_motion_scenes(['visual_hook' => 'Tu bici te avisa antes de romperse', 'screen_body' => 'Un ruido al pedalear suele ser la cadena.', 'social_caption' => 'Un ruido al pedalear suele ser la cadena. Límpiala y engrásala una vez al mes para que dure más.', 'auto_proposal' => true, 'platform' => 'instagram'], 'Taller Nord', brand_kit($db, $a, $brand)); check(count($scenes) === 3, 'approved copy only');
+$made = proposal_motion_designed($db, $cfg, ['id' => 1, 'tenant_id' => $a, 'brand_id' => $brand], ['platform' => 'instagram', 'title' => 'Taller'], $scenes, $photo, "$dir/v.mp4", 1080, 1920);
+check($made !== null && is_file("$dir/v.mp4"), 'designed animation rendered');
+$info = media_streams($cfg['ffprobe_binary'] ?? '/usr/bin/ffprobe', "$dir/v.mp4");
+check($info['video']['width'] === 1080 && $info['video']['height'] === 1920 && abs($info['duration'] - $made['seconds']) < .3, 'vertical video with the announced duration');
+check($made['resources'] === [$photo] && count($made['documents']) === count($made['scenes']), 'uses the brand photograph and keeps its editable documents');
+$video = production_store($db, $a, $brand, "$dir/v.mp4", 'video/mp4', 'v.mp4', ['origin' => 'production', 'motion' => 'motion_graphics', 'motion_scenes' => $made['scenes'], 'motion_documents' => $made['documents']]);
+$db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,status) VALUES(?,?,'Hola','instagram','draft')")->execute([$a, $brand]); $p = (int)$db->lastInsertId();
+$file = $db->query("SELECT filename FROM brand_resources WHERE id=$video")->fetchColumn();
+$db->prepare("INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,'video/mp4',?,0)")->execute([$p, $a, $file, filesize("$dir/v.mp4")]);
+$job = publication_video_open($db, $a, $p);
+$doc = json_decode((string)$db->query("SELECT document FROM creative_projects WHERE job_id=$job")->fetchColumn(), true);
+check(array_column($doc['scenes'], 'text') === array_column($made['scenes'], 'text'), 'every scene keeps its editable text');
+foreach ($doc['scenes'] as $s) check((int)$db->query('SELECT COUNT(*) FROM brand_resources WHERE id='.(int)$s['asset']." AND brand_id=$brand AND mime='image/jpeg'")->fetchColumn() === 1, 'scene background belongs to the brand');
+$n = (int)$db->query('SELECT COUNT(*) FROM brand_resources')->fetchColumn();
+check(publication_video_open($db, $a, $p) === $job && (int)$db->query('SELECT COUNT(*) FROM brand_resources')->fetchColumn() === $n, 'reopening does not duplicate anything');
+$used = creative_local_resource($db, $a, $brand, ['title' => 'Escena fondo', 'visuals' => 'Escena fondo'], 'image', ['brand', 'library']);
+check(!$used || (int)$used['resource'] === $photo, 'scene backgrounds are never offered as brand photographs');
+echo 'Motion production OK ('.test_checks()." checks)\n";

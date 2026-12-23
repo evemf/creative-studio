@@ -356,8 +356,10 @@ function composition_type_monument(array $c): array
     $f = $c['frame']; [$W, $H, $m] = [$f['W'], $f['H'], $f['m']]; $shape = $c['dna']['shapes'][$c['pick'](count($c['dna']['shapes']), 'shape')]; $down = $c['pick'](2, 'side') === 0;
     $t = type_block($c, [$m, $f['top'] + ($down ? ($f['bottom'] - $f['top']) * .22 : 0), $W - 2 * $m, ($f['bottom'] - $f['top']) * .78], ['anchor' => $down ? 'bottom' : 'top', 'max' => .2, 'measure' => $W * .72, 'body' => $f['format'] === 'story' ? 46 : 40]);
     $free = $down ? [0, $t['y'] - 60] : [$t['y'] + $t['h'] + 60, $H]; $size = max($W * .5, min($W * .95, ($free[1] - $free[0]) * 1.25)); $y = $down ? $free[1] - $size : $free[0];
+    // Mixing a near-white accent with black ink gives a dull grey: the brand's own colour takes that place.
+    $small = cd_mix($c['pal']['accent_raw'], $c['pal']['ink'], .55); if (cd_hsl($small)[1] < .12 && cd_hsl($c['roles']['primary'])[1] > .2) $small = $c['roles']['primary'];
     $layers = [cd_rect('forma', $W - $size * .82, $y, $size, $size, $c['pal']['accent_raw'], ['mask' => $shape]), cd_rect('forma-trama', $W - $size * .82, $y, $size, $size, $c['pal']['bg'], ['mask' => $shape, 'texture' => $c['dna']['texture'] ?: 'lines', 'opacity' => .35]),
-        cd_rect('forma-menor', $W - $size * .82 - $size * .3, $down ? $free[1] - $size * .4 : $free[0] + $size * .06, $size * .4, $size * .4, cd_mix($c['pal']['accent_raw'], $c['pal']['ink'], .55), ['mask' => $c['dna']['shapes'][1] ?? 'circle', 'blend' => 'multiply'])];
+        cd_rect('forma-menor', $W - $size * .82 - $size * .3, $down ? $free[1] - $size * .4 : $free[0] + $size * .06, $size * .4, $size * .4, $small, ['mask' => $c['dna']['shapes'][1] ?? 'circle', 'blend' => 'multiply'])];
     return ['background' => $c['pal']['bg'], 'layers' => array_merge(composition_texture($c, $c['pal']['ink'], .1), $layers, $t['layers'])];
 }
 
@@ -373,6 +375,20 @@ function composition_shape_field(array $c): array
         $mask = $masks[$c['pick'](count($masks), "mask$r-$i")]; $layers[] = cd_rect("modulo-$r-$i", $i * $cell, $oy + $r * $cell, $cell, $cell, $tones[$tone], ['mask' => $mask, 'rotation' => in_array($mask, ['quarter', 'arch', 'leaf'], true) ? 90 * $c['pick'](4, "rot$r-$i") : 0]);
         if ($k === 3) $layers[] = cd_rect("modulo-trama-$r-$i", $i * $cell, $oy + $r * $cell, $cell, $cell, $c['pal']['bg'], ['mask' => $mask, 'texture' => 'lines', 'opacity' => .5, 'rotation' => end($layers)['rotation']]);
     }
+    return ['background' => $c['pal']['bg'], 'layers' => array_merge($layers, composition_texture($c, $c['pal']['ink'], .1), $t['layers'])];
+}
+
+/** The brand's shape repeated outwards from a corner, like a wave: rhythm without a picture. */
+function composition_echo_rings(array $c): array
+{
+    $f = $c['frame']; [$W, $H, $m] = [$f['W'], $f['H'], $f['m']]; $textH = ($f['bottom'] - $f['top']) * .5; $right = $c['pick'](2, 'side') === 0;
+    $t = type_block($c, [$m, $f['bottom'] - $textH, $W - 2 * $m - $f['rail'], $textH], ['anchor' => 'bottom', 'max' => .135]);
+    $shape = $c['dna']['axes']['organic'] > .1 ? 'circle' : (in_array($c['dna']['shapes'][0], ['quarter', 'slantRight', 'slantLeft'], true) ? 'rounded' : $c['dna']['shapes'][0]);
+    if (!in_array($shape, ['circle', 'arch', 'rounded'], true)) $shape = 'circle';
+    // The outermost wave ends above the type; the centre sits inside the page so that the core reads whole.
+    $room = $t['y'] - 60; $cx = $right ? $W * .68 : $W * .32; $cy = $room * .46; $d = ($room - $cy) * 2; $layers = [];
+    $tones = [cd_mix($c['pal']['accent_raw'], $c['pal']['bg'], .72), cd_mix($c['pal']['accent_raw'], $c['pal']['bg'], .42), $c['pal']['accent_raw'], $c['pal']['ink'], $c['pal']['bg']];
+    foreach ([1, .76, .53, .31, .12] as $i => $k) $layers[] = cd_rect('onda-'.($i + 1), $cx - $d * $k / 2, $cy - $d * $k / 2, $d * $k, $d * $k, $tones[$i], ['mask' => $shape]);
     return ['background' => $c['pal']['bg'], 'layers' => array_merge($layers, composition_texture($c, $c['pal']['ink'], .1), $t['layers'])];
 }
 
@@ -468,14 +484,15 @@ function composition_candidates(array $in): array
     $kit = $in['kit']; $dna = $kit['visual'] ?? brand_visual_system(['name' => $kit['name'] ?? ''], [], $kit);
     $roles = cd_brand_roles($kit); $network = $in['network'] ?? 'instagram'; $seed = (string)($in['seed'] ?? $in['title']);
     $fonts = ['head' => $kit['heading_font'] ?? 'grotesk', 'body' => $kit['body_font'] ?? 'modern'];
-    $photo = $in['photo'] ?? null; $graphic = ['type_monument', 'shape_field', 'glyph_poster']; $out = [];
+    $photo = $in['photo'] ?? null; $graphic = ['type_monument', 'shape_field', 'echo_rings', 'glyph_poster']; $out = [];
     foreach (array_keys(COMPOSITION_FAMILIES) as $n => $family) {
         if (!empty($in['only']) && $in['only'] !== $family) continue;
         if (($dna['families'][$family] ?? 0) <= 0 && empty($in['only'])) continue;
+        if (in_array($family, $in['avoid'] ?? [], true)) continue;
         if (($photo === null) !== in_array($family, $graphic, true)) continue;
         $pick = static fn(int $k, string $what): int => $k > 0 ? (int)(hexdec(substr(hash('sha256', $dna['seed'].'|'.$seed.'|'.$family.'|'.$what), 0, 7)) % $k) : 0;
         $strategy = $in['strategy'] ?? $dna['strategies'][($pick(97, 'colour') < 55 ? 0 : 1 + $pick(max(1, count($dna['strategies']) - 1), 'colour2')) % count($dna['strategies'])];
-        $c = ['frame' => composition_frame($network, $in['format']), 'title' => trim($in['title']), 'body' => trim((string)($in['body'] ?? '')), 'kicker' => trim((string)($in['kicker'] ?? '')), 'kicker_name' => $in['kicker_name'] ?? 'kicker', 'resource' => (int)($in['resource'] ?? 0),
+        $c = ['frame' => composition_frame($network, $in['format'], !empty($in['video'])), 'title' => trim($in['title']), 'body' => trim((string)($in['body'] ?? '')), 'kicker' => trim((string)($in['kicker'] ?? '')), 'kicker_name' => $in['kicker_name'] ?? 'kicker', 'resource' => (int)($in['resource'] ?? 0),
             'photo' => $photo, 'secondary' => $in['secondary'] ?? null, 'dna' => $dna, 'roles' => $roles, 'pal' => composition_palette($roles, $strategy), 'fonts' => $fonts, 'pick' => $pick];
         try { $page = ('composition_'.$family)($c); if (!$page) continue; $page = composition_vertical_close($page, $c); $doc = studio_document(['format' => $in['format'], 'pages' => [$page]]); }
         catch (InvalidArgumentException) { continue; }
@@ -791,6 +808,6 @@ function composition_style_sample(array $kit, array $semantic, string $context, 
     [$network, $format] = BRAND_STYLE_SAMPLES[$n]; $line = composition_brand_line($kit, $semantic, $context); $none = static fn() => null;
     $in = ['title' => $line, 'body' => '', 'kit' => $kit, 'network' => $network, 'format' => $format, 'resource' => 0, 'photo' => null, 'seed' => 'sample-'.$n] + ($line !== $kit['name'] ? ['kicker' => mb_substr((string)$kit['name'], 0, 40), 'kicker_name' => 'brand-name'] : []);
     // Each sample avoids the family of the previous ones, as consecutive real pieces do.
-    $history = []; for ($i = 0; $i < $n; $i++) $history[] = array_values(array_intersect(array_keys($kit['visual']['families']), ['type_monument', 'shape_field', 'glyph_poster']))[($kit['visual']['seed'] + $i) % 3];
+    $history = []; for ($i = 0; $i < $n; $i++) $history[] = array_values(array_intersect(array_keys($kit['visual']['families']), ['type_monument', 'shape_field', 'echo_rings', 'glyph_poster']))[($kit['visual']['seed'] + $i) % 3];
     return composition_choose($in, $none, $history)['document'] ?? null;
 }

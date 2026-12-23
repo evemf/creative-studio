@@ -518,6 +518,25 @@ function knowledge_context(array $hits, int $maxChars = KNOWLEDGE_CONTEXT_CHARS)
 }
 
 /**
+ * The document a request names between «», if it belongs to the brand or the whole company: passages spread over
+ * the entire text, so a tutorial or a quiz is built from the document and not only from its best matching lines.
+ */
+function knowledge_named_hits(PDO $db, int $tenant, int $brand, string $request, int $limit = 6): array {
+    if (!preg_match('/«([^«»]{1,190})»/u', $request, $m)) return [];
+    $q = $db->prepare('SELECT id,title,kind,version FROM knowledge_sources WHERE tenant_id=? AND (brand_id=? OR brand_id IS NULL) AND agent_key IS NULL AND title=? AND indexed_sha256<=>content_sha256 ORDER BY brand_id IS NULL,id DESC LIMIT 1');
+    $q->execute([$tenant, $brand, trim($m[1])]);
+    if (!$src = $q->fetch(PDO::FETCH_ASSOC)) return [];
+    $q = $db->prepare('SELECT id,position,heading,text,char_start,char_end FROM knowledge_chunks WHERE source_id=? AND tenant_id=? AND suspicious=0 ORDER BY position LIMIT 400');
+    $q->execute([$src['id'], $tenant]); $all = $q->fetchAll(PDO::FETCH_ASSOC); $n = count($all); $hits = [];
+    for ($i = 0, $take = min($limit, $n); $i < $take; $i++) {
+        $c = $all[$take > 1 ? (int)round($i * ($n - 1) / ($take - 1)) : 0];
+        $hits[] = ['citation' => 'S'.$src['id'].'#'.$c['position'], 'chunk_id' => (int)$c['id'], 'source_id' => (int)$src['id'], 'title' => $src['title'], 'kind' => $src['kind'], 'heading' => $c['heading'], 'excerpt' => $c['text'],
+            'char_start' => (int)$c['char_start'], 'char_end' => (int)$c['char_end'], 'version' => (int)$src['version'], 'score' => 1.0, 'similarity' => null, 'suspicious' => false, 'stale' => false];
+    }
+    return $hits;
+}
+
+/**
  * Check citations in a generated text against the hits that were provided.
  * @return array{valid:list<string>,invalid:list<string>,uncited:bool}
  */
