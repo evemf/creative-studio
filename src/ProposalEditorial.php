@@ -107,7 +107,7 @@ function proposal_editorial_quality(array $candidate,array $memory,array $seen,s
  if($topic!==''){
   if(!creative_discovery_topic_matches($actualCopy,$topic))$fail[]='requested_topic_unrelated';
  }elseif(!empty($memory['require_brand_relevance'])){
-  if(!empty($memory['semantic']['keywords_primary'])?!brand_editorial_primary_matches($memory,$actualCopy):(empty($copyFit['matched'])&&empty($copyFit['related'])&&empty($copyFit['semantic_matched'])&&empty($copyFit['semantic_related'])))$fail[]='brand_topic_unrelated';
+  if(brand_editorial_seed_terms($memory)?!brand_editorial_primary_matches($memory,$actualCopy):(empty($copyFit['matched'])&&empty($copyFit['related'])&&empty($copyFit['semantic_matched'])&&empty($copyFit['semantic_related'])))$fail[]='brand_topic_unrelated';
  }
  return ['passed'=>!$fail,'score'=>array_sum($points),'brand_fit'=>$fit,'checks'=>$points,'failures'=>array_values(array_unique($fail)),'method'=>'editorial_heuristic_v1','language'=>$language];
 }
@@ -148,6 +148,10 @@ function proposal_editorial_candidates(array $response,array $slots):array {
    $alias=match($field){'social_caption'=>'caption','image_prompt'=>'visual','video_prompt'=>'motion',default=>$field};
    $candidate[$field]=proposal_editorial_text($raw[$field]??$raw[$alias]??null,$max);
   }
+  // Creative intent accompanies the accepted copy through rendering; optional for legacy editors.
+  if(in_array($raw['visual_medium']??null,['typographic','geometric','photographic','illustrated','mixed','audiovisual'],true))$candidate['visual_medium']=$raw['visual_medium'];
+  $connection=proposal_editorial_text($raw['visual_concept']??null,240);
+  if($connection!=='')$candidate['visual_concept']=$connection;
   if($slots[$slot]['kind']==='carousel')$candidate['carousel_slides']=carousel_copy_normalize($raw['carousel_slides']??null);
   if(in_array($slots[$slot]['kind'],['reel_video','story_video'],true))$candidate['narration']=proposal_editorial_text($raw['narration']??null,180);
   // Conservative image-first composition when layout is omitted; explicit invalid layouts still fail.
@@ -255,6 +259,12 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
   $best=null;$bestReport=null;$reasons=[];
   foreach($candidates[$slot]??[] as $candidate){
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);
+   // A selected topic must be developed in actual copy, not only hashtags.
+   if(!empty($memory['require_brand_relevance'])&&empty($memory['explicit_search_topic'])&&!empty($base['editorial_focus'])){
+    $copy=$candidate['title'].' '.$candidate['social_caption'].' '.proposal_screen_body($candidate).' '.carousel_copy_text($candidate['carousel_slides']??[]);
+    $matches=false;foreach($base['editorial_focus'] as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed)){$matches=true;break;}
+    if(!$matches){$reasons[]='assigned_theme_unrelated';continue;}
+   }
    if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null)){$reasons[]='missing_meme_punchline';continue;}
    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
    if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0)))>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0)))){$best=$candidate;$bestReport=$report;}

@@ -95,13 +95,21 @@ function brand_editorial_requires_relevance(array $profile):bool {
  if(!empty($profile['interests']))return true;
  return function_exists('brand_semantic_query_terms')&&boolval(brand_semantic_query_terms($profile['semantic']??[]));
 }
-/** Primary keywords are editorial seeds; secondary or historic business context
- * cannot alone satisfy them. Each piece may develop any one declared seed.
- */
+/** Primary keywords and explicitly requested publication themes are authoritative
+ * editorial seeds. Secondary or historic context cannot displace them. */
+function brand_editorial_seed_terms(array $profile):array {
+ $sem=$profile['semantic']??[];$out=[];$seen=[];
+ foreach(array_merge((array)($sem['topics_priority']??[]),(array)($sem['keywords_primary']??[])) as $term){
+  if(!is_string($term)||trim($term)==='')continue;
+  $key=brand_editorial_normalized($term);if(isset($seen[$key]))continue;
+  $seen[$key]=true;$out[]=trim($term);
+ }
+ return $out;
+}
 function brand_editorial_primary_matches(array $profile,string $copy):bool {
- $primary=(array)($profile['semantic']['keywords_primary']??[]);
- if(!$primary)return true;
- foreach($primary as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed))return true;
+ $seeds=brand_editorial_seed_terms($profile);
+ if(!$seeds)return true;
+ foreach($seeds as $seed)if(!brand_editorial_exclusions($profile,['title'=>$seed])&&creative_discovery_topic_matches($copy,$seed))return true;
  return false;
 }
 function brand_editorial_actual_copy(array $entry):string {
@@ -115,7 +123,7 @@ function brand_editorial_current(array $profile,array $entry):bool {
   $topic=trim((string)($entry['search_keywords']??''));
   return $topic===''||creative_discovery_topic_matches(brand_editorial_actual_copy($entry),$topic);
  }
- if(!empty($profile['semantic']['keywords_primary']))return brand_editorial_primary_matches($profile,brand_editorial_actual_copy($entry));
+ if(brand_editorial_seed_terms($profile))return brand_editorial_primary_matches($profile,brand_editorial_actual_copy($entry));
  if(!brand_editorial_requires_relevance($profile))return true;
  // Historic inventory must meet the same visible-copy relevance gate as new work.
  $copyFit=brand_editorial_fit($profile,['title'=>brand_editorial_actual_copy($entry)]);

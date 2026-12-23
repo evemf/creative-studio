@@ -55,7 +55,7 @@ function proposal_public_stock_topic(string $description):string {
  * description or secondary business attributes when explicit keywords exist. */
 function proposal_brand_stock_topic(array $brand,array $profile):string {
  $semantic=brand_semantic($profile);
- $primary=(array)($semantic['keywords_primary']??[]);
+ $primary=brand_editorial_seed_terms(['semantic'=>$semantic]);
  if($primary)return proposal_public_stock_topic(implode(' ',$primary));
  return proposal_public_stock_topic(trim((string)($brand['context']??'').' '.implode(' ',brand_semantic_query_terms($semantic,24))));
 }

@@ -88,7 +88,7 @@ function editorial_interests_from_description(string $description,string $langua
 /** Rotate the declared interests, not the brand identity. Do not promote an explicitly excluded seed. */
 function editorial_interest_focus(array $memory,int $seed,int $count):array {
  require_once __DIR__.'/BrandEditorialFit.php';
- $primary=(array)($memory['semantic']['keywords_primary']??[]);
+ $primary=brand_editorial_seed_terms($memory);
  $terms=array_values(array_filter($primary?:($memory['interests']??[]),static fn($s)=>is_string($s)&&trim($s)!==''&&!brand_editorial_exclusions($memory,['title'=>$s])));
  $out=[];$n=count($terms);
  for($i=0;$i<max(0,min(24,$count));$i++){

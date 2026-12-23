@@ -38,3 +38,10 @@ if(proposal_brand_stock_topic(['name'=>'Test','context'=>'Desarrollo web y tecno
 $memory=['interests'=>['manzana','software'],'semantic'=>brand_semantic($profile)];
 if(editorial_interest_focus($memory,0,3)!==[['manzana'],['manzana'],['manzana']])throw new RuntimeException('Historic or secondary keyword displaced the declared seed');
 echo "Primary editorial interests direct both planning and public stock categories\n";
+
+$priority=['semantic'=>['keywords_primary'=>['software'],'topics_priority'=>['tipografia','WordPress']],'interests'=>['software','cafè']];
+if(editorial_interest_focus($priority,0,4)!==[['tipografia'],['WordPress'],['software'],['tipografia']])throw new RuntimeException('Priority subjects not rotated with primary keywords');
+if(!brand_editorial_primary_matches($priority,'Un exemple de tipografia accessible')||brand_editorial_primary_matches($priority,'El millor cafè de Barcelona'))throw new RuntimeException('Priority subjects not authoritative');
+$priority['exclusions']=['tipografia'];
+if(in_array(['tipografia'],editorial_interest_focus($priority,0,4),true))throw new RuntimeException('Excluded priority theme used');
+echo "Priority publication topics are first-class editorial seeds\n";
