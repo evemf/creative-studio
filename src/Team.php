@@ -32,10 +32,32 @@ function team_init(PDO $db,int $tenant):void{
  $db->beginTransaction();try{$q=$db->prepare('SELECT id FROM tenants WHERE id=? FOR UPDATE');$q->execute([$tenant]);$q=$db->prepare('SELECT slot,seed_key,active FROM office_workers WHERE tenant_id=?');$q->execute([$tenant]);$used=[];$seed=[];foreach($q->fetchAll() as $r){if($r['active'])$used[(int)$r['slot']]=true;if($r['seed_key']!==null)$seed[$r['seed_key']]=true;}$s=$db->prepare('INSERT IGNORE INTO office_workers(tenant_id,role,name,slot,seed_key) VALUES(?,?,?,?,?)');foreach(team_roles() as $role=>$info){if(isset($seed[$role]))continue;$i=0;while(isset($used[$i]))$i++;if($i>=40)break;$s->execute([$tenant,$role,$info[0],$i,$role]);$used[$i]=true;}team_avatar_reconcile($db,$tenant);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}
 }
 function team_list(PDO $db,int $tenant):array{$s=$db->prepare('SELECT id,role,name,slot,avatar,shirt_color FROM office_workers WHERE tenant_id=? AND active=1 ORDER BY slot,id');$s->execute([$tenant]);return $s->fetchAll();}
-function team_change(PDO $db,int $tenant,array $p):void{
+/** Copy the current specialist configuration, not its memory, runs or campaign binding.
+ * Must run within the office transaction; the caller authenticates the operator.
+ */
+function team_clone_specialist(PDO $db,int $tenant,int $sourceWorker,int $newWorker,string $name,int $user):void {
+ require_once __DIR__.'/AgentBuilder.php';
+ $q=$db->prepare("SELECT id FROM agents WHERE tenant_id=? AND office_worker_id=? AND status='active' ORDER BY id");
+ $q->execute([$tenant,$sourceWorker]);$ids=$q->fetchAll(PDO::FETCH_COLUMN);
+ if(!$ids)return;
+ if(count($ids)!==1)throw new InvalidArgumentException('El puesto tiene varios especialistas; selecciona un especialista inequívoco antes de clonarlo');
+ $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');
+ $q->execute([$user]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo la administración puede clonar especialistas IA');
+ $source=agent_get($db,$tenant,(int)$ids[0]);
+ if(!$source||!$source['version'])throw new InvalidArgumentException('El especialista no tiene una versión activa');
+ $cfg=agent_config_validate($db,$tenant,$source['version']);
+ $key='clone-'.$source['id'].'-'.$newWorker;
+ $db->prepare('INSERT INTO agents(tenant_id,agent_key,name,specialty,description,office_worker_id,created_by) VALUES(?,?,?,?,?,?,?)')
+    ->execute([$tenant,$key,$name,$source['specialty'],$source['description'],$newWorker,$user]);
+ $id=(int)$db->lastInsertId();
+ $version=agent_insert_version($db,$tenant,$id,1,$cfg,$user,'Clon de '.$source['agent_key'].' · versión '.$source['version']['version']);
+ $db->prepare('UPDATE agents SET current_version_id=? WHERE tenant_id=? AND id=?')->execute([$version,$tenant,$id]);
+ audit($db,$user,$tenant,'agent.create','agent:'.$id,['key'=>$key,'cloned_from'=>(int)$source['id'],'source_version'=>(int)$source['version']['id']]);
+}
+function team_change(PDO $db,int $tenant,array $p,int $user=0):void{
  $db->beginTransaction();try{$s=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$s->execute([$tenant]);if(!$s->fetchColumn())throw new InvalidArgumentException('Cliente no disponible');$rows=team_list($db,$tenant);$by=[];$slots=[];foreach($rows as $r){$by[$r['id']]=$r;$slots[$r['slot']]=$r['id'];}$id=(int)($p['id']??0);$a=$p['action']??'';
  if($a==='hire'){ $role=(string)($p['role']??'');$roles=team_roles();if(!isset($roles[$role])||count($rows)>=40)throw new InvalidArgumentException('Especialidad o límite no válido');$slot=0;while(isset($slots[$slot]))$slot++;$name=trim((string)($p['name']??''))?:$roles[$role][0];$name=team_name($name);$db->prepare('INSERT INTO office_workers(tenant_id,role,name,slot) VALUES(?,?,?,?)')->execute([$tenant,$role,$name,$slot]);}
- elseif($a==='clone'){if(!isset($by[$id])||count($rows)>=40)throw new InvalidArgumentException('Agente no disponible o límite alcanzado');$w=$by[$id];$slot=0;while(isset($slots[$slot]))$slot++;$name=team_name((string)($p['name']??$w['name']));$avatar=11;$db->prepare('INSERT INTO office_workers(tenant_id,role,name,slot,avatar,shirt_color) VALUES(?,?,?,?,?,?)')->execute([$tenant,$w['role'],$name,$slot,$avatar,$w['shirt_color']]);}
+ elseif($a==='clone'){if(!isset($by[$id])||count($rows)>=40)throw new InvalidArgumentException('Agente no disponible o límite alcanzado');$w=$by[$id];$slot=0;while(isset($slots[$slot]))$slot++;$name=team_name((string)($p['name']??$w['name']));$avatar=11;$db->prepare('INSERT INTO office_workers(tenant_id,role,name,slot,avatar,shirt_color) VALUES(?,?,?,?,?,?)')->execute([$tenant,$w['role'],$name,$slot,$avatar,$w['shirt_color']]);$newWorker=(int)$db->lastInsertId();team_clone_specialist($db,$tenant,$id,$newWorker,$name,$user);}
  elseif($a==='shirt'){if(!isset($by[$id]))throw new InvalidArgumentException('Agente no disponible');$color=(string)($p['color']??'');if(!preg_match('/^#[0-9a-fA-F]{6}$/D',$color))throw new InvalidArgumentException('Color no válido');$db->prepare('UPDATE office_workers SET shirt_color=? WHERE tenant_id=? AND id=?')->execute([$color,$tenant,$id]);}
  elseif($a==='rename_office'){$db->prepare('INSERT INTO office_identity(tenant_id,name) VALUES(?,?) ON DUPLICATE KEY UPDATE name=VALUES(name)')->execute([$tenant,team_name((string)($p['name']??''))]);}
  elseif($a==='avatar'){ $v=filter_var($p['avatar']??null,FILTER_VALIDATE_INT);if(!isset($by[$id])||$v===false||$v<1||$v>12)throw new InvalidArgumentException('Personaje no válido');$occupied=[];foreach($rows as $w)if((int)$w['id']!==$id&&(int)$w['avatar']<=10)$occupied[(int)$w['avatar']]=true;if($v<=10&&isset($occupied[$v]))throw new InvalidArgumentException('Este personaje ya está asignado a otro profesional');if($v>10&&count($occupied)<10)throw new InvalidArgumentException('Primero utiliza todos los personajes personalizados disponibles');$db->prepare('UPDATE office_workers SET avatar=? WHERE tenant_id=? AND id=?')->execute([$v,$tenant,$id]);}
