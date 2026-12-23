@@ -18,3 +18,13 @@ $calls=[];$fake=static function($c,$path,$query,$token)use(&$calls,$row){$calls[
 $r=paid_media_insights([],$a,'last_7d',$fake);paid_check($calls===['act_123','act_123/insights']&&$r['partial']&&$r['currency']==='EUR','read-only bounded transport');
 paid_check(!str_contains(json_encode($r,JSON_THROW_ON_ERROR),'dummy-token')&&!str_contains(json_encode($r,JSON_THROW_ON_ERROR),'not returned'),'no token or paging URL leaked');
 echo "Paid media tests OK\n";
+
+require_once __DIR__.'/../src/MetaAdsConnection.php';
+$cfg=['public_url'=>'https://studio.example.com','meta_app_id'=>'123','meta_app_secret'=>'example','meta_graph_version'=>'v23.0','meta_ads_config_id'=>'456','oauth_encryption_key'=>base64_encode(str_repeat('x',32))];
+paid_check(meta_ads_provider_status($cfg)['ready'],'separate read-only authorization configured');
+paid_check(str_contains(meta_ads_authorize($cfg,'state'),'config_id=456'),'explicit business login configuration');
+$fake=static function($c,$path,$query,$token=''){return match($path){'oauth/access_token'=>['access_token'=>'test-token','expires_in'=>3600],'me/permissions'=>['data'=>[['permission'=>'ads_read','status'=>'granted']]],'me/adaccounts'=>['data'=>[['id'=>'act_123','name'=>'Brand ads','currency'=>'EUR','account_status'=>1],['id'=>'bad','name'=>'Not valid']]],default=>throw new RuntimeException('Unexpected route')};};
+$candidates=meta_ads_candidates($cfg,'test-code',$fake);
+paid_check(array_keys($candidates)===['act_123']&&$candidates['act_123']['scope']==='ads_read','only authorized account candidates');
+$write=static function($c,$path,$query,$token='')use($fake){return $path==='me/permissions'?['data'=>[['permission'=>'ads_read','status'=>'granted'],['permission'=>'ads_management','status'=>'granted']]]:$fake($c,$path,$query,$token);};
+try{meta_ads_candidates($cfg,'test-code',$write);throw new RuntimeException('Write scope accepted');}catch(InvalidArgumentException){}

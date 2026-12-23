@@ -35,5 +35,17 @@ const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exitCode =
   await dlg.getByRole('button', { name: 'Modo oscuro' }).click(); await dlg.getByRole('button', { name: 'Cerrar' }).click();
   await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => document.querySelector('#social-preview-open').click());
   const over = await dlg.evaluate(d => d.scrollWidth - d.clientWidth); ok(over <= 1, 'preview fits a phone without horizontal scroll (' + over + ')'); await dlg.screenshot({ path: SHOTS + '/preview-mobile.png' }); await page.setViewportSize({ width: 1500, height: 950 }); await dlg.locator('.ssp-networks button[data-network=tiktok]').click(); await dlg.getByRole('button', { name: 'Zonas seguras' }).click(); await dlg.screenshot({ path: SHOTS + '/preview-safe.png' });
+  await dlg.getByRole('button',{name:'Simular anuncio Meta'}).click();
+  await dlg.locator('[aria-label="Ubicación publicitaria"]').selectOption('ig_stories');
+  await dlg.getByLabel('Titular',{exact:true}).fill('Campaña de prueba');
+  await dlg.getByLabel('Llamada a la acción').selectOption('shop_now');
+  ok(await dlg.locator('.ssp-phone[data-ad=true][data-placement=ig_stories] .ssp-ad-story-cta').isVisible(),'Instagram Stories sponsored CTA is inside the vertical placement');
+  ok((await dlg.locator('.ssp-phone').innerText()).includes('Publicidad'),'sponsored identity');
+  await dlg.screenshot({path:SHOTS+'/preview-ad-ig-story.png'});
+  await dlg.getByLabel('Ubicación publicitaria').selectOption('fb_feed');
+  ok(await dlg.locator('.ssp-phone[data-placement=fb_feed] .ssp-ad-strip').isVisible(),'Facebook feed ad has separate CTA and headline');
+  await dlg.screenshot({path:SHOTS+'/preview-ad-fb-feed.png'});
+  await dlg.getByRole('button',{name:'Volver a publicación orgánica'}).click();
+  ok(await dlg.locator('.ssp-phone[data-ad=false][data-network=tiktok]').count()===1,'original network restored, no organic mutation');
   ok(errors.length === 0, 'no JS errors ' + errors.join(' | ')); await browser.close();
 })();

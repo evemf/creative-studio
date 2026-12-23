@@ -10,7 +10,8 @@ function paid_media_assert_brand(PDO $db,int $tenant,int $brand):void {
 }
 
 /** Credentials are supplied by the operator, scoped to the exact tenant and brand. */
-function paid_media_account(array $config,int $tenant,int $brand):?array {
+function paid_media_account(array $config,int $tenant,int $brand,?PDO $db=null):?array {
+    if($db!==null){require_once __DIR__.'/../MetaAdsConnection.php';$saved=meta_ads_saved($db,$config,$tenant,$brand);if($saved!==null){if($saved['state']!=='stored')return null;return ['account_id'=>$saved['account_id'],'token'=>$saved['token'],'conversion_action'=>$saved['conversion_action']??''];}}
     $accounts=$config['meta_ads_accounts']??null;
     if($accounts===null){
         $raw=getenv('STUDIO_META_ADS_ACCOUNTS');
@@ -95,7 +96,7 @@ function agent_tool_paid_media_insights(array $ctx,array $in):array {
     $tenant=(int)$ctx['tenant'];$brand=(int)$ctx['brand'];
     paid_media_assert_brand($ctx['db'],$tenant,$brand);
     if(!paid_media_local_agent($ctx['db'],$tenant,$ctx['version']))throw new InvalidArgumentException('Las estadísticas publicitarias requieren modelos Ollama locales, incluidas las alternativas');
-    $a=paid_media_account($ctx['config'],$tenant,$brand);
+    $a=paid_media_account($ctx['config'],$tenant,$brand,$ctx['db']);
     if(!$a)return ['result'=>['status'=>'not_connected','note'=>'No hay cuenta Ads configurada para esta marca. No inventes métricas ni publicaciones.']];
     return ['result'=>paid_media_insights($ctx['config'],$a,$in['period']??'last_30d'),'untrusted'=>true];
 }

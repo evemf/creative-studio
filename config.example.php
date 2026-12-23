@@ -40,6 +40,7 @@ return [
     'allow_social_intelligence' => false,
     'instagram_app_id' => '', 'instagram_app_secret' => '', 'instagram_graph_version' => 'v23.0',
     'meta_instagram_config_id' => '',
+    'meta_ads_config_id' => '', // Facebook Login for Business: user token, ads_read, no ads_management
     'meta_app_id' => '', 'meta_app_secret' => '', 'meta_graph_version' => 'v23.0',
     // Optional read-only Meta Ads mapping: tenant => brand => account_id, token (ads_read), conversion_action.
     // Keep credentials outside version control; Coolify uses STUDIO_META_ADS_ACCOUNTS JSON.
