@@ -25,6 +25,7 @@ const path=require('node:path');
    assert.match(await status.innerText(),/GLB importado/);
    assert.match(await page.locator('#live-rig-status').textContent(),/GLB facial/);
    assert.match(await page.locator('#live-capabilities').textContent(),/Manos: 15 \+ 15 articulaciones/);
+   await page.locator('#live-framing').evaluate(e=>e.closest('details').open=true);await page.locator('#live-framing').selectOption('gesture');
    const gesture=page.locator('#live-gesture-test');await gesture.selectOption('open');const handOpen=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-hands-open.png')});await gesture.selectOption('fist');const handFist=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-hands-fist.png')});assert.notDeepEqual(handOpen,handFist,'finger poses change rendered frame');await gesture.selectOption('rest');
    await page.locator('#live-framing').evaluate(e=>e.closest('details').open=true);await page.locator('#live-framing').selectOption('portrait');
    async function jaw(value){await manual.focus();await manual.press(value?'End':'Home');await page.waitForTimeout(300);}
@@ -42,6 +43,7 @@ const path=require('node:path');
    assert.ok(comparison.foreground/comparison.total>.15,name+' presenter is visibly rendered: '+JSON.stringify(comparison));
    assert.ok(comparison.center>40,name+' facial render changes between closed/open mouth: '+JSON.stringify(comparison));
    await jaw(0);
+   const expression=page.locator('#live-face-test');await expression.selectOption('round');const rounded=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-rounded.png')});assert.notDeepEqual(rounded,closed,'rounded lips visibly change the render');await expression.selectOption('surprise');const surprise=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-surprise.png')});assert.notDeepEqual(surprise,rounded,'surprise differs from rounded lips');await expression.selectOption('neutral');
    await page.locator('#live-delivery').evaluate(e=>e.closest('details').open=true);
    await page.locator('#live-delivery').selectOption('warm');
    const warm=await canvas.screenshot({path:path.join(process.env.STUDIO_SHOTS,'presenter-'+name+'-warm.png')});

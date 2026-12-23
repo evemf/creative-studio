@@ -14,9 +14,16 @@ export function mouthOpening(points,aspect=1){
  const width=dist(p[2],p[3]);if(width<.015)return 0;
  return clamp((dist(p[0],p[1])/width-.018)*3.8);
 }
+export function lipGeometry(points,aspect=1){
+ const p=[61,291,13,14,33,263].map(i=>points?.[i]);
+ if(p.some(v=>!v||!Number.isFinite(v.x)||!Number.isFinite(v.y)))return null;
+ const dist=(a,b)=>Math.hypot((a.x-b.x)*aspect,a.y-b.y),eyes=dist(p[4],p[5]),width=dist(p[0],p[1]);
+ return eyes>.03&&width>.012?{lipwidthratio:clamp(width/eyes,0,1.3),lipopenratio:clamp(dist(p[2],p[3])/width,0,1)}:null;
+}
 export function faceValues(result,aspect=1){
  const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
  for(const side of ['left','right'])if(!Object.hasOwn(out,'eyeblink'+side))out['eyeblink'+side]=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);
+ const geometry=lipGeometry(result?.faceLandmarks?.[0],aspect);if(geometry)Object.assign(out,geometry);
  return out;
 }
 const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',visemeaa:'jawopen',visemea:'jawopen',visemeah:'jawopen',moutha:'jawopen',blinkleft:'eyeblinkleft',blinkright:'eyeblinkright',blinkl:'eyeblinkleft',blinkr:'eyeblinkright',eyesclosedl:'eyeblinkleft',eyesclosedr:'eyeblinkright',mouthsmilel:'mouthsmileleft',mouthsmiler:'mouthsmileright',smileleft:'mouthsmileleft',smileright:'mouthsmileright'};
@@ -37,9 +44,17 @@ export function morphBindings(dictionary){
 export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
  const v=Object.create(null);
  for(const [key,value] of Object.entries(values)){
+  if(key==='lipwidthratio'||key==='lipopenratio')continue;
   const zero=key.startsWith('eyeblink')||key.startsWith('eyelook')?0:clamp(baseline[key]??0,0,.8);
   const x=clamp((value-zero-.015)/Math.max(.2,1-zero));
   v[key]=clamp(x*gain);
+ }
+ const neutralWidth=baseline.lipwidthratio,liveWidth=values.lipwidthratio;
+ // A narrow rounded mouth can be missed by the blendshape classifier. Only
+ // supplement when calibrated width and vertical opening both support it.
+ if(Number.isFinite(neutralWidth)&&neutralWidth>.12&&Number.isFinite(liveWidth)&&values.lipopenratio>.055){
+  const narrow=clamp((1-liveWidth/neutralWidth-.09)*3.1),rounded=narrow*clamp((values.lipopenratio-.055)*5);
+  v.mouthpucker=Math.max(v.mouthpucker??0,rounded*.85);v.mouthfunnel=Math.max(v.mouthfunnel??0,rounded*.55);
  }
  const opening=clamp(v.jawopen??0)*clamp(jawLimit,.15,1);
  v.jawopen=opening;
@@ -124,8 +139,8 @@ export function restArmDirection(name,side){
 export function presenterFrame(height,aspect,mode='portrait'){
  const close=mode==='close';
  const gesture=mode==='gesture';
- const h=height*(gesture ? .64 : close ? .25 : .33),w=height*(gesture ? .49 : close ? .16 : .19);
- return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(gesture ? .21 : close ? .015 : .05)};
+ const h=height*(gesture ? .57 : close ? .25 : .33),w=height*(gesture ? .36 : close ? .16 : .19);
+ return {height:Math.max(h,w/Math.max(.1,aspect)),offset:height*(gesture ? .18 : close ? .015 : .05)};
 }
 
 // Presenter retargeting is independent of the model. Never infer the speaker's
@@ -210,3 +225,5 @@ export function expressionPreview(time,delivery='warm'){
 
 export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4)};}
 export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}
+
+export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1}});
