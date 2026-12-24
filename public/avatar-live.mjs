@@ -1,11 +1,12 @@
-import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=2';
-import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh} from './avatar-live-core.mjs?v=18';
-import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=16';
+import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=3';
+import {FORMATS,clamp,keyName,faceValues,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh,retainTracked,observedPosePoint,nextAuxiliary} from './avatar-live-core.mjs?v=19';
+import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=17';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
 let THREE,GLTFLoader,landmarker,renderer,scene,camera,rig,original,imported=null,stream=null,recorder=null,recordStream=null,blob=null,url=null,chunks=[],timer=0,recordBytes=0,recordError='',neutral=null,lastPose=null,lastFrame=-1,lastDetect=0,tracked=false,raf=0,starting=false,loadingModel=false,demoUntil=0,poseLandmarker=null,bodyPoints=null,lastBody=0,lastBodyFrame=-1,bodyEnabled=false,neutralValues={},lastValues={},audioCtx=null,audioSource=null,audioGain=null,audioAnalyser=null,audioDestination=null,audioBuffer=null,lastMeter=0,fetchingPreset=false,calibrationSamples=[],lastTrackedAt=0,lastRenderAt=0,bodyNeutral=null,bodyCurrent=null,recordedKey=false,handLandmarker=null,handsEnabled=false,handPoints={},poseImage=null,lastHands=0,lastHandFrame=-1,shoulderNeutral=null,shoulderCurrent=null;
 const setText=(el,s)=>{if(el.textContent!==s)el.textContent=s;};const say=s=>setText(status,s);
 let speechResource=null,speechBusy=false,scripted=null,speechVoiceReady=!$('speech-generate').disabled;
+let jointCache={},handCache={},wristHistory={},wristAt={};
 const state={yaw:0,pitch:0,roll:0,values:Object.create(null),body:null,torso:{yaw:0,roll:0},shoulders:{left:0,right:0},hands:{}};
 function buttons(){
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
@@ -198,7 +199,7 @@ async function loadModel(file,bundled=false){
      const vectors=basis.map(a=>new THREE.Vector3(...a));
      const world=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(...vectors)).multiply(h.localBasis.clone().invert());
      goal=h.wrist.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world);
-     const angle=h.rest.angleTo(goal);if(angle>1.65)goal=h.rest.clone().slerp(goal,1.65/angle);
+     const angle=h.rest.angleTo(goal);if(angle>2.65)goal=h.rest.clone().slerp(goal,2.65/angle);
     }
     h.wrist.quaternion.slerp(goal,alpha);h.wrist.updateWorldMatrix(true,true);
     for(const f of h.fingers){
@@ -268,7 +269,7 @@ async function loadModel(file,bundled=false){
 function animate(now){
  raf=requestAnimationFrame(animate);
  const dt=lastRenderAt?Math.min(.1,(now-lastRenderAt)/1000):1/60;lastRenderAt=now;
- if(stream&&video.readyState>=2&&landmarker&&now-lastDetect>=40&&video.currentTime!==lastFrame){
+ if(stream&&video.readyState>=2&&landmarker&&now-lastDetect>=32&&video.currentTime!==lastFrame){
   lastDetect=now;lastFrame=video.currentTime;
   try{
    const r=landmarker.detectForVideo(video,now),pose=facePose(r.faceLandmarks?.[0]);
@@ -276,28 +277,28 @@ function animate(now){
    if(pose){
     const sampleDt=lastTrackedAt?Math.min(.15,(now-lastTrackedAt)/1000):.05;lastTrackedAt=now;
     lastPose=pose;neutral??=pose;const p=deltaPose(pose,neutral);
-    for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],p[k],temporalAlpha(sampleDt,.13));
+    for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],p[k],temporalAlpha(sampleDt,.075));
     lastValues=faceValues(r,video.videoWidth/Math.max(1,video.videoHeight));
     calibrationSamples.push({...lastValues});if(calibrationSamples.length>12)calibrationSamples.shift();
-    const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value));
+    const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value),{faithful:true});
     state.values=smoothPerformance(state.values,values,sampleDt,Number($('smoothing').value));
    }else if(!tracked){lastPose=null;calibrationSamples=[];} // tolerate short detector gaps; relax only after the grace period
    $('jaw-meter').value=tracked?Math.round((state.values.jawopen??0)*100):0;$('jaw-value').textContent=$('jaw-meter').value+' %';setText($('indicator'),tracked?'Rostro detectado · procesamiento local':'No se detecta el rostro');buttons();
   }catch(e){say('Error de seguimiento. Apaga la cámara y vuelve a activarla.');stopCamera();}
  }
- const bodyDue=stream&&bodyEnabled&&poseLandmarker&&rig?.bodyRig&&video.readyState>=2&&now-lastBody>=85&&video.currentTime!==lastBodyFrame;
- const handDue=stream&&handsEnabled&&handLandmarker&&rig?.handRig&&video.readyState>=2&&now-lastHands>=100&&video.currentTime!==lastHandFrame;
+ const bodyDue=stream&&bodyEnabled&&poseLandmarker&&rig?.bodyRig&&video.readyState>=2&&now-lastBody>=65&&video.currentTime!==lastBodyFrame;
+ const handDue=stream&&handsEnabled&&handLandmarker&&rig?.handRig&&video.readyState>=2&&now-lastHands>=65&&video.currentTime!==lastHandFrame;
  // Schedule at most one auxiliary detector per frame, fairly. Never starve
  // hand tracking because a CPU facial inference took longer than expected.
- const runBody=bodyDue&&(!handDue||now-lastBody>=now-lastHands);
- if(runBody){lastBody=now;lastBodyFrame=video.currentTime;try{const result=poseLandmarker.detectForVideo(video,now);bodyPoints=result.worldLandmarks?.[0]??null;poseImage=result.landmarks?.[0]??null;bodyCurrent=torsoPose(bodyPoints);shoulderCurrent=shoulderLift(bodyPoints);if(shoulderCurrent)shoulderNeutral??=shoulderCurrent;if(bodyCurrent)bodyNeutral??=bodyCurrent;}catch{bodyPoints=null;bodyEnabled=false;say('Seguimiento corporal detenido; el rostro sigue disponible.');}}state.body=now-lastBody<600?bodyPoints:null;const shoulderTarget=shoulderDelta(state.body?shoulderCurrent:null,shoulderNeutral);for(const k of ['left','right'])state.shoulders[k]=smooth(state.shoulders[k],shoulderTarget[k],temporalAlpha(dt,.11));const bodyTarget=torsoDelta(state.body?bodyCurrent:null,bodyNeutral);for(const k of ['yaw','roll'])state.torso[k]=smooth(state.torso[k],bodyTarget[k],temporalAlpha(dt,.14));setText($('body-status'),!stream?'Cuerpo: cámara apagada':!bodyEnabled?'Cuerpo: desactivado o no compatible':bodyCurrent&&state.body?'Cuerpo: hombros detectados':'Cuerpo: muestra ambos hombros');
+ const runBody=nextAuxiliary(now,lastBody,lastHands,bodyDue,handDue)==='body';
+ if(runBody){lastBody=now;lastBodyFrame=video.currentTime;try{const result=poseLandmarker.detectForVideo(video,now);const observed=result.worldLandmarks?.[0]??[];retainTracked(jointCache,observed,now,180,observedPosePoint);bodyPoints=observed;poseImage=result.landmarks?.[0]??null;bodyCurrent=torsoPose(bodyPoints);shoulderCurrent=shoulderLift(bodyPoints);if(shoulderCurrent)shoulderNeutral??=shoulderCurrent;if(bodyCurrent)bodyNeutral??=bodyCurrent;}catch{bodyPoints=null;bodyEnabled=false;say('Seguimiento corporal detenido; el rostro sigue disponible.');}}state.body=bodyEnabled?retainTracked(jointCache,{},now,180,observedPosePoint):null;const shoulderTarget=shoulderDelta(trackingFresh(lastBody,now,180)?shoulderCurrent:null,shoulderNeutral);for(const k of ['left','right'])state.shoulders[k]=smooth(state.shoulders[k],shoulderTarget[k],temporalAlpha(dt,.11));const bodyTarget=torsoDelta(trackingFresh(lastBody,now,180)?bodyCurrent:null,bodyNeutral);for(const k of ['yaw','roll'])state.torso[k]=smooth(state.torso[k],bodyTarget[k],temporalAlpha(dt,.14));setText($('body-status'),!stream?'Cuerpo: cámara apagada':!bodyEnabled?'Cuerpo: desactivado o no compatible':Object.keys(state.body??{}).length?'Brazos: '+(['left','right'].filter((s,i)=>poseDirection(state.body,11+i,13+i)&&poseDirection(state.body,13+i,15+i)).length)+' / 2 · hombros '+(bodyCurrent?'visibles':'parciales'):'Cuerpo: muestra hombros y brazos');
  if(handDue&&!runBody){
   lastHands=now;lastHandFrame=video.currentTime;
-  try{handPoints=handAssignments(handLandmarker.detectForVideo(video,now),now-lastBody<450?poseImage:null);}
+  try{for(const side of Object.keys(wristHistory))if(!trackingFresh(wristAt[side],now,220))delete wristHistory[side];handPoints=handAssignments(handLandmarker.detectForVideo(video,now),now-lastBody<220?poseImage:null,wristHistory);for(const side of Object.keys(handPoints))wristAt[side]=now;retainTracked(handCache,handPoints,now,180,p=>p?.length===21&&!!palmBasis(p));}
   catch{handPoints={};handsEnabled=false;say('Seguimiento de manos interrumpido. Rostro y cuerpo siguen disponibles.');}
  }
- state.hands=now-lastHands<450?handPoints:{};
- setText($('hands-status'),!stream?'Manos: cámara apagada':!handsEnabled?'Manos: desactivadas o no compatibles':Object.keys(state.hands).length?'Manos: '+Object.keys(state.hands).length+' detectadas':'Manos: muéstralas dentro del encuadre');
+ state.hands=handsEnabled?retainTracked(handCache,{},now,180,p=>p?.length===21):{};
+ setText($('hands-status'),!stream?'Manos: cámara apagada':!handsEnabled?'Manos: desactivadas o no compatibles':Object.keys(state.hands).length?'Manos: '+['left','right'].filter(s=>state.hands[s]).map(s=>s==='left'?'izquierda':'derecha').join(' y '):'Manos: muéstralas dentro del encuadre');
  if(scripted){
   scripted.analyser.getFloatTimeDomainData(scripted.samples);
   scripted.analyser.getFloatFrequencyData(scripted.bins);
@@ -320,11 +321,11 @@ async function startCamera(){
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Usa un navegador compatible y HTTPS.');
   if(!landmarker){const vision=await import('./vendor/avatar-live/vision/vision_bundle.mjs');const files=await vision.FilesetResolver.forVisionTasks('./vendor/avatar-live/vision/wasm');landmarker=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/avatar-live/vision/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true});}
-  bodyEnabled=$('body').checked&&!!rig?.bodyRig;bodyPoints=null;bodyNeutral=null;bodyCurrent=null;shoulderNeutral=null;shoulderCurrent=null;poseImage=null;lastBody=0;lastBodyFrame=-1;handsEnabled=$('hands').checked&&!!rig?.handRig&&$('capture-mode').value==='full';handPoints={};lastHands=0;lastHandFrame=-1;if($('capture-mode').value==='face')bodyEnabled=false;
+  jointCache={};handCache={};wristHistory={};wristAt={};bodyEnabled=$('body').checked&&!!rig?.bodyRig;bodyPoints=null;bodyNeutral=null;bodyCurrent=null;shoulderNeutral=null;shoulderCurrent=null;poseImage=null;lastBody=0;lastBodyFrame=-1;handsEnabled=$('hands').checked&&!!rig?.handRig&&$('capture-mode').value==='full';handPoints={};lastHands=0;lastHandFrame=-1;if($('capture-mode').value==='face')bodyEnabled=false;
   if(bodyEnabled&&!poseLandmarker){try{const vision=await import('./vendor/avatar-live/vision/vision_bundle.mjs');const files=await vision.FilesetResolver.forVisionTasks('./vendor/avatar-live/vision/wasm');poseLandmarker=await vision.PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/avatar-live/vision/pose_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:1});}catch{bodyEnabled=false;$('body').checked=false;say('No se pudo cargar el seguimiento corporal. Se mantiene la captura facial.');}}
   if(handsEnabled&&!handLandmarker){try{say('Preparando seguimiento local de manos…');const vision=await import('./vendor/avatar-live/vision/vision_bundle.mjs');const files=await vision.FilesetResolver.forVisionTasks('./vendor/avatar-live/vision/wasm');handLandmarker=await vision.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'./vendor/avatar-live/vision/hand_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.55,minHandPresenceConfidence:.55,minTrackingConfidence:.5});}catch{handsEnabled=false;$('hands').checked=false;say('Modelo de manos no disponible; seguimos con rostro y cuerpo.');}}
-  localStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:{echoCancellation:$('echo').checked,noiseSuppression:$('noise').checked,autoGainControl:false}});
-  video.srcObject=localStream;await video.play();stream=localStream;localStream=null;neutral=null;neutralValues={};lastValues={};calibrationSamples=[];lastTrackedAt=0;state.values=Object.create(null);
+  localStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:60},facingMode:'user'},audio:{echoCancellation:$('echo').checked,noiseSuppression:$('noise').checked,autoGainControl:false}});
+  video.srcObject=localStream;await video.play();stream=localStream;localStream=null;$('camera-toggle').checked=true;video.hidden=false;neutral=null;neutralValues={};lastValues={};calibrationSamples=[];lastTrackedAt=0;state.values=Object.create(null);
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audioCtx=new Audio();await audioCtx.resume();audioSource=audioCtx.createMediaStreamSource(stream);audioGain=audioCtx.createGain();audioGain.gain.value=Number($('gain').value);audioAnalyser=audioCtx.createAnalyser();audioAnalyser.fftSize=1024;audioBuffer=new Float32Array(audioAnalyser.fftSize);audioDestination=audioCtx.createMediaStreamDestination();audioSource.connect(audioGain);audioGain.connect(audioAnalyser);audioGain.connect(audioDestination);}}catch{closeAudio();say('Micrófono directo: procesamiento de audio no disponible.');}lastFrame=-1;lastDetect=0;
   for(const t of stream.getTracks())t.addEventListener('ended',()=>{say('La cámara o el micrófono se desconectaron.');stopCamera();},{once:true});
   say('Mira de frente, relaja los hombros y calibra. Si vas a gesticular, aléjate hasta que se vean tus manos.');
@@ -372,7 +373,7 @@ async function recordSpeech(){
 $('speech-generate').addEventListener('click',generateSpeech);$('speech-record').addEventListener('click',recordSpeech);
 for(const control of [$('speech-text'),$('speech-voice'),form.elements.brand])control.addEventListener('change',()=>{speechResource=null;$('speech-preview').pause();$('speech-preview').hidden=true;buttons();});
 function closeAudio(){audioSource?.disconnect();audioGain?.disconnect();audioAnalyser?.disconnect();audioDestination?.stream.getTracks().forEach(t=>t.stop());audioCtx?.close().catch(()=>{});audioCtx=audioSource=audioGain=audioAnalyser=audioDestination=null;$('audio-meter').value=0;$('audio-value').textContent='Micrófono apagado';}
-function stopCamera(){stopRecording();if(!recorder)stopScripted();closeAudio();stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;tracked=false;lastPose=null;neutral=null;bodyPoints=null;state.body=null;state.torso={yaw:0,roll:0};bodyCurrent=null;bodyNeutral=null;bodyEnabled=false;handsEnabled=false;handPoints={};state.hands={};state.shoulders={left:0,right:0};shoulderNeutral=null;shoulderCurrent=null;poseImage=null;video.hidden=true;$('camera-toggle').checked=false;$('indicator').textContent='Cámara apagada';$('jaw-meter').value=0;$('jaw-value').textContent='0 %';if(rig){rig.apply({jawopen:0},{yaw:0,pitch:0,roll:0});render();}buttons();}
+function stopCamera(){stopRecording();if(!recorder)stopScripted();closeAudio();stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;jointCache={};handCache={};wristHistory={};wristAt={};tracked=false;lastPose=null;neutral=null;bodyPoints=null;state.body=null;state.torso={yaw:0,roll:0};bodyCurrent=null;bodyNeutral=null;bodyEnabled=false;handsEnabled=false;handPoints={};state.hands={};state.shoulders={left:0,right:0};shoulderNeutral=null;shoulderCurrent=null;poseImage=null;video.hidden=true;$('camera-toggle').checked=false;$('indicator').textContent='Cámara apagada';$('jaw-meter').value=0;$('jaw-value').textContent='0 %';if(rig){rig.apply({jawopen:0},{yaw:0,pitch:0,roll:0});render();}buttons();}
 function discard(){recordedKey=false;if(url)URL.revokeObjectURL(url);url=null;blob=null;$('preview').removeAttribute('src');$('preview').load();$('download').removeAttribute('href');$('playback').hidden=true;buttons();}
 function record(){
  if(!stream||!tracked||recorder)return;

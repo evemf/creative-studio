@@ -14,11 +14,11 @@ export function palmBasis(points){
  const normal=norm(cross(across,forward));if(!normal)return null;
  const right=norm(cross(forward,normal));return right?[right,forward,normal]:null;
 }
-export function handAssignments(result,pose){
+export function handAssignments(result,pose,previous={}){
  const out={},used=new Set();
  const landmarks=result?.landmarks??[],world=result?.worldLandmarks??[],labels=result?.handedness??result?.handednesses??[];
  const candidates=landmarks.map((p,i)=>{
-  const w=p?.[0],options=['left','right'].map((side,k)=>{const a=pose?.[15+k];return {side,d:w&&a&&(a.visibility??1)>.55?Math.hypot(w.x-a.x,w.y-a.y):Infinity};}).sort((a,b)=>a.d-b.d);
+  const w=p?.[0],options=['left','right'].map((side,k)=>{const a=pose?.[15+k],prior=previous[side];const d=w&&a&&(a.visibility??1)>.55?Math.hypot(w.x-a.x,w.y-a.y):w&&prior?Math.hypot(w.x-prior.x,w.y-prior.y)+.045:Infinity;return {side,d};}).sort((a,b)=>a.d-b.d);
   return {i,options};
  }).sort((a,b)=>a.options[0].d-b.options[0].d);
  for(const {i,options} of candidates){
@@ -26,7 +26,7 @@ export function handAssignments(result,pose){
   const nearest=options.find(x=>x.d<.19&&!used.has(x.side));
   const tag=labels[i]?.[0],label=(tag?.categoryName??tag?.displayName??'').toLowerCase();
   const side=nearest?.side??((tag?.score??0)>=.65&&['left','right'].includes(label)&&!used.has(label)?label:null);
-  if(side&&!used.has(side)){out[side]=world[i];used.add(side);}
+  if(side&&!used.has(side)){out[side]=world[i];used.add(side);const wrist=landmarks[i]?.[0];if(wrist&&Number.isFinite(wrist.x)&&Number.isFinite(wrist.y))previous[side]={x:wrist.x,y:wrist.y};}
  }
  return out;
 }

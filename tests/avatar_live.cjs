@@ -75,3 +75,28 @@ test('closed lips, iris gaze, asymmetric face and side camera',async()=>{
  assert.ok(trackingFresh(100,250,180));assert.ok(!trackingFresh(100,300,180));
  assert.ok(naturalFace(FACE_CHECKS.sneer).nosesneerleft>.7);assert.ok(naturalFace(FACE_CHECKS.puff).cheekpuff>.7);
 });
+
+test('faithful capture preserves oral expression, joint retention expires independently and auxiliary scheduling is fair',async()=>{
+ const {naturalFace,retainTracked,observedPosePoint,nextAuxiliary,poseDirection}=await load();
+ const raw={jawopen:.5,mouthlowerdownleft:.8,mouthstretchright:.8,mouthsmileleft:.8};
+ const a=naturalFace(raw,{},1,1),b=naturalFace(raw,{},1,1,{faithful:true});
+ assert.ok(b.mouthlowerdownleft>a.mouthlowerdownleft&&b.mouthstretchright>a.mouthstretchright&&b.mouthsmileleft>a.mouthsmileleft);
+ assert.ok(naturalFace({jawopen:1,lipopenratio:.01},{},1,1,{faithful:true}).jawopen<=.035);
+ const cache={},point={x:0,y:0,z:0,visibility:1},elbow={x:1,y:0,z:0,visibility:1};
+ retainTracked(cache,{11:point,13:elbow},100,180,observedPosePoint);
+ const partial=retainTracked(cache,{11:point,13:{...elbow,visibility:.1}},200,180,observedPosePoint);
+ assert.deepEqual(poseDirection(partial,11,13),[1,0,0]);
+ const later=retainTracked(cache,{11:point},290,180,observedPosePoint);assert.equal(poseDirection(later,11,13),null);
+ assert.equal(nextAuxiliary(300,100,200,true,true),'body');
+ assert.equal(nextAuxiliary(300,280,100,true,true),'hands');
+ assert.equal(nextAuxiliary(300,0,0,false,false),null);
+ const hands={};retainTracked(hands,{left:[1],right:[2]},100,180);
+ assert.deepEqual(retainTracked(hands,{right:[3]},200,180),{left:[1],right:[3]});
+ assert.deepEqual(retainTracked(hands,{},290,180),{right:[3]});
+});
+test('hand assignment uses recent observed wrist only when body wrist is absent',async()=>{
+ const {handAssignments,sampleHand}=await import('../public/avatar-live-hands.mjs');
+ const hand=sampleHand('left','open'),history={left:{x:.7,y:.5}};
+ const r=handAssignments({landmarks:[[{x:.72,y:.5}]],worldLandmarks:[hand],handedness:[[{categoryName:'Right',score:.99}]]},null,history);
+ assert.deepEqual(Object.keys(r),['left']);assert.deepEqual(history.left,{x:.72,y:.5});
+});

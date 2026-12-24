@@ -38,7 +38,7 @@ export function irisGaze(points,side,aspect=1){
 }
 export function faceValues(result,aspect=1){
  const out=scores(result);out.jawopen=Object.hasOwn(out,'jawopen')?out.jawopen:mouthOpening(result?.faceLandmarks?.[0],aspect);
- for(const side of ['left','right'])if(!Object.hasOwn(out,'eyeblink'+side))out['eyeblink'+side]=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);
+ for(const side of ['left','right']){const k='eyeblink'+side,g=landmarkBlink(result?.faceLandmarks?.[0],side,aspect);if(!Object.hasOwn(out,k))out[k]=g;else if(g>.85)out[k]=Math.max(out[k],g*.92);}
  const geometry=lipGeometry(result?.faceLandmarks?.[0],aspect);
  if(geometry){
   Object.assign(out,geometry);
@@ -70,7 +70,7 @@ export function morphBindings(dictionary){
  }
  return [...chosen.values()].map(({key,index})=>({key,index}));
 }
-export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
+export function naturalFace(values,baseline={},gain=1,jawLimit=.48,{faithful=false}={}){
  const v=Object.create(null);
  for(const [key,value] of Object.entries(values)){
   if(key==='lipwidthratio'||key==='lipopenratio')continue;
@@ -101,9 +101,9 @@ export function naturalFace(values,baseline={},gain=1,jawLimit=.48){
   v['eyewide'+side]=clamp(v['eyewide'+side]??0)*(1-blink);
  }
  for(const side of ['left','right']){
-  v['mouthlowerdown'+side]=clamp(v['mouthlowerdown'+side]??0)*.35*(1-opening);
-  v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*.65*(1-.6*opening);
-  v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*.95*(1-.35*opening);
+  v['mouthlowerdown'+side]=clamp(v['mouthlowerdown'+side]??0)*(faithful?.85*(1-.35*opening):.35*(1-opening));
+  v['mouthstretch'+side]=clamp(v['mouthstretch'+side]??0)*(faithful?.95*(1-.25*opening):.65*(1-.6*opening));
+  v['mouthsmile'+side]=clamp(v['mouthsmile'+side]??0)*(faithful?1-.12*opening:.95*(1-.35*opening));
  }
  const round=Math.max(v.mouthpucker??0,v.mouthfunnel??0);
  if(round>.01){const p=clamp(v.mouthpucker??0),f=clamp(v.mouthfunnel??0),total=Math.max(1,p+f);v.mouthpucker=p/total;v.mouthfunnel=f/total;for(const side of ['left','right'])v['mouthstretch'+side]*=1-.65*round;}
@@ -203,6 +203,22 @@ export function applyGaze(v,x,y){
 export const SHOT_YAW=Object.freeze({front:0,left:-Math.PI/5,right:Math.PI/5,'profile-left':-Math.PI/2,'profile-right':Math.PI/2});
 export const shotYaw=angle=>SHOT_YAW[angle]??0;
 export const trackingFresh=(last,now,maxAge=250)=>Number.isFinite(last)&&last>0&&now>=last&&now-last<=maxAge;
+/** Retain each observed joint/hand independently for a brief dropout. Never fabricate coordinates or reuse an expired sample. */
+export function retainTracked(cache,observations,now,ttl=180,valid=x=>!!x){
+ const result={};
+ for(const [key,value] of Object.entries(observations??{}))if(valid(value))cache[key]={value,at:now};
+ for(const [key,entry] of Object.entries(cache)){
+  if(now>=entry.at&&now-entry.at<=ttl)result[key]=entry.value;
+  else delete cache[key];
+ }
+ return result;
+}
+export function observedPosePoint(p){return !!p&&[p.x,p.y,p.z].every(Number.isFinite)&&(p.visibility??1)>=.6&&(p.presence??1)>=.6;}
+/** Relative lateness keeps both auxiliary detectors scheduled, even at low frame rates. */
+export function nextAuxiliary(now,bodyAt,handsAt,bodyDue,handDue,bodyInterval=65,handInterval=65){
+ if(!bodyDue&&!handDue)return null;if(!bodyDue)return 'hands';if(!handDue)return 'body';
+ return (now-bodyAt)/bodyInterval>=(now-handsAt)/handInterval?'body':'hands';
+}
 export function directPerformance(values,pose,{delivery='natural',contact=.65,style=1,cameraYaw=0}={}){
  let v={...values};const jaw=clamp(v.jawopen??0);
  for(const [k,amount] of Object.entries(DELIVERY[delivery]??{})){

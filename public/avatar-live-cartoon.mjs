@@ -1,6 +1,6 @@
 // An original, full-body stylized character. No external models or runtime downloads.
-import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=18';
-import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=14';
+import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=19';
+import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=17';
 
 export function buildStylizedCharacter(T,variant='cartoon'){
  const group=new T.Group(),torso=new T.Group(),head=new T.Group();
@@ -60,9 +60,10 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  const tongue=oval(mouth,tongueMat,[0,0,.022],[.061,.014,.012]);
  const jaw=oval(head,studio?skinLight:skin,[0,-.085,.06],[studio?.164:.173,.10,.15]);
 
- const limbs=[],hands=[];
+ const limbs=[],hands=[],shoulders=[];
  for(const [side,s,a,b,c] of [['left',1,11,13,15],['right',-1,12,14,16]]){
   const shoulder=node(torso,[s*.292,.238,0]),elbow=node(shoulder,[0,-.32,0]),wrist=node(elbow,[0,-.285,0]);
+  shoulders.push({side,node:shoulder,restY:shoulder.position.y});
   oval(shoulder,suit,[0,0,0],[.107,.11,.105]);cylinder(shoulder,suit,.101,.078,.32,[0,-.16,0]);
   oval(elbow,suit,[0,0,0],[.079,.079,.077]);cylinder(elbow,suit,.078,.061,.245,[0,-.12,0]);
   cylinder(elbow,shirt,.062,.060,.045,[0,-.263,0]);
@@ -79,7 +80,11 @@ export function buildStylizedCharacter(T,variant='cartoon'){
    }
   }
   limbs.push({node:shoulder,a,b,rest:[s*.17,-.98,0]},{node:elbow,a:b,b:c,rest:[s*.08,-.97,.18]});
-  hands.push({side,wrist,fingers});
+  // Bind the palm frame to the actual authored hand. A constant 180-degree
+  // correction gives the wrong twist on one side and at some wrist angles.
+  const forward=new T.Vector3(0,-1,0),across=new T.Vector3(s,0,0),normal=new T.Vector3().crossVectors(across,forward).normalize(),right=new T.Vector3().crossVectors(forward,normal).normalize();
+  const localBasis=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(right,forward,normal));
+  hands.push({side,wrist,fingers,localBasis});
  }
  for(const [s,a,b,c] of [[1,23,25,27],[-1,24,26,28]]){
   const hip=node(group,[s*.142,-.42,0]),knee=node(hip,[0,-.36,0]),foot=node(knee,[0,-.35,0]);
@@ -96,12 +101,14 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  function apply(v,p,dt=0){
   const alpha=dt?temporalAlpha(dt,.085):1,get=k=>clamp(v[k]??0);
   torso.rotation.set(0,p.torso?.yaw??0,p.torso?.roll??0);
+  for(const s of shoulders)s.node.position.y=s.restY+clamp(p.shoulders?.[s.side]??0,-.24,.32)*.27;
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
   const open=get('jawopen')*(1-get('mouthclose')*.95),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
   const spread=(get('mouthstretchleft')+get('mouthstretchright'))*.5,press=(get('mouthpressleft')+get('mouthpressright'))*.5;
-  const w=Math.max(.032,.105*(1+.36*smile+.18*spread-.67*round)),h=Math.max(.004,(.006+open*.092+round*.015)*(1-press*.48));
-  jaw.position.y=-.085-open*.055;mouth.position.x=(get('mouthleft')-get('mouthright'))*.035;mouth.position.y=.006-open*.024+smile*.014-frown*.01;mouth.position.z=(dog?.30:.229)+round*.015;
-  cavity.scale.set(w,h,.025);rim.scale.set(w*.99,h,.014);rim.rotation.z=(get('mouthsmileleft')-get('mouthsmileright'))*.15;
+  const upper=(get('mouthupperupleft')+get('mouthupperupright'))*.5,lower=(get('mouthlowerdownleft')+get('mouthlowerdownright'))*.5,roll=(get('mouthrollupper')+get('mouthrolllower'))*.5;
+  const w=Math.max(.032,.105*(1+.36*smile+.32*spread-.67*round)),h=Math.max(.003,(.005+open*.092+round*.015+(upper+lower)*.018)*(1-press*.48)*(1-get('mouthclose')*.8));
+  jaw.position.y=-.085-open*.055;jaw.position.x=(get('jawleft')-get('jawright'))*.028;jaw.position.z=.06+get('jawforward')*.025;mouth.position.x=jaw.position.x*.5+(get('mouthleft')-get('mouthright'))*.035;mouth.position.y=.006-open*.024+smile*.014-frown*.01+(upper-lower)*.014;mouth.position.z=(dog?.30:.229)+round*.015-roll*.008;
+  cavity.scale.set(w,h,.025);rim.scale.set(w*.99,h,.014);rim.rotation.z=(get('mouthsmileleft')-get('mouthsmileright')+get('mouthupperupleft')-get('mouthupperupright')-get('mouthlowerdownleft')+get('mouthlowerdownright'))*.15;
   upperTeeth.visible=open>.12;upperTeeth.scale.set(w*.69,Math.min(.014,h*.3),.012);upperTeeth.position.y=h*.60;
   lowerTeeth.visible=open>.42;lowerTeeth.scale.set(w*.62,Math.min(.008,h*.15),.009);lowerTeeth.position.y=-h*.73;
   const extend=get('tongueout');tongue.visible=open>.24||extend>.2;tongue.position.set(0,-h*.43-extend*.025,.021+extend*.07);tongue.scale.set(w*.58,Math.max(.007,h*.24+extend*.015),.013+extend*.025);
@@ -120,7 +127,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   for(const h of hands){
    const points=p.hands?.[h.side],basis=palmBasis(points);
    let goal=identity;
-   if(basis){const world=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(...basis.map(x=>new T.Vector3(...x))));world.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI));h.wrist.parent.getWorldQuaternion(tmp).invert();goal=tmp.clone().multiply(world);}
+   if(basis){const world=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(...basis.map(x=>new T.Vector3(...x))));world.multiply(h.localBasis.clone().invert());h.wrist.parent.getWorldQuaternion(tmp).invert();goal=tmp.clone().multiply(world);}
    h.wrist.quaternion.slerp(goal,alpha);h.wrist.updateWorldMatrix(true,true);
    for(const f of h.fingers){
     const direction=handDirection(points,f.a,f.b);
