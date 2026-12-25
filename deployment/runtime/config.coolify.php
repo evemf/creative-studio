@@ -24,6 +24,7 @@ return array_replace(require '/app/config.example.php', [
     'public_url'=>$required('STUDIO_PUBLIC_URL'),
     'media_signing_key'=>$sign, 'oauth_encryption_key'=>$enc,
     'billing_webhook_secret'=>$required('STUDIO_BILLING_WEBHOOK_SECRET'),
+    'runtime_billing_enabled'=>getenv('STUDIO_RUNTIME_BILLING_ENABLED')==='1',
     'billing_mode'=>(string)(getenv('STUDIO_BILLING_MODE')?:'sandbox'),
     'billing_transfer_iban'=>(string)getenv('STUDIO_BILLING_TRANSFER_IBAN'),
     'billing_transfer_confirmed'=>getenv('STUDIO_BILLING_TRANSFER_CONFIRMED')==='1',

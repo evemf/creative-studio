@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/AudioGeneration.php';
 require_once __DIR__.'/ImageEngine.php';
+require_once __DIR__.'/BrandAccess.php';
 
 /**
  * Real production activity of one tenant, read from the engine queues
@@ -14,7 +15,7 @@ function production_activity(PDO $db, int $tenant, int $limit = 20, int $brand =
     $items = []; $warnings = []; $activeStatuses=['running','queued','authorization','pending','review','blocked','uncertain'];
     $add = static function (array $rows, callable $map) use (&$items) { foreach ($rows as $r) $items[] = $map($r); };
     $q = static function (string $sql) use ($db, $tenant, $limit, $brand, $activeFirst, &$warnings): array {
-        try { if($activeFirst && str_contains($sql,'ORDER BY j.updated_at DESC'))$sql=str_replace('ORDER BY j.updated_at DESC',"ORDER BY CASE WHEN j.status IN ('running','queued','authorization','pending','review','blocked','uncertain') THEN 0 ELSE 1 END,j.updated_at DESC",$sql); if($brand){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=? AND j.brand_id=?',$sql);} $args=$brand?[$tenant,$brand]:[$tenant]; $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute($args); return $s->fetchAll(); } catch (PDOException $e) { if($activeFirst){error_log('Production activity source: '.$e->getMessage());$warnings[]='Una fuente de producción no está disponible.';} return []; }
+        try { if($activeFirst && str_contains($sql,'ORDER BY j.updated_at DESC'))$sql=str_replace('ORDER BY j.updated_at DESC',"ORDER BY CASE WHEN j.status IN ('running','queued','authorization','pending','review','blocked','uncertain') THEN 0 ELSE 1 END,j.updated_at DESC",$sql); $scope=brand_access_sql('b'); if($scope!==''){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=?'.$scope,$sql);} if($brand){if(str_contains($sql,'FROM audit_log'))return []; $sql=str_replace('WHERE j.tenant_id=?','WHERE j.tenant_id=? AND j.brand_id=?',$sql);} $args=$brand?[$tenant,$brand]:[$tenant]; $s = $db->prepare($sql.' LIMIT '.(int)$limit); $s->execute($args); return $s->fetchAll(); } catch (PDOException $e) { if($activeFirst){error_log('Production activity source: '.$e->getMessage());$warnings[]='Una fuente de producción no está disponible.';} return []; }
     };
     $label = ['queued' => 'En cola', 'running' => 'En curso', 'completed' => 'Terminado', 'done' => 'Terminado', 'failed' => 'Error', 'authorization' => 'Por aprobar', 'uncertain' => 'Pendiente de conciliar', 'cancelled' => 'Cancelado'];
     $add($q("SELECT j.id,j.operation,j.engine,j.model,j.status,j.error,j.units_est,j.result_resource_id,j.updated_at,b.name brand,j.brand_id FROM image_jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.updated_at DESC"),

@@ -44,6 +44,8 @@ $result=$lim->get('overview.php');check($result['status']===200&&str_contains($r
 check(!str_contains($result['body'],'METRIC-BETA')&&!str_contains($result['body'],'POST-BETA')&&!str_contains($result['body'],'METRIC-FOREIGN'),'analytics and schedule isolated by brand and tenant');
 check($lim->get('overview.php?brand='.$beta)['status']===403,'direct unauthorized analytics filter refused');
 $full=$free->get('overview.php')['body'];check(str_contains($full,'METRIC-BETA')&&!str_contains($full,'METRIC-FOREIGN'),'unrestricted analytics within tenant only');
+$activity=$lim->get('activity.php');$counts=json_decode($activity['body'],true)['publications']??[];check($activity['status']===200&&($counts['scheduled']??0)===1&&($counts['published']??0)===1,'office activity counts scoped to authorized brand');
+$activity=$free->get('activity.php');$counts=json_decode($activity['body'],true)['publications']??[];check($activity['status']===200&&($counts['scheduled']??0)===2&&($counts['published']??0)===2,'office activity counts scoped to tenant');
 $freeBody = $free->get('design.php')['body'];
 check(str_contains($freeBody, 'Marca Alfa') && str_contains($freeBody, 'Marca Beta'), 'unrestricted user keeps every brand');
 // Direct access by id is refused before the page runs.

@@ -11,7 +11,7 @@ if (function_exists('pcntl_async_signals')) {
     foreach ([SIGTERM, SIGINT] as $signal) pcntl_signal($signal, function () use (&$stop) { $stop = true; });
 }
 $jobs = ['publish'=>['publish.php'], 'worker'=>['worker.php','--seconds=10'],'library'=>['library-editorial.php'],'tagger'=>['resource-tagger.php'], 'metrics'=>['metrics.php'], 'billing'=>['billing.php','run-due']];
-$interval = ['worker'=>60,'library'=>120,'tagger'=>180,'publish'=>60,'metrics'=>3600,'billing'=>86400];
+$interval = ['worker'=>60,'library'=>120,'tagger'=>180,'publish'=>60,'metrics'=>300,'billing'=>86400];
 $next = array_fill_keys(array_keys($jobs), 0);
 $voiceProcess=null;$voiceStarted=0;$voiceNext=0;
 $pollVoice=static function(bool $shutdown=false)use(&$voiceProcess,&$voiceStarted,&$voiceNext):void{

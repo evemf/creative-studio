@@ -20,3 +20,12 @@ if(count($scoped['items'])!==2||array_filter($scoped['items'],fn($i)=>$i['brand_
 if(production_activity($db,1,20,2)['items'])throw new RuntimeException('cross tenant brand isolation');
 if(count(production_activity($db,1,20,3)['items'])!==1)throw new RuntimeException('second brand visibility');
 echo "Production brand isolation OK\n";
+
+$GLOBALS['__brand_access']=[1=>'viewer'];
+$restricted=production_activity($db,1);
+if(count($restricted['items'])!==2||array_filter($restricted['items'],fn($i)=>$i['brand_id']!==1))throw new RuntimeException('restricted office activity without brand filter');
+if(production_activity($db,1,20,3)['items'])throw new RuntimeException('restricted office activity explicit brand');
+$GLOBALS['__brand_access']=[];
+if(production_activity($db,1)['items'])throw new RuntimeException('empty grants office isolation');
+unset($GLOBALS['__brand_access']);
+echo "Office restricted grants OK\n";
