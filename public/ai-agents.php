@@ -14,6 +14,8 @@ $flash = ''; $error = '';
 $models = agent_available_models($db, $tenant);
 $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
 $s = $db->prepare('SELECT id,name,role FROM office_workers WHERE tenant_id=? AND active=1 ORDER BY slot'); $s->execute([$tenant]); $workers = $s->fetchAll();
+$allowedBrands=array_map('intval',array_column($brands,'id'));
+$canAccessRun=static function(int $id)use($db,$tenant,$uid,$isAdmin,$allowedBrands):bool{$q=$db->prepare('SELECT brand_id,requested_by FROM agent_runs WHERE id=? AND tenant_id=?');$q->execute([$id,$tenant]);$r=$q->fetch(PDO::FETCH_ASSOC);return $r&&($r['brand_id']?in_array((int)$r['brand_id'],$allowedBrands,true):($isAdmin||(int)$r['requested_by']===$uid));};
 
 /** Form → configuration array. Quality fields: one per line "name:type:required". */
 $formConfig = static function (array $p): array {
@@ -38,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $action = (string)($_POST['action'] ?? '');
         if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind', 'clone'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
+        if(in_array($action,['approve','reject','feedback','cancel','retry'],true)&&!$canAccessRun((int)($_POST['run']??0)))throw new InvalidArgumentException('Ejecución no disponible');
         switch ($action) {
             case 'template':
                 $id = agent_from_template($db, $tenant, $uid, (string)$_POST['template'], (int)$_POST['model_id'], ['agent_key' => trim((string)($_POST['agent_key'] ?? '')) ?: null, 'language' => (string)($_POST['language'] ?? '')]);
@@ -65,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ai-agents.php'); exit;
             case 'run':
                 $brand = (int)($_POST['brand'] ?? 0);
+                if($brand&&!in_array($brand,$allowedBrands,true))throw new InvalidArgumentException('Marca no disponible');
                 $rid = agent_run_create($db, $tenant, (int)$_POST['id'], $uid, (string)($_POST['task'] ?? ''), $brand ?: null);
                 header('Location: ai-agents.php?run='.$rid); exit;
             case 'approve': case 'reject':
@@ -94,7 +98,7 @@ $s = $db->prepare("SELECT a.*, v.version, v.model_id, m.label model_label, w.nam
 $s->execute([$tenant]); $agents = $s->fetchAll();
 $agent = isset($_GET['agent']) ? agent_get($db, $tenant, (int)$_GET['agent']) : null;
 $run = null; $steps = [];
-if (isset($_GET['run'])) {
+if (isset($_GET['run']) && $canAccessRun((int)$_GET['run'])) {
     $s = $db->prepare('SELECT r.*, a.name agent_name FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?'); $s->execute([(int)$_GET['run'], $tenant]);
     $run = $s->fetch() ?: null;
     if ($run) $steps = agent_run_steps($db, $tenant, (int)$run['id']);
@@ -167,7 +171,7 @@ foreach ($score as $sc): ?><tr><td>v<?= (int)$sc['version'] ?> <small class="mut
 <?php foreach (agent_metrics($db, $tenant, (int)$agent['id']) as $mm): ?><tr><td>v<?= (int)$mm['version'] ?></td><td><?= (int)$mm['runs'] ?></td><td><?= (int)$mm['done'] ?></td><td><?= (int)$mm['review'] ?></td><td><?= (int)$mm['failed'] ?></td>
 <td><?= $mm['avg_seconds'] !== null ? round((float)$mm['avg_seconds']).' s · '.round((float)$mm['avg_iterations'], 1).' it.' : '—' ?></td><td><?= (int)$mm['tin'] + (int)$mm['tout'] ?></td>
 <td><?php if ($isAdmin && (int)$mm['version'] !== (int)$v['version']): $vq=$db->prepare('SELECT id FROM agent_versions WHERE tenant_id=? AND agent_id=? AND version=?');$vq->execute([$tenant,(int)$agent['id'],(int)$mm['version']]);$vid=(int)$vq->fetchColumn(); ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="id" value="<?= (int)$agent['id'] ?>"><input type="hidden" name="version" value="<?= $vid ?>"><button name="action" value="activate" class="link">Activar</button></form><?php endif ?></td></tr><?php endforeach ?></tbody></table></div></section>
-<section class="card"><h2>Últimas ejecuciones</h2><ul class="ai-runs"><?php $s = $db->prepare('SELECT id,task,status,created_at FROM agent_runs WHERE tenant_id=? AND agent_id=? ORDER BY id DESC LIMIT 15'); $s->execute([$tenant, $agent['id']]);
+<section class="card"><h2>Últimas ejecuciones</h2><ul class="ai-runs"><?php $s = $db->prepare('SELECT id,task,status,created_at FROM agent_runs WHERE tenant_id=? AND agent_id=? AND (brand_id IN ('.implode(',',array_merge([0],$allowedBrands)).') OR (brand_id IS NULL AND (requested_by='.(int)$uid.' OR '.(int)$isAdmin.'=1))) ORDER BY id DESC LIMIT 15'); $s->execute([$tenant, $agent['id']]);
 foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id'] ?>">#<?= (int)$r['id'] ?> · <?=h(mb_strimwidth($r['task'], 0, 80, '…'))?></a> <span class="pill status-<?=h($r['status'])?>"><?=h($statusLabel[$r['status']] ?? $r['status'])?></span></li><?php endforeach ?></ul></section>
 
 <?php else: ?>

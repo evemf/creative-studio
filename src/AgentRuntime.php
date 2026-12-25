@@ -365,8 +365,7 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
         if ($tool === 'delegate') {
             $child = agent_delegate($db, $config, $run, $agent, $input, $engine, $overrides);
             if ($child === null) continue;   // refused or answered inline; recorded as tool_result
-            $db->prepare("UPDATE agent_runs SET status='waiting_children',pending_action=?,lease_expires_at=NULL WHERE id=?")->execute([json_encode(['tool' => 'delegate', 'child_run' => $child, 'input' => $input], JSON_UNESCAPED_UNICODE), $runId]);
-            return 'waiting_children';
+            return 'waiting_children'; // committed by agent_delegate together with the child
         }
         if ($risk !== 'read' && (in_array($tool, $perm['approval_tools'], true) || (int)$run['tainted'])) {
             agent_step($db, $run, 'approval_request', $tool, $input, ['reason' => $act['reason'], 'tainted' => (bool)$run['tainted']], true, $ms);
@@ -448,10 +447,9 @@ const AGENT_DELEGATION_DEPTH = 2;
 const AGENT_DELEGATIONS_PER_RUN = 4;
 
 /**
- * Delegate a subtask to another active agent of the same tenant. The child runs inline (same
- * worker slice) with the child's own model, tools, knowledge, approvals and quality criteria.
- * Returns null when the child already finished (its result is recorded for the parent) or the
- * delegation was refused; returns the child run id when the parent must wait for it.
+ * Delegate a subtask to another active agent of the same tenant. The child is queued independently
+ * with the child's own model, tools, knowledge, approvals and quality criteria.
+ * Returns null for refused delegation; otherwise returns the queued child ID.
  */
 function agent_delegate(PDO $db, array $config, array $run, array $agent, array $input, IntelligenceEngine $engine, array $overrides): ?int {
     $tenant = (int)$run['tenant_id'];
@@ -469,19 +467,19 @@ function agent_delegate(PDO $db, array $config, array $run, array $agent, array 
     if (in_array((int)$target['id'], $chain, true)) return $refuse('Delegación circular: ese agente ya participa en esta cadena');
     $s = $db->prepare('SELECT COUNT(*) FROM agent_runs WHERE parent_run_id=? AND tenant_id=?'); $s->execute([$run['id'], $tenant]);
     if ((int)$s->fetchColumn() >= AGENT_DELEGATIONS_PER_RUN) return $refuse('Máximo de '.AGENT_DELEGATIONS_PER_RUN.' delegaciones por encargo');
-    $n = (int)$db->query('SELECT COUNT(*) FROM agent_run_steps WHERE run_id='.(int)$run['id'])->fetchColumn();
-    agent_step($db, $run, 'tool_call', 'delegate', $input, null);
-    $db->prepare('UPDATE agent_runs SET tool_calls=tool_calls+1 WHERE id=?')->execute([$run['id']]);
-    $child = agent_run_create($db, $tenant, (int)$target['id'], (int)$run['requested_by'], (string)$input['task'], $run['brand_id'] ? (int)$run['brand_id'] : null,
-        ['delegated_by' => $agent['agent_key'], 'context' => $input['context'] ?? null], 'deleg:'.$run['id'].':'.$n, (int)$run['id']);
-    $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$child]);
-    try {
-        $db->prepare("UPDATE agent_runs SET status='running',attempts=attempts+1,started_at=UTC_TIMESTAMP(),lease_expires_at=UTC_TIMESTAMP()+INTERVAL 30 MINUTE WHERE id=? AND status='queued'")->execute([$child]);
-        $status = agent_run_execute($db, $config, $child, $engine, array_diff_key($overrides, ['extra_check' => 1]));
-    } finally { $db->prepare("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':agent:',?))")->execute([$child]); }
-    if (in_array($status, ['waiting_approval', 'waiting_children'], true)) return $child;
-    agent_step($db, $run, 'tool_result', 'delegate', $input, agent_child_result($db, $tenant, $child), $status === 'done');
-    return null;
+    $db->beginTransaction();
+    try{
+        $q=$db->prepare("SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND status='running' FOR UPDATE");
+        $q->execute([$run['id'],$tenant]);$current=$q->fetch();
+        if(!$current||$current['pending_action']!==null)throw new RuntimeException('Encargo principal no disponible');
+        $q=$db->prepare('SELECT COALESCE(MAX(n),0)+1 FROM agent_run_steps WHERE run_id=?');$q->execute([$run['id']]);$n=(int)$q->fetchColumn();
+        $child=agent_run_create($db,$tenant,(int)$target['id'],(int)$run['requested_by'],(string)$input['task'],$run['brand_id']?(int)$run['brand_id']:null,
+            ['delegated_by'=>$agent['agent_key'],'context'=>$input['context']??null],'deleg:'.$run['id'].':'.$n,(int)$run['id']);
+        agent_step($db,$current,'tool_call','delegate',$input,null);
+        $db->prepare("UPDATE agent_runs SET status='waiting_children',pending_action=?,lease_expires_at=NULL,tool_calls=tool_calls+1 WHERE id=? AND tenant_id=?")
+            ->execute([json_encode(['tool'=>'delegate','child_run'=>$child,'input'=>$input],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$run['id'],$tenant]);
+        $db->commit();return $child;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 
 function agent_child_result(PDO $db, int $tenant, int $child): array {

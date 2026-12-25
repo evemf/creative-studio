@@ -3,3 +3,5 @@
 require_once __DIR__.'/../src/AgentRuntime.php';
 $runtime=file_get_contents(__DIR__.'/../src/AgentRuntime.php');if(!str_contains($runtime,"finished_at=NULL,iterations=0,tool_calls=0,attempts=0,lease_expires_at=NULL"))throw new RuntimeException('Retry transition must reset counters atomically');
 $knowledge=file_get_contents(__DIR__.'/../src/KnowledgeBase.php');if(str_contains($knowledge,'JOIN knowledge_sources s ON s.id=c.source_id WHERE'))throw new RuntimeException('Knowledge join must preserve tenant scope');
+
+$runtime=file_get_contents(__DIR__.'/../src/AgentRuntime.php');if(!str_contains($runtime,'committed by agent_delegate together with the child'))throw new RuntimeException('Delegation must be persisted atomically');
