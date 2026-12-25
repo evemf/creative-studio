@@ -122,3 +122,18 @@ test('head transform rejects reflected and sheared matrices',async()=>{const {fa
 
 test('canonical facial coverage and independent native transfer for all 52 controls',async()=>{const {FACIAL_KEYS,facialCoverage,nativeFaceValues,expressionBindings}=await load();assert.equal(FACIAL_KEYS.size,52);assert.equal(facialCoverage([...FACIAL_KEYS]).filter(x=>x.mode==='direct').length,52);for(const key of FACIAL_KEYS){const v=nativeFaceValues({[key]:1});assert.equal(v[key],.995,key);assert.ok(Object.entries(v).every(([k,n])=>k===key||n===0),key);}assert.equal(expressionBindings(['eyeLookInLeft','eyeLookOutRight','tongueOut','tongue']).length,3);});
 test('native jaw and lip seal remain independent, opposed movements cancel',async()=>{const {nativeFaceValues}=await load();const v=nativeFaceValues({jawopen:.8,mouthclose:.7,jawleft:.8,jawright:.3});assert.ok(v.jawopen>.7&&v.mouthclose>.6);assert.ok(Math.abs(v.jawleft-.5)<1e-8);assert.equal(v.jawright,0);});
+
+test('pelvis and feet use visible landmarks, neutral calibration and bounded angles',async()=>{
+ const {pelvisPose,pelvisDelta,footPose,footDelta,captureCoverage,bodyRigCoverage}=await load();
+ const p=[];p[23]={x:.2,y:.5,z:0};p[24]={x:-.2,y:.5,z:0};
+ const n=pelvisPose(p);assert.ok(n);assert.deepEqual(pelvisDelta(n,n),{yaw:0,roll:0});
+ p[24].z=.2;assert.ok(pelvisDelta(pelvisPose(p),n).yaw>.3);
+ p[24].visibility=.1;assert.equal(pelvisPose(p),null);
+ p[29]={x:.2,y:.8,z:0};p[31]={x:.2,y:.8,z:-.2};const foot=footPose(p,'left');assert.ok(foot);
+ p[31].x+=.1;p[31].y-=.1;assert.ok(Math.abs(footDelta(footPose(p,'left'),foot).yaw)>.3);
+ p[31].presence=.1;assert.equal(footPose(p,'left'),null);
+ assert.deepEqual(footDelta({yaw:-3.1,pitch:0},{yaw:3.1,pitch:0}),{yaw:Math.atan2(Math.sin(-6.2),Math.cos(-6.2)),pitch:0});
+ assert.equal(captureCoverage(p,{},false).feet,0);
+ const b=bodyRigCoverage(['leftUpperArm','leftLowerArm','leftUpperLeg'],['left'],true,['left'],{left:15,right:0});
+ assert.deepEqual(b,{arms:2,legs:1,feet:1,pelvis:true,shoulders:1,fingers:{left:15,right:0}});
+});

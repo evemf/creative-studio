@@ -1,11 +1,11 @@
 // An original, full-body stylized character. No external models or runtime downloads.
-import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=22';
+import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=24';
 import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=18';
 import {secondaryMotion} from './avatar-live-secondary.mjs?v=1';
 
 export function buildStylizedCharacter(T,variant='cartoon'){
- const group=new T.Group(),torso=new T.Group(),head=new T.Group();
- group.add(torso);head.position.set(0,.48,0);torso.add(head);
+ const group=new T.Group(),pelvis=new T.Group(),torso=new T.Group(),head=new T.Group();
+ group.add(pelvis);pelvis.add(torso);head.position.set(0,.48,0);torso.add(head);
  const mat=(color,roughness=.72)=>new T.MeshStandardMaterial({color,roughness});
  const ogre=variant==='ogre',dog=variant==='dog',woman=variant==='studio-woman',man=variant==='studio-man',studio=woman||man;
  const skin=mat(ogre?0x718a45:dog?0xb48455:woman?0xe5ac8b:man?0xd4a17d:0xc8916f),skinLight=mat(ogre?0x9cad65:dog?0xd4ad79:woman?0xe9b495:man?0xdbaa87:0xd69f80),lipColor=mat(ogre?0x526635:dog?0x69402c:0xa65252),hair=mat(ogre?0x526635:dog?0x69402c:woman?0x513129:man?0x30251e:0x302320),suit=mat(ogre?0x795b36:dog?0x355f62:woman?0x708d79:man?0x527a9a:0x263e50),lapel=mat(0x3c596a),shirt=mat(0xece7db),pants=mat(0x243441),shoe=mat(0x20282a),mouthDark=mat(0x3c1620),tongueMat=mat(0xd86e75),teethMat=mat(0xfff4df,.38),eyeWhite=mat(0xfff7e7,.42),iris=mat(0x705238,.35),pupil=mat(0x1b1716,.25);
@@ -75,7 +75,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  oval(tongueTip,tongueMat,[0,0,.012],[.041,.010,.023]);
  const jaw=oval(head,studio?skinLight:skin,[0,-.085,.06],[studio?.164:.173,.10,.15]);
 
- const limbs=[],hands=[],shoulders=[];
+ const limbs=[],hands=[],shoulders=[],feet=[];
  for(const [side,s,a,b,c] of [['left',1,11,13,15],['right',-1,12,14,16]]){
   const shoulder=node(torso,[s*.292,.238,0]),elbow=node(shoulder,[0,-.32,0]),wrist=node(elbow,[0,-.285,0]);
   shoulders.push({side,node:shoulder,restY:shoulder.position.y});
@@ -106,7 +106,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   hands.push({side,wrist,fingers,localBasis});
  }
  for(const [s,a,b,c] of [[1,23,25,27],[-1,24,26,28]]){
-  const hip=node(group,[s*.142,-.42,0]),knee=node(hip,[0,-.36,0]),foot=node(knee,[0,-.35,0]);
+  const hip=node(pelvis,[s*.142,-.42,0]),knee=node(hip,[0,-.36,0]),foot=node(knee,[0,-.35,0]);feet.push({side:s===1?'left':'right',foot});
   cylinder(hip,pants,.122,.098,.36,[0,-.18,0]);oval(knee,pants,[0,0,0],[.10,.10,.10]);cylinder(knee,pants,.096,.073,.35,[0,-.175,0]);oval(foot,shoe,[0,-.036,.073],[.091,.066,.157]);
   limbs.push({node:hip,a,b,rest:[0,-1,0]},{node:knee,a:b,b:c,rest:[0,-1,0]});
  }
@@ -119,9 +119,10 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  }
  function apply(v,p,dt=0){
   const alpha=dt?temporalAlpha(dt,.085):1,get=k=>clamp(v[k]??0);
-  torso.rotation.set(p.torso?.pitch??0,p.torso?.yaw??0,p.torso?.roll??0);
+  pelvis.rotation.set(0,p.pelvis?.yaw??0,p.pelvis?.roll??0);
+  torso.rotation.set(p.torso?.pitch??0,(p.torso?.yaw??0)-(p.pelvis?.yaw??0),(p.torso?.roll??0)-(p.pelvis?.roll??0));
   for(const s of shoulders)s.node.position.y=s.restY+clamp(p.shoulders?.[s.side]??0,-.24,.32)*.27;
-  head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
+  group.updateMatrixWorld(true);head.quaternion.copy(torso.getWorldQuaternion(new T.Quaternion()).invert().multiply(new T.Quaternion().setFromEuler(new T.Euler(p.pitch??0,-(p.yaw??0),-(p.roll??0)))));
   secondary=secondaryMotion(secondary,p,dt);
   for(const {pivot,restZ,weight} of hairJoints){pivot.rotation.x=secondary.hairX.x*weight;pivot.rotation.z=restZ+secondary.hairZ.x*weight;}
   for(const {pivot,restZ,weight} of earJoints)pivot.rotation.z=restZ+secondary.ear.x*weight;
@@ -159,6 +160,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   }
   group.updateMatrixWorld(true);
   for(const l of limbs)aim(l.node,poseDirection(p.body,l.a,l.b)??l.rest,alpha);
+  for(const f of feet){const a=p.feet?.[f.side];const goal=a?.observed?f.foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(new T.Quaternion().setFromEuler(new T.Euler(a.pitch??0,a.yaw??0,0))):identity;f.foot.quaternion.slerp(goal,alpha);f.foot.updateWorldMatrix(true,true);}
   for(const h of hands){
    const points=p.hands?.[h.side],basis=palmBasis(points);
    let goal=identity;
@@ -172,5 +174,5 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   }
  }
  apply({}, {}, 0);group.updateMatrixWorld(true);
- return {group,apply,hasMouth:true,bodyRig:true,handRig:true,capabilities:{tongue:true,tongueArticulation:true,gaze:true,emotion:true,blink:true,vowels:true},height:2.1,faceCenter:new T.Vector3(0,.65,.19)};
+ return {group,apply,hasMouth:true,bodyRig:true,handRig:true,bodyCoverage:{arms:4,legs:4,feet:2,pelvis:true,shoulders:2,fingers:{left:15,right:15}},capabilities:{tongue:true,tongueArticulation:true,gaze:true,emotion:true,blink:true,vowels:true},height:2.1,faceCenter:new T.Vector3(0,.65,.19)};
 }

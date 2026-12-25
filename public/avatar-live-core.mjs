@@ -356,3 +356,41 @@ export function nativeFaceValues(values,baseline={},gain=1,jawLimit=1){
  for(const side of ['left','right'])out['eyewide'+side]*=1-out['eyeblink'+side];
  return out;
 }
+
+/** Pelvis and foot directions are observable with one camera only when their
+ * landmarks are visible. No invented displacement or foot-ground contact. */
+export function pelvisPose(points){
+ const l=points?.[23],r=points?.[24];
+ if(!observedPosePoint(l)||!observedPosePoint(r))return null;
+ const x=l.x-r.x,y=l.y-r.y,z=l.z-r.z,span=Math.hypot(x,z);
+ if(span<.06)return null;
+ return {yaw:clamp(Math.atan2(r.z-l.z,Math.abs(x)),-.8,.8),roll:clamp(Math.atan2(r.y-l.y,span),-.45,.45)};
+}
+export function pelvisDelta(p,n){
+ return {yaw:p&&n?clamp(p.yaw-n.yaw,-.65,.65):0,roll:p&&n?clamp(p.roll-n.roll,-.4,.4):0};
+}
+export function footPose(points,side){
+ const [heel,toe]=side==='left'?[29,31]:[30,32];
+ const d=poseDirection(points,heel,toe);
+ if(!d)return null;
+ const horizontal=Math.hypot(d[0],d[2]);
+ if(horizontal<.10)return null;
+ return {yaw:Math.atan2(d[0],d[2]),pitch:Math.atan2(-d[1],horizontal)};
+}
+export function footDelta(p,n){
+ if(!p||!n)return {yaw:0,pitch:0};
+ const difference=Math.atan2(Math.sin(p.yaw-n.yaw),Math.cos(p.yaw-n.yaw));
+ return {yaw:clamp(difference,-.9,.9),pitch:clamp(p.pitch-n.pitch,-.85,.85)};
+}
+/** Confidence and recency are independent of whether the detector loop is alive. */
+export function captureCoverage(points,hands,face){
+ const count=(segments)=>segments.filter(([a,b])=>!!poseDirection(points,a,b)).length;
+ return {face:!!face,arms:count([[11,13],[13,15],[12,14],[14,16]]),legs:count([[23,25],[25,27],[24,26],[26,28]]),
+  feet:['left','right'].filter(s=>!!footPose(points,s)).length,hands:['left','right'].filter(s=>hands?.[s]?.length===21).length,pelvis:!!pelvisPose(points)};
+}
+/** Anatomical joint coverage, not a quality certificate. */
+export function bodyRigCoverage(segments,footSides,hips,shoulders,hands){
+ const names=new Set(segments),count=part=>[...names].filter(k=>k.endsWith(part)).length;
+ return {arms:count('UpperArm')+count('LowerArm'),legs:count('UpperLeg')+count('LowerLeg'),feet:new Set(footSides).size,pelvis:!!hips,shoulders:new Set(shoulders).size,
+ fingers:Object.fromEntries(['left','right'].map(s=>[s,Math.max(0,Math.min(15,Number(hands?.[s])||0))]))};
+}
