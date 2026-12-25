@@ -146,3 +146,32 @@ function studio_design_launch_options(string $network):array {
 function studio_design_launch_option(string $network,string $kind):array {
  return studio_design_launch_options($network)[$kind]??throw new InvalidArgumentException('Elige un formato compatible con '.studio_network($network)['name'].'. Para vídeo utiliza el editor audiovisual.');
 }
+
+/** Creative instructions, not API limits. Keep destination, editorial genre and locale independent. */
+function studio_editorial_contract(string $network,string $kind,?string $type,string $locale):array {
+ $network=$network==='all'?'instagram':$network;
+ $channel=match($network){
+ 'instagram'=>'Visual-first editorial concept, save-worthy insight or authentic emotion. Caption complements the image; strong visual hierarchy, not a wall of text.',
+ 'facebook'=>'Accessible conversational context, community relevance, meaningful discussion. Avoid Instagram-specific prompts and engagement bait.',
+ 'tiktok'=>'Open on a visible action or intriguing question within two seconds; short spoken phrases, visual progression and payoff. For photos use a self-contained visual sequence.',
+ 'linkedin'=>'Professional relevance, concrete insight, credible evidence and practical implications. No fabricated business outcomes, generic motivational fluff or reel-style CTAs.',
+ default=>throw new InvalidArgumentException('Red no válida')};
+ $format=match($kind){
+ 'reel','video','short_video'=>'Describe a coherent sequence with hook, visual action, progression, payoff, voice or subtitles in the requested language. Avoid slide decks disguised as video.',
+ 'carousel','vertical_carousel'=>'Cover establishes a question or promise; each slide advances a distinct argument or step. Closing resolves the premise, not repeated filler.',
+ 'story'=>'One immediate message, readable in seconds, safe margins and optional genuine interaction.',
+ default=>'One compelling visual message and supporting caption; avoid cramming multiple ideas into a static post.'};
+ $genre=match($type){
+ 'education','tutorial','tips'=>'Teach a specific transferable technique, explain why it works, give an example and a practical next step.',
+ 'curiosity','quiz'=>'Lead with a concrete question and supply a correct answer supported by available evidence; distinguish unknowns.',
+ 'promotion','product'=>'Use only declared benefits, availability, pricing and features. Show a meaningful use case or detail; never invent an offer.',
+ 'seasonal'=>'Connect to the actual occasion and audience; avoid invented dates or claims.',
+ 'reflection'=>'Express an original, specific insight rather than a generic inspirational slogan; attribute only verified quotations.',
+ 'humor'=>'Use a recognizable situation, setup and unexpected payoff, idiomatic in the selected language. Avoid translating wordplay literally.',
+ 'news'=>'Require a dated source for factual news; if unavailable choose a non-news angle rather than inventing an event.',
+ 'storytelling'=>'Build a concrete beginning, change and resolution without inventing real customer stories.',
+ 'corporate'=>'Show a documented value, process or capability with evidence; avoid empty corporate jargon.',
+ default=>'Choose a substantive angle appropriate to the declared theme and audience.'};
+ $language=match($locale){'ca'=>'Write directly in natural standard Catalan; use correct apostrophes, contractions, accents, pronouns and idioms; avoid Spanish calques.','en'=>'Write directly in idiomatic English; keep register consistent with audience and brand.','es'=>'Write directly in idiomatic Spanish; use the brand register, accents and natural syntax.',default=>'Write in the explicitly selected content language.'};
+ return ['channel'=>$channel,'format'=>$format,'genre'=>$genre,'language'=>$language,'network'=>$network,'kind'=>$kind,'content_type'=>$type,'locale'=>$locale];
+}
