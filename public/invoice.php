@@ -17,7 +17,7 @@ $inv = $s->fetch();
 if (!$inv) { http_response_code(404); exit('Factura no encontrada'); }
 $c = json_decode((string)$inv['customer'], true);
 $lines = json_decode((string)$inv['line_items'], true);
-$issuer = (array)studio_setting('billing_issuer', []);
+$issuer = isset($c['issuer'])&&is_array($c['issuer'])?$c['issuer']:(array)studio_setting('billing_issuer', []); // legacy invoices have no issuer snapshot
 $m = fn(int $v) => money($v, $inv['currency']);
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Factura <?=h(Billing::invoiceNumber($inv))?></title><link rel="stylesheet" href="invoice.css"><link rel="stylesheet" href="workspace-compact.css?v=1"></head>
 <body><main class="invoice">

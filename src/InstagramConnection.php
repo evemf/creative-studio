@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/TikTok.php';
 require_once __DIR__.'/MetaConnection.php';
+require_once __DIR__.'/MetricsPermissions.php';
 const IG_DIRECT_SCOPES=['instagram_business_basic','instagram_business_content_publish'];
 function ig_direct_ready(array $c):void{
  tt_key($c);
@@ -10,7 +11,7 @@ function ig_direct_ready(array $c):void{
 }
 function ig_direct_version(array $c):string{$v=$c['instagram_graph_version']??'v23.0';if(!preg_match('/^v\d+\.\d+$/D',$v))throw new InvalidArgumentException('Versión Instagram inválida');return $v;}
 function ig_direct_authorize(array $c,string $redirect,string $state):string{
- return 'https://www.instagram.com/oauth/authorize?'.http_build_query(['client_id'=>$c['instagram_app_id'],'redirect_uri'=>$redirect,'response_type'=>'code','scope'=>implode(',',IG_DIRECT_SCOPES),'state'=>$state,'enable_fb_login'=>'0','force_authentication'=>'1']);
+ return 'https://www.instagram.com/oauth/authorize?'.http_build_query(['client_id'=>$c['instagram_app_id'],'redirect_uri'=>$redirect,'response_type'=>'code','scope'=>implode(',',array_merge(IG_DIRECT_SCOPES,metrics_oauth_enabled($c,'instagram')?['instagram_business_manage_insights']:[])),'state'=>$state,'enable_fb_login'=>'0','force_authentication'=>'1']);
 }
 function ig_direct_http(string $route,array $fields,string $token='',string $version='v23.0'):array{
  $urls=['exchange'=>'https://api.instagram.com/oauth/access_token','long'=>'https://graph.instagram.com/access_token','refresh'=>'https://graph.instagram.com/refresh_access_token','me'=>'https://graph.instagram.com/'.$version.'/me'];

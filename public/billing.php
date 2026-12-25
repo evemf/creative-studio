@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Plan y facturación (sandbox). Cliente: datos fiscales, plan, facturas, cancelación.
+// Plan y facturación (sandbox o transferencia conciliada). Cliente: datos fiscales, plan, facturas, cancelación.
 // Superadministración: impuestos, planes, suscripciones y renovaciones.
 require __DIR__.'/../src/core.php';
 require_once __DIR__.'/../src/AdminNavigation.php';
@@ -90,7 +90,7 @@ if ($tenant > 0) {
     $ent = $billing->entitlements($tenant);
     $used = $billing->usage($tenant);
 }
-$allSubs = $isRoot ? $db->query("SELECT s.*, t.name tenant_name, p.name plan_name FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id JOIN billing_plans p ON p.id=s.plan_id ORDER BY s.status='canceled', s.id DESC LIMIT 50")->fetchAll() : [];
+$allSubs=[];if($isRoot){$s=$db->prepare("SELECT s.*, t.name tenant_name, p.name plan_name FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id JOIN billing_plans p ON p.id=s.plan_id WHERE s.provider=? ORDER BY s.status='canceled', s.id DESC LIMIT 50");$s->execute([$config['billing_mode']??'sandbox']);$allSubs=$s->fetchAll();}
 $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'uncollectible' => 'Incobrable'];
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plan y facturación · Creative Studio</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="spend.css"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="platform-nav.css?v=2"></head>
@@ -123,7 +123,7 @@ $invStatus = ['open' => 'Pendiente', 'paid' => 'Pagada', 'void' => 'Anulada', 'u
 
 <section class="card"><h2>Facturas</h2>
 <?php if (($config['billing_mode'] ?? 'sandbox') === 'transfer'): ?>
-<p>Transferencia a <?=h((string)($config['billing_transfer_iban'] ?? 'No configurado'))?>. Indica el número de factura como concepto.</p>
+<?php if(billing_transfer_configured($config)):?><p>Transferencia a <?=h((string)$config['billing_transfer_iban'])?>. Indica el número de factura como concepto.</p><?php else:?><p role="status">La administración debe completar y confirmar los datos de cobro antes de emitir nuevas facturas reales.</p><?php endif;?>
 <?php if ($isRoot): ?><form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="confirm_transfer"><label>Factura<select name="invoice" required><?php foreach ($invoices as $i): if ($i['status'] !== 'open' || str_starts_with($i['series'],'SBX-')) continue; ?><option value="<?=(int)$i['id']?>"><?=h(Billing::invoiceNumber($i))?></option><?php endforeach ?></select></label><label>Importe recibido<input name="amount" required></label><label>Referencia bancaria única<input name="reference" required maxlength="190"></label><label><input type="checkbox" name="confirmed" value="yes" required> He comprobado el abono en el banco</label><button>Conciliar transferencia</button></form><?php endif; endif ?>
 <?php if (!$invoices): ?><p class="muted">Ninguna.</p><?php else: ?><div class="table-scroll"><table><thead><tr><th>Número</th><th>Periodo</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>
 <?php foreach ($invoices as $i): ?><tr><td><?=h(Billing::invoiceNumber($i))?></td><td><?=h(substr((string)$i['period_start'], 0, 10).' – '.substr((string)$i['period_end'], 0, 10))?></td><td><?=h(money((int)$i['total_micros'], $i['currency']))?></td><td><?=h($invStatus[$i['status']] ?? $i['status'])?></td><td><a href="invoice.php?id=<?= (int)$i['id'] ?>">Ver</a></td></tr><?php endforeach ?>

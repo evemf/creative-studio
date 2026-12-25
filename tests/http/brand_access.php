@@ -15,6 +15,13 @@ $beta = $ins('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)', [$t, 'M
 $foreign = $ins('INSERT INTO brands(tenant_id,name,context) VALUES(?,?,?)', [$other, 'Marca Aliena', 'x']);
 $ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status,scheduled_at) VALUES(?,?,?,'feed','instagram','scheduled','2031-01-01 10:00:00')", [$t, $alpha, 'POST-ALFA']);
 $ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status,scheduled_at) VALUES(?,?,?,'feed','instagram','scheduled','2031-01-02 10:00:00')", [$t, $beta, 'POST-BETA']);
+$metricAlfa=$ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status) VALUES(?,?,?,'feed','instagram','published')",[$t,$alpha,'METRIC-ALFA']);
+$metricBeta=$ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status) VALUES(?,?,?,'feed','facebook','published')",[$t,$beta,'METRIC-BETA']);
+$metricForeign=$ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status) VALUES(?,?,?,'feed','tiktok','published')",[$other,$foreign,'METRIC-FOREIGN']);
+foreach([$metricAlfa,$metricBeta,$metricForeign] as $id){
+ $db->prepare("INSERT INTO metric_snapshots(publication_id,metric,day,value) VALUES(?,'views',UTC_DATE(),12)")->execute([$id]);
+ $db->prepare("INSERT INTO publication_receipts(publication_id,remote_id) VALUES(?,?)")->execute([$id,(string)$id]);
+}
 $owner = (int)$db->query("SELECT id FROM users WHERE email='owner@agency.test'")->fetchColumn();
 $limId = (int)$db->query("SELECT id FROM users WHERE email='limited@agency.test'")->fetchColumn();
 
@@ -33,6 +40,10 @@ foreach (['design.php', 'calendar.php', 'publications.php'] as $page) {
 }
 $cal = $lim->get('publications.php?scope=all')['body'];
 check(!str_contains($cal, 'POST-BETA'), 'restricted user does not see publications of other brands');
+$result=$lim->get('overview.php');check($result['status']===200&&str_contains($result['body'],'METRIC-ALFA')&&str_contains($result['body'],'POST-ALFA'),'authorized analytics and scheduled post visible');
+check(!str_contains($result['body'],'METRIC-BETA')&&!str_contains($result['body'],'POST-BETA')&&!str_contains($result['body'],'METRIC-FOREIGN'),'analytics and schedule isolated by brand and tenant');
+check($lim->get('overview.php?brand='.$beta)['status']===403,'direct unauthorized analytics filter refused');
+$full=$free->get('overview.php')['body'];check(str_contains($full,'METRIC-BETA')&&!str_contains($full,'METRIC-FOREIGN'),'unrestricted analytics within tenant only');
 $freeBody = $free->get('design.php')['body'];
 check(str_contains($freeBody, 'Marca Alfa') && str_contains($freeBody, 'Marca Beta'), 'unrestricted user keeps every brand');
 // Direct access by id is refused before the page runs.

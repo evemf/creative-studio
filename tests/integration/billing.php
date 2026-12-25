@@ -103,4 +103,19 @@ check((int)$db->query("SELECT COUNT(*) FROM billing_invoices WHERE tenant_id=$tA
 // Gapless numbering under concurrency (several processes issuing invoices at once).
 $nums = $db->query('SELECT number FROM billing_invoices ORDER BY number')->fetchAll(PDO::FETCH_COLUMN);
 check(array_map('intval', $nums) === range(1, count($nums)), 'numbers without gaps: '.implode(',', $nums));
+// Transfer mode is not sandbox: subscriptions, rights, issuance and payment evidence stay separate.
+$transferCfg=['billing_mode'=>'transfer','billing_transfer_confirmed'=>true,'billing_transfer_iban'=>'ES9121000418450200051332','billing_issuer'=>['legal_name'=>'Emisor de prueba','tax_id'=>'TEST-ID','address'=>'Dirección de prueba'],'billing_enforce'=>true];
+$transfer=new Billing($db,$transferCfg,$clock);
+check(billing_iban_valid($transferCfg['billing_transfer_iban'])&&!billing_iban_valid('ES0021000418450200051332'),'IBAN checksum');
+check($transfer->currentSubscription($tB,false)===null&&$transfer->entitlements($tB)===[],'sandbox subscriptions do not provide real entitlements');
+$unsafe=new Billing($db,['billing_transfer_confirmed'=>false]+$transferCfg,$clock);
+expect(BillingError::class,fn()=>$unsafe->subscribe($tB,'starter',1),'unconfirmed transfer issuance blocked');
+check($transfer->currentSubscription($tB,false)===null,'unconfirmed invoice rolled back');
+$realSub=$transfer->subscribe($tB,'starter',1);
+$realInv=$transfer->invoice($tB,$realSub['invoice']);
+check($realInv['mode']==='transfer'&&str_starts_with(Billing::invoiceNumber($realInv),'EVX-')&&json_decode($realInv['customer'],true)['issuer']['legal_name']==='Emisor de prueba','separate real series with immutable issuer snapshot');
+expect(BillingError::class,fn()=>$transfer->applyPayment('sandbox','test_wrong_provider',Billing::invoiceNumber($realInv),(int)$realInv['total_micros'],$realInv['currency'],true),'wrong provider refused');
+check($transfer->applyPayment('transfer','bank-test-001',Billing::invoiceNumber($realInv),(int)$realInv['total_micros'],$realInv['currency'],true)==='paid','manual reconciliation exact amount');
+check($transfer->applyPayment('transfer','bank-test-late-failure',Billing::invoiceNumber($realInv),(int)$realInv['total_micros'],$realInv['currency'],false)==='invoice_not_open'&&$transfer->currentSubscription($tB,false)['status']==='active','late failure cannot suspend paid invoice');
+check($b->currentSubscription($tB,false)['provider']==='sandbox','sandbox still separate');
 echo 'Billing integration OK ('.test_checks()." checks)\n";

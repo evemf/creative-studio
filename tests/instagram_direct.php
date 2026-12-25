@@ -6,6 +6,8 @@ $c=['instagram_app_id'=>'123','instagram_app_secret'=>'test','instagram_graph_ve
 $redirect='https://studio.example/instagram-connect.php';$url=ig_direct_authorize($c,$redirect,'state-test');
 parse_str(parse_url($url,PHP_URL_QUERY),$query);
 if(parse_url($url,PHP_URL_HOST)!=='www.instagram.com'||$query['scope']!==implode(',',IG_DIRECT_SCOPES)||$query['enable_fb_login']!=='0'||$query['state']!=='state-test')throw new RuntimeException('Direct authorization parameters');
+parse_str(parse_url(ig_direct_authorize($c+['allow_metrics'=>true,'metrics_oauth_networks'=>['instagram']],$redirect,'state'),PHP_URL_QUERY),$mq);
+if(!in_array('instagram_business_manage_insights',explode(',',$mq['scope']),true))throw new RuntimeException('Optional insights scope missing');
 $mock=static function(string $route,array $fields,string $token='',string $version='v23.0'):array{return match($route){
  'exchange'=>['data'=>[['access_token'=>'short','permissions'=>IG_DIRECT_SCOPES]]],
  'long'=>['access_token'=>'long','expires_in'=>5184000],

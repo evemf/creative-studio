@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 /**
  * Subscriptions, invoices and usage rights. Provider-agnostic; only the built-in
- * sandbox provider exists (signed webhooks, no real money). A real payment
- * provider is an adapter that produces the same webhook events.
+ * sandbox provider exists (signed webhooks, no real money), together with an
+ * explicitly configured bank-transfer mode reconciled manually by the operator.
  *
  * - Plans are immutable once used: a new price is a new plan code.
  * - Invoices are numbered without gaps per series; sandbox series never mix with live ones.
@@ -42,6 +42,21 @@ function billing_verify_signature(string $secret, string $body, string $header, 
     if (!hash_equals(hash_hmac('sha256', $m[1].'.'.$body, $secret), $m[2])) throw new BillingError('Firma no válida');
 }
 
+/** Validate a canonical IBAN without retaining or logging it. */
+function billing_iban_valid(string $iban):bool {
+ $iban=strtoupper(preg_replace('/\s+/','',$iban));
+ if(!preg_match('/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/D',$iban))return false;
+ if(str_starts_with($iban,'ES')&&strlen($iban)!==24)return false;
+ $rot=substr($iban,4).substr($iban,0,4);$mod=0;
+ foreach(str_split($rot) as $ch){$part=ctype_digit($ch)?$ch:(string)(ord($ch)-55);foreach(str_split($part) as $digit)$mod=($mod*10+(int)$digit)%97;}
+ return $mod===1;
+}
+function billing_transfer_configured(array $config):bool {
+ $issuer=$config['billing_issuer']??[];
+ return !empty($config['billing_transfer_confirmed'])&&is_array($issuer)
+  &&trim((string)($issuer['legal_name']??''))!==''&&trim((string)($issuer['tax_id']??''))!==''&&trim((string)($issuer['address']??''))!==''
+  &&billing_iban_valid((string)($config['billing_transfer_iban']??''));
+}
 final class Billing {
     private string $mode;
     /** @var callable(): DateTimeImmutable */
@@ -101,8 +116,8 @@ final class Billing {
     public function subscribe(int $tenant, string $planCode, int $actor): array {
         $r = $this->tx(function () use ($tenant, $planCode) {
             $this->lockTenant($tenant);
-            $s = $this->db->prepare("SELECT id FROM billing_subscriptions WHERE tenant_id=? AND status IN ('incomplete','active','past_due','unpaid')");
-            $s->execute([$tenant]);
+            $s = $this->db->prepare("SELECT id FROM billing_subscriptions WHERE tenant_id=? AND provider=? AND status IN ('incomplete','active','past_due','unpaid')");
+            $s->execute([$tenant,$this->mode]);
             if ($s->fetchColumn()) throw new InvalidArgumentException('El cliente ya tiene una suscripción: cámbiala o cancélala');
             $plan = $this->plan($planCode);
             if (!(int)$plan['active']) throw new InvalidArgumentException('Plan no disponible');
@@ -203,6 +218,7 @@ final class Billing {
 
     /** Idempotent on (provider, paymentRef). The invoice is paid only when amount and currency match exactly. */
     public function applyPayment(string $provider, string $paymentRef, string $invoiceNumber, mixed $amount, string $currency, bool $succeeded): string {
+        if ($provider !== $this->mode) throw new BillingError('Proveedor incompatible con el modo de facturación');
         if (!preg_match('/^[A-Za-z0-9_.:-]{4,190}$/D', $paymentRef) || !is_int($amount) || $amount < 0 || !preg_match('/^[A-Z]{3}$/D', $currency)) throw new BillingError('Pago no válido');
         if (!preg_match('/^([A-Z0-9-]{2,20})-(\d{6,})$/D', $invoiceNumber, $m)) throw new BillingError('Factura no válida');
         return $this->tx(function () use ($provider, $paymentRef, $m, $amount, $currency, $succeeded) {
@@ -217,6 +233,8 @@ final class Billing {
             $this->db->prepare('INSERT INTO billing_payments(invoice_id,provider,provider_ref,amount_micros,currency,status) VALUES(?,?,?,?,?,?)')
                 ->execute([$inv['id'], $provider, $paymentRef, $amount, $currency, $succeeded ? 'succeeded' : 'failed']);
             if (!$succeeded) {
+                // A late failed attempt must not suspend an already paid or canceled invoice.
+                if ($inv['status'] !== 'open') return 'invoice_not_open';
                 if ($inv['subscription_id']) $this->db->prepare("UPDATE billing_subscriptions SET status='past_due',past_due_since=COALESCE(past_due_since,?) WHERE id=? AND status IN ('active','incomplete')")
                     ->execute([$this->ts($this->now()), $inv['subscription_id']]);
                 return 'payment_failed';
@@ -303,8 +321,8 @@ final class Billing {
 
     public function currentSubscription(int $tenant, bool $lock): ?array {
         $s = $this->db->prepare("SELECT s.*, p.code plan_code, p.name plan_name FROM billing_subscriptions s JOIN billing_plans p ON p.id=s.plan_id
-            WHERE s.tenant_id=? AND s.status<>'canceled' ORDER BY s.id DESC LIMIT 1".($lock ? ' FOR UPDATE' : ''));
-        $s->execute([$tenant]);
+            WHERE s.tenant_id=? AND s.provider=? AND s.status<>'canceled' ORDER BY s.id DESC LIMIT 1".($lock ? ' FOR UPDATE' : ''));
+        $s->execute([$tenant,$this->mode]);
         return $s->fetch() ?: null;
     }
 
@@ -322,6 +340,7 @@ final class Billing {
         $ex = $this->db->prepare('SELECT id FROM billing_invoices WHERE subscription_id=? AND period_start=?');
         $ex->execute([$sub, $this->ts($start)]);
         if ($id = $ex->fetchColumn()) return (int)$id;
+        if ($this->mode==='transfer'&&!billing_transfer_configured($this->config)) throw new BillingError('Configura y confirma el emisor y la cuenta de cobro antes de emitir facturas reales');
         $profile = $this->profile($tenant);
         $t = $this->db->prepare('SELECT * FROM billing_tax_rates WHERE code=?');
         $t->execute([$profile['tax_code']]);
@@ -337,7 +356,7 @@ final class Billing {
         $this->db->prepare('UPDATE billing_sequences SET last_number=? WHERE series=?')->execute([$number, $series]);
         $lines = [['description' => $plan['name'].' ('.$start->format('d/m/Y').' – '.$end->format('d/m/Y').')', 'quantity' => 1, 'unit_micros' => $subtotal, 'amount_micros' => $subtotal]];
         $customer = ['legal_name' => $profile['legal_name'], 'tax_id' => $profile['tax_id'], 'address' => $profile['address'], 'country' => $profile['country'], 'email' => $profile['email'],
-            'tax_label' => $tax['label'], 'tax_note' => $tax['legal_note']];
+            'tax_label' => $tax['label'], 'tax_note' => $tax['legal_note'], 'issuer' => array_intersect_key((array)($this->config['billing_issuer']??[]),array_flip(['legal_name','tax_id','address']))];
         $due = $this->now()->modify('+'.max(0, (int)($this->config['billing_due_days'] ?? 7)).' days');
         $this->db->prepare('INSERT INTO billing_invoices(tenant_id,subscription_id,series,number,period_start,period_end,currency,subtotal_micros,tax_code,tax_rate_bp,tax_micros,total_micros,line_items,customer,issued_at,due_at,mode)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')

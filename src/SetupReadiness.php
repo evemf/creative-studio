@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/Billing.php';
 /** Local-only configuration inspection. Never contacts providers or exposes secrets. */
 function setup_readiness(array $c, array $applied, array $expected): array {
     $key=base64_decode((string)($c['oauth_encryption_key']??''),true);
@@ -12,7 +13,7 @@ function setup_readiness(array $c, array $applied, array $expected): array {
         ['Dominio público', is_array($url)&&($url['scheme']??'')==='https'&&!empty($url['host'])?'ready':'review','HTTPS requerido para producción',''],
         ['Procesamiento de pago', ($c['generation_free_only']??true)!==false?'protected':'review','Las autorizaciones económicas siguen siendo obligatorias','spend.php'],
         ['Publicación social', !empty($c['allow_publish'])?'review':'protected','Permisos y publicación real requieren prueba independiente','connections.php'],
-        ['Facturación', ($c['billing_mode']??'sandbox')==='sandbox'?'protected':'review','No certifica cobros reales ni cumplimiento fiscal','billing.php'],
+        ['Facturación', ($c['billing_mode']??'sandbox')==='sandbox'?'protected':(($c['billing_mode']??'')==='transfer'&&billing_transfer_configured($c)?'review':'blocked'),($c['billing_mode']??'sandbox')==='sandbox'?'Entorno de pruebas, sin cobros reales':(($c['billing_mode']??'')==='transfer'&&billing_transfer_configured($c)?'Transferencia habilitable; conciliación y validación fiscal independientes':'Faltan datos confirmados de cobro o el modo no está soportado'),'billing.php'],
         ['Motores neuronales','review','Configuración no equivale a generación verificada','image-engines.php'],
     ];
 }

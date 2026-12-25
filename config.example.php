@@ -37,6 +37,7 @@ return [
     // Redes sociales: publicación real desactivada hasta validar cuentas y permisos
     'allow_publish' => false,
     'allow_metrics' => false,
+    'metrics_oauth_networks' => [], // only explicitly app-approved networks request extra read scopes
     'allow_social_intelligence' => false,
     'instagram_app_id' => '', 'instagram_app_secret' => '', 'instagram_graph_version' => 'v23.0',
     'meta_instagram_config_id' => '',
@@ -65,6 +66,7 @@ return [
     // Facturación a clientes: solo sandbox (no hay proveedor de pagos real integrado)
     'billing_mode' => 'sandbox', // transfer = cobro bancario real, conciliación manual
     'billing_transfer_iban' => '',
+    'billing_transfer_confirmed' => false, // confirm bank details and issuer before real invoice issuance
     'billing_webhook_secret' => '',     // 48+ caracteres aleatorios, ver CONFIGURACION.md §0
     'billing_enforce' => false,         // true = aplicar los límites del plan (p. ej. campañas al mes)
     'billing_grace_days' => 7,          // días con pago pendiente antes de suspender derechos de uso
