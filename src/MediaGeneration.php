@@ -20,6 +20,7 @@ function media_neural_catalog_check(array $graph,array $catalog):array {
    $value=$node['inputs'][$key]??null;
    $spec=$catalog[$class]['input']['required'][$key]??$catalog[$class]['input']['optional'][$key]??[];
    $options=$spec[0]??null;
+   if($options==='COMBO')$options=$spec[1]['options']??null;
    if(is_array($options)&&array_is_list($options)){
     if(!is_string($value)||!in_array($value,$options,true))$models[]=$class.': '.(is_string($value)?$value:$key);
    }else $unknown[]=$class.': '.$key;

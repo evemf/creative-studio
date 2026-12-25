@@ -99,6 +99,11 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
   $same=director_prompt($doc,$previous)===director_prompt($doc,$candidate)&&$previous['reference']===$candidate['reference'];
   $excluded=$same&&($old['status']??'')==='failed'?director_failed_routes($previous['failed_routes']??[],$old):[];
   // Preserve all confirmed failed routes for this exact shot. Never retry an uncertain submission.
+  $restart=($input['restart_routes']??null)==='yes';
+  if($restart){
+   if(($old['status']??'')!=='failed'||!$same||!$excluded||director_routes($cfg,$doc,$candidate,$excluded))throw new InvalidArgumentException('Solo puedes reiniciar las alternativas agotadas tras un fallo confirmado.');
+   $excluded=[];
+  }
   $route=director_route($cfg,$doc,$candidate,$excluded);
   $candidate['failed_routes']=$excluded;
   $candidate['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$candidate),$cfg,$route,$candidate['reference']?:null,true);

@@ -36,7 +36,7 @@ IMAGE_NAME = re.compile(r"^studio-[a-f0-9]{32}\.(png|jpg|jpeg|webp)$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.safetensors$")
 UPSCALE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.(pth|safetensors)$")
 ALLOWED_NODES = {
-    "UNETLoader", "CLIPLoader", "VAELoader", "CLIPVisionLoader", "CLIPVisionEncode", "CLIPTextEncode", "ModelSamplingSD3", "ModelSamplingAuraFlow",
+    "UNETLoader", "CLIPLoader", "DualCLIPLoader", "VAELoader", "CLIPVisionLoader", "CLIPVisionEncode", "CLIPTextEncode", "ModelSamplingSD3", "ModelSamplingAuraFlow",
     "KSampler", "KSamplerAdvanced", "VAEDecode", "VAEEncode", "EmptyHunyuanLatentVideo", "EmptySD3LatentImage", "EmptyLatentImage",
     "FluxKontextImageScale", "TextEncodeQwenImageEditPlus", "CFGNorm", "Wan22ImageToVideoLatent", "WanImageToVideo", "LoadImage", "ImageScale", "CreateVideo", "SaveVideo", "SaveImage", "ConditioningZeroOut",
     # Directed shots: camera trajectory (Wan 2.2 Fun Camera), 10 s continuation, neural upscaling. All native ComfyUI.
@@ -115,7 +115,7 @@ def validate(data):
             if type(amount) is not int or not 1 <= amount <= 121:
                 raise ValueError("invalid repeat count")
         for key, value in node["inputs"].items():
-            if key in ("unet_name", "clip_name", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
+            if key in ("unet_name", "clip_name", "clip_name1", "clip_name2", "vae_name", "clip_vision_name", "ckpt_name") and (not isinstance(value, str) or not MODEL_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
             if node["class_type"] == "UpscaleModelLoader" and key == "model_name" and (not isinstance(value, str) or not UPSCALE_NAME.fullmatch(value)):
                 raise ValueError("invalid model name")
@@ -141,8 +141,10 @@ def validate(data):
     return wf, decoded, timeout
 
 
-MODEL_INPUTS = {"UNETLoader": "unet_name", "CLIPLoader": "clip_name",
-                "VAELoader": "vae_name", "CLIPVisionLoader": "clip_name", "UpscaleModelLoader": "model_name"}
+MODEL_INPUTS = {"UNETLoader": ("unet_name",), "CLIPLoader": ("clip_name",),
+                "DualCLIPLoader": ("clip_name1", "clip_name2"),
+                "VAELoader": ("vae_name",), "CLIPVisionLoader": ("clip_name",),
+                "UpscaleModelLoader": ("model_name",)}
 
 
 def combo_choices(spec):
@@ -167,16 +169,15 @@ def preflight_workflow(wf):
             if not isinstance(detail, dict):
                 raise RuntimeError("comfyui missing native node: " + cls)
             catalog[cls] = detail
-        field = MODEL_INPUTS.get(cls)
-        if field is None:
-            continue
-        required = catalog[cls].get("input", {}).get("required", {})
-        value = node["inputs"].get(field)
-        choices = combo_choices(required.get(field))
-        if not choices:
-            raise RuntimeError("comfyui cannot verify loader: " + cls)
-        if not isinstance(value, str) or value not in choices:
-            raise RuntimeError("comfyui missing model: " + cls + "/" + str(value)[:100])
+        inputs = catalog[cls].get("input", {})
+        for field in MODEL_INPUTS.get(cls, ()):
+            spec = inputs.get("required", {}).get(field, inputs.get("optional", {}).get(field))
+            value = node["inputs"].get(field)
+            choices = combo_choices(spec)
+            if choices is None:
+                raise RuntimeError("comfyui cannot verify loader: " + cls + "/" + field)
+            if not isinstance(value, str) or value not in choices:
+                raise RuntimeError("comfyui missing model: " + cls + "/" + str(value)[:100])
 
 
 def upload(name, raw):

@@ -17,3 +17,8 @@ require_once __DIR__.'/../src/NeuralImageWorkflow.php';
 $flux=NeuralImageWorkflow::fluxSchnell(['unet'=>'flux1-schnell.safetensors','clip_l'=>'clip_l.safetensors','t5'=>'t5xxl_fp16.safetensors','vae'=>'ae.safetensors'],768,1344);
 if($flux[7]['inputs']['steps']!==4||$flux[6]['inputs']['height']!==1344||$flux[2]['class_type']!=='DualCLIPLoader')throw new RuntimeException('FLUX workflow invalid');
 $fg=media_generation_graph($flux,'A professional editorial photograph',42);if($fg[7]['inputs']['seed']!==42||$fg[4]['inputs']['text']!=='A professional editorial photograph')throw new RuntimeException('FLUX inputs lost');
+
+$dualGraph=['1'=>['class_type'=>'DualCLIPLoader','inputs'=>['clip_name1'=>'clip_l.safetensors','clip_name2'=>'t5.safetensors']]];
+$dualCatalog=['DualCLIPLoader'=>['input'=>['required'=>['clip_name1'=>[['clip_l.safetensors'],[]],'clip_name2'=>['COMBO',['options'=>['t5.safetensors']]]]]]];
+$dualCheck=media_neural_catalog_check($dualGraph,$dualCatalog);if($dualCheck['missing_models']||$dualCheck['unverified_model_inputs'])throw new RuntimeException('Dual loader preflight failed');
+$dualGraph['1']['inputs']['clip_name2']='missing.safetensors';if(!media_neural_catalog_check($dualGraph,$dualCatalog)['missing_models'])throw new RuntimeException('Missing second encoder accepted');

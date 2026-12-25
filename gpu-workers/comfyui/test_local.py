@@ -88,3 +88,25 @@ with _tf.TemporaryDirectory() as d:
     except RuntimeError as e:
         assert str(e) == "output too large"
 print("comfyui worker contract OK")
+
+# Verify both independent FLUX encoders without starting GPU inference.
+original_http = handler.http
+try:
+    handler.http = lambda method, path, **kw: {"DualCLIPLoader": {"input": {"required": {"clip_name1": [["clip_l.safetensors"], {}], "clip_name2": ["COMBO", {"options": ["t5xxl.safetensors"]}]}}}}
+    dual = {"1": {"class_type": "DualCLIPLoader", "inputs": {"clip_name1": "clip_l.safetensors", "clip_name2": "t5xxl.safetensors", "type": "flux"}}}
+    handler.validate({"workflow": dual})
+    handler.preflight_workflow(dual)
+    dual["1"]["inputs"]["clip_name2"] = "missing.safetensors"
+    try:
+        handler.preflight_workflow(dual)
+        raise AssertionError("missing second encoder accepted")
+    except RuntimeError as e:
+        assert "missing model" in str(e)
+    dual["1"]["inputs"]["clip_name2"] = "../unsafe.safetensors"
+    try:
+        handler.validate({"workflow": dual})
+        raise AssertionError("unsafe encoder accepted")
+    except ValueError as e:
+        assert "invalid model name" in str(e)
+finally:
+    handler.http = original_http
