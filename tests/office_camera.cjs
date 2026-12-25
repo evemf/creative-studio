@@ -14,6 +14,7 @@ assert.deepEqual(camera.spritePlan(6,null,true),{folder:'avatars/6',key:'seat',f
 assert.deepEqual(camera.spritePlan(12,'blue',true),{folder:'avatars/11/wardrobe/blue',key:'seat',frames:[1]});
 
 assert.deepEqual(camera.spritePlan(12,null,true),{folder:'avatars/12',key:'seat',frames:[1]});
+assert.deepEqual(camera.spritePlan(13,'blue',true),{folder:'avatars/13',key:'seat',frames:[1,2,3,4]});
 
 assert.equal(camera.sceneSeats.length,12);assert.equal(new Set(camera.sceneSeats.map(p=>p.join(','))).size,12);assert(camera.sceneSeats.slice(0,4).every(p=>p[0]<25));assert(camera.sceneSeats.slice(4).every(p=>p[0]>75));
 

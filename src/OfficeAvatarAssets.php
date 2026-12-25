@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/Assets.php';
-function office_avatar_names():array{return [1=>'Eve',2=>'Gina',3=>'Miriam',4=>'Laura',5=>'Laia',6=>'Eloy',7=>'Aleix',8=>'Toni',9=>'Sergi',10=>'Gerard',11=>'Neutro',12=>'Neutro azul'];}
+function office_avatar_names():array{return [1=>'Eve',2=>'Gina',3=>'Miriam',4=>'Laura',5=>'Laia',6=>'Eloy',7=>'Aleix',8=>'Toni',9=>'Sergi',10=>'Gerard',11=>'Neutro',12=>'Neutro azul',13=>'Tyshae'];}
 function office_avatar_slots():array{return ['portrait'=>'Retrato','standing'=>'De pie','seat1'=>'Sentado 1','seat2'=>'Sentado 2','seat3'=>'Sentado 3','seat4'=>'Sentado 4','walking'=>'Caminando','rest'=>'Descanso','smile'=>'Sonrisa','focused'=>'Concentración','surprise'=>'Sorpresa','outfit1'=>'Vestuario 1','outfit2'=>'Vestuario 2'];}
 function office_avatar_required():array{return ['portrait','standing','seat1','seat2','seat3','seat4'];}
 function office_avatar_key(int $id,string $slot):void{if(!isset(office_avatar_names()[$id],office_avatar_slots()[$slot]))throw new InvalidArgumentException('Personaje o pose no válidos');}
@@ -12,7 +12,8 @@ function office_avatar_manifest(PDO $db,string $column='active_hash'):array {
   if(isset(office_avatar_names()[(int)$r['avatar_id']],office_avatar_slots()[$r['slot']])&&preg_match('/^[a-f0-9]{64}$/D',$r['hash']))$out[(int)$r['avatar_id']][$r['slot']]=$r['hash'];
  }return $out;
 }
-function office_avatar_complete(array $manifest):bool{foreach(office_avatar_names() as $id=>$name)foreach(office_avatar_required() as $slot)if(empty($manifest[$id][$slot]))return false;return true;}
+/** Tyshae joined later: collections of the original twelve stay valid and fall back to her shipped artwork. */
+function office_avatar_complete(array $manifest):bool{foreach(office_avatar_names() as $id=>$name)if($id!==13||!empty($manifest[13]))foreach(office_avatar_required() as $slot)if(empty($manifest[$id][$slot]))return false;return true;}
 function office_avatar_upload(PDO $db,int $id,string $slot,array $file):void{
  office_avatar_key($id,$slot);$tmp=$file['tmp_name']??'';
  if(($file['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($tmp)||filesize($tmp)>4*1024*1024)throw new InvalidArgumentException('Sube un PNG de hasta 4 MB.');
@@ -29,7 +30,7 @@ function office_avatar_upload(PDO $db,int $id,string $slot,array $file):void{
 function office_avatar_release(PDO $db):void{
  $db->beginTransaction();try{
  $db->query('SELECT avatar_id,slot FROM office_avatar_assets FOR UPDATE')->fetchAll();$m=office_avatar_manifest($db,'draft_hash');
- if(!office_avatar_complete($m))throw new InvalidArgumentException('Completa las seis poses esenciales de los doce personajes antes de activar la colección.');
+ if(!office_avatar_complete($m))throw new InvalidArgumentException('Completa las seis poses esenciales de cada personaje antes de activar la colección.');
  foreach($m as $slots)foreach($slots as $hash)if(!is_file(office_avatar_path($hash)))throw new InvalidArgumentException('Falta un archivo de la colección');
  $db->exec('UPDATE office_avatar_assets SET active_hash=draft_hash');$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}

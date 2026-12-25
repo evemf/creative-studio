@@ -24,7 +24,7 @@
    const points=aisle===null?[from,to]:[from,[aisle,from[1]],[aisle,to[1]],to];
    return points.filter((p,i)=>i===0||Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1])>.05);
   },
-  spritePlan(id,preset,inScene){const selected=['blue','gray','green','wine'].includes(preset)?preset:null;const folder=id>10&&selected?'avatars/11/wardrobe/'+selected:'avatars/'+id;return {folder,key:'seat',frames:inScene&&id>10?[1]:[1,2,3,4]};}
+  spritePlan(id,preset,inScene){const selected=['blue','gray','green','wine'].includes(preset)?preset:null;const neutral=id===11||id===12,folder=neutral&&selected?'avatars/11/wardrobe/'+selected:'avatars/'+id;return {folder,key:'seat',frames:inScene&&neutral?[1]:[1,2,3,4]};}
  };
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.StudioOfficeCamera=api;

@@ -222,4 +222,15 @@ body main.office .office-viewport:has(#team-floor.scene-map){align-items:safe ce
 /* Idle simulation is distinct from real task execution. */
 .office #office-auto-idle[aria-pressed=true]{border-color:#54856e;color:var(--studio-text,#274c3a);background:#dcecd6}.office #team-floor.scene-map .scene-standing[data-state=Disponible]>strong{background:#edf4e9;color:#385d43}.office #team-floor.scene-map .scene-moving{pointer-events:none}
 
-.office #team-floor.scene-map[data-panorama='1']{background-image:url('visual/office-scene.webp?v=panorama1')!important}.office #team-floor.scene-map[data-panorama='1'] button.scene-person{width:5.2%;}.office #team-floor.scene-map[data-panorama='1'] button.scene-person>img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}.office #team-floor.scene-map[data-panorama='1'] .scene-person>strong{position:absolute;bottom:0;left:50%;transform:translateX(-50%);max-width:9cqw}.office #team-floor.scene-map[data-panorama='1'] .scene-task-state{top:100%;font-size:clamp(8px,.85cqw,12px)}
+.office #team-floor.scene-map[data-panorama='1']{background-image:url('visual/office-agents-room.webp?v=3')!important}.office #team-floor.scene-map[data-panorama='1'] button.scene-person{width:5.2%;}.office #team-floor.scene-map[data-panorama='1'] button.scene-person>img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}.office #team-floor.scene-map[data-panorama='1'] .scene-person>strong{position:absolute;bottom:0;left:50%;transform:translateX(-50%);max-width:9cqw}.office #team-floor.scene-map[data-panorama='1'] .scene-task-state{top:100%;font-size:clamp(8px,.85cqw,12px)}
+
+/* Oficina viva: canvas con los avatares; los botones quedan encima como zona de clic y etiqueta. */
+.office #team-floor.scene-map>.office-live-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none}
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent:not(.sprite-missing)>img{display:none}
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent>strong{top:auto;bottom:100%}
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent>.scene-task-state{top:auto;bottom:calc(100% + 1.9em)}
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent>.scene-state-dot{left:auto;right:4%;bottom:auto;top:2%}
+/* De espaldas en su mesa: el nombre va debajo para no tapar la pantalla. */
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent.label-below>strong{bottom:auto;top:100%}
+.office #team-floor.scene-map[data-panorama='1'] button.scene-person.live-agent.label-below>.scene-task-state{bottom:auto;top:calc(100% + 1.9em)}
+.office .office-legend #office-weather{font-size:12px;white-space:nowrap}

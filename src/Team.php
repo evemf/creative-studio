@@ -7,15 +7,20 @@ function team_name(string $name):string {
 function team_office_name(PDO $db,int $tenant):string{$s=$db->prepare('SELECT COALESCE(o.name,t.name) FROM tenants t LEFT JOIN office_identity o ON o.tenant_id=t.id WHERE t.id=?');$s->execute([$tenant]);return (string)$s->fetchColumn();}
 function team_position(int $slot):array{return [$slot%5,intdiv($slot,5)];}
 /** Personalised characters are unique per active tenant; neutrals are overflow only. */
-function team_avatar_names():array{return [1=>'Eve',2=>'Gina',3=>'Miriam',4=>'Laura',5=>'Laia',6=>'Eloy',7=>'Aleix',8=>'Toni',9=>'Sergi',10=>'Gerard',11=>'Neutro',12=>'Neutro azul'];}
-function team_avatar_default(string $role):int{return ['strategy'=>1,'research'=>3,'script'=>4,'copy'=>7,'creative'=>6,'media'=>5,'quality'=>8,'publisher'=>9,'analytics'=>10,'voice'=>11,'designer'=>12,'social'=>2][$role]??11;}
+function team_avatar_names():array{return [1=>'Eve',2=>'Gina',3=>'Miriam',4=>'Laura',5=>'Laia',6=>'Eloy',7=>'Aleix',8=>'Toni',9=>'Sergi',10=>'Gerard',11=>'Neutro',12=>'Neutro azul',13=>'Tyshae'];}
+/** Characters with a face: one per tenant. 11 and 12 are the reusable neutrals, so never compare with <=10. */
+function team_avatar_neutral(int $avatar):bool{return $avatar===11||$avatar===12;}
+function team_avatar_personal():array{return array_values(array_filter(array_keys(team_avatar_names()),static fn($n)=>!team_avatar_neutral($n)));}
+function team_avatar_default(string $role):int{return ['strategy'=>1,'research'=>3,'script'=>4,'copy'=>7,'creative'=>6,'media'=>5,'quality'=>8,'publisher'=>9,'analytics'=>10,'voice'=>11,'designer'=>12,'social'=>2,'paid_media'=>13][$role]??11;}
 function team_avatar_allocate(array $rows):array{
- $assigned=[];$used=[];$overflow=[];
+ $assigned=[];$used=[];$overflow=[];$personal=team_avatar_personal();$names=team_avatar_names();
  // Preserve existing personalised choices first, preferring the native role on a collision.
  usort($rows,static fn($a,$b)=>((int)((int)($b['avatar']??0)===team_avatar_default($b['role']))<=>(int)((int)($a['avatar']??0)===team_avatar_default($a['role'])))?:((int)$a['id']<=>(int)$b['id']));
- foreach($rows as $w){$id=(int)$w['id'];$n=(int)($w['avatar']??0);if($n<1||$n>10||isset($used[$n])){$overflow[]=$w;continue;}$assigned[$id]=$n;$used[$n]=true;}
- foreach($overflow as $w){$n=team_avatar_default($w['role']);if($n<=10&&!isset($used[$n])){$assigned[(int)$w['id']]=$n;$used[$n]=true;}}
- $neutral=0;foreach($overflow as $w){$id=(int)$w['id'];if(isset($assigned[$id]))continue;$n=1;while($n<=10&&isset($used[$n]))$n++;if($n<=10){$used[$n]=true;}else{$old=(int)($w['avatar']??0);$n=in_array($old,[11,12],true)?$old:11+($neutral++%2);}$assigned[$id]=$n;}
+ foreach($rows as $w){$id=(int)$w['id'];$n=(int)($w['avatar']??0);if(!in_array($n,$personal,true)||isset($used[$n])){$overflow[]=$w;continue;}$assigned[$id]=$n;$used[$n]=true;}
+ // A professional already named after a free character gets that character.
+ foreach($overflow as $w){$n=array_search(mb_strtolower(trim((string)($w['name']??''))),array_map('mb_strtolower',$names),true);if($n!==false&&in_array($n,$personal,true)&&!isset($used[$n])){$assigned[(int)$w['id']]=$n;$used[$n]=true;}}
+ foreach($overflow as $w){if(isset($assigned[(int)$w['id']]))continue;$n=team_avatar_default($w['role']);if(in_array($n,$personal,true)&&!isset($used[$n])){$assigned[(int)$w['id']]=$n;$used[$n]=true;}}
+ $neutral=0;foreach($overflow as $w){$id=(int)$w['id'];if(isset($assigned[$id]))continue;$free=array_values(array_filter($personal,static fn($p)=>!isset($used[$p])));if($free){$n=$free[0];$used[$n]=true;}else{$old=(int)($w['avatar']??0);$n=team_avatar_neutral($old)?$old:11+($neutral++%2);}$assigned[$id]=$n;}
  return $assigned;
 }
 function team_avatar_reconcile(PDO $db,int $tenant):void{
@@ -24,7 +29,9 @@ function team_avatar_reconcile(PDO $db,int $tenant):void{
  $roles=team_roles();$names=team_avatar_names();
  foreach($rows as $w){$n=$assigned[(int)$w['id']];
   // Persist the initial cast name; changing the avatar later must not rename a professional.
-  $name=$w['name']===$roles[$w['role']][0]?($names[$n]??$w['name']):$w['name'];
+  // An automatic neutral name follows the professional when a real character becomes available.
+  $automatic=$w['name']===$roles[$w['role']][0]||(!team_avatar_neutral($n)&&team_avatar_neutral((int)($w['avatar']??0))&&$w['name']===$names[(int)$w['avatar']]);
+  $name=$automatic?($names[$n]??$w['name']):$w['name'];
   if((int)($w['avatar']??0)!==$n||$name!==$w['name'])$q->execute([$n,$name,$tenant,$w['id']]);
  }
 }
@@ -60,7 +67,7 @@ function team_change(PDO $db,int $tenant,array $p,int $user=0):void{
  elseif($a==='clone'){if(!isset($by[$id])||count($rows)>=40)throw new InvalidArgumentException('Agente no disponible o límite alcanzado');$w=$by[$id];$slot=0;while(isset($slots[$slot]))$slot++;$name=team_name((string)($p['name']??$w['name']));$avatar=11;$db->prepare('INSERT INTO office_workers(tenant_id,role,name,slot,avatar,shirt_color) VALUES(?,?,?,?,?,?)')->execute([$tenant,$w['role'],$name,$slot,$avatar,$w['shirt_color']]);$newWorker=(int)$db->lastInsertId();team_clone_specialist($db,$tenant,$id,$newWorker,$name,$user);}
  elseif($a==='shirt'){if(!isset($by[$id]))throw new InvalidArgumentException('Agente no disponible');$color=(string)($p['color']??'');if(!preg_match('/^#[0-9a-fA-F]{6}$/D',$color))throw new InvalidArgumentException('Color no válido');$db->prepare('UPDATE office_workers SET shirt_color=? WHERE tenant_id=? AND id=?')->execute([$color,$tenant,$id]);}
  elseif($a==='rename_office'){$db->prepare('INSERT INTO office_identity(tenant_id,name) VALUES(?,?) ON DUPLICATE KEY UPDATE name=VALUES(name)')->execute([$tenant,team_name((string)($p['name']??''))]);}
- elseif($a==='avatar'){ $v=filter_var($p['avatar']??null,FILTER_VALIDATE_INT);if(!isset($by[$id])||$v===false||$v<1||$v>12)throw new InvalidArgumentException('Personaje no válido');$occupied=[];foreach($rows as $w)if((int)$w['id']!==$id&&(int)$w['avatar']<=10)$occupied[(int)$w['avatar']]=true;if($v<=10&&isset($occupied[$v]))throw new InvalidArgumentException('Este personaje ya está asignado a otro profesional');if($v>10&&count($occupied)<10)throw new InvalidArgumentException('Primero utiliza todos los personajes personalizados disponibles');$db->prepare('UPDATE office_workers SET avatar=? WHERE tenant_id=? AND id=?')->execute([$v,$tenant,$id]);}
+ elseif($a==='avatar'){ $v=filter_var($p['avatar']??null,FILTER_VALIDATE_INT);if(!isset($by[$id])||$v===false||!isset(team_avatar_names()[$v]))throw new InvalidArgumentException('Personaje no válido');$occupied=[];foreach($rows as $w)if((int)$w['id']!==$id&&in_array((int)$w['avatar'],team_avatar_personal(),true))$occupied[(int)$w['avatar']]=true;if(!team_avatar_neutral($v)&&isset($occupied[$v]))throw new InvalidArgumentException('Este personaje ya está asignado a otro profesional');if(team_avatar_neutral($v)&&count($occupied)<count(team_avatar_personal()))throw new InvalidArgumentException('Primero utiliza todos los personajes personalizados disponibles');$db->prepare('UPDATE office_workers SET avatar=? WHERE tenant_id=? AND id=?')->execute([$v,$tenant,$id]);}
  elseif($a==='rename'){if(!isset($by[$id]))throw new InvalidArgumentException('Agente no disponible');$db->prepare('UPDATE office_workers SET name=? WHERE tenant_id=? AND id=?')->execute([team_name((string)($p['name']??'')),$tenant,$id]);}
  elseif($a==='move'){ $slot=filter_var($p['slot']??null,FILTER_VALIDATE_INT);if(!isset($by[$id])||$slot===false||$slot<0||$slot>=40)throw new InvalidArgumentException('Puesto no válido');$old=$by[$id]['slot'];$s=$db->prepare('UPDATE office_workers SET slot=? WHERE id=? AND tenant_id=?');if(isset($slots[$slot])&&$slots[$slot]!=$id)$s->execute([$old,$slots[$slot],$tenant]);$s->execute([$slot,$id,$tenant]);}
  elseif($a==='retire'){if(!isset($by[$id]))throw new InvalidArgumentException('Agente no disponible');$s=$db->prepare("SELECT COUNT(*) FROM office_tasks WHERE tenant_id=? AND worker_id=? AND status IN ('queued','running')");$s->execute([$tenant,$id]);if($s->fetchColumn())throw new InvalidArgumentException('Tiene tareas pendientes');$db->prepare('UPDATE office_workers SET active=0 WHERE tenant_id=? AND id=?')->execute([$tenant,$id]);}
