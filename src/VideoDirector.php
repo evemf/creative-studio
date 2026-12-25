@@ -89,7 +89,9 @@ function director_get(PDO $db,int $tenant,int $actor,int $id,bool $lock=false):a
  $r['doc']=json_decode($r['document'],true,32,JSON_THROW_ON_ERROR);return $r;
 }
 function director_status(PDO $db,int $tenant,int $brand,array $shot):?array {
- return $shot['job']?media_owned_job($db,$tenant,$brand,$shot['job'],'video'):null;
+ $r=$shot['job']?media_owned_job($db,$tenant,$brand,$shot['job'],'video'):null;
+ if($r&&$r['status']==='completed'&&$r['resource']){$q=$db->prepare('SELECT provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$r['resource']]);$meta=json_decode((string)$q->fetchColumn(),true);$r['technical_quality']=is_array($meta['neural_quality']??null)?$meta['neural_quality']:null;}
+ return $r;
 }
 function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,int $expected,array $input,bool $consent):void {
  if(!$consent)throw new InvalidArgumentException('Confirma los derechos y el envío al motor propio.');

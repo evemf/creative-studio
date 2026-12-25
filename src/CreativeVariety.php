@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /** Editorial directions are distinct visual/narrative grammars, not fixed copy or brand palettes. */
 function creative_direction_slot(int $batch,int $slot,string $kind):array{
- $moving=in_array($kind,['reel','reel_video','story_video'],true);
+ $moving=in_array($kind,['reel','reel_video','story_video','video','short_video'],true);
  $directions=$moving?[
  ['observation','Documentary action','Observe one specific natural action with motivated framing and a meaningful payoff.'],
  ['demonstration','Visual demonstration','Show a real process in a coherent sequence; establish state, action and result.'],

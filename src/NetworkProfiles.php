@@ -149,8 +149,9 @@ function studio_design_launch_option(string $network,string $kind):array {
 
 /** Creative instructions, not API limits. Keep destination, editorial genre and locale independent. */
 function studio_editorial_contract(string $network,string $kind,?string $type,string $locale):array {
- $network=$network==='all'?'instagram':$network;
+ // A cross-channel brief is not an Instagram brief.
  $channel=match($network){
+ 'all'=>'Define a portable core idea and distinct channel-specific adaptations. Preserve the same facts and brand identity; do not assume Instagram conventions apply to every platform.',
  'instagram'=>'Visual-first editorial concept, save-worthy insight or authentic emotion. Caption complements the image; strong visual hierarchy, not a wall of text.',
  'facebook'=>'Accessible conversational context, community relevance, meaningful discussion. Avoid Instagram-specific prompts and engagement bait.',
  'tiktok'=>'Open on a visible action or intriguing question within two seconds; short spoken phrases, visual progression and payoff. For photos use a self-contained visual sequence.',

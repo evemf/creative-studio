@@ -390,6 +390,10 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
 
 /** Execute one tool: the call is recorded before running so a crash can never repeat a side effect. */
 function agent_run_tool(PDO $db, array $run, array $ctx, string $tool, array $input, bool $recordCall = true): void {
+    // Recheck the immutable run configuration before executing even a previously approved tool.
+    if(!in_array($tool,$ctx['version']['tools']??[],true)||!isset(agent_tools()[$tool]))throw new InvalidArgumentException('Herramienta fuera de la configuración autorizada');
+    if(agency_internal_key($ctx['agent']['agent_key']))agent_agency_guard($ctx);
+    if(agent_run_row($db,(int)$run['id'])['status']==='cancelled')return;
     if ($recordCall) agent_step($db, $run, 'tool_call', $tool, $input, null);
     $db->prepare('UPDATE agent_runs SET tool_calls=tool_calls+1 WHERE id=?')->execute([$run['id']]);
     $t0 = hrtime(true);
