@@ -129,7 +129,7 @@ function drawScene(c, W, H, s, lt, alpha = 1, dx = 0, zoom = 1) {
   for(const layer of s.overlays||[]){
     const image=mediaFor(layer.asset);if(!ready(image))continue;
     if(image.tagName==='VIDEO'&&(!Number.isFinite(image.duration)||(layer.sourceStart||0)+lt>=image.duration))continue;
-    const value=key=>layer.end?layer[key]+(layer.end[key]-layer[key])*p:layer[key];
+    const currentPose=StudioReelEdit.poseAt(layer,p),value=key=>currentPose[key];
     const lw=W*value('scale')/100,lh=lw*(image.videoHeight||image.naturalHeight)/(image.videoWidth||image.naturalWidth);
     c.save();c.globalAlpha*=value('opacity');c.translate(W*value('x')/100,H*value('y')/100);c.rotate(value('rotation')*Math.PI/180);c.drawImage(layerSource(image,layer),-lw/2,-lh/2,lw,lh);c.restore();
   }
@@ -526,7 +526,7 @@ function renderScenePanel() {
   pane.append(field('Velocidad del vídeo', select([['0.25','0,25×'],['0.5','0,5×'],['1','Normal'],['1.5','1,5×'],['2','2×'],['4','4×']], String(s.speed||1), v=>{update('speed',+v);seek(t);} )));
   const start=el('input',{type:'number',min:0,max:3600,step:.5,value:s.sourceStart||0});
   start.onchange=()=>{update('sourceStart',Math.max(0,Math.min(3600,+start.value||0)));seek(t);};pane.append(field('Inicio del clip (segundos)',start));
-  const split=el('button',{type:'button',textContent:'Dividir en el cursor'});split.onclick=()=>{const [i,lt]=sceneAt(t);const cut=Math.round(lt*2)/2;if(i!==sel||cut<.5||s.duration-cut<.5||doc.scenes.length>=60){status('Sitúa el cursor dentro de la escena seleccionada');return;}commit();const tail={...s,duration:s.duration-cut,sourceStart:(s.sourceStart||0)+cut*(s.speed||1),transition:'cut'};s.duration=cut;doc.scenes.splice(sel+1,0,tail);sel++;refresh();};pane.append(split);
+  const split=el('button',{type:'button',textContent:'Dividir en el cursor'});split.onclick=()=>{if(!D.canEdit||exporting)return;const [i,lt]=sceneAt(t);const cut=Math.round(lt*2)/2;if(i!==sel||cut<.5||s.duration-cut<.5||doc.scenes.length>=60){status('Sitúa el cursor dentro de la escena seleccionada');return;}pause();const [head,tail]=StudioReelEdit.splitScene(s,cut);commit();doc.scenes.splice(sel,1,head,tail);sel++;layerSelection=0;editEnd=false;seek(doc.scenes.slice(0,sel).reduce((a,b)=>a+b.duration,0));refresh();status('Escena dividida conservando el recorte, las capas y su animación.');};pane.append(split);
 
   const notes = el('textarea', { rows: 2, maxLength: 2000, value: s.visual, placeholder: 'Qué debe verse (plano, acción…)' });
   notes.onchange = () => update('visual', notes.value);
