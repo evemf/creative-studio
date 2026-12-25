@@ -9,6 +9,7 @@ $ctx = auth_require_role($db, 'editor');
 $tenant = (int)$ctx['tenant'];
 $uid = (int)$ctx['user']['id'];
 $isAdmin = !empty($ctx['user']['platform_admin']);
+$internalMode=$isAdmin&&empty($ctx['acting'])&&isset($_GET['internal']);
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $flash = ''; $error = '';
 $models = agent_available_models($db, $tenant);
@@ -39,15 +40,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {
         $action = (string)($_POST['action'] ?? '');
-        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind', 'clone'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
+        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind', 'clone','provision'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
         if(in_array($action,['approve','reject','feedback','cancel','retry'],true)&&!$canAccessRun((int)($_POST['run']??0)))throw new InvalidArgumentException('Ejecución no disponible');
         switch ($action) {
+            case 'provision':
+                $report=agency_provision($db,$tenant,$uid,(int)$_POST['model_id'],$internalMode);
+                $flash=count($report['created']).' agentes creados, '.count($report['existing']).' existentes. '.($report['errors']?'No creados: '.implode(', ',$report['errors']):'');break;
             case 'template':
+                if(agency_internal_key((string)$_POST['template'])!==$internalMode)throw new InvalidArgumentException('Plantilla fuera del espacio activo');
                 $id = agent_from_template($db, $tenant, $uid, (string)$_POST['template'], (int)$_POST['model_id'], ['agent_key' => trim((string)($_POST['agent_key'] ?? '')) ?: null, 'language' => (string)($_POST['language'] ?? '')]);
-                header('Location: ai-agents.php?agent='.$id); exit;
+                header('Location: ai-agents.php?agent='.$id.($internalMode?'&internal=1':'')); exit;
             case 'create':
                 $id = agent_create($db, $tenant, $uid, $_POST + ['office_worker_id' => $_POST['office_worker_id'] ?? null], $formConfig($_POST));
-                header('Location: ai-agents.php?agent='.$id); exit;
+                header('Location: ai-agents.php?agent='.$id.($internalMode?'&internal=1':'')); exit;
             case 'update':
                 $r = agent_update($db, $tenant, $uid, (int)$_POST['id'], $_POST, $formConfig($_POST), (string)($_POST['note'] ?? ''));
                 $flash = $r['unchanged'] ? 'Sin cambios en la configuración.' : 'Versión '.$r['version'].' creada y activada.';
@@ -62,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             case 'clone':
                 $id=agent_clone_configuration($db,$tenant,$uid,(int)$_POST['id'],(string)($_POST['clone_name']??''),!empty($_POST['clone_worker'])?(int)$_POST['clone_worker']:null);
-                header('Location: ai-agents.php?agent='.$id);exit;
+                header('Location: ai-agents.php?agent='.$id.($internalMode?'&internal=1':''));exit;
             case 'archive':
                 agent_archive($db, $tenant, $uid, (int)$_POST['id']);
                 header('Location: ai-agents.php'); exit;
@@ -95,8 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $s = $db->prepare("SELECT a.*, v.version, v.model_id, m.label model_label, w.name worker_name FROM agents a LEFT JOIN agent_versions v ON v.id=a.current_version_id LEFT JOIN ai_models m ON m.id=v.model_id LEFT JOIN office_workers w ON w.id=a.office_worker_id AND w.tenant_id=a.tenant_id WHERE a.tenant_id=? ORDER BY a.status='archived', a.name");
-$s->execute([$tenant]); $agents = $s->fetchAll();
+$s->execute([$tenant]); $agents = array_values(array_filter($s->fetchAll(),static fn($a)=>agency_internal_key($a['agent_key'])===$internalMode));
 $agent = isset($_GET['agent']) ? agent_get($db, $tenant, (int)$_GET['agent']) : null;
+if($agent&&agency_internal_key($agent['agent_key'])&&!$internalMode)$agent=null;
 $run = null; $steps = [];
 if (isset($_GET['run']) && $canAccessRun((int)$_GET['run'])) {
     $s = $db->prepare('SELECT r.*, a.name agent_name FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?'); $s->execute([(int)$_GET['run'], $tenant]);
@@ -177,11 +183,11 @@ foreach ($s->fetchAll() as $r): ?><li><a href="ai-agents.php?run=<?= (int)$r['id
 <?php else: ?>
 <?php if (!$editing): ?>
 <section class="card"><h2>Agentes</h2><?php if (!$agents): ?><p class="muted">Todavía no hay agentes. Empieza con una plantilla.</p><?php endif ?>
-<div class="ai-list"><?php foreach ($agents as $a): ?><article class="ai-item status-<?= $a['status'] === 'active' ? 'active' : 'retired' ?>"><header><div><a href="ai-agents.php?agent=<?= (int)$a['id'] ?>"><strong><?=h($a['name'])?></strong></a> <code><?=h($a['agent_key'])?></code><br><small><?=h($a['specialty'])?> · v<?= (int)$a['version'] ?> · <?=h((string)$a['model_label'])?><?= $a['worker_name'] ? ' · en la oficina: '.h($a['worker_name']) : '' ?></small></div><span class="pill"><?= $a['status'] === 'active' ? 'Activo' : 'Archivado' ?></span></header></article><?php endforeach ?></div></section>
-<?php if ($isAdmin): ?><section class="card"><h2>Crear desde una plantilla</h2>
+<div class="ai-list"><?php foreach ($agents as $a): ?><article class="ai-item status-<?= $a['status'] === 'active' ? 'active' : 'retired' ?>"><header><div><a href="ai-agents.php?agent=<?= (int)$a['id'] ?><?=$internalMode?'&amp;internal=1':''?>"><strong><?=h($a['name'])?></strong></a> <code><?=h($a['agent_key'])?></code><br><small><?=h($a['specialty'])?> · v<?= (int)$a['version'] ?> · <?=h((string)$a['model_label'])?><?= $a['worker_name'] ? ' · en la oficina: '.h($a['worker_name']) : '' ?></small></div><span class="pill"><?= $a['status'] === 'active' ? 'Activo' : 'Archivado' ?></span></header></article><?php endforeach ?></div></section>
+<?php if ($isAdmin): ?><section class="card"><h2>Configurar equipo especializado</h2><?php if(empty($ctx['acting'])):?><p><a href="ai-agents.php">Equipo creativo</a> · <a href="ai-agents.php?internal=1">Dirección interna</a></p><?php endif;?><?php if($models):?><form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="provision"><label>Modelo del equipo<select name="model_id"><?php foreach($models as $m):if($internalMode&&$m['provider']!=='ollama')continue;?><option value="<?=(int)$m['id']?>"><?=h($m['label']?:$m['model'])?></option><?php endforeach;?></select></label><button>Crear especialistas que faltan</button></form><p>No sustituye agentes existentes ni inicia generaciones.</p><?php endif;?></section><section class="card"><h2>Crear desde una plantilla</h2>
 <?php if (!$models): ?><p class="notice error">No hay modelos habilitados para esta empresa.</p><?php else: ?>
 <form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="template">
-<label>Especialista<select name="template"><?php foreach (agent_templates() as $k => $t): ?><option value="<?=h($k)?>"><?=h($t['name'].' · '.$t['specialty'])?></option><?php endforeach ?></select></label>
+<label>Especialista<select name="template"><?php foreach (agent_templates() as $k => $t): if(agency_internal_key($k)!==$internalMode)continue; ?><option value="<?=h($k)?>"><?=h($t['name'].' · '.$t['specialty'])?></option><?php endforeach ?></select></label>
 <label>Modelo<select name="model_id"><?php foreach ($models as $m): ?><option value="<?= (int)$m['id'] ?>"><?=h(($m['label'] ?: $m['model']).($m['custom_version_id'] ? ' (personalizado)' : ''))?></option><?php endforeach ?></select></label>
 <label>Identificador (opcional)<input name="agent_key" pattern="[a-z0-9][a-z0-9_\-]{1,58}[a-z0-9]"></label>
 <label>Idioma de entrega<select name="language"><option value="">El del encargo</option><option value="ca">Català</option><option value="es">Castellano</option><option value="en">English</option></select></label>

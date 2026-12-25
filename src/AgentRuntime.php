@@ -34,6 +34,7 @@ final class AgentRunPaused extends RuntimeException {}
 function agent_run_create(PDO $db, int $tenant, int $agentId, int $user, string $task, ?int $brand = null, array $input = [], ?string $idem = null, ?int $parent = null): int {
     $a = agent_get($db, $tenant, $agentId) ?? throw new InvalidArgumentException('Agente no encontrado');
     if ($a['status'] !== 'active' || !$a['version']) throw new InvalidArgumentException('Agente no activo');
+    if(agency_internal_key($a['agent_key'])&&($brand||!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Encargo interno no autorizado');
     $task = trim($task);
     if (mb_strlen($task) < 3 || mb_strlen($task) > 6000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $task)) throw new InvalidArgumentException('Encargo de 3 a 6000 caracteres');
     if ($brand) { $s = $db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?'); $s->execute([$brand, $tenant]); if (!$s->fetchColumn()) throw new InvalidArgumentException('Marca no disponible'); }
@@ -252,6 +253,7 @@ function agent_run_execute(PDO $db, array $config, int $runId, IntelligenceEngin
             ->execute([$status, $output !== null ? json_encode($output, JSON_UNESCAPED_UNICODE) : null, $quality !== null ? json_encode($quality, JSON_UNESCAPED_UNICODE) : null, $error, $status, $status, $runId]);
         return $finishStmt->rowCount()===0&&agent_run_row($db,$runId)['status']==='cancelled'?'cancelled':$status;
     };
+    if(agency_internal_key($agent['agent_key'])){try{agent_agency_guard($ctx);}catch(Throwable){return $finish('failed',null,null,'Equipo interno: acceso o motor local no autorizado');}}
     if(($parallelPlanning||in_array('paid_media_insights',$v['tools'],true))&&!paid_media_local_agent($db,$tenant,$v))return $finish('failed',null,null,'Este encargo requiere modelos Ollama locales, incluidas las alternativas');
     $citations = function () use ($db, $tenant, $runId): array {
         $out = [];
@@ -461,6 +463,7 @@ function agent_delegate(PDO $db, array $config, array $run, array $agent, array 
     $refuse = function (string $why) use ($db, $run, $input): ?int { agent_step($db, $run, 'tool_result', 'delegate', $input, ['error' => $why], false); return null; };
     $target = agent_by_key($db, $tenant, (string)$input['agent_key']);
     if (!$target) return $refuse('No existe un agente activo con ese identificador en esta empresa');
+    if(agency_internal_key($target['agent_key'])!==agency_internal_key($agent['agent_key']))return $refuse('No se permite delegar entre equipos internos y creativos');
     $allowed = $agent['version']['permissions']['delegate_to'] ?? [];
     if ($allowed && !in_array($target['agent_key'], $allowed, true)) return $refuse('Este agente no puede delegar en '.$target['agent_key']);
     // Depth and cycles: walk the ancestors.

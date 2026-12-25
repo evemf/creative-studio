@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/AgentTools.php';
+require_once __DIR__.'/AgencyRoles.php';
 
 /**
  * Custom specialised agents. An agent is an identity (key, name, specialty, optional office avatar)
@@ -17,7 +18,7 @@ const AGENT_STAGES = ['strategy' => 'Estrategia', 'script' => 'Guion', 'copy' =>
 function agent_templates(): array {
     $k = fn(array $kinds = [], bool $mem = true) => ['enabled' => true, 'kinds' => $kinds, 'use_memory' => $mem, 'top_k' => 5, 'exclude_suspicious' => false];
     $p = fn(int $it = 6, int $tools = 6, array $approval = [], bool $mem = false) => ['max_iterations' => $it, 'max_tool_calls' => $tools, 'max_seconds' => 600, 'approval_tools' => $approval, 'can_write_memory' => $mem];
-    return [
+    return agency_role_templates()+[
         'paid_media_director' => ['name'=>'Director de publicidad digital','specialty'=>'Meta Ads, estrategia, dirección creativa y experimentación',
             'instructions'=>'Eres responsable de Paid Media de una agencia creativa. Trabaja en el idioma de la marca; lee brand_profile y knowledge_search, consulta paid_media_insights si procede y marca datos ausentes. Define objetivo comercial, propuesta de valor, audiencia sin inferir atributos sensibles, mensaje, embudo, formatos, calendario, hipótesis A/B, KPI y criterios de parada. Con paid_media_team descubre especialistas reales; usa delegate_team para 2 o 3 encargos de planificación independientes (copy, dirección de arte, análisis) en paralelo, y delegate para tareas sucesivas o producción con sus aprobaciones. No delegues información financiera a búsquedas externas; pasa contexto suficiente sin credenciales, distingue sus entregas confirmadas de ideas o archivos pendientes. Prioriza recursos propios y modelos locales; no afirmes que una imagen o vídeo existe sin identificador verificado. Solo si el usuario indica presupuesto, duración y moneda usa paid_media_budget; nunca inventes gasto, conversiones, ROAS ni permisos. Las propuestas son borradores, no publicaciones; no puedes activar anuncios, editar presupuestos ni enviar datos a Meta. Distingue hipótesis de resultados, valora tamaño muestral, atribución, moneda y periodo; no escales por correlación. Consulta restricciones comerciales, derechos y categorías especiales de Meta; pide revisión humana. Guarda aprendizajes mediante remember solo con aprobación y evidencia. Entrega un plan accionable y explicita pendientes.',
             'tools'=>['brand_profile','knowledge_search','brand_performance','paid_media_insights','paid_media_budget','paid_media_team','media_library','delegate_team','delegate','remember'],
@@ -159,6 +160,8 @@ function agent_config_hash(array $cfg): string { return hash('sha256', json_enco
 function agent_create(PDO $db, int $tenant, int $user, array $identity, array $config): int {
     $key = strtolower(trim((string)($identity['agent_key'] ?? '')));
     if (!preg_match('/^[a-z0-9][a-z0-9_-]{1,58}[a-z0-9]$/D', $key)) throw new InvalidArgumentException('Identificador: 3–60 caracteres en minúsculas, números, guiones');
+    if(agency_internal_key($key)&&!agency_operator($db,$tenant,$user))throw new InvalidArgumentException('Agente interno reservado a superadministración');
+    if(array_intersect((array)($config['tools']??[]),['agency_overview','agency_team'])&&!agency_internal_key($key))throw new InvalidArgumentException('Herramientas internas reservadas a agentes internos');
     $name = trim((string)($identity['name'] ?? '')); $spec = trim((string)($identity['specialty'] ?? ''));
     if ($name === '' || mb_strlen($name) > 120 || $spec === '' || mb_strlen($spec) > 160) throw new InvalidArgumentException('Nombre y especialidad obligatorios');
     $desc = mb_substr(trim((string)($identity['description'] ?? '')), 0, 600);
@@ -194,6 +197,7 @@ function agent_update(PDO $db, int $tenant, int $user, int $agentId, array $iden
     if ($a['status'] === 'archived') throw new InvalidArgumentException('Agente archivado');
     $name = trim((string)($identity['name'] ?? $a['name'])); $spec = trim((string)($identity['specialty'] ?? $a['specialty']));
     if ($name === '' || mb_strlen($name) > 120 || $spec === '' || mb_strlen($spec) > 160) throw new InvalidArgumentException('Nombre y especialidad obligatorios');
+    if(array_intersect((array)($config['tools']??[]),['agency_overview','agency_team'])&&(!agency_internal_key($a['agent_key'])||!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Herramientas internas reservadas a superadministración');
     $cfg = agent_config_validate($db, $tenant, $config);
     $db->beginTransaction();
     try {
@@ -272,6 +276,7 @@ function agent_by_key(PDO $db, int $tenant, string $key): ?array {
 /** Create an agent from a template with the given model (and optional key/name overrides). */
 function agent_from_template(PDO $db, int $tenant, int $user, string $template, int $modelId, array $override = []): int {
     $t = agent_templates()[$template] ?? throw new InvalidArgumentException('Plantilla desconocida');
+    if(agency_internal_key($template)){if(!agency_operator($db,$tenant,$user))throw new InvalidArgumentException('Equipo interno reservado a superadministración');$override['agent_key']=$template;}
     return agent_create($db, $tenant, $user, ['agent_key' => $override['agent_key'] ?? str_replace('_', '-', $template), 'name' => $override['name'] ?? $t['name'], 'specialty' => $t['specialty'],
         'description' => $override['description'] ?? '', 'office_worker_id' => $override['office_worker_id'] ?? null, 'stage' => array_key_exists('stage', $override) ? $override['stage'] : null],
         ['instructions' => $t['instructions'], 'model_id' => $modelId, 'fallback_model_ids' => $override['fallback_model_ids'] ?? [], 'tools' => $t['tools'], 'knowledge' => $t['knowledge'],

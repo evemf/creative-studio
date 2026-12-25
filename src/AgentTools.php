@@ -17,6 +17,8 @@ require_once __DIR__.'/AgentFanout.php';
  */
 function agent_tools(): array {
     return [
+        'agency_overview'=>['label'=>'Consultar indicadores internos de agencia','risk'=>'read','description'=>'Indicadores agregados reales de operaciones, facturación y costes; solo agente interno local autorizado. No modifica datos.','input'=>[],'handler'=>'agent_tool_agency_overview'],
+        'agency_team'=>['label'=>'Consultar equipo interno','risk'=>'read','description'=>'Lista agentes internos activos y carga real para delegación.','input'=>[],'handler'=>'agent_tool_agency_team'],
         'knowledge_search' => ['label' => 'Buscar en el conocimiento', 'risk' => 'read',
             'description' => 'Busca en los documentos, manuales, ejemplos aprobados, preferencias y memoria de este agente y su marca. Devuelve fragmentos con cita [S#].',
             'input' => ['query' => ['string', true, 400], 'limit' => ['int', false, 8]], 'handler' => 'agent_tool_knowledge_search'],
@@ -252,4 +254,22 @@ function agent_tool_viral_project_status(array $ctx,array $in):array {
  if(!$r||(int)$r['brand_id']!==$brand)throw new InvalidArgumentException('Proyecto no disponible en esta marca.');
  $plan=$r['status']==='ready'?json_decode($r['plan'],true,32,JSON_THROW_ON_ERROR):null;
  return ['result'=>['project_id'=>(int)$r['id'],'status'=>$r['status'],'stage'=>$r['stage'],'plan'=>$plan,'note'=>'Un guion listo no acredita vídeo generado.'],'untrusted'=>true];
+}
+
+function agent_agency_guard(array $ctx):void{
+ require_once __DIR__.'/AgencyRoles.php';
+ require_once __DIR__.'/AgentBuilder.php';
+ if(!agency_internal_key((string)$ctx['agent']['agent_key'])||!agency_operator($ctx['db'],(int)$ctx['tenant'],(int)$ctx['user'])||!empty($ctx['brand']))throw new InvalidArgumentException('Acceso interno no autorizado.');
+ $models=array_column(agent_available_models($ctx['db'],(int)$ctx['tenant']),null,'id');
+ foreach(array_merge([(int)$ctx['version']['model_id']],$ctx['version']['fallback_model_ids']) as $id)if(($models[$id]['provider']??null)!=='ollama'||($models[$id]['cost_class']??null)!=='self_hosted')throw new InvalidArgumentException('Datos internos requieren modelos Ollama locales.');
+}
+function agent_tool_agency_overview(array $ctx,array $in):array{
+ agent_agency_guard($ctx);require_once __DIR__.'/AdminOverview.php';
+ $snapshot=(new AdminOverview($ctx['db']))->snapshot();
+ return ['result'=>['observed_at'=>gmdate('c'),'snapshot'=>$snapshot,'actions'=>AdminOverview::actions($snapshot),'note'=>'Datos agregados registrados; no constituyen contabilidad completa ni conciliación certificada.'],'untrusted'=>true];
+}
+function agent_tool_agency_team(array $ctx,array $in):array{
+ agent_agency_guard($ctx);
+ $q=$ctx['db']->prepare("SELECT a.agent_key,a.name,a.specialty,(SELECT COUNT(*) FROM agent_runs r WHERE r.tenant_id=a.tenant_id AND r.agent_id=a.id AND r.status IN ('queued','running','waiting_children','waiting_approval')) active_runs FROM agents a WHERE a.tenant_id=? AND a.status='active' AND a.agent_key LIKE 'internal-%' ORDER BY a.name LIMIT 100");$q->execute([$ctx['tenant']]);
+ return ['result'=>['team'=>$q->fetchAll(PDO::FETCH_ASSOC)],'untrusted'=>true];
 }
