@@ -166,14 +166,14 @@ function production_brand_context(PDO $db, int $tenant, int $brand, string $requ
     if(!$b)throw new InvalidArgumentException('Marca no autorizada');
     $kit=brand_kit($db,$tenant,$brand);
     $profile=brand_profile($db,$tenant,$brand);
-    $social=array_values(array_filter($profile['accounts']??[],fn($a)=>in_array($a['platform']??'', ['instagram','facebook','tiktok','linkedin'],true)));
+    require_once __DIR__.'/BrandIdentityContext.php';
     $r=knowledge_search($db,$tenant,mb_substr($request,0,3900),['brand'=>$brand,'limit'=>6,'exclude_suspicious'=>true],$embedder);
     // Stale passages remain searchable in the knowledge UI, but cannot substantiate current brand claims.
     $r['hits']=array_values(array_filter($r['hits'],static fn($h)=>empty($h['stale'])));
-    if($named=knowledge_named_hits($db,$tenant,$brand,$request))$r['hits']=[...$named,...array_filter($r['hits'],static fn($h)=>!in_array($h['citation'],array_column($named,'citation'),true))];
+    if($named=knowledge_named_hits($db,$tenant,$brand,$request)){$named=array_values(array_filter($named,static fn($h)=>empty($h['stale'])&&empty($h['suspicious'])));$r['hits']=[...$named,...array_filter($r['hits'],static fn($h)=>!in_array($h['citation'],array_column($named,'citation'),true))];}
     require_once __DIR__.'/CreativeMaterialManifest.php';
     require_once __DIR__.'/CreativeFeedback.php';
-    return ['creative_feedback'=>learning_feedback_context($db,$tenant,$brand),'brand'=>['name'=>$b['name'],'description'=>mb_substr($b['context'],0,3000),'palette'=>$kit['colors'],'heading_font'=>$kit['heading_font'],'body_font'=>$kit['body_font'],'handle'=>$kit['handle'],'social_profiles'=>$social,'slogans'=>$profile['slogans']??[],'editorial_interests'=>$profile['editorial_interests']??[],'preferred_hashtags'=>editorial_hashtags_normalize($profile['editorial_hashtags']??[]),'editorial_exclusions'=>$profile['editorial_exclusions']??[],'creative_dna'=>$profile['creative_dna']??[],'scene_logo_allowed'=>!empty($profile['brand_scene_logo']),'has_logo'=>!empty($kit['logo']),'semantic'=>(function() use($profile){require_once __DIR__.'/BrandSemantics.php';return brand_semantic_editor_context(brand_semantic($profile));})()],
+    return ['creative_feedback'=>learning_feedback_context($db,$tenant,$brand),'brand'=>brand_identity_context($b,$profile,$kit),
         'documents'=>knowledge_context($r['hits'],6000),'mode'=>$r['mode'],'citations'=>array_column($r['hits'],'citation'),'media_metadata'=>creative_material_manifest($db,$tenant,$brand,24,$request)];
 }
 /** Quality first: an owned workflow is used only when it is at least as good as the best available external free-quota engine. */

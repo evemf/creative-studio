@@ -165,10 +165,10 @@ function agent_tool_brand_profile(array $ctx, array $in): array {
     $b = $s->fetch() ?: throw new InvalidArgumentException('Marca no disponible');
     $kit = brand_kit($ctx['db'], $ctx['tenant'], $ctx['brand']);
     $profile = function_exists('brand_profile') ? brand_profile($ctx['db'], $ctx['tenant'], $ctx['brand']) : [];
-    require_once __DIR__.'/CreativeFeedback.php';
-    return ['result' => ['name' => $b['name'], 'context' => mb_substr((string)$b['context'], 0, 2000), 'colors' => $kit['colors'], 'heading_font' => $kit['heading_font'], 'body_font' => $kit['body_font'],
-        'handle' => $kit['handle'], 'logo_resource' => $kit['logo'], 'creative_feedback'=>learning_feedback_context($ctx['db'],(int)$ctx['tenant'],(int)$ctx['brand']), 'profile' => mb_substr(json_encode($profile, JSON_UNESCAPED_UNICODE), 0, 3000)], 'untrusted' => true,
-        'suspicious' => knowledge_is_suspicious((string)$b['context'].' '.json_encode($profile, JSON_UNESCAPED_UNICODE))];
+    require_once __DIR__.'/BrandIdentityContext.php';
+    $identity=brand_identity_context($b,$profile,$kit);
+    // Keep the legacy fields for callers while exposing a structured semantic profile.
+    return ['result'=>['name'=>$identity['name'],'context'=>$identity['description'],'colors'=>$identity['palette'],'heading_font'=>$identity['heading_font'],'body_font'=>$identity['body_font'],'handle'=>$identity['handle'],'logo_resource'=>$identity['logo_resource'],'creative_feedback'=>learning_feedback_context($ctx['db'],(int)$ctx['tenant'],(int)$ctx['brand']),'profile'=>$identity],'untrusted'=>true,'suspicious'=>knowledge_is_suspicious(json_encode($identity,JSON_UNESCAPED_UNICODE))];
 }
 
 function agent_tool_recent_publications(array $ctx, array $in): array {
