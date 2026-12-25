@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit; }
     try {
         $action = (string)($_POST['action'] ?? '');
-        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
+        if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind', 'clone'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
         switch ($action) {
             case 'template':
                 $id = agent_from_template($db, $tenant, $uid, (string)$_POST['template'], (int)$_POST['model_id'], ['agent_key' => trim((string)($_POST['agent_key'] ?? '')) ?: null, 'language' => (string)($_POST['language'] ?? '')]);
@@ -57,6 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 agent_bind_stage($db, $tenant, $uid, (int)$_POST['id'], ($_POST['stage'] ?? '') === '' ? null : (string)$_POST['stage']);
                 $flash = ($_POST['stage'] ?? '') === '' ? 'El agente ya no está vinculado a ninguna etapa.' : 'Agente vinculado: las campañas usarán este agente en la etapa «'.(AGENT_STAGES[$_POST['stage']] ?? '').'».';
                 break;
+            case 'clone':
+                $id=agent_clone_configuration($db,$tenant,$uid,(int)$_POST['id'],(string)($_POST['clone_name']??''),!empty($_POST['clone_worker'])?(int)$_POST['clone_worker']:null);
+                header('Location: ai-agents.php?agent='.$id);exit;
             case 'archive':
                 agent_archive($db, $tenant, $uid, (int)$_POST['id']);
                 header('Location: ai-agents.php'); exit;
@@ -148,6 +151,7 @@ if($childRows):?><section><h3>Equipo coordinado</h3><ul><?php foreach($childRows
 <label class="wide">Encargo de prueba<textarea name="task" rows="3" required maxlength="6000" placeholder="Escribe un post para anunciar el menú de otoño"></textarea></label>
 <label>Marca<select name="brand"><option value="0">Sin marca</option><?php foreach ($brands as $b): ?><option value="<?= (int)$b['id'] ?>"><?=h($b['name'])?></option><?php endforeach ?></select></label>
 <div class="ai-row-actions"><button <?= $agent['status'] === 'active' ? '' : 'disabled' ?>>Encargar</button><?php if ($isAdmin): ?><a class="button secondary" href="ai-agents.php?agent=<?= (int)$agent['id'] ?>&amp;edit=1">Editar configuración</a><?php endif ?></div></form></section>
+<?php if($isAdmin&&$agent['status']==='active'):?><section class="card"><details><summary>Clonar especialista</summary><p>Crea otro agente con las mismas capacidades y límites. No copia memoria privada, historial ni asignación automática de campañas.</p><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="clone"><input type="hidden" name="id" value="<?=(int)$agent['id']?>"><label>Nombre del nuevo especialista<input name="clone_name" maxlength="120" required value="<?=h(mb_substr($agent['name'],0,110).' (copia)')?>"></label><label>Puesto de oficina (opcional)<select name="clone_worker"><option value="">Sin asignar</option><?php foreach($workers as $w):?><option value="<?=(int)$w['id']?>"><?=h($w['name'])?></option><?php endforeach;?></select></label><button>Crear especialista independiente</button></form></details></section><?php endif;?>
 <?php $score = agent_scorecard($db, $tenant, (int)$agent['id']); $trendLabel = ['better' => 'Mejora', 'worse' => 'Empeora', 'similar' => 'Similar', 'baseline' => 'Referencia', 'insufficient' => 'Datos insuficientes']; ?>
 <section class="card"><h2>Evolución de la calidad</h2>
 <?php if (!$score): ?><p class="muted">Aún no hay ejecuciones. La evolución se mide con encargos reales: entregas a tiempo, entregas que superan los controles al primer intento, autocrítica, aprobaciones y correcciones humanas.</p>

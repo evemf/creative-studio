@@ -373,3 +373,16 @@ function agent_scorecard(PDO $db, int $tenant, int $agentId): array {
     $feedback = array_values(array_intersect(array_map('intval', $fb->fetchAll(PDO::FETCH_COLUMN)), $ids));
     return agent_scorecard_compute($runs, $steps->fetchAll(), $feedback);
 }
+
+/** Clone the active configuration, never the source agent's runs, memory or campaign binding. */
+function agent_clone_configuration(PDO $db,int $tenant,int $user,int $source,string $name,?int $worker=null):int {
+ $a=agent_get($db,$tenant,$source);
+ if(!$a||$a['status']!=='active'||!$a['version'])throw new InvalidArgumentException('Especialista no disponible');
+ $name=trim($name);if($name===''||mb_strlen($name)>120)throw new InvalidArgumentException('Nombre de especialista no válido');
+ if($worker){$q=$db->prepare('SELECT 1 FROM office_workers WHERE tenant_id=? AND id=? AND active=1');$q->execute([$tenant,$worker]);if(!$q->fetchColumn())throw new InvalidArgumentException('Puesto no disponible');}
+ $key=rtrim(substr($a['agent_key'],0,43),'-_').'-'.bin2hex(random_bytes(6));
+ $cfg=array_intersect_key($a['version'],array_flip(['instructions','model_id','fallback_model_ids','tools','knowledge','permissions','quality']));
+ $id=agent_create($db,$tenant,$user,['agent_key'=>$key,'name'=>$name,'specialty'=>$a['specialty'],'description'=>$a['description'],'office_worker_id'=>$worker,'stage'=>null],$cfg);
+ audit($db,$user,$tenant,'agent.clone','agent:'.$id,['source'=>$source,'source_version'=>(int)$a['version']['id']]);
+ return $id;
+}
