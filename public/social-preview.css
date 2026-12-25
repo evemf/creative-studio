@@ -117,3 +117,8 @@ body dialog.ssp-dialog .ssp-play{all:unset;position:absolute;inset:0;z-index:1;d
 @media(max-width:700px){.ssp-ad-panel{width:100%;border-left:0;border-top:2px solid #bc9a56}.ssp-ad-cta{font-size:12px;padding:8px}}
 
 .ssp-ad-panel .ssp-button{white-space:normal}.ssp-ad-panel input{width:100%;min-width:0;box-sizing:border-box}.ssp-ad-strip .ssp-ad-cta{max-width:48%;white-space:normal;overflow-wrap:anywhere}.ssp-ad-story-cta{max-height:30%;overflow:hidden}
+
+/* Accessible simulator controls: leave the mock social interface's geometry unchanged. */
+body dialog.ssp-dialog :is(.ssp-toolbar select,.ssp-button){min-height:44px;font-size:13px!important}
+body dialog.ssp-dialog .ssp-personalize :is(select,textarea){min-height:44px;font-size:16px}
+@media(max-width:600px){body dialog.ssp-dialog{width:98vw;max-width:98vw;max-height:96dvh}.ssp-toolbar{gap:6px;padding:8px}.ssp-networks{flex:1 1 100%;overflow-x:auto;flex-wrap:nowrap}.ssp-networks .ssp-button{flex:none}.ssp-personalize{width:100%;min-width:0}.ssp-stage{max-height:none}.ssp-workspace{flex-direction:column}}

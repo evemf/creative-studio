@@ -38,6 +38,7 @@ const SVG='http://www.w3.org/2000/svg';
 function icon(name,filled){const s=document.createElementNS(SVG,'svg'),p=document.createElementNS(SVG,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('class','ssp-icon ssp-icon-'+name+(filled?' ssp-filled':''));p.setAttribute('d',PATHS[name]);s.append(p);return s;}
 function handle(name){return (name||'tu marca').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^@/,'').replace(/[^a-z0-9._]+/g,'').slice(0,30)||'tumarca';}
 
+function previewIdentity(accounts,network,fallback){const item=accounts?.[network];return {name:typeof item?.name==='string'&&item.name.trim()?item.name.trim():String(fallback||'Tu marca'),configured:item?.configured===true};}
 function open(opts){
  const {profiles,kind}=opts;const opener=document.activeElement;let platform=resolve(profiles,kind,opts.platform);if(!platform)return;
  for(const prior of document.querySelectorAll('.ssp-dialog')){if(prior.open)prior.close();prior.remove();}
@@ -62,16 +63,17 @@ function open(opts){
  let adMode=false,adVisited=false,organicPlatform=platform,adPlacement=platform==='facebook'?'fb_feed':'ig_feed';
  const ad={objective:'traffic',cta:'learn_more',headline:'',description:'',destination:'',copy:opts.caption||''};
  let avatarUrl=null;if(opts.avatar){const u=new URL(opts.avatar,location.href);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))avatarUrl=u.href;}
- function avatar(){const a=node('span','ssp-avatar',(opts.account||'M').replace(/^@/,'').slice(0,1).toUpperCase());if(avatarUrl){const img=node('img');img.src=avatarUrl;img.alt='';a.replaceChildren(img);}return a;}
+ const identity=()=>previewIdentity(opts.accounts,platform,opts.account);
+ function avatar(){const a=node('span','ssp-avatar',(identity().name||'M').replace(/^@/,'').slice(0,1).toUpperCase());if(avatarUrl){const img=node('img');img.src=avatarUrl;img.alt='';a.replaceChildren(img);}return a;}
  const progress=node('div','ssp-story-progress');progress.setAttribute('aria-hidden','true');
  media.append(content,overlay,guides,progress);phone.append(top,account,media,paging,dots,actions,copy,nav);
  const grid=node('div','ssp-grid');stage.append(phone,grid);const work=node('div','ssp-workspace');work.append(stage);
 
  if(opts.personalize){const panel=node('aside','ssp-personalize',node('strong','','Personalizar publicación'));
-  const brand=node('select');brand.setAttribute('aria-label','Marca');for(const [id,name] of Object.entries(opts.personalize.brands||{})){const o=node('option','',name);o.value=id;brand.append(o);}if(!brand.options.length){const o=node('option','','Sin marca configurada');o.value='';brand.append(o);}brand.value=opts.personalize.brand||brand.options[0]?.value||'';
+  const brand=node('select');brand.setAttribute('aria-label','Marca');for(const [id,name] of Object.entries(opts.personalize.brands||{})){const o=node('option','',name);o.value=id;brand.append(o);}if(!brand.options.length){const o=node('option','','Sin marca configurada');o.value='';brand.append(o);}if(!opts.personalize.brand&&brand.options.length){const empty=node('option','','Selecciona una marca');empty.value='';brand.prepend(empty);}brand.value=opts.personalize.brand||'';if(opts.personalize.fixedBrand){brand.value=opts.personalize.fixedBrand;brand.disabled=true;}
   panel.append(node('label','','Marca',brand));
   const caption=node('textarea');caption.rows=5;caption.value=opts.caption||'';caption.setAttribute('aria-label','Texto de publicación');panel.append(node('label','','Texto de publicación',caption));
-  brand.addEventListener('change',()=>{opts.account=brand.selectedOptions[0]?.textContent||'Marca de ejemplo';avatarUrl=null;layout();});
+  brand.addEventListener('change',()=>{opts.account=brand.value?(brand.selectedOptions[0]?.textContent||'Marca'):'Marca de ejemplo';opts.accounts=opts.personalize.accountsByBrand?.[brand.value]||{};avatarUrl=null;layout();if(device.value==='grid')renderGrid();});
   caption.addEventListener('input',()=>{opts.caption=caption.value;layout();});
   for(const [op,label] of [['edit','Personalizar diseño'],['publish','Crear borrador'],['schedule','Programar']]){if(!opts.personalize.actions.includes(op))continue;const b=button(label,()=>opts.personalize.submit(op,platform,brand.value,caption.value));b.classList.toggle('ssp-primary',op==='edit');panel.append(b);}
   work.append(panel);}
@@ -90,7 +92,7 @@ function open(opts){
  adField('Objetivo', 'objective',META_OBJECTIVES);
  adField('Texto principal','copy',null,2200);adField('Titular','headline',null,120);adField('Descripción','description',null,160);adField('Destino visible','destination',null,120);adField('Llamada a la acción','cta',META_CTA);
  const brief=button('Descargar ficha del anuncio',()=>{
-  const p=targetProfile();const record={schema:'eveliax.meta-ad-brief.v1',status:'draft_only',brand:opts.account||'',placement:adPlacement,network:p.network,aspect:p.aspect,objective:ad.objective,primary_text:ad.copy,headline:ad.headline,description:ad.description,destination:ad.destination,call_to_action:ad.cta,source_aspect:opts.sourceAspect||null,media_count:count,spend_authorized:false};
+  const p=targetProfile();const record={schema:'eveliax.meta-ad-brief.v1',status:'draft_only',brand:opts.account||'',account:identity().name,placement:adPlacement,network:p.network,aspect:p.aspect,objective:ad.objective,primary_text:ad.copy,headline:ad.headline,description:ad.description,destination:ad.destination,call_to_action:ad.cta,source_aspect:opts.sourceAspect||null,media_count:count,spend_authorized:false};
   const u=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));const a=node('a');a.href=u;a.download='meta-ads-brief.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });
  adPanel.append(brief,node('p','ssp-ad-hint','Guarda una ficha local para preparar la campaña. No se guarda en el servidor ni se envía a Meta.'));
@@ -146,13 +148,13 @@ function open(opts){
   // The fold also happens on the third line break, whatever the length.
   let cut=Math.min(limit,lines.length>3?Array.from(lines.slice(0,3).join('\n')).length:Infinity);const folded=!expanded&&chars.length>cut;
   const p=node('p','');const body=folded?chars.slice(0,cut).join('').replace(/\s+\S*$/,''):text;
-  if(!adMode&&(platform==='instagram'||immersive()))p.append(node('strong','',immersive()?'':handle(opts.account)+' '));
+  if(!adMode&&(platform==='instagram'||immersive()))p.append(node('strong','',immersive()?'':identity().name.replace(/^@/,'')+' '));
   for(const part of body.split(/([#@][\p{L}\p{N}_.]+)/u))p.append(/^[#@]/.test(part)?node('span','ssp-tag',part):part);
   if(folded||expanded){const more=node('button','ssp-fold',expanded?' menos':platform==='facebook'?'… Ver más':'… más');more.type='button';more.addEventListener('click',()=>{expanded=!expanded;layout();});p.append(more);}
   return p;
  }
  function layout(){
-  const p=targetProfile(),full=immersive(),h=handle(opts.account),shown=opts.account||'Tu marca';
+  const p=targetProfile(),full=immersive(),h=identity().name.replace(/^@/,''),shown=identity().name;
   for(const b of networks.children)b.setAttribute('aria-pressed',String(b.dataset.network===platform));
   Object.assign(phone.dataset,{network:platform,surface:p.surface,vertical:String(p.vertical),aspect:p.aspect,immersive:String(full)});
   phone.dataset.ad=String(adMode);phone.dataset.placement=adMode?adPlacement:'';
@@ -183,7 +185,7 @@ function open(opts){
   else if(full){
    const tt=platform==='tiktok';if(tt)top.append(node('span','','Siguiendo'),node('b','','Para ti'));else top.append(node('b','',platform==='facebook'?'Reels':'Reels'));
    const rail=node('div','ssp-rail');if(tt)rail.append(avatar());rail.append(...(tt?['heart','bubble','save','share']:platform==='facebook'?['like','bubble','share']:['heart','comment','repost','send','more']).map(n=>icon(n,tt)));if(tt)rail.append(node('span','ssp-disc',icon('music')));
-   const meta=node('div','ssp-meta');if(!tt)meta.append(node('div','ssp-by',avatar(),node('strong','',h)));else meta.append(node('strong','','@'+h));
+   const meta=node('div','ssp-meta');if(!tt)meta.append(node('div','ssp-by',avatar(),node('strong','',h)));else meta.append(node('strong','',identity().name));
    const text=caption();meta.append(text);if(kind==='reel')meta.append(node('span','ssp-sound',icon('music'),'Sonido original · '+h));
    overlay.append(rail,meta);
   }else if(platform==='instagram'){
@@ -208,7 +210,7 @@ function open(opts){
    return;
   }
   const length=Array.from(opts.caption||'').length;
-  note.textContent=names[kind]+' · '+p.aspect+' · '+p.route+(opts.concept?' · Plantilla sin render final':'')+(opts.total>count?' · Solo piezas disponibles':'')+' · Vista orientativa: la interfaz de la red no se exporta y puede variar según la versión de la app.'+(p.captionLimit?` · Texto ${length}/${p.captionLimit}`:'')+(p.captionLimit&&length>p.captionLimit?' · Supera el límite de esta red':'');
+  note.textContent=names[kind]+' · '+p.aspect+' · '+p.route+(opts.concept?' · Plantilla sin render final':'')+(opts.total>count?' · Solo piezas disponibles':'')+' · Vista orientativa: la interfaz de la red no se exporta y puede variar según la versión de la app.'+(identity().configured?' · Perfil configurado (no verificado)':' · Nombre de marca provisional; perfil de esta red sin configurar')+(p.captionLimit?` · Texto ${length}/${p.captionLimit}`:'')+(p.captionLimit&&length>p.captionLimit?' · Supera el límite de esta red':'');
  }
  // Profile: Instagram and TikTok crop feed pieces to 3:4. Empty cells stand for earlier posts; nothing is invented.
  function renderGrid(){
@@ -219,7 +221,7 @@ function open(opts){
   for(let i=0;i<9;i++){const cell=node('div','ssp-cell');cell.setAttribute('role','listitem');
    if(i===0){cell.classList.add('ssp-cell-current');if(count)place(0,cell);cell.querySelectorAll('video').forEach(v=>{v.controls=false;});cell.append(node('span','ssp-cell-label','Esta pieza'));cell.setAttribute('aria-label','Esta pieza, recortada a 3:4 en la cuadrícula');if(kind==='reel'||count>1)cell.append(node('span','ssp-cell-multi',icon(count>1?'stack':'play',count<2)));}
    else cell.setAttribute('aria-label','Publicación anterior');list.append(cell);}
-  grid.append(node('header','ssp-profile',avatar(),node('div','',node('strong','',opts.account||'Tu marca'),node('small','','@'+handle(opts.account)))),node('div','ssp-tabs',icon('grid'),icon('film'),icon('person')),list,node('p','ssp-grid-note','La cuadrícula recorta a 3:4 desde el centro: comprueba que el titular y el sujeto queden dentro.'));
+  grid.append(node('header','ssp-profile',avatar(),node('div','',node('strong','',identity().name),node('small','',identity().configured?'Perfil configurado':'Nombre de marca · perfil sin configurar'))),node('div','ssp-tabs',icon('grid'),icon('film'),icon('person')),list,node('p','ssp-grid-note','La cuadrícula recorta a 3:4 desde el centro: comprueba que el titular y el sujeto queden dentro.'));
  }
  function setDevice(){stage.classList.toggle('ssp-desktop',device.value==='desktop');stage.classList.toggle('ssp-grid-mode',device.value==='grid');if(device.value==='grid'){content.querySelectorAll('video').forEach(v=>v.pause());renderGrid();}else grid.replaceChildren();}
 
@@ -232,5 +234,5 @@ function open(opts){
  dlg.addEventListener('close',()=>{content.querySelectorAll('video').forEach(v=>v.pause());cancelAnimationFrame(transportFrame);opts.onClose?.();dlg.remove();opener?.focus();});
  document.body.append(dlg);layout();show(index);if(opts.adPreview)setAdMode(true);dlg.showModal();return dlg;
 }
-global.StudioSocialPreview={open,compatible,resolve,handle,adPlacements};
+global.StudioSocialPreview={open,compatible,resolve,handle,adPlacements,previewIdentity};
 })(typeof window==='undefined'?globalThis:window);
