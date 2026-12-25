@@ -56,7 +56,7 @@ function curation_complete(PDO $db,int $tenant,int $brand,int $id,int $actor,boo
  $s->execute([$actor,$id,$tenant,$brand]);if(!$s->rowCount())throw new InvalidArgumentException('Tarea no disponible.');
 }
 function curation_calendar(PDO $db,int $tenant,string $start,string $end):array {
- $s=$db->prepare("SELECT c.id,c.brand_id,c.platform,c.author,c.content_format,c.scheduled_at,c.completed_at,b.name FROM social_curation c JOIN brands b ON b.id=c.brand_id AND b.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.status='native_share' AND c.scheduled_at>=? AND c.scheduled_at<? AND ".workspace_public_brand_sql('b')." ORDER BY c.scheduled_at,c.id");
+ $s=$db->prepare("SELECT c.id,c.brand_id,c.platform,c.author,c.content_format,c.share_mode,c.scheduled_at,c.completed_at,b.name FROM social_curation c JOIN brands b ON b.id=c.brand_id AND b.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.status='native_share' AND c.scheduled_at>=? AND c.scheduled_at<? AND ".workspace_public_brand_sql('b')." ORDER BY c.scheduled_at,c.id");
  $s->execute([$tenant,$start,$end]);return $s->fetchAll(PDO::FETCH_ASSOC);
 }
 

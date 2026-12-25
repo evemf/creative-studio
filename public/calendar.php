@@ -62,7 +62,7 @@ foreach($q as $p){
 }
 foreach(curation_calendar($db,$tenant,$start->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')) as $r){
  $time=(new DateTimeImmutable($r['scheduled_at'],$utc))->setTimezone($tz);
- $add($time->format('Y-m-d'),['state'=>$r['completed_at']?'share_done':'share_task','label'=>$r['completed_at']?'Confirmada manualmente':'Republicación manual pendiente','title'=>$r['content_format'].' · '.$r['author'],'time'=>$time->format('H:i'),'networks'=>[$r['platform']],'brand'=>(int)$r['brand_id'],'brand_name'=>$r['name'],'url'=>'curation.php?view=shares&brand='.(int)$r['brand_id'].'#reference-'.(int)$r['id'],'move'=>false]);
+ $add($time->format('Y-m-d'),['state'=>$r['completed_at']?'share_done':'share_task','label'=>$r['completed_at']?'Confirmada manualmente':'Republicación manual pendiente','title'=>(($r['share_mode']??'native')==='story'?'Story compartida':$r['content_format']).' · '.$r['author'],'time'=>$time->format('H:i'),'networks'=>[$r['platform']],'brand'=>(int)$r['brand_id'],'brand_name'=>$r['name'],'url'=>'curation.php?view=shares&brand='.(int)$r['brand_id'].'#reference-'.(int)$r['id'],'move'=>false]);
 }
 $prepared=[];try{
  $q=$db->prepare("SELECT m.job_id,m.piece,p.id,p.status,p.scheduled_at,p.platform FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=?");$q->execute([$tenant]);
