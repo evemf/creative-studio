@@ -11,6 +11,7 @@ require_once __DIR__.'/../src/CinematicDirection.php';
 require_once __DIR__.'/../src/LicenseRegistry.php';
 require_once __DIR__.'/../src/ResourceOrigin.php';
 require_once __DIR__.'/../src/NetworkProfiles.php';
+require_once __DIR__.'/../src/AgencyCampaign.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -63,7 +64,7 @@ if (!$id) {
     }
     $s = $db->prepare("SELECT j.id,j.brief,j.status,b.name brand,p.revision FROM jobs j JOIN brands b ON b.id=j.brand_id AND b.tenant_id=j.tenant_id
         LEFT JOIN creative_projects p ON p.job_id=j.id AND p.tenant_id=j.tenant_id
-        WHERE j.tenant_id=? AND (p.job_id IS NOT NULL OR j.status='manual' OR JSON_LENGTH(JSON_EXTRACT(j.results,'$.script.scenes'))>0) ORDER BY j.id DESC LIMIT 100");
+        WHERE j.tenant_id=?".brand_access_sql('b')." AND (p.job_id IS NOT NULL OR j.status='manual' OR JSON_LENGTH(JSON_EXTRACT(j.results,'$.script.scenes'))>0) ORDER BY j.id DESC LIMIT 100");
     $s->execute([$tenant]);
     $projects = $s->fetchAll();
     ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio</title>
@@ -86,7 +87,10 @@ if (!$id) {
 $s = $db->prepare('SELECT j.* FROM jobs j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.id=? AND j.tenant_id=?');
 $s->execute([$id, $tenant]);
 $j = $s->fetch();
-if (!$j) { http_response_code(404); exit('Proyecto no encontrado'); }
+if (!$j || !brand_access_allows((int)$j['brand_id'])) { http_response_code(404); exit('Proyecto no encontrado'); }
+$canEdit=$canEdit&&brand_access_allows((int)$j['brand_id'],'editor');
+$campaignOrigin=$j['status']!=='manual'?['job'=>$id,'piece'=>-1]:null;
+if(!$campaignOrigin){$q=$db->prepare('SELECT p.id FROM publication_video_projects v JOIN publications p ON p.id=v.publication_id AND p.tenant_id=? AND p.brand_id=? WHERE v.job_id=? LIMIT 1');$q->execute([$tenant,(int)$j['brand_id'],$id]);if($pub=$q->fetchColumn())$campaignOrigin=agency_campaign_origin($db,$tenant,(int)$j['brand_id'],(int)$pub);}
 $s = $db->prepare("SELECT id,original_name,mime,source_provider,provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND mime IN ('image/jpeg','image/png','image/webp','video/mp4') ORDER BY id DESC");
 $s->execute([$tenant, $j['brand_id']]);
 $assets = $s->fetchAll();
@@ -271,7 +275,7 @@ $payload = ['editorLabels'=>$editorLabels,'logoVariants'=>$logoVariants,'persona
 <body><main class="video-app"><?= auth_banner($db) ?>
 <script type="application/json" id="project-data"><?= json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
 <header class="video-top">
- <a href="reel.php" class="back">← Vídeos</a>
+ <a href="reel.php" class="back">← Vídeos</a><?php if($campaignOrigin):?><a href="<?=h(agency_campaign_url($campaignOrigin))?>" class="back">Volver a campaña</a><?php endif;?>
  <input id="title" maxlength="200" aria-label="Título del vídeo" value="<?= h($j['brief']) ?>" <?= $j['status'] === 'manual' && $canEdit ? '' : 'readonly' ?>>
  <span id="save-state" role="status">Sin cambios</span>
  <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>

@@ -8,7 +8,7 @@ function reel_handoff(PDO $db,int $tenant,int $job): int {
   $q=$db->prepare('SELECT j.brand_id,j.results,t.version FROM jobs j JOIN orch_runs r ON r.job_id=j.id AND r.tenant_id=j.tenant_id JOIN orch_tasks t ON t.run_id=r.id AND t.task_key=\'quality\' AND t.status=\'done\' WHERE j.id=? AND j.tenant_id=? FOR UPDATE');
   $q->execute([$job,$tenant]);$j=$q->fetch();
   $r=$j?json_decode($j['results'],true):[];$m=$r['media']??[];
-  if(!$j||($m['status']??'')!=='exported'||empty($m['resource_id']))throw new InvalidArgumentException('Aprueba un montaje exportado primero.');
+  if(!$j||!brand_access_allows((int)$j['brand_id'],'editor')||($m['status']??'')!=='exported'||empty($m['resource_id']))throw new InvalidArgumentException('Aprueba un montaje exportado primero.');
   $piece=-(int)$j['version'];
   $q=$db->prepare('SELECT p.id,p.status FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.job_id=? AND m.piece=? AND m.tenant_id=? FOR UPDATE');$q->execute([$job,$piece,$tenant]);$existing=$q->fetch();
   if($existing&&$existing['status']!=='cancelled'){$db->commit();return (int)$existing['id'];}

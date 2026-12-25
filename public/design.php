@@ -8,6 +8,7 @@ require_once __DIR__.'/../src/EditorialPresets.php';
 require_once __DIR__.'/../src/NetworkProfiles.php';
 require_once __DIR__.'/../src/ContentLanguage.php';
 require_once __DIR__.'/../src/LanguageDetect.php';
+require_once __DIR__.'/../src/AgencyCampaign.php';
 session_boot();
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; form-action 'self'");
 $db = db();
@@ -59,7 +60,7 @@ if (!$id) {
         $directPreset=true;
       }
     }
-    $s = $db->prepare("SELECT p.id,p.caption,p.platform,p.updated_at,b.name brand,d.revision FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id LEFT JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status='draft' ORDER BY p.id DESC LIMIT 200");
+    $s = $db->prepare("SELECT p.id,p.caption,p.platform,p.updated_at,b.name brand,d.revision FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id LEFT JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.status='draft'".brand_access_sql('b')." ORDER BY p.id DESC LIMIT 200");
     $s->execute([$tenant]); $posts = $s->fetchAll();
     ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Design Studio</title>
 <link rel="stylesheet" href="fonts/fonts.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css?v=5"><link rel="stylesheet" href="workspace.css?v=1"><link rel="stylesheet" href="design.css?v=direct-21"><link rel="stylesheet" href="identity.css?v=10"><script src="studio.js?v=24" defer></script><link rel="stylesheet" href="creative-polish.css?v=1"><link rel="stylesheet" href="creative-workbench.css?v=1"><link rel="stylesheet" href="workspace-compact.css?v=1"><link rel="stylesheet" href="production-studio.css?v=2"><link rel="stylesheet" href="design-launch.css?v=1"><script src="design-launch.js?v=2" defer></script></head>
@@ -81,9 +82,11 @@ if (!$id) {
 $s = $db->prepare('SELECT * FROM publications WHERE id=? AND tenant_id=?');
 $s->execute([$id, $tenant]);
 $post = $s->fetch();
-if (!$post) { http_response_code(404); exit('Borrador no encontrado'); }
+if (!$post || !brand_access_allows((int)$post['brand_id'])) { http_response_code(404); exit('Borrador no encontrado'); }
 $brand = (int)$post['brand_id'];
+$canEdit=$canEdit&&brand_access_allows($brand,'editor');
 $editable = $canEdit && $post['status'] === 'draft';
+$campaignOrigin=agency_campaign_origin($db,$tenant,$brand,$id);
 if(isset($_GET['library_refresh'])){header('Cache-Control: no-store');design_json(200,['resources'=>brand_images($db,$tenant,$brand)]);}
 $assetsOf = fn() => array_values(array_map(fn($a) => ['id' => (int)$a['id'], 'position' => (int)$a['position']], array_filter(asset_list($db, $tenant, $id), fn($a) => str_starts_with($a['mime'], 'image/'))));
 
@@ -161,7 +164,7 @@ $payload = ['brandName' => $previewBrandName,'socialAccounts'=>social_preview_ac
 <button id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶</button><button id="redo" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer">↷</button>
 <button id="save">Guardar</button><button id="attach" class="primary" title="Prepara las páginas y conserva los originales; no publica">Revisar y programar</button>
 <div class="menu"><button id="export-menu" aria-haspopup="true" class="primary">Descargar ↓</button><div class="menu-list" hidden><button id="export">Esta página · JPG</button><button id="export-png">Esta página · PNG</button><button id="export-all">Todas las páginas · JPG</button></div></div>
-<a href="journey.php?id=<?= $id ?>">Volver a mi publicación</a></header>
+<?php if($campaignOrigin):?><a href="<?=h(agency_campaign_url($campaignOrigin))?>">Volver a campaña</a><?php endif;?><a href="journey.php?id=<?= $id ?>">Volver a mi publicación</a></header>
 <?= auth_banner($db) ?><main class="workspace"><?php if(isset($_SESSION['proposal_editor_notice'])):?><p role="alert" class="notice"><?=h($_SESSION['proposal_editor_notice'])?></p><?php unset($_SESSION['proposal_editor_notice']);endif;?>
 <nav class="rail" aria-label="Herramientas">
  <button data-panel="quick-edit" class="active">✎<span>Editar</span></button><button data-panel="templates">▦<span>Plantillas</span></button><button data-panel="typography">T<span>Texto</span></button>

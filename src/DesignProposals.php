@@ -33,6 +33,7 @@ function design_engine_available(PDO $db, array $config): bool {
 }
 
 function design_brief_create(PDO $db, array $config, int $tenant, int $brand, int $user, array $input, int $variation = 0): int {
+    if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no disponible');
     $row = design_brand_row($db, $tenant, $brand);
     $brief = cd_brief($input);
     if(!empty($input['campaign_origin'])){if(!is_array($input['campaign_origin']))throw new InvalidArgumentException('Origen inválido');$origin=$input['campaign_origin'];$p=campaign_origin($db,$tenant,$brand,(int)($origin['job']??0),(int)($origin['piece']??-1));$brief['campaign_origin']=['job'=>(int)$origin['job'],'piece'=>(int)$origin['piece']];if(empty($input['starter_keep_caption'])||empty($brief['social_caption']))$brief['social_caption']=mb_substr(trim($p['caption']),0,2200);}
@@ -144,7 +145,7 @@ function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $
 function design_proposal_row(PDO $db, int $tenant, int $id): array {
     $s = $db->prepare('SELECT p.*, b.brand_id, b.brief, b.variation FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=?');
     $s->execute([$id, $tenant]);
-    return $s->fetch() ?: throw new InvalidArgumentException('Propuesta no disponible');
+    $p=$s->fetch();if(!$p||!brand_access_allows((int)$p['brand_id']))throw new InvalidArgumentException('Propuesta no disponible');return $p;
 }
 
 /** Caption for the draft: headline, body and CTA in the client's words. */
@@ -158,6 +159,7 @@ function design_caption(array $brief): string {
 /** Create (once) the Design Studio draft of a proposal, optionally adapted to another format. Returns publication id. */
 function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, int $proposal, ?string $format = null, ?string $network = null, ?string $caption = null, bool $editableOnly=false): int {
     $p = design_proposal_row($db, $tenant, $proposal);
+    if(!brand_access_allows((int)$p['brand_id'],'editor'))throw new InvalidArgumentException('Sin permiso de edición');
     $brief = json_decode($p['brief'], true);
     $doc = json_decode($p['document'], true);
     $originalNetwork=$brief['platform']??'instagram';$changedNetwork=$network!==null&&$network!==$originalNetwork;
@@ -290,6 +292,7 @@ function design_publication_export(PDO $db, int $tenant, int $user, int $publica
     $s = $db->prepare("SELECT p.brand_id, d.document, d.revision FROM publications p JOIN studio_documents d ON d.publication_id=p.id AND d.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='draft'");
     $s->execute([$publication, $tenant]);
     $row = $s->fetch() ?: throw new InvalidArgumentException('Borrador sin diseño');
+    if(!brand_access_allows((int)$row['brand_id'],'editor'))throw new InvalidArgumentException('Sin permiso de edición');
     $doc = studio_document(json_decode($row['document'], true));
     $resolve = design_media_resolver($db, $tenant, (int)$row['brand_id']);
     $q = design_quality($doc, $resolve);

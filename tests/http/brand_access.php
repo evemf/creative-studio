@@ -48,6 +48,11 @@ $activity=$lim->get('activity.php');$counts=json_decode($activity['body'],true)[
 $activity=$free->get('activity.php');$counts=json_decode($activity['body'],true)['publications']??[];check($activity['status']===200&&($counts['scheduled']??0)===2&&($counts['published']??0)===2,'office activity counts scoped to tenant');
 $freeBody = $free->get('design.php')['body'];
 check(str_contains($freeBody, 'Marca Alfa') && str_contains($freeBody, 'Marca Beta'), 'unrestricted user keeps every brand');
+$blockedJob=$ins("INSERT INTO jobs(tenant_id,brand_id,brief,results,status) VALUES(?,?,?,'{}','manual')",[$t,$beta,'VIDEO-BETA']);
+$blockedDraft=$ins("INSERT INTO publications(tenant_id,brand_id,caption,format,platform,status) VALUES(?,?,?,'feed','instagram','draft')",[$t,$beta,'DRAFT-BETA']);
+foreach(['design.php?id='.$blockedDraft,'reel.php?id='.$blockedJob,'editor.php?id='.$blockedJob,'subtitles.php?id='.$blockedJob] as $route)check($lim->get($route)['status']===404,'direct unauthorized editor denied: '.$route);
+check(!str_contains($lim->get('reel.php')['body'],'VIDEO-BETA'),'video studio hides unauthorized projects');
+check(!str_contains($lim->get('design.php')['body'],'DRAFT-BETA'),'design studio hides unauthorized drafts');
 // Direct access by id is refused before the page runs.
 check($lim->get('brand.php?brand='.$beta)['status'] === 403, 'other brand refused by URL');
 check($lim->post('publications.php', ['action' => 'create', 'brand' => (string)$beta, 'caption' => 'x'])['status'] === 403, 'other brand refused in forms');
