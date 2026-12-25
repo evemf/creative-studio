@@ -560,7 +560,7 @@ function composition_choose(array $in, callable $resolve, array $history = []): 
     foreach (composition_candidates($in) as $cand) {
         $f = $cand['family']; $intent=$in['intent']??[]; $r = composition_review($cand['document'], $in['photo'] ?? null, $resolve, $f);
         if (!$r['ok']) { $fixed = design_autofix($cand['document'], $resolve)[0]; $again = composition_review($fixed, $in['photo'] ?? null, $resolve, $f); if ($again['ok']) { $cand['document'] = $fixed; $r = $again; } }
-        $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 38 / (1 + $rank);
+        $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 55 / (1 + $rank);
         $chance = (hexdec(substr(hash('sha256', ($in['seed'] ?? $in['title']).'|'.$f), 0, 4)) % 100) / 100 * 20;
         $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance + (in_array($f,['collage','editorial_diptych'],true) && !empty($in['secondary']) ? 22 : 0) + composition_intent_affinity($f,$intent); $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
         if ($r['ok']) $passing[] = $cand + ['review' => $r, 'total' => round($total, 1)];

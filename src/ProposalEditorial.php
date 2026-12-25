@@ -21,8 +21,9 @@ function proposal_editorial_similarity(string $a,string $b):float {
  return count(array_intersect($aa,$bb))/max(1,count(array_unique(array_merge($aa,$bb))));
 }
 /** Preserve the original creative brief, not the boilerplate added by the renderer. */
+require_once __DIR__.'/CreativeVariety.php';
 function proposal_editorial_history_entry(array $candidate):array {
- return ['title'=>mb_substr((string)($candidate['title']??''),0,100),
+ return ['editorial_layout'=>$candidate['editorial_layout']??'','visual_medium'=>$candidate['visual_medium']??($candidate['art_direction']['treatment']??''),'title'=>mb_substr((string)($candidate['title']??''),0,100),
   'caption'=>mb_substr((string)($candidate['social_caption']??''),0,400),
   'image_prompt'=>mb_substr((string)($candidate['editorial_visual_concept']??''),0,1300),
   'video_prompt'=>mb_substr((string)($candidate['editorial_motion_concept']??''),0,900),'visual_subject'=>mb_substr((string)($candidate['visual_subject']??''),0,140)];
@@ -271,14 +272,14 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
     $copy=$candidate['title'].' '.$candidate['social_caption'].' '.proposal_screen_body($candidate).' '.carousel_copy_text($candidate['carousel_slides']??[]);
     foreach($base['editorial_focus'] as $seed)if(is_string($seed)&&creative_discovery_topic_matches($copy,$seed)){$focusMatch=true;break;}
    }
-   $report['assigned_focus_match']=$focusMatch;
+   $report['assigned_focus_match']=$focusMatch;$report['diversity_penalty']=creative_direction_repetition($candidate,$seen);
    if(!empty($base['engagement_meme'])&&!proposal_meme_caption($candidate['meme_caption']??null)){$reasons[]='missing_meme_punchline';continue;}
    if(!$report['passed']){$reasons=array_merge($reasons,$report['failures']);continue;}
-   if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0))+($focusMatch?8:0))>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0))+(!empty($bestReport['assigned_focus_match'])?8:0))){$best=$candidate;$bestReport=$report;}
+   if($bestReport===null||($report['score']+min(20,max(0,$report['brand_fit']['score']??0))+($focusMatch?8:0)-$report['diversity_penalty'])>($bestReport['score']+min(20,max(0,$bestReport['brand_fit']['score']??0))+(!empty($bestReport['assigned_focus_match'])?8:0)-($bestReport['diversity_penalty']??0))){$best=$candidate;$bestReport=$report;}
   }
   if($best!==null){
    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
-   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'','visual_subject'=>$best['visual_subject']??''];
+   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'','visual_subject'=>$best['visual_subject']??'','editorial_layout'=>$best['editorial_layout']??'','visual_medium'=>$best['visual_medium']??''];
   }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'seen'=>$seen];

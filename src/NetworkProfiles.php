@@ -157,9 +157,9 @@ function studio_editorial_contract(string $network,string $kind,?string $type,st
  'linkedin'=>'Professional relevance, concrete insight, credible evidence and practical implications. No fabricated business outcomes, generic motivational fluff or reel-style CTAs.',
  default=>throw new InvalidArgumentException('Red no válida')};
  $format=match($kind){
- 'reel','video','short_video'=>'Describe a coherent sequence with hook, visual action, progression, payoff, voice or subtitles in the requested language. Avoid slide decks disguised as video.',
+ 'reel','video','short_video','reel_video','story_video'=>'Describe a coherent sequence with hook, visual action, progression, payoff, voice or subtitles in the requested language. Avoid slide decks disguised as video.',
  'carousel','vertical_carousel'=>'Cover establishes a question or promise; each slide advances a distinct argument or step. Closing resolves the premise, not repeated filler.',
- 'story'=>'One immediate message, readable in seconds, safe margins and optional genuine interaction.',
+ 'story','story_image'=>'One immediate message, readable in seconds, safe margins and optional genuine interaction.',
  default=>'One compelling visual message and supporting caption; avoid cramming multiple ideas into a static post.'};
  $genre=match($type){
  'education','tutorial','tips'=>'Teach a specific transferable technique, explain why it works, give an example and a practical next step.',
