@@ -28,8 +28,8 @@ const assert=require('node:assert/strict');
     await card.locator('.proposal-copy-preview summary').click();
    }
    assert.ok(await page.locator('[data-caption-summary]').count()>0,'the template collection exposes example copy');
-   assert.equal(await card.locator('[data-destination-name]').textContent(),'Facebook');
-   assert.equal(await card.locator('[data-proposal-network]:checked').count(),1);
+   assert.match(await card.locator('[data-destination-name]').textContent(),/Facebook/);
+   assert.ok(await card.locator('[data-proposal-network]:checked').count()>=1);
    await card.locator('[data-preview-open]').click();
    // Shared social preview (mobile/desktop/grid, safe zones); the legacy mobile dialog remains as fallback.
    const ssp=page.locator('dialog.ssp-dialog[open]');
@@ -56,8 +56,8 @@ const assert=require('node:assert/strict');
     await page.locator('.pm-phone[data-network=instagram]').waitFor();
     await page.locator('[data-pm-close]').click();
    }
-   assert.equal(await card.locator('[data-proposal-network]:checked').inputValue(),'instagram');
-   assert.equal(await card.locator('[data-destination-name]').textContent(),'Instagram');
+   assert.ok(await card.locator('[data-proposal-network][value=instagram]').isChecked());
+   assert.match(await card.locator('[data-destination-name]').textContent(),/Instagram/);
    assert.equal(await card.locator('select[name=network]').count(),0);
    // A feed piece does occupy the grid, whatever the first card was.
    const infos=await page.locator('[data-preview-info]').evaluateAll(a=>a.map(e=>JSON.parse(e.dataset.previewInfo)));
@@ -77,6 +77,7 @@ const assert=require('node:assert/strict');
     await n.check();
     const actual=await c.locator('.landing-card-form').evaluate(f=>new FormData(f).get('network'));
     assert.equal(actual,await n.inputValue());
+    const first=c.locator('[data-proposal-network]').first();await first.check();if(await c.locator('[data-proposal-network]').count()>1){assert.equal(await c.locator('[data-proposal-network]:checked').count(),2);assert.equal((await c.locator('.landing-card-form').evaluate(f=>new FormData(f).getAll('targets[]'))).length,2);}
     assert.equal(await c.locator('select[name=network]').count(),0);
    }
    assert.deepEqual(errors,[]);

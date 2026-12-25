@@ -97,3 +97,5 @@
 .creative-workspace .landing-preview .card-slide-nav{z-index:8}.creative-workspace .landing-preview .card-slide-nav button{touch-action:manipulation;cursor:pointer}.landing-card[aria-busy=true] .landing-preview>img{opacity:.82}
 
 .landing-preview>.preview-unavailable{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:8px;padding:16px;text-align:center;background:#f2eee5;color:#51483b;font-size:.86rem;z-index:1}.preview-unavailable button{font-size:.8rem;padding:6px 12px}.landing-preview img[hidden],.proposal-page-thumb img[hidden]{display:none!important}.proposal-page-thumb img[hidden]+span{position:static}
+
+.proposal-network-choice:has(input[type=checkbox]:checked)::after{content:'✓';position:absolute;top:-5px;right:-5px;background:#58472b;color:#fff;border-radius:50%;font-size:10px;width:15px;height:15px;display:grid;place-items:center;pointer-events:none}
