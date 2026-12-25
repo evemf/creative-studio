@@ -132,3 +132,7 @@ gpu_check(gpu_runpod_capacity(['status'=>503])['capacity']==='unknown');
 gpu_check(gpu_runpod_capacity(['status'=>200,'body'=>['workers'=>['idle'=>0]]])['capacity']==='cold');
 $ranked=gpu_pool_rank([['endpoint'=>['id'=>1,'priority'=>99],'quote'=>['max_total'=>10],'capacity'=>'cold','queued'=>2],['endpoint'=>['id'=>2,'priority'=>1],'quote'=>['max_total'=>20],'capacity'=>'ready','queued'=>0],['endpoint'=>['id'=>3],'quote'=>['max_total'=>15],'capacity'=>'unknown','queued'=>0]]);
 gpu_check(array_column(array_column($ranked,'endpoint'),'id')===[2,3,1]);
+
+gpu_check(gpu_gateway_capacity(['busy'=>false,'queued'=>0])['capacity']==='ready');
+gpu_check(gpu_gateway_capacity(['busy'=>true,'queued'=>3])===['capacity'=>'cold','queued'=>3]);
+gpu_check(gpu_gateway_capacity([])['capacity']==='unknown');

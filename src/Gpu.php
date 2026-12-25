@@ -293,9 +293,16 @@ function gpu_pool_select(PDO $db,array $cfg,array $job,string $table,string $cap
         if(gpu_endpoint_blocker($db,$cfg,$ep,$capability,$units,$quote)!==null||!$quote||$quote['currency']!==$ceiling['currency']||(int)$quote['max_total']>(int)$ceiling['max_total'])continue;
         if(!model_operations_grant($db,(int)$job['tenant_id'],(string)$job['payer'],(string)$ep['model'],$capability,$quote))continue;
         $load=['capacity'=>'unknown','queued'=>0];
-        if($ep['provider']==='runpod'){try{$client=$transport($ep);if($client instanceof RunPod)$load=gpu_runpod_capacity($client->health((string)$ep['endpoint_ref']));}catch(Throwable){}}
+        if($ep['provider']==='runpod'){try{$client=$transport($ep);if($client instanceof RunPod)$load=gpu_runpod_capacity($client->health((string)$ep['endpoint_ref']));}catch(Throwable){$load=['capacity'=>'unknown','queued'=>0];}}
+        // A gateway is only probed when the operator explicitly confirms that health does not allocate billable compute.
+        elseif($ep['provider']==='gpu_gateway'&&($cfg['gpu_gateway_health_nonbillable']??false)===true){try{$client=$transport($ep);if($client instanceof GpuGateway)$load=gpu_gateway_capacity($client->health((string)$ep['endpoint_ref']));}catch(Throwable){$load=['capacity'=>'unknown','queued'=>0];}}
         $candidates[]=['endpoint'=>$ep,'quote'=>$quote]+$load;
     }
     // Preserve the established authorization flow when no alternate grant exists.
     return gpu_pool_rank($candidates)[0]['endpoint']??$primary;
+}
+
+function gpu_gateway_capacity(array $health):array {
+ if(!is_bool($health['busy']??null)||!is_int($health['queued']??null)||$health['queued']<0)return ['capacity'=>'unknown','queued'=>0];
+ return ['capacity'=>!$health['busy']&&$health['queued']===0?'ready':'cold','queued'=>$health['queued']];
 }
