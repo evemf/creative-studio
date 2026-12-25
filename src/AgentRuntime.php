@@ -60,15 +60,16 @@ function agent_run_create(PDO $db, int $tenant, int $agentId, int $user, string 
 /** Claim and execute due runs (worker). Recovers runs whose worker died. */
 function agent_runs_tick(PDO $db, array $config, ?int $tenant = null, int $max = 2, ?callable $engineFactory = null, array $overrides = []): int {
     $live = "IS_USED_LOCK(CONCAT(DATABASE(),':agent:',id)) IS NULL";
+    $db->exec("UPDATE agent_runs SET status='failed',error='Etapa de campaña interrumpida',finished_at=UTC_TIMESTAMP(),lease_expires_at=NULL WHERE status IN ('queued','running') AND idempotency_key LIKE 'orch:%' AND updated_at<UTC_TIMESTAMP()-INTERVAL 30 MINUTE AND $live AND (lease_expires_at IS NULL OR lease_expires_at<UTC_TIMESTAMP())");
     $db->exec("UPDATE agent_runs SET status=IF(attempts>=".AGENT_RUN_MAX_ATTEMPTS.",'failed','queued'),error=IF(attempts>=".AGENT_RUN_MAX_ATTEMPTS.",'Ejecución interrumpida demasiadas veces','Ejecución interrumpida; se reanuda')
-        WHERE status='running' AND $live AND lease_expires_at<UTC_TIMESTAMP()");
+        WHERE status='running' AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'orch:%') AND $live AND lease_expires_at<UTC_TIMESTAMP()");
     // Parents waiting for a delegated run resume when the child reaches a final state.
     $db->exec("UPDATE agent_runs p JOIN agent_runs c ON c.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(p.pending_action,'$.child_run')) AS UNSIGNED) AND c.tenant_id=p.tenant_id
         SET p.status='queued' WHERE p.status='waiting_children' AND c.status IN ('done','needs_review','failed','blocked','cancelled')");
     agent_parallel_wake($db);
     $max=max(1,min(20,$max));
     // Interleave tenants so a large batch cannot monopolize every worker tick.
-    $sql = "SELECT id FROM (SELECT id,ROW_NUMBER() OVER(PARTITION BY tenant_id ORDER BY id) AS turn FROM agent_runs WHERE status='queued'".($tenant ? ' AND tenant_id='.(int)$tenant : '').") eligible ORDER BY turn,id LIMIT ".$max;
+    $sql = "SELECT id FROM (SELECT ar.id,ROW_NUMBER() OVER(PARTITION BY ar.tenant_id ORDER BY ar.id) AS turn FROM agent_runs ar JOIN tenants active_tenant ON active_tenant.id=ar.tenant_id AND active_tenant.active=1 WHERE ar.status='queued' AND (ar.idempotency_key IS NULL OR ar.idempotency_key NOT LIKE 'orch:%')".($tenant ? ' AND ar.tenant_id='.(int)$tenant : '').") eligible ORDER BY turn,id LIMIT ".$max;
     $n = 0;
     foreach ($db->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
         $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$id]);

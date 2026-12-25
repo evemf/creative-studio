@@ -274,6 +274,16 @@ function orch_status_label(string $s): string {
  * are allowed (no approvals can wait inside an automatic campaign); the stage's own format check
  * is added to the agent's quality criteria, so failures go back to the agent before delivery.
  */
+function orch_agent_context_data(mixed $value,int $maxBytes):mixed {
+    $encoded=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    if(strlen($encoded)<=$maxBytes)return $value;
+    if(is_array($value)&&!array_is_list($value)){
+        $out=[];$budget=max(100,intdiv($maxBytes,max(1,count($value)))-100);
+        foreach($value as $key=>$part){$raw=json_encode($part,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);$out[$key]=strlen($raw)<=$budget?$part:['truncated'=>true,'preview'=>mb_strcut($raw,0,max(64,intdiv($budget,2)),'UTF-8')];}
+        if(strlen(json_encode($out,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))<=$maxBytes)return $out;
+    }
+    return ['truncated'=>true,'preview'=>mb_strcut($encoded,0,max(64,intdiv($maxBytes,3)),'UTF-8')];
+}
 function orch_agent_stage(PDO $db, array $config, string $stage, array $agent, array $task, array $ctx, ?callable $stageCheck): array {
     $tenant = (int)$task['tenant_id'];
     // Reconcile attribution if a binding changed between claim and execution.
@@ -281,16 +291,17 @@ function orch_agent_stage(PDO $db, array $config, string $stage, array $agent, a
     $q->execute([$tenant,$agent['office_worker_id']??0]);$worker=$q->fetchColumn()?:null;
     $db->prepare("UPDATE orch_tasks SET worker_id=? WHERE id=? AND tenant_id=? AND status='running' AND lease_owner=?")->execute([$worker,$task['id'],$tenant,$task['lease_owner']??'']);
     $previous = $ctx['previous'];
-    $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 18000);
+    $text = "Etapa de campaña: ".(AGENT_STAGES[$stage] ?? $stage).".\nEncargo del cliente:\n".mb_substr((string)$ctx['brief'], 0, 2500);
     if ($stage !== 'review' && function_exists('stage_prompt')) $text .= "\n\nFormato requerido por la etapa: ".stage_prompt($stage);
     if ($ctx['feedback'] !== '') $text .= "\n\nCorrección solicitada por la persona o el revisor: ".mb_substr($ctx['feedback'], 0, 1000);
-    $input = ['previous_stages' => json_decode(mb_substr(json_encode($previous, JSON_UNESCAPED_UNICODE), 0, 20000), true) ?? [], 'brand_context' => $ctx['context'], 'previous_version' => $ctx['previous_output'] ?? null];
-    $run = agent_run_create($db, $tenant, (int)$agent['id'], 0, mb_substr($text, 0, 22000), (int)$ctx['brand_id'], $input, mb_substr('orch:'.$ctx['task_ref'].':a'.(int)$task['attempts'], 0, 120));
+    $input = ['full_brief'=>mb_strcut((string)$ctx['brief'],0,18000,'UTF-8'),'content_language'=>$ctx['content_language']??null,'previous_stages'=>orch_agent_context_data($previous,18000),'brand_context'=>mb_strcut((string)$ctx['context'],0,4000,'UTF-8'),'previous_version'=>orch_agent_context_data($ctx['previous_output']??null,4000)];
+    $run = agent_run_create($db, $tenant, (int)$agent['id'], 0, mb_substr($text, 0, 6000), (int)$ctx['brand_id'], $input, mb_substr('orch:'.$ctx['task_ref'].':a'.(int)$task['attempts'], 0, 120));
     $row = agent_run_row($db, $run);
     if ($row['status'] === 'queued') {
         $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$run]);
+        if((int)$l->fetchColumn()!==1)throw new RuntimeException('La etapa ya tiene una ejecución activa');
         try {
-            $db->prepare("UPDATE agent_runs SET status='running',attempts=attempts+1,started_at=UTC_TIMESTAMP(),lease_expires_at=UTC_TIMESTAMP()+INTERVAL 30 MINUTE WHERE id=? AND status='queued'")->execute([$run]);
+            $claim=$db->prepare("UPDATE agent_runs SET status='running',attempts=attempts+1,started_at=UTC_TIMESTAMP(),lease_expires_at=UTC_TIMESTAMP()+INTERVAL 30 MINUTE WHERE id=? AND status='queued'");$claim->execute([$run]);if($claim->rowCount()!==1)throw new RuntimeException('La ejecución de campaña ha cambiado de estado');
             $engine = $config['_agent_engine'] ?? intelligence_engine($db, $tenant, $config);
             agent_run_execute($db, $config, $run, $engine, ['allowed_risks' => ['read'], 'rethrow_authorization' => true] + ($stageCheck ? ['extra_check' => $stageCheck] : []) + ($config['_agent_overrides'] ?? []));
         } finally { $db->prepare("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':agent:',?))")->execute([$run]); }

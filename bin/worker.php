@@ -29,7 +29,7 @@ require_once __DIR__.'/../src/VoicePreview.php';
 require_once __DIR__.'/../src/AutoProposals.php';
 require_once __DIR__.'/../src/ViralProjects.php';
 
-$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'viral', 'library', 'allow-local-worker']);
+$opt = getopt('', ['seconds:', 'max-tasks:', 'quiet', 'images-only', 'campaign-media', 'proposals', 'identity', 'viral', 'library', 'allow-local-worker','delegate-campaign','delegate-specialists']);
 // A development shell can opt into a single bounded image queue, never the full worker by accident.
 if (getenv('STUDIO_DEVELOPMENT_LIGHT') === '1' && !isset($opt['images-only']) && !isset($opt['campaign-media']) && !isset($opt['proposals']) && !isset($opt['identity']) && !isset($opt['viral']) && !isset($opt['library']) && !isset($opt['allow-local-worker'])) {
     fwrite(STDERR, "Worker general bloqueado en desarrollo ligero. Usa --images-only o ejecuta el worker en producción.\n");
@@ -113,11 +113,12 @@ catch (Throwable $e) { error_log('groq free tier check failed: '.get_class($e));
 try { (new CostEngine($db))->releaseStale(30); $sg=new SpendGuard($db);$sg->expireGrants();$sg->renewBudgets(); (new CostEngine($db))->expirePendingGpuAuthorizations(); $db->exec('DELETE FROM ai_cache WHERE expires_at < UTC_TIMESTAMP() LIMIT 500'); }
 catch (Throwable $e) { error_log('worker housekeeping: '.$e->getMessage()); }
 // Replenish and advance proposal orders before unrelated queues can delay them.
-foreach ([fn() => voice_preview_tick($db), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => director_continuity_tick($db,$config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => auto_catalogue_admission_tick($db,$config), fn() => production_catalogue_recompose($db,$config,3), fn() => (require_once __DIR__.'/../src/LibraryAgent.php') && library_agent_tick($db,$config,1,2), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config), fn() => viral_tick($db,$config)] as $step) {
+foreach ([fn() => voice_preview_tick($db), fn() => auto_proposals_tick($db,$config), fn() => production_tick($db,$config,null,2,true), fn() => team_work($db), fn() => voice_work($db, $config), fn() => voice_finetune_work($db, $config), fn() => reel_voice_tick($db), fn() => social_collect($db, $config), fn() => media_generation_work($db, $config), fn() => director_continuity_tick($db,$config), fn() => runway_work($db, $config), fn() => campaign_images_tick($db,$config), fn() => image_jobs_work($db, $config, 4), fn() => audio_work($db, $config), fn() => neural_work($db, $config), fn() => production_tick($db, $config), fn() => auto_catalogue_admission_tick($db,$config), fn() => production_catalogue_recompose($db,$config,3), fn() => (require_once __DIR__.'/../src/LibraryAgent.php') && library_agent_tick($db,$config,1,2), fn() => knowledge_sync_signals($db), fn() => knowledge_index_tick($db, $config), fn() => isset($opt['delegate-specialists'])?0:agent_runs_tick($db, $config), fn() => podcast_tick($db, $config), fn() => presentation_tick($db, $config), fn() => viral_tick($db,$config)] as $step) {
     try { $step(); } catch (Throwable $e) { error_log('worker: '.$e->getMessage()); }
 }
 $deadline = microtime(true) + $seconds;
 $done = 0;
+if(isset($opt['delegate-campaign'])){runtime_health_mark("worker","finished");exit(0);}
 $o = orchestrator($db, $config);
 do {
     try {
