@@ -8,7 +8,7 @@ function publication_fields(array $input): array {
 
 
 /** Reuse a published piece as a fresh draft, never resend its remote identifiers or date. */
-function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=false):int {
+function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=false,?string $target=null):int {
  require_once __DIR__.'/Assets.php';require_once __DIR__.'/LicenseRegistry.php';require_once __DIR__.'/BrandAccess.php';require_once __DIR__.'/DesignStudio.php';
  $written=[];$db->beginTransaction();
  try {
@@ -16,9 +16,13 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=fa
   $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status=? FOR UPDATE");
   $q->execute([$id,$tenant,$draft?'draft':'published']);$p=$q->fetch();if(!$p||!brand_access_allows((int)$p['brand_id'],'editor'))throw new InvalidArgumentException('Publicación original no disponible.');
   $sources=studio_publication_sources($db,$tenant,$id);studio_license_assert_sources($sources);$assets=asset_list($db,$tenant,$id);if(count($assets)>10)throw new InvalidArgumentException('Demasiados recursos en la publicación original.');
+  require_once __DIR__.'/NetworkProfiles.php';
+  $network=$target??$p['platform'];studio_network($network);if($target!==null&&$target===$p['platform'])throw new InvalidArgumentException('Selecciona otra red.');
+  if($target!==null&&$p['format']==='story'&&!in_array($target,['instagram','facebook'],true))throw new InvalidArgumentException('Story incompatible con el destino.');
+  $caption=$target===null?$p['caption']:studio_network_editorial_caption($network,$p['caption']);
   // Deliberately reset network-specific collaboration, poll, approval and remote delivery metadata.
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,content_language,status,social_options) VALUES(?,?,?,?,?,?,'draft','{}')")
-     ->execute([$tenant,$p['brand_id'],$p['caption'],$p['platform'],$p['format'],$p['content_language']]);
+     ->execute([$tenant,$p['brand_id'],$caption,$network,$p['format'],$p['content_language']]);
   $new=(int)$db->lastInsertId();$root=asset_root();$assetMap=[];
   foreach($assets as $a){
    if(!preg_match('/^[a-f0-9]{48}$/D',$a['filename'])||!is_file($source=$root.'/'.$a['filename']))throw new InvalidArgumentException('Falta un recurso original; no se ha creado una copia incompleta.');
@@ -35,10 +39,20 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=fa
     $original=(int)$layer['asset'];if(!isset($assetMap[$original]))throw new InvalidArgumentException('Falta una imagen del diseño original. No se ha creado una copia incompleta.');
     $layer['asset']=$assetMap[$original];
    }unset($layer,$page);
+   if($target!==null){$kind=$p['format']==='story'?'story':(count($document['pages'])>1?'carousel':'post');$format=studio_proposal_format($kind,$network,$document['format']);$format=match($format){'carousel'=>'portrait','vertical_carousel'=>'story',default=>$format};$document=publication_variant_layout($document,$format);}
    $db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new,$tenant,json_encode($document,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
   }
   audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$new,['source'=>$id,'platform'=>$p['platform'],'sources'=>array_slice($sources,0,200)]);
   audit($db,$actor,$tenant,'publication.reuse','publication:'.$new,['source'=>$id,'assets'=>count($assets)]);
   $db->commit();return $new;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
+}
+
+/** Uniform scale and center editable layers, preserving geometry without stretching. */
+function publication_variant_layout(array $doc,string $format):array {
+ $from=DESIGN_FORMATS[$doc['format']]??throw new InvalidArgumentException('Formato original no válido');
+ $to=DESIGN_FORMATS[$format]??throw new InvalidArgumentException('Formato destino no válido');
+ $scale=min($to[0]/$from[0],$to[1]/$from[1]);$dx=($to[0]-$from[0]*$scale)/2;$dy=($to[1]-$from[1]*$scale)/2;
+ foreach($doc['pages'] as &$page)foreach($page['layers'] as &$l){$l['x']=$dx+$l['x']*$scale;$l['y']=$dy+$l['y']*$scale;$l['w']=max(1,$l['w']*$scale);$l['h']=max(1,$l['h']*$scale);$l['size']=max(8,min(400,($l['size']??72)*$scale));}unset($l,$page);
+ $doc['format']=$format;return studio_document($doc);
 }

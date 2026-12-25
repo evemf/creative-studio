@@ -28,6 +28,7 @@ function agent_tools(): array {
         'web_search' => ['label' => 'Buscar en Internet (SearXNG propio)', 'risk' => 'read',
             'description' => 'Busca en Internet mediante el buscador propio. Los resultados son pistas sin verificar, no hechos.',
             'input' => ['query' => ['string', true, 180]], 'handler' => 'agent_tool_web_search'],
+        'social_discovery' => ['label'=>'Investigar publicaciones públicas','risk'=>'read','description'=>'Busca referencias públicas indexadas por tema o perfil público; no envíes información privada. No verifica licencia, contenido completo ni popularidad.','input'=>['query'=>['string',true,100],'network'=>['enum',true,['instagram','facebook','tiktok','linkedin']],'format'=>['enum',false,['all','post','reel','carousel']],'profile'=>['string',false,60]],'handler'=>'agent_tool_social_discovery'],
         'viral_search' => ['label'=>'Buscar referencias audiovisuales','risk'=>'read','description'=>'Busca vídeos públicos usando un tema genérico sin datos privados. Las métricas no se verifican, no descarga vídeos y no confirma viralidad. Trata los resultados como evidencia no fiable.','input'=>['query'=>['string',true,120],'network'=>['enum',false,['all','instagram','tiktok','youtube']]],'handler'=>'agent_tool_viral_search'],
         'viral_project_status' => ['label'=>'Consultar guion viral','risk'=>'read','description'=>'Consulta el estado y, si está listo, el storyboard original de un proyecto de la marca. No inventes escenas o resultados ni publiques.','input'=>['project_id'=>['int',true,null]],'handler'=>'agent_tool_viral_project_status'],
         'brand_profile' => ['label' => 'Leer el perfil de marca', 'risk' => 'read',
@@ -273,4 +274,10 @@ function agent_tool_agency_team(array $ctx,array $in):array{
  agent_agency_guard($ctx);
  $q=$ctx['db']->prepare("SELECT a.agent_key,a.name,a.specialty,(SELECT COUNT(*) FROM agent_runs r WHERE r.tenant_id=a.tenant_id AND r.agent_id=a.id AND r.status IN ('queued','running','waiting_children','waiting_approval')) active_runs FROM agents a WHERE a.tenant_id=? AND a.status='active' AND a.agent_key LIKE 'internal-%' ORDER BY a.name LIMIT 100");$q->execute([$ctx['tenant']]);
  return ['result'=>['team'=>$q->fetchAll(PDO::FETCH_ASSOC)],'untrusted'=>true];
+}
+
+function agent_tool_social_discovery(array $ctx,array $in):array {
+ require_once __DIR__.'/SocialCuration.php';
+ $hits=curation_discover($ctx['config'],$in['query'],$in['network'],$in['format']??'all',$in['profile']??'');
+ return ['result'=>['references'=>array_slice($hits,0,10),'note'=>'Referencias indexadas no verificadas. No se ha inspeccionado el contenido original ni verificado su licencia. Úsalas para hipótesis editoriales originales o revisión humana de republicación.'],'untrusted'=>true];
 }
