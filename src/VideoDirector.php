@@ -120,17 +120,17 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
   audit($db,$actor,$tenant,'video_director.generate','director:'.$id,['shot'=>$index+1,'job'=>$candidate['job'],'route'=>$route]);$db->commit();
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
-function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int {
+function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $narration=0,int $music=0):int {
  $db->beginTransaction();try{
   $p=director_get($db,$tenant,$actor,$id,true);$doc=$p['doc'];$brand=(int)$p['brand_id'];
   if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
   if($p['editor_job_id']){$db->commit();return (int)$p['editor_job_id'];}
   $scenes=[];$allowed=[];
-  $q=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");
+  $q=$db->prepare("SELECT * FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");
   foreach($doc['shots'] as $shot){
    $r=director_status($db,$tenant,$brand,$shot);
    if(!$r||$r['status']!=='completed'||!$r['resource'])throw new InvalidArgumentException('Genera y revisa todos los planos antes de montar.');
-   $resource=$r['resource'];$q->execute([$resource,$tenant,$brand]);$file=$q->fetchColumn();
+   $resource=$r['resource'];$q->execute([$resource,$tenant,$brand]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)throw new InvalidArgumentException('Vídeo no disponible.');studio_license_assert_sources([studio_license_resource($row)]);$file=$row['filename'];
    if(!is_string($file)||!preg_match('/^[a-f0-9]{48}$/D',$file))throw new InvalidArgumentException('Vídeo no disponible.');
    $info=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',asset_root().'/'.$file);
    if(!$info['video']||!is_finite($info['duration'])||$info['duration']<0.5)throw new InvalidArgumentException('Vídeo no válido.');
@@ -138,7 +138,9 @@ function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int 
    $allowed[]=$resource;$scenes[]=['asset'=>$resource,'duration'=>$duration,'motion'=>'none','transition'=>'cut','text'=>'','textStyle'=>'none','visual'=>$shot['action'],'fit'=>'contain'];
   }
   $message=(string)($doc['message']??'');if($message!==''&&($doc['commercial']??'none')!=='none'){$last=count($scenes)-1;$scenes[$last]['text']=$message;$scenes[$last]['textStyle']='title';$scenes[$last]['textPos']='bottom';$scenes[$last]['textAnimation']='fade';}
-  $edit=creative_project(['aspect'=>$doc['aspect'],'platform'=>$doc['platform']??'instagram','caption'=>$doc['caption']??'','script'=>$doc['script']??'','scenes'=>$scenes],$allowed);
+  $audioIds=[];$audio=[];
+  foreach(['narration'=>$narration,'music'=>$music] as $track=>$resource){if(!$resource)continue;$q=$db->prepare("SELECT * FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime LIKE 'audio/%'");$q->execute([$tenant,$brand,$resource]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)throw new InvalidArgumentException('Pista de audio no disponible para esta marca.');studio_license_assert_sources([studio_license_resource($row)]);$audioIds[]=$resource;$audio[$track]=['source'=>'resource','id'=>$resource];}
+  $edit=creative_project(['aspect'=>$doc['aspect'],'platform'=>$doc['platform']??'instagram','caption'=>$doc['caption']??'','script'=>$doc['script']??'','scenes'=>$scenes,'musicVolume'=>0.18,'narrationVolume'=>1]+$audio,$allowed,[],$audioIds);
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant,$brand,$doc['title']]);
   $new=(int)$db->lastInsertId();
   $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new,$tenant,json_encode($edit,JSON_THROW_ON_ERROR)]);
