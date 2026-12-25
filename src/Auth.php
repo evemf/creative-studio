@@ -117,7 +117,7 @@ function auth_banner(PDO $db): string {
         'delegated'=>'<a href="workspaces.php">Cambiar cliente o volver a administración</a>',
         default=>'<a href="workspaces.php">Espacios de clientes</a> · <a href="admin.php">'.$tr('workspace.admin').'</a>',
     };
-    return '<link rel="stylesheet" href="ui-contrast.css?v=4"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span> <span class="studio-context-actions">'.$links.'</span></div>';
+    return '<link rel="stylesheet" href="ui-contrast.css?v=6"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span> <span class="studio-context-actions">'.$links.'</span></div>';
 }
 
 // ---------- login throttling (persistent, independent of the browser session)

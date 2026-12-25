@@ -22,6 +22,33 @@ const path=require('node:path');
    await page.locator('.studio-sidebar a[href="contents.php?brand='+brand+'"]').waitFor({state:'attached'});
    const workflow=page.locator('.home-workflow');
    assert.equal(await workflow.locator('a').count(),4);
+   // Change only the DOM context marker to exercise all CSS modes; auth and permissions are unchanged.
+   const context=page.locator('.studio-workspace-context').first();
+   await context.waitFor({state:'attached'});
+   const originalMode=await context.getAttribute('data-workspace-mode');
+   const expectedGold='rgb(221, 156, 14)', expectedInk='rgb(33, 27, 18)', expectedHover='rgb(197, 138, 9)';
+   const create=page.locator('#home-brief .cw-primary');
+   const explore=workflow.getByRole('link',{name:/Explorar propuestas/});
+   const secondary=workflow.getByRole('link',{name:/Mis contenidos/});
+   const color=(locator,property)=>locator.evaluate((node,p)=>getComputedStyle(node)[p],property);
+   await page.waitForFunction(()=>[...document.styleSheets].some(s=>s.href&&s.href.includes('ui-contrast.css')));
+   for(const mode of ['client','delegated','platform']){
+    await context.evaluate((node,value)=>node.dataset.workspaceMode=value,mode);
+    await page.mouse.move(0,0);
+    for(const action of [create,explore]){
+     assert.equal(await color(action,'backgroundColor'),expectedGold,mode+' primary background');
+     assert.equal(await color(action,'color'),expectedInk,mode+' primary text');
+    }
+    assert.equal(await color(explore.locator('small'),'color'),expectedInk,mode+' proposal caption contrast');
+    assert.notEqual(await color(secondary,'backgroundColor'),expectedGold,mode+' secondary is not a primary action');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.body).getPropertyValue('--ui-primary').trim()),'#dd9c0e',mode+' shared primary token');
+    if(mode==='platform')assert.equal(await color(context,'backgroundColor'),'rgb(36, 68, 92)','Admin identity stays in context bar');
+    if(viewport.width>=500){
+     await explore.hover();assert.equal(await color(explore,'backgroundColor'),expectedHover,mode+' primary hover');
+    }
+   }
+   await context.evaluate((node,value)=>node.dataset.workspaceMode=value,originalMode);
+   await page.mouse.move(0,0);
    assert.equal(await workflow.getByRole('link',{name:/Mis contenidos/}).getAttribute('href'),'contents.php?brand='+brand);
    assert.equal(await page.locator('.home-advanced').getAttribute('open'),null);
    await page.goto(base+'/contents.php?brand='+brand);

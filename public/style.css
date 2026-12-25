@@ -1,4 +1,4 @@
-@import url("studio-design-system.css?v=1");
+@import url("studio-design-system.css?v=2");
 @import url("theme.css?v=3");
 body{font:16px system-ui;background:#f4f4f1;color:#202322;margin:0}main{max-width:900px;margin:auto;padding:24px}form,article{background:white;padding:18px;margin:12px 0;border-radius:12px}input,textarea,select,button{box-sizing:border-box;font:inherit;padding:10px;margin:5px 0;display:block;width:100%}button{background:var(--studio-accent);color:var(--studio-on-accent);border:0;border-radius:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 canvas{max-width:100%;height:auto;display:block;margin:1rem auto}textarea{min-height:5rem}

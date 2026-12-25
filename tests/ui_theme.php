@@ -35,4 +35,18 @@ $guard=file_get_contents($root.'ui-contrast.css');
 verify_theme(str_contains($guard,'background:#fff3cc!important;color:#302a24!important'),'Light hover pair');
 verify_theme(contrast('40372b','ffffff')>=4.5,'Dark navigation hover pair');
 verify_theme(contrast('c58a09','211b12')>=4.5,'Gold hover pair');
+// The same action palette applies in platform, delegated and client workspaces.
+$system=file_get_contents($root.'studio-design-system.css');
+foreach(['studio-accent','studio-accent-hover','studio-on-accent','studio-accent-soft'] as $token)verify_theme(str_contains($system,'var(--'.$token.')'),'Shared action token: '.$token);
+verify_theme(str_contains($system,'--ui-primary:var(--studio-accent);--ui-primary-hover:var(--studio-accent-hover);--ui-on-primary:var(--studio-on-accent);'),'Primary action contract');
+verify_theme(str_contains($system,'background:var(--ui-primary);color:var(--ui-on-primary);'),'Primary action contrast pair');
+foreach([$system,$guard] as $sheet)verify_theme(!preg_match('/body\\s*:has\\([^{}]*data-workspace-mode[^{}]*\\)\\s*\\{/i',$sheet),'Workspace mode cannot recolour the document');
+verify_theme(str_contains($guard,'@import url("studio-design-system.css?v=2")'),'Contrast stylesheet imports shared controls');
+verify_theme(!str_contains($guard,'--ui-primary:'),'No duplicate action palette');
+verify_theme(str_contains($guard,'[data-workspace-mode=platform]{background:#24445c;color:#fff;'),'Platform identity scoped to context bar');
+verify_theme(contrast('24445c','ffffff')>=4.5,'Accessible platform context');
+$home=file_get_contents($root.'home.php');$homeCss=file_get_contents($root.'studio-home-beta.css');
+verify_theme(str_contains($home,'class="home-workflow-primary"')&&str_contains($home,'class="cw-primary"'),'Home primary actions');
+verify_theme(str_contains($homeCss,'a.home-workflow-primary{background:var(--studio-accent);color:var(--studio-on-accent);'),'Proposal entry is gold');
+verify_theme(!str_contains(file_get_contents($root.'studio-home-v4.css'),'.cw-primary{background:#315c4d'),'No legacy green primary action');
 echo "Central UI theme and WCAG contrast OK\n";
