@@ -126,3 +126,9 @@ try {
     throw new LogicException('Provider mismatch accepted');
 } catch (InvalidArgumentException) {}
 echo "GPU transport identity contract OK\n";
+
+$ready=gpu_runpod_capacity(['status'=>200,'body'=>['workers'=>['idle'=>2],'jobs'=>['inQueue'=>0]]]);gpu_check($ready['capacity']==='ready');
+gpu_check(gpu_runpod_capacity(['status'=>503])['capacity']==='unknown');
+gpu_check(gpu_runpod_capacity(['status'=>200,'body'=>['workers'=>['idle'=>0]]])['capacity']==='cold');
+$ranked=gpu_pool_rank([['endpoint'=>['id'=>1,'priority'=>99],'quote'=>['max_total'=>10],'capacity'=>'cold','queued'=>2],['endpoint'=>['id'=>2,'priority'=>1],'quote'=>['max_total'=>20],'capacity'=>'ready','queued'=>0],['endpoint'=>['id'=>3],'quote'=>['max_total'=>15],'capacity'=>'unknown','queued'=>0]]);
+gpu_check(array_column(array_column($ranked,'endpoint'),'id')===[2,3,1]);

@@ -253,3 +253,49 @@ function gpu_cancel_pending(GpuTransport $client,string $endpoint,string $remote
         return 'Tiempo agotado. Cancelación no confirmada; comprobar RunPod y conciliar el coste. No reenviar.';
     }
 }
+
+/** Rank only already eligible endpoints. Unknown capacity is not proof of availability.
+ * Compare maximum quotes in a single currency; prefer immediately available workers. */
+function gpu_pool_rank(array $candidates): array {
+    $rank=static function(array $c):array {
+        return [($c['capacity']??'unknown')==='ready'?0:(($c['capacity']??'unknown')==='unknown'?1:2),
+            max(0,(int)($c['queued']??0)), (int)$c['quote']['max_total'],
+            -(int)($c['endpoint']['priority']??0),(int)$c['endpoint']['id']];
+    };
+    usort($candidates,static fn($a,$b)=>$rank($a)<=>$rank($b));
+    return $candidates;
+}
+function gpu_runpod_capacity(array $response):array {
+    if(($response['status']??0)!==200||!is_array($response['body']['workers']??null))return ['capacity'=>'unknown','queued'=>0];
+    $w=$response['body']['workers'];$j=$response['body']['jobs']??[];
+    $queued=max(0,(int)($j['inQueue']??0));
+    // No idle worker can mean a cold start, not a confirmed outage.
+    return ['capacity'=>max(0,(int)($w['idle']??0))>0?'ready':'cold','queued'=>$queued];
+}
+/** Only pre-dispatch routing. Never move a previously submitted job or probe a
+ * third-party gateway that could start a billable container. Preserve the
+ * default quote ceiling and the endpoint-specific grant. */
+function gpu_pool_select(PDO $db,array $cfg,array $job,string $table,string $capability,int $units,callable $transport):?array {
+    if(!in_array($table,['neural_jobs','audio_jobs'],true))throw new InvalidArgumentException('Cola GPU no válida');
+    $endpoints=gpu_endpoints($db,$capability);
+    if(!$endpoints)return null;
+    $primary=$endpoints[0];
+    // Acceptance jobs, personal identities and reference uploads stay on their original route.
+    $q=$db->prepare('SELECT model_id FROM model_acceptance_runs WHERE job_table=? AND job_id=?');$q->execute([$table,$job['id']]);$pinned=$q->fetchColumn();
+    if($pinned!==false){foreach($endpoints as $ep)if((int)$ep['id']===(int)$pinned)return $ep;return null;}
+    if(!empty($job['avatar_id'])||!empty($job['fictional_reference_id'])||!empty($job['reference_resource_id'])||$capability!=='video')return $primary;
+    $guard=new SpendGuard($db);
+    try{$ceiling=$guard->quote((string)$primary['provider'],(string)$primary['model'],$capability,$units);}catch(SpendQuoteUnavailable){return $primary;}
+    require_once __DIR__.'/ModelOperations.php';
+    $candidates=[];
+    foreach($endpoints as $ep){
+        $quote=null;
+        if(gpu_endpoint_blocker($db,$cfg,$ep,$capability,$units,$quote)!==null||!$quote||$quote['currency']!==$ceiling['currency']||(int)$quote['max_total']>(int)$ceiling['max_total'])continue;
+        if(!model_operations_grant($db,(int)$job['tenant_id'],(string)$job['payer'],(string)$ep['model'],$capability,$quote))continue;
+        $load=['capacity'=>'unknown','queued'=>0];
+        if($ep['provider']==='runpod'){try{$client=$transport($ep);if($client instanceof RunPod)$load=gpu_runpod_capacity($client->health((string)$ep['endpoint_ref']));}catch(Throwable){}}
+        $candidates[]=['endpoint'=>$ep,'quote'=>$quote]+$load;
+    }
+    // Preserve the established authorization flow when no alternate grant exists.
+    return gpu_pool_rank($candidates)[0]['endpoint']??$primary;
+}

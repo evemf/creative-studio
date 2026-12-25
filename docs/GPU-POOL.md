@@ -1,0 +1,7 @@
+# GPU pool: independent capacity, no duplicate billing
+
+The application already supports RunPod and the authenticated eveliax-gpu/1 gateway on a separately provisioned GPU host. Register a second endpoint with capability video, the same accepted Wan workflow and weights, a verified tariff and an endpoint-specific spend grant. Do not mark rented GPU as free owned hardware. Do not expose the worker directly without HTTPS and the gateway token.
+
+For queued text-to-video jobs, routing compares eligible endpoints under the original primary quote ceiling and currency. RunPod health is read-only. Independent gateways are not probed before submission, because serverless health requests can themselves allocate resources. Unknown capacity is not an availability guarantee. The chosen endpoint goes through existing SpendGuard, CostEngine, and model acceptance checks. Personal/reference jobs and acceptance jobs remain pinned. Polling remains tied to the stored endpoint. No automatic retry of uncertain or submitted jobs.
+
+No new provider API credentials are required by the app for a separately deployed gateway: configure gpu_gateway token and HTTPS endpoint in superadministration. The host must enforce a verified spending ceiling and timeout. Provisioning, host billing, worker image and weights must be confirmed by the operator before enabling. This is not a native Vast/Modal provisioning API or automatic GPU rental. Benchmark each endpoint independently.

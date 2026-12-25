@@ -80,13 +80,13 @@ function neural_av_payload(string $prompt,int $seed,array $images=[]):array {
 }
 
 /** Why neural video cannot run now (null = it may run, subject to the client's grant and budget). */
-function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',string $workflow='wan22_ti2v',?array $direction=null): ?string {
+function neural_video_blocker(PDO $db, array $config, string $preset = 'draft',string $workflow='wan22_ti2v',?array $direction=null,?array $selectedEndpoint=null): ?string {
     if($workflow==='wan22_ti2v'&&(NEURAL_VIDEO_PROFILES[$preset]['engine']??'')==='wan22_a14b'&&($config['neural_a14b_ready']??false)!==true)
         return 'El perfil cinematográfico usa Wan 2.2 A14B: faltan sus pesos en el volumen del endpoint (gpu-workers/comfyui/models-a14b.txt) y la confirmación del operador (STUDIO_NEURAL_A14B_READY=1). No se sustituye por otro modelo.';
     if($workflow===AVATAR_SPEECH_ENGINE&&($why=avatar_speech_blocker($db,$config)))return $why;
     if($workflow===AVATAR_LIP_ENGINE&&!avatar_lip_enabled())return 'Motor labial pendiente de autorización comercial y despliegue.';
     if (studio_free_only($config)) return 'Modo gratuito activo: el vídeo neuronal usa GPU de pago (RunPod) y está bloqueado.';
-    $ep = neural_endpoint($db,$workflow);
+    $ep = $selectedEndpoint ?? neural_endpoint($db,$workflow);
     if (!$ep) return 'No hay ningún endpoint RunPod ni pasarela GPU propia con capacidad «'.neural_capability($workflow).'» ('.($workflow===AVATAR_SPEECH_ENGINE?'gpu-workers/avatar-speech':($workflow===AVATAR_LIP_ENGINE?'gpu-workers/musetalk':($workflow===NEURAL_KANDINSKY?'gpu-workers/kandinsky':'gpu-workers/comfyui'))).').';
     if ($ep['price_micros_per_second'] === null) return 'El endpoint de vídeo no tiene precio por segundo configurado.';
     if ($why = gpu_endpoint_blocker($db, $config, $ep, neural_capability($workflow), neural_timeout($preset,$workflow,$direction))) return $why;
@@ -158,9 +158,9 @@ function neural_work(PDO $db, array $config, ?callable $http = null, int $max = 
     return gpu_jobs_work($db, $config, 'neural_jobs', function (array $j, callable $resolveTransport) use ($db, $config): void {
         $workflow=(string)($j['workflow']??'wan22_ti2v');
         $direction = $workflow==='wan22_ti2v' ? neural_job_direction($j) : null;
-        $why = neural_video_blocker($db, $config, (string)$j['preset'],$workflow,$direction);
+        $ep = gpu_pool_select($db,$config,$j,'neural_jobs',neural_capability($workflow),neural_timeout((string)$j['preset'],$workflow,$direction),$resolveTransport) ?? throw new InvalidArgumentException('Endpoint de vídeo no disponible');
+        $why = neural_video_blocker($db, $config, (string)$j['preset'],$workflow,$direction,$ep);
         if ($why !== null) { gpu_job_fail($db, 'neural_jobs', (int)$j['id'], $why); return; }
-        $ep = neural_endpoint($db,$workflow) ?? throw new InvalidArgumentException('Endpoint de vídeo no disponible');
         $client = $resolveTransport($ep);
         if($workflow===AVATAR_SPEECH_ENGINE){$a=avatar_speech_job_assets($db,$config,$j,true);gpu_job_submit($db,'neural_jobs',$client,$j,$ep,'speech_video',AVATAR_SPEECH_TIMEOUT,avatar_speech_payload($a,$j));return;}
         if($workflow===AVATAR_LIP_ENGINE){
