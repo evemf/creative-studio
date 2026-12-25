@@ -754,7 +754,7 @@ const socialPreview = window.StudioSocialPreview;
 $('social-preview-open')?.addEventListener('click',()=>{
  if(!socialPreview)return;
  const kind=D.publicationFormat==='story'?'story':doc.pages.length>1?'carousel':'post';
- socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:KIT.handle||D.brandName||'Tu marca',avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:D.caption||'',count:doc.pages.length,index:page,sourceAspect:({square:'1:1',portrait:'4:5',story:'9:16',wide:'16:9',landscape:'1.91:1'})[doc.format],renderMedia:(i,host,target)=>{const out=document.createElement('canvas');const format=({'1:1':'square','4:5':'portrait','9:16':'story','16:9':'wide','1.91:1':'landscape'})[target.aspect];const size=DIMS[format]||dims();render(out,reflowPage(clone(doc.pages[i]),dims(),size),false,size);host.append(out);}});
+ socialPreview.open({profiles:D.previewProfiles,platform:D.platform,kind,account:D.brandName||'Tu marca',accounts:D.socialAccounts,avatar:KIT.logo?'resources.php?file='+encodeURIComponent(KIT.logo):null,caption:D.caption||'',count:doc.pages.length,index:page,sourceAspect:({square:'1:1',portrait:'4:5',story:'9:16',wide:'16:9',landscape:'1.91:1'})[doc.format],renderMedia:(i,host,target)=>{const out=document.createElement('canvas');const format=({'1:1':'square','4:5':'portrait','9:16':'story','16:9':'wide','1.91:1':'landscape'})[target.aspect];const size=DIMS[format]||dims();render(out,reflowPage(clone(doc.pages[i]),dims(),size),false,size);host.append(out);}});
 });
 if(D.start)openPanel('templates');renderTemplates(); renderMedia(); renderBrand(); refresh();
 if(window.StudioQuickEditor&&D.editable){

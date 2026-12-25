@@ -4,6 +4,9 @@ require_once __DIR__.'/MediaGeneration.php';
 require_once __DIR__.'/CinematicDirection.php';
 require_once __DIR__.'/CreativeProject.php';
 require_once __DIR__.'/LicenseRegistry.php';
+require_once __DIR__.'/CommercialStoryboard.php';
+require_once __DIR__.'/WorkspaceScope.php';
+require_once __DIR__.'/BrandAccess.php';
 const DIRECTOR_BUILDERS=['wan_t2v','wan_i2v','wan22_t2v','wan22_i2v','wan22_a14b_t2v','wan22_a14b_i2v'];
 function director_text(mixed $v,int $min,int $max):string {
  if(!is_string($v)||!preg_match('//u',$v)||mb_strlen(trim($v))<$min||mb_strlen(trim($v))>$max)throw new InvalidArgumentException('Revisa la longitud del texto.');
@@ -12,6 +15,9 @@ function director_text(mixed $v,int $min,int $max):string {
 function director_plan(array $input):array {
  $aspect=$input['aspect']??'9:16';$profile=$input['profile']??'quality';
  if(!in_array($aspect,REEL_ASPECTS,true)||!in_array($profile,['economy','balanced','quality'],true))throw new InvalidArgumentException('Formato o calidad inválidos.');
+ $commercial=$input['commercial']??'none';if(!in_array($commercial,['none','product','service','lifestyle'],true))throw new InvalidArgumentException('Tipo de proyecto no válido.');
+ $platform=$input['platform']??'instagram';if(!in_array($platform,['instagram','facebook','tiktok','linkedin'],true))throw new InvalidArgumentException('Red no válida.');
+ $message=director_text($input['message']??'',0,160);$caption=director_text($input['caption']??'',0,$platform==='linkedin'?3000:2200);$script=director_text($input['script']??'',0,2200);
  $shots=$input['shots']??null;if(!is_array($shots)||count($shots)<1||count($shots)>8)throw new InvalidArgumentException('Añade entre 1 y 8 planos.');
  $out=[];
  foreach($shots as $s){
@@ -22,10 +28,10 @@ function director_plan(array $input):array {
   if($ref===false)throw new InvalidArgumentException('Referencia inválida.');
   $out[]=['action'=>director_text($s['action']??null,3,650),'camera'=>$camera,'framing'=>$framing,'reference'=>$ref,'job'=>0]+cinematic_look($s);
  }
- return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'shots'=>$out];
+ return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'commercial'=>$commercial,'platform'=>$platform,'message'=>$message,'caption'=>$caption,'script'=>$script,'shots'=>$out];
 }
 function director_prompt(array $doc,array $shot):string {
- return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).cinematic_look_prompt($shot).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
+ return cinematic_motion_prompt((($doc['commercial']??'none')!=='none'?'Commercial film. Preserve product identity; never invent labels, claims or features. ':'').$doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).cinematic_look_prompt($shot).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
 }
 /** Score actual native geometry before submitting a shot. */
 function director_route_score(array $info,array $route,string $aspect,string $profile):float {
@@ -66,10 +72,11 @@ function director_reference(PDO $db,int $tenant,int $brand,int $id):void {
 }
 function director_create(PDO $db,int $tenant,int $brand,int $actor,string $nonce,array $input,bool $consent):int {
  if(!$consent||!preg_match('/^[a-f0-9]{32}$/D',$nonce))throw new InvalidArgumentException('Confirma los derechos sobre las referencias.');
+ if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
  $doc=director_plan($input);
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
-  $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=?');$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
+  $q=$db->prepare('SELECT id FROM brands WHERE id=? AND tenant_id=? AND '.workspace_public_brand_sql());$q->execute([$brand,$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Marca no disponible.');
   $q=$db->prepare('SELECT id FROM video_director_projects WHERE tenant_id=? AND user_id=? AND nonce=?');$q->execute([$tenant,$actor,$nonce]);if($id=$q->fetchColumn()){$db->commit();return (int)$id;}
   foreach($doc['shots'] as $s)director_reference($db,$tenant,$brand,$s['reference']);
   $db->prepare('INSERT INTO video_director_projects(tenant_id,brand_id,user_id,nonce,document) VALUES(?,?,?,?,?)')->execute([$tenant,$brand,$actor,$nonce,json_encode($doc,JSON_THROW_ON_ERROR)]);
@@ -77,7 +84,7 @@ function director_create(PDO $db,int $tenant,int $brand,int $actor,string $nonce
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
 function director_get(PDO $db,int $tenant,int $actor,int $id,bool $lock=false):array {
- $q=$db->prepare('SELECT p.* FROM video_director_projects p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.user_id=?'.($lock?' FOR UPDATE':''));
+ $q=$db->prepare('SELECT p.* FROM video_director_projects p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.user_id=? AND '.workspace_public_brand_sql('b').($lock?' FOR UPDATE':''));
  $q->execute([$id,$tenant,$actor]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new InvalidArgumentException('Proyecto no disponible.');
  $r['doc']=json_decode($r['document'],true,32,JSON_THROW_ON_ERROR);return $r;
 }
@@ -89,6 +96,7 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
   $p=director_get($db,$tenant,$actor,$id,true);$doc=$p['doc'];$brand=(int)$p['brand_id'];
+  if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
   if(!isset($doc['shots'][$index])||$doc['shots'][$index]['job']!==$expected)throw new InvalidArgumentException('El plano ha cambiado. Recarga la página.');
   if($p['editor_job_id'])throw new InvalidArgumentException('El montaje ya está creado; edita el vídeo en el editor.');
   $old=director_status($db,$tenant,$brand,$doc['shots'][$index]);
@@ -115,6 +123,7 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
 function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int {
  $db->beginTransaction();try{
   $p=director_get($db,$tenant,$actor,$id,true);$doc=$p['doc'];$brand=(int)$p['brand_id'];
+  if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
   if($p['editor_job_id']){$db->commit();return (int)$p['editor_job_id'];}
   $scenes=[];$allowed=[];
   $q=$db->prepare("SELECT filename FROM brand_resources WHERE id=? AND tenant_id=? AND brand_id=? AND mime='video/mp4'");
@@ -128,7 +137,8 @@ function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int 
    $duration=min(30,floor($info['duration']*2)/2);
    $allowed[]=$resource;$scenes[]=['asset'=>$resource,'duration'=>$duration,'motion'=>'none','transition'=>'cut','text'=>'','textStyle'=>'none','visual'=>$shot['action'],'fit'=>'contain'];
   }
-  $edit=creative_project(['aspect'=>$doc['aspect'],'scenes'=>$scenes],$allowed);
+  $message=(string)($doc['message']??'');if($message!==''&&($doc['commercial']??'none')!=='none'){$last=count($scenes)-1;$scenes[$last]['text']=$message;$scenes[$last]['textStyle']='title';$scenes[$last]['textPos']='bottom';$scenes[$last]['textAnimation']='fade';}
+  $edit=creative_project(['aspect'=>$doc['aspect'],'platform'=>$doc['platform']??'instagram','caption'=>$doc['caption']??'','script'=>$doc['script']??'','scenes'=>$scenes],$allowed);
   $db->prepare("INSERT INTO jobs(tenant_id,brand_id,brief,results,status,stage) VALUES(?,?,?,'{}','manual',9)")->execute([$tenant,$brand,$doc['title']]);
   $new=(int)$db->lastInsertId();
   $db->prepare('INSERT INTO creative_projects(job_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$new,$tenant,json_encode($edit,JSON_THROW_ON_ERROR)]);
