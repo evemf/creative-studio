@@ -1,0 +1,34 @@
+
+/* Studio application chrome. Never apply artwork palette, canvas or timeline geometry here. */
+:root{--ui-ink:#26231e;--ui-muted:#625b50;--ui-paper:#f7f5f0;--ui-surface:#fff;--ui-line:#ded8ce;--ui-control-line:#92897b;--ui-primary:#30291f;--ui-primary-hover:#514436;--ui-focus:#235c95;--ui-selected:#fff2cb;--ui-radius:10px;--ui-danger:#a3262e;--ui-success:#246044}
+body:has(.studio-workspace-context[data-workspace-mode=platform]){--ui-paper:#f4f6f9;--ui-primary:#24445c;--ui-primary-hover:#355d79;--ui-selected:#e8f0f8}
+:where(main,header,nav,aside,dialog) :focus-visible{outline:3px solid var(--ui-focus);outline-offset:3px}
+:where(main:not(.workspace):not(.video-app),dialog) :is(.ph-actions,.ai-row-actions,.form-actions,.button-row,.card-actions,.workspace-links,.ph-nav) :is(button:not([aria-pressed]),a.button,a.action-link,a.ph-link,a.creative-link,input[type=submit]),
+:where(main:not(.workspace):not(.video-app),dialog) :is(a.button,a.cw-primary,a.cw-secondary){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:auto;max-width:100%;padding:10px 15px;border:1px solid transparent;border-radius:var(--ui-radius);background:var(--ui-primary);color:white;font-size:14px;font-weight:650;line-height:1.35;text-align:center;text-decoration:none;white-space:normal;overflow-wrap:anywhere;cursor:pointer;box-shadow:none}
+:where(main:not(.workspace):not(.video-app),dialog) :is(a.button,button):is(.secondary,.outline),:where(main,dialog) a.cw-secondary{background:var(--ui-surface);color:var(--ui-ink);border:1px solid var(--ui-control-line)}
+:where(main,dialog) :is(.ph-actions,.ai-row-actions,.form-actions,.button-row,.card-actions) :is(button,a.button):is(.danger,.delete,.destructive){background:var(--ui-danger);color:#fff;border-color:var(--ui-danger)}
+:where(main,dialog) :is(button,a.button,input[type=submit]):is(:disabled,[aria-disabled=true]){cursor:not-allowed;opacity:.65}
+:where(main,dialog) :is(.ph-actions,.ai-row-actions,.workspace-links,.form-actions,.button-row,.card-actions){display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+:where(main,dialog) :is(.ph-nav,.workspace-links) a:not(.button){display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-surface);color:var(--ui-ink);text-decoration:none;font-weight:550}
+:where(main,dialog) :is(.ph-nav,.workspace-links) a:hover{background:var(--ui-selected)}
+:where(main:not(.workspace):not(.video-app),dialog) :is(.ph-panel,.ai-form,.settings-page,.campaign-workspace,.tools-workspace,.library-page,.workspace-form) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=hidden]),textarea,select){min-height:44px;max-width:100%;border:1px solid var(--ui-control-line);border-radius:8px;background:var(--ui-surface);color:var(--ui-ink);font-size:16px;padding:9px 11px;line-height:1.4}
+:where(main,dialog) :is(.ph-panel,.ai-form,.workspace-form) :is(input[type=checkbox],input[type=radio]){width:18px;height:18px;display:inline-block;vertical-align:middle;accent-color:var(--ui-primary)}
+:where(main,dialog) :is(.ph-panel,.ai-form,.workspace-form) label{font-weight:550;line-height:1.5;overflow-wrap:anywhere}
+:where(main,dialog) :is(.ph-panel,.ai-form,.workspace-form) :is(.ph-note,.muted,.help,.hint){color:var(--ui-muted);opacity:1;font-size:13px;line-height:1.55}
+:where(main,dialog) :is(.ph-panel,.hub-card,.tool-card,.ai-card){border-radius:14px;border-color:var(--ui-line);box-shadow:none;min-width:0}
+:where(main,dialog) :is(.hub-card,.tool-card):is(:hover,:focus-visible){border-color:var(--ui-control-line);background:var(--ui-selected)}
+:where(main,dialog) :is(.notice,.ph-warning,.ph-status,[role=alert]){overflow-wrap:anywhere}
+:where(main,dialog) :is(.ph-warning,.notice.warning){background:#fff5da;color:#634309;border:1px solid #d5ad59}
+:where(main,dialog) :is(.notice.error,.ph-error){background:#fff0f0;color:#8f1f29;border:1px solid #d9a1a7}
+:where(main,dialog) :is(.notice.success,.ph-success){background:#eaf5ee;color:var(--ui-success);border:1px solid #a9cdb5}
+:where(main,dialog) :is(.table-wrap,.table-scroll,.ai-table-wrap){max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+:where(main,dialog) :is(.ph-panel,.ai-form,.workspace-form) fieldset{min-width:0}
+:where(main,dialog) :is(.ph-panel,.ai-form,.workspace-form) :is(input,textarea,select)[aria-invalid=true]{border-color:var(--ui-danger)}
+body.app-layout .studio-sidebar .studio-nav a{min-height:44px;line-height:1.35}
+body.app-layout .studio-sidebar .workspace-toggle{min-width:44px;min-height:44px}
+body.app-layout .studio-sidebar .studio-nav a:focus-visible{outline:3px solid var(--ui-focus);outline-offset:-3px}
+body.app-layout main>header:first-of-type:not(.video-top) h1,body.app-layout main>.workspace-heading h1{font-size:clamp(25px,2.4vw,36px);line-height:1.18;letter-spacing:-.025em}
+body.app-layout main>header:first-of-type:not(.video-top) p{font-size:14px;line-height:1.6;max-width:80ch}
+@media(max-width:480px){:where(main,dialog) :is(.ph-actions,.ai-row-actions,.form-actions,.button-row){align-items:stretch}:where(main,dialog) :is(.ph-actions,.ai-row-actions,.form-actions,.button-row)>:is(button,a.button,input[type=submit]){flex:1 1 140px}}
+@media(prefers-reduced-motion:reduce){.studio-sidebar *,.ph-actions *,.ai-row-actions *,.hub-card,.tool-card{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){:where(main,dialog) :is(button,a.button,input,select,textarea){forced-color-adjust:auto}:where(main,dialog) :focus-visible{outline:3px solid Highlight}}

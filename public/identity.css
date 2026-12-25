@@ -1,3 +1,4 @@
+@import url("studio-design-system.css?v=1");
 @import url("theme.css?v=5");
 /* Shared Eveliax visual system: warm white, charcoal ink, restrained gold. */
 :root{color-scheme:light;--ink:#302d29;--muted:#716b63;--paper:#faf8f4;--surface:#fff;--line:#e8e1d6;--accent:var(--studio-accent);--gold:var(--studio-accent-border);--sidebar:#fff;--sidebar-width:224px;--soft-gold:var(--studio-accent-soft);--sage:#e4efe6;--rose:#f8e6e1;--lavender:#eee9f8;--blue:#e5eff8}
