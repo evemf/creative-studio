@@ -14,20 +14,38 @@ export function palmBasis(points){
  const normal=norm(cross(across,forward));if(!normal)return null;
  const right=norm(cross(forward,normal));return right?[right,forward,normal]:null;
 }
+// Solve both hands jointly: greedy nearest-wrist selection can steal the
+// only valid side from the second hand when wrists cross or overlap.
 export function handAssignments(result,pose,previous={}){
- const out={},used=new Set();
- const landmarks=result?.landmarks??[],world=result?.worldLandmarks??[],labels=result?.handedness??result?.handednesses??[];
- const candidates=landmarks.map((p,i)=>{
-  const w=p?.[0],options=['left','right'].map((side,k)=>{const a=pose?.[15+k],prior=previous[side];const d=w&&a&&(a.visibility??1)>.55?Math.hypot(w.x-a.x,w.y-a.y):w&&prior?Math.hypot(w.x-prior.x,w.y-prior.y)+.045:Infinity;return {side,d};}).sort((a,b)=>a.d-b.d);
-  return {i,options};
- }).sort((a,b)=>a.options[0].d-b.options[0].d);
- for(const {i,options} of candidates){
-  if(!world[i]||world[i].length!==21||!palmBasis(world[i]))continue;
-  const nearest=options.find(x=>x.d<.19&&!used.has(x.side));
-  const tag=labels[i]?.[0],label=(tag?.categoryName??tag?.displayName??'').toLowerCase();
-  const side=nearest?.side??((tag?.score??0)>=.65&&['left','right'].includes(label)&&!used.has(label)?label:null);
-  if(side&&!used.has(side)){out[side]=world[i];used.add(side);const wrist=landmarks[i]?.[0];if(wrist&&Number.isFinite(wrist.x)&&Number.isFinite(wrist.y))previous[side]={x:wrist.x,y:wrist.y};}
+ const out={},landmarks=result?.landmarks??[],world=result?.worldLandmarks??[],labels=result?.handedness??result?.handednesses??[];
+ const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
+ const candidates=landmarks.slice(0,2).map((p,i)=>{
+  const w=p?.[0],tag=labels[i]?.[0],label=(tag?.categoryName??tag?.displayName??'').toLowerCase();
+  if(!valid(w)||world[i]?.length!==21||!world[i].every(q=>q&&[q.x,q.y,q.z].every(Number.isFinite))||!palmBasis(world[i]))return null;
+  const options=['left','right'].flatMap((side,k)=>{
+   const a=pose?.[15+k],prior=previous[side];
+   const pd=valid(a)&&(a.visibility??1)>.55&&(a.presence??1)>.55?Math.hypot(w.x-a.x,w.y-a.y):Infinity;
+   const hd=valid(prior)?Math.hypot(w.x-prior.x,w.y-prior.y)+.045:Infinity;
+   const distance=Number.isFinite(pd)?pd:hd;
+   if(distance<.19)return [{side,cost:distance+(Number.isFinite(hd)?Math.min(hd,.25)*.12:0)}];
+   return !Number.isFinite(distance)&&(tag?.score??0)>=.65&&label===side?[{side,cost:.24}]:[];
+  });
+  return {i,w,options};
+ }).filter(Boolean);
+ let best={count:-1,cost:Infinity,pairs:[]};
+ function visit(n,used,pairs,cost){
+  if(n===candidates.length){
+   if(pairs.length>best.count||(pairs.length===best.count&&cost<best.cost))best={count:pairs.length,cost,pairs:[...pairs]};
+   return;
+  }
+  visit(n+1,used,pairs,cost);
+  for(const option of candidates[n].options)if(!used.has(option.side)){
+   used.add(option.side);pairs.push([candidates[n],option.side]);
+   visit(n+1,used,pairs,cost+option.cost);pairs.pop();used.delete(option.side);
+  }
  }
+ visit(0,new Set(),[],0);
+ for(const [{i,w},side] of best.pairs){out[side]=world[i];previous[side]={x:w.x,y:w.y};}
  return out;
 }
 export function shoulderLift(points){

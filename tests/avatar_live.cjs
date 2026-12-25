@@ -100,3 +100,13 @@ test('hand assignment uses recent observed wrist only when body wrist is absent'
  const r=handAssignments({landmarks:[[{x:.72,y:.5}]],worldLandmarks:[hand],handedness:[[{categoryName:'Right',score:.99}]]},null,history);
  assert.deepEqual(Object.keys(r),['left']);assert.deepEqual(history.left,{x:.72,y:.5});
 });
+
+ test('joint assignment preserves both hands when the nearest wrist is contested',async()=>{
+ const {handAssignments,sampleHand}=await import('../public/avatar-live-hands.mjs');
+ const a=sampleHand('left'),b=sampleHand('right');
+ const pose=[];pose[15]={x:.40,y:.50};pose[16]={x:.58,y:.50};
+ const result=handAssignments({landmarks:[[{x:.47,y:.50}],[{x:.29,y:.50}]],worldLandmarks:[a,b]},pose);
+ assert.equal(result.left,b);assert.equal(result.right,a);
+ const invalid=sampleHand('left');invalid[12].z=NaN;
+ assert.deepEqual(handAssignments({landmarks:[[{x:.40,y:.50}]],worldLandmarks:[invalid]},pose),{});
+ });
