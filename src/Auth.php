@@ -74,7 +74,7 @@ function auth_require_role(PDO $db, string $minimum): array {
 
 /** The global library is an operator-only catalogue, even for client administrators. */
 function auth_can_browse_global_library(?array $ctx): bool {
-    return !empty($ctx['user']['platform_admin']);
+    return !empty($ctx['user']['platform_admin']) && empty($ctx['acting']);
 }
 /** Client proposal previews are distinct from raw, operator-curated reusable assets. */
 function auth_can_view_starter_asset(?array $ctx, array $asset): bool {
@@ -112,8 +112,12 @@ function auth_banner(PDO $db): string {
     $tr=static fn(string $key):string=>h(studio_translate($key));
     $role=$ctx['user']['role'];
     $label=$mode==='client'?$tr('workspace.role.'.(isset(ROLES[$role])?$role:'viewer')):$tr('workspace.mode.'.$mode);
-    $links=$mode==='client'?'<a href="account.php">'.$tr('workspace.account').'</a>':'<a href="workspaces.php">'.$tr('workspace.switch').'</a> · <a href="admin.php">'.$tr('workspace.admin').'</a>';
-    return '<link rel="stylesheet" href="ui-contrast.css?v=3"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span> <span class="studio-context-actions">'.$links.'</span></div>';
+    $links=match($mode){
+        'client'=>'<a href="account.php">'.$tr('workspace.account').'</a>',
+        'delegated'=>'<a href="workspaces.php">Cambiar cliente o volver a administración</a>',
+        default=>'<a href="workspaces.php">Espacios de clientes</a> · <a href="admin.php">'.$tr('workspace.admin').'</a>',
+    };
+    return '<link rel="stylesheet" href="ui-contrast.css?v=4"><div class="admin-acting studio-workspace-context" data-workspace-mode="'.h($mode).'" role="status"><span><strong>'.$label.'</strong> · '.h((string)$s->fetchColumn()).'</span> <span class="studio-context-actions">'.$links.'</span></div>';
 }
 
 // ---------- login throttling (persistent, independent of the browser session)

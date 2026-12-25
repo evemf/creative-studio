@@ -22,7 +22,7 @@ function platform_nav_groups(bool $voiceOwner=false):array {
     return $groups;
 }
 function platform_nav_render(?array $ctx,string $current,bool $voiceOwner=false):string {
-    if(empty($ctx['user']['platform_admin']))return '';
+    if(empty($ctx['user']['platform_admin'])||!empty($ctx['acting']))return '';
     $html='<nav class="platform-nav" aria-label="Menú de superadministración"><div class="platform-nav-bar">';
     foreach(platform_nav_groups($voiceOwner) as $group=>$links){
         $active=array_key_exists($current,$links);
@@ -38,7 +38,7 @@ function platform_nav_render(?array $ctx,string $current,bool $voiceOwner=false)
 }
 function platform_navigation(PDO $db,string $current):string {
     $ctx=auth_context($db);
-    if(empty($ctx['user']['platform_admin']))return '';
+    if(empty($ctx['user']['platform_admin'])||!empty($ctx['acting']))return '';
     require_once __DIR__.'/CatalanVoiceAccess.php';
     return platform_nav_render($ctx,$current,catalan_voice_can_manage($db,$ctx));
 }

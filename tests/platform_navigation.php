@@ -50,3 +50,10 @@ foreach(['connections.php','instagram-connect.php','meta-connect.php','linkedin-
 nav_assert(str_contains(file_get_contents(__DIR__.'/../src/SocialConnections.php'),"workspace_public_brand_sql('b')"));
 nav_assert(workspace_is_catalogue(['name'=>AUTO_CATALOGUE_NAME]));
 echo "Internal catalogue excluded from social account endpoints\n";
+
+$delegated=['user'=>['platform_admin'=>1,'role'=>'owner'],'acting'=>true];
+nav_assert(!auth_can_browse_global_library($delegated));
+nav_assert(platform_nav_render($delegated,'models.php')==='');
+nav_assert(auth_can_view_starter_asset($delegated,['concept'=>'lib-example','role'=>'composite']));
+nav_assert(!auth_can_view_starter_asset($delegated,['concept'=>'chatgpt-background','role'=>'background']));
+echo "Delegated workspace excludes operator catalogue and navigation\n";

@@ -28,3 +28,10 @@ body main .platform-nav-bar{padding:3px;gap:3px}
 body main .platform-nav summary.platform-nav-title{min-height:32px;padding:5px 10px}
 body main .platform-nav-location{padding:4px 2px 0;gap:5px}
 @media(max-width:600px){body main .studio-workspace-context>.studio-context-actions{margin-left:0;justify-content:flex-start}body main .platform-nav summary.platform-nav-title{min-height:40px}}
+
+/* Clearly distinguish platform context from the customer workspace; never recolour artwork. */
+body main .studio-workspace-context[data-workspace-mode=platform]{background:#e8eef5;color:#24374a;border-color:#ccd8e5}
+body main .studio-workspace-context[data-workspace-mode=client]{background:#f8f6f1;color:#302a24;border-color:#e3ddd1}
+body main .studio-workspace-context .studio-context-actions a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;white-space:normal;overflow-wrap:anywhere}
+body main .studio-workspace-context a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:3px}
+@media(max-width:600px){body main .studio-workspace-context{padding:8px 12px;gap:4px 10px;font-size:13px}body main .studio-workspace-context .studio-context-actions{width:100%;justify-content:flex-start}}
