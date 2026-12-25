@@ -55,6 +55,7 @@ function proposal_bulk(PDO $db,int $tenant,int $user,string $action,array $keys,
    elseif($action==='save'){if(!$target)throw new InvalidArgumentException('Selecciona una marca');saved_proposal_set($db,$tenant,$target,$user,$source,$id,$network!==''?$network:'instagram',true);}
    else $out['publication']=proposal_prepare_draft($db,$tenant,$user,$source,$id,$target,$network);
   }catch(InvalidArgumentException|DomainException $e){$out=['key'=>$key,'ok'=>false,'error'=>$e->getMessage()];}
+  catch(Throwable $e){error_log('Proposal bulk item: '.get_class($e));$out=['key'=>$key,'ok'=>false,'error'=>'No se pudo completar esta propuesta. Las demás conservan su resultado.'];}
   $results[]=$out;
  }
  return $results;

@@ -121,12 +121,20 @@ function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $
             $meta['autofix'] = array_values(array_unique(array_merge($meta['autofix'] ?? [], $changes)));
             $db->prepare('UPDATE design_proposals SET document=?, meta=?, revision=revision+1 WHERE id=?')->execute([json_encode($doc, JSON_UNESCAPED_UNICODE), json_encode($meta, JSON_UNESCAPED_UNICODE), $proposal]);
         }
-        if ($p['publication_id']) {
-            $q = $db->prepare('SELECT document FROM studio_documents WHERE publication_id=? AND tenant_id=? FOR UPDATE');
-            $q->execute([$p['publication_id'], $tenant]);
-            if ($cur = $q->fetchColumn()) {
-                [$d2, $hit2] = $replace(json_decode($cur, true));
-                if ($hit2) $db->prepare('UPDATE studio_documents SET document=?, revision=revision+1 WHERE publication_id=? AND tenant_id=?')->execute([json_encode(studio_document($d2)), $p['publication_id'], $tenant]);
+        // A generated asset must follow the proposal into every editable adaptation,
+        // never modify a scheduled or published document.
+        $q=$db->prepare("SELECT DISTINCT pub.id FROM publications pub JOIN studio_documents sd ON sd.publication_id=pub.id AND sd.tenant_id=pub.tenant_id
+            WHERE pub.tenant_id=? AND pub.brand_id=? AND pub.status='draft' AND (pub.id=? OR EXISTS
+            (SELECT 1 FROM audit_log a WHERE a.tenant_id=pub.tenant_id AND a.target=CONCAT('publication:',pub.id) AND a.action='design.choose'
+             AND JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.proposal'))=?)) ORDER BY pub.id");
+        $q->execute([$tenant,(int)$p['brand_id'],(int)($p['publication_id']??0),(string)$proposal]);
+        $drafts=$q->fetchAll(PDO::FETCH_COLUMN);
+        foreach($drafts as $draft){
+            $q=$db->prepare("SELECT sd.document FROM studio_documents sd JOIN publications pub ON pub.id=sd.publication_id AND pub.tenant_id=sd.tenant_id WHERE sd.publication_id=? AND sd.tenant_id=? AND pub.status='draft' FOR UPDATE");
+            $q->execute([$draft,$tenant]);
+            if($cur=$q->fetchColumn()){
+                [$d2,$hit2]=$replace(json_decode($cur,true));
+                if($hit2)$db->prepare('UPDATE studio_documents SET document=?,revision=revision+1 WHERE publication_id=? AND tenant_id=?')->execute([json_encode(studio_document($d2),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$draft,$tenant]);
             }
         }
         $db->commit();
@@ -134,7 +142,7 @@ function design_proposal_fill_slot(PDO $db, int $tenant, int $proposal, string $
 }
 
 function design_proposal_row(PDO $db, int $tenant, int $id): array {
-    $s = $db->prepare('SELECT p.*, b.brand_id, b.brief, b.variation FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id WHERE p.id=? AND p.tenant_id=?');
+    $s = $db->prepare('SELECT p.*, b.brand_id, b.brief, b.variation FROM design_proposals p JOIN design_briefs b ON b.id=p.brief_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=?');
     $s->execute([$id, $tenant]);
     return $s->fetch() ?: throw new InvalidArgumentException('Propuesta no disponible');
 }
@@ -166,6 +174,9 @@ function design_proposal_choose(PDO $db, array $config, int $tenant, int $user, 
     try {
         $lock=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$lock->execute([$tenant]);if(!$lock->fetchColumn())throw new InvalidArgumentException('Cliente no disponible.');
         if(!$adapted){
+            $fresh=$db->prepare('SELECT document FROM design_proposals WHERE id=? AND tenant_id=? FOR UPDATE');$fresh->execute([$proposal,$tenant]);
+            $currentDocument=$fresh->fetchColumn();if(!is_string($currentDocument))throw new InvalidArgumentException('Propuesta no disponible.');
+            $doc=json_decode($currentDocument,true,512,JSON_THROW_ON_ERROR);
             $q=$db->prepare('SELECT p.publication_id, pub.status FROM design_proposals p LEFT JOIN publications pub ON pub.id=p.publication_id AND pub.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? FOR UPDATE');
             $q->execute([$proposal,$tenant]);$current=$q->fetch();if(!$current)throw new InvalidArgumentException('Propuesta no disponible.');
             if(!empty($current['publication_id'])){

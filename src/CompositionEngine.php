@@ -621,9 +621,12 @@ function composition_for_photo(string $file, int $resource, string $format, stri
     if (!$best || !$logo) return $best;
     require_once __DIR__.'/LibraryEditorial.php';
     $signed = library_editorial_brand($best['document'], ['name' => ''] + $kit, $resolve);
-    if ($signed && in_array('logo-marca', array_column($signed['pages'][0]['layers'], 'name'), true)) { $best['document'] = $signed; return $best; }
+    if ($signed && in_array('logo-marca', array_column($signed['pages'][0]['layers'], 'name'), true)) {
+        $review=composition_review($signed,$photo,$resolve,$best['family']);
+        if($review['ok']){$best['document']=$signed;$best['review']=$review;return $best;}
+    }
     if ($named && ($again = composition_choose(['only' => $best['family']] + $in + $named, $resolve))) return $again;
-    return $best;
+    return null; // A required signature could not be placed safely.
 }
 
 /** What is stored with the piece: enough to rebuild, explain and learn; never the full scoring trace. */

@@ -95,3 +95,5 @@ $ok(composition_pick_reviewed([
 $ok(!design_readiness(['errors'=>0,'issues'=>[['code'=>'pending_image']]])['publish'],'pending visual cannot be presented as publication ready');
 $ok(!design_readiness(['errors'=>0,'issues'=>[['code'=>'missing_image']]])['publish'],'missing source blocks publication');
 $ok(design_readiness(['errors'=>0,'issues'=>[]])['state']==='ready','complete visual still requires human review');
+
+$source=file_get_contents(__DIR__.'/../src/DesignProposals.php');$ok(str_contains($source,"pub.status='draft'")&&str_contains($source,"JSON_UNQUOTE(JSON_EXTRACT(a.detail,'$.proposal'))"),'generated slot propagation scopes editable adaptations');
