@@ -82,3 +82,16 @@ $storyboard=composition_carousel([
  ['role'=>'close','headline'=>'Ponlo en práctica','body'=>'']
 ],$kit,'portrait','instagram','editorial-test',5,$photo,[1=>['resource'=>6,'photo'=>$photo]]);
 $ok(in_array(6,array_column($storyboard['pages'][1]['layers'],'resource'),true),'interior page has its own editable image');
+
+$ok(composition_pick_reviewed([
+ ['family'=>'weak','review'=>['ok'=>true,'score'=>60],'total'=>200],
+ ['family'=>'strong','review'=>['ok'=>true,'score'=>95],'total'=>95],
+ ['family'=>'broken','review'=>['ok'=>false,'score'=>100],'total'=>300]
+])['family']==='strong','novelty cannot override a substantial rendered quality loss');
+$ok(composition_pick_reviewed([
+ ['family'=>'first','review'=>['ok'=>true,'score'=>95],'total'=>95],
+ ['family'=>'varied','review'=>['ok'=>true,'score'=>90],'total'=>110]
+])['family']==='varied','variety is retained within the technical quality window');
+$ok(!design_readiness(['errors'=>0,'issues'=>[['code'=>'pending_image']]])['publish'],'pending visual cannot be presented as publication ready');
+$ok(!design_readiness(['errors'=>0,'issues'=>[['code'=>'missing_image']]])['publish'],'missing source blocks publication');
+$ok(design_readiness(['errors'=>0,'issues'=>[]])['state']==='ready','complete visual still requires human review');

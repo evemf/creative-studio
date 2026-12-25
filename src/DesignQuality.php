@@ -322,3 +322,12 @@ function design_diversity(array $proposals): int {
     }
     return (int)round(100 * $sum / $pairs);
 }
+
+/** Explain readiness independently of the numerical layout score. */
+function design_readiness(array $quality): array {
+    $codes = array_column($quality['issues'] ?? [], 'code');
+    if (in_array('missing_image', $codes, true)) return ['state'=>'missing','label'=>'Falta una imagen original','publish'=>false];
+    if (in_array('pending_image', $codes, true)) return ['state'=>'pending','label'=>'Imágenes por completar','publish'=>false];
+    if (!empty($quality['errors'])) return ['state'=>'review','label'=>'Necesita correcciones','publish'=>true];
+    return ['state'=>'ready','label'=>'Lista para revisión visual','publish'=>true];
+}

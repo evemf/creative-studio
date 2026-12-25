@@ -556,16 +556,17 @@ function composition_review(array $doc, ?array $photo, callable $resolve, string
 function composition_choose(array $in, callable $resolve, array $history = []): ?array
 {
     $dna = $in['kit']['visual'] ?? brand_visual_system(['name' => $in['kit']['name'] ?? ''], [], $in['kit']); $in['kit']['visual'] = $dna;
-    $fit = COMPOSITION_NETWORK_FIT[$in['network'] ?? 'instagram'] ?? []; $best = null; $tried = [];
+    $fit = COMPOSITION_NETWORK_FIT[$in['network'] ?? 'instagram'] ?? []; $best = null; $tried = []; $passing = [];
     foreach (composition_candidates($in) as $cand) {
         $f = $cand['family']; $intent=$in['intent']??[]; $r = composition_review($cand['document'], $in['photo'] ?? null, $resolve, $f);
         if (!$r['ok']) { $fixed = design_autofix($cand['document'], $resolve)[0]; $again = composition_review($fixed, $in['photo'] ?? null, $resolve, $f); if ($again['ok']) { $cand['document'] = $fixed; $r = $again; } }
         $repeat = 0.0; foreach (array_slice($history, 0, 8) as $rank => $old) if ($old === $f) $repeat += 38 / (1 + $rank);
         $chance = (hexdec(substr(hash('sha256', ($in['seed'] ?? $in['title']).'|'.$f), 0, 4)) % 100) / 100 * 20;
         $total = $r['score'] + 17 * ($dna['families'][$f] ?? 0) * ($fit[$f] ?? 1) - $repeat + $chance + (in_array($f,['collage','editorial_diptych'],true) && !empty($in['secondary']) ? 22 : 0) + composition_intent_affinity($f,$intent); $tried[$f] = ['score' => $r['score'], 'total' => round($total, 1), 'ok' => $r['ok']];
-        if ($r['ok'] && ($best === null || $total > $best['total'])) $best = $cand + ['review' => $r, 'total' => round($total, 1)];
+        if ($r['ok']) $passing[] = $cand + ['review' => $r, 'total' => round($total, 1)];
     }
-    if (!$best) return null;
+    if (!$passing) return null;
+    $best = composition_pick_reviewed($passing);
     $best['considered'] = $tried; $best['label'] = COMPOSITION_FAMILIES[$best['family']];
     $best['network'] = $in['network'] ?? 'instagram'; $best['why'] = array_slice($dna['reasons'], 0, 3);
     if(composition_intent_affinity($best['family'],$in['intent']??[])>0)$best['why'][]='Estructura adaptada al género editorial y medio visual';
@@ -810,4 +811,18 @@ function composition_style_sample(array $kit, array $semantic, string $context, 
     // Each sample avoids the family of the previous ones, as consecutive real pieces do.
     $history = []; for ($i = 0; $i < $n; $i++) $history[] = array_values(array_intersect(array_keys($kit['visual']['families']), ['type_monument', 'shape_field', 'echo_rings', 'glyph_poster']))[($kit['visual']['seed'] + $i) % 3];
     return composition_choose($in, $none, $history)['document'] ?? null;
+}
+
+/** Never trade a large measured quality loss for a novelty or brand-style bonus.
+ * Variety remains a tie breaker among comparably good rendered candidates. */
+function composition_pick_reviewed(array $candidates): ?array {
+    $eligible = array_values(array_filter($candidates, static fn($c) => !empty($c['review']['ok'])));
+    if (!$eligible) return null;
+    $peak = max(array_map(static fn($c) => (float)$c['review']['score'], $eligible));
+    $best = null;
+    foreach ($eligible as $c) {
+        if ((float)$c['review']['score'] < $peak - 12) continue;
+        if ($best === null || $c['total'] > $best['total']) $best = $c;
+    }
+    return $best;
 }
