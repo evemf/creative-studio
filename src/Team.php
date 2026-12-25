@@ -67,12 +67,12 @@ function team_change(PDO $db,int $tenant,array $p,int $user=0):void{
  elseif(in_array($a,['retry','cancel'],true)){ $task=(int)($p['task']??0);$from=$a==='retry'?'failed':'queued';$to=$a==='retry'?'queued':'cancelled';$s=$db->prepare('UPDATE office_tasks SET status=?,result=NULL WHERE id=? AND tenant_id=? AND status=? AND worker_id IN (SELECT id FROM office_workers WHERE tenant_id=? AND active=1)');$s->execute([$to,$task,$tenant,$from,$tenant]);if(!$s->rowCount())throw new InvalidArgumentException('Encargo no disponible');} else throw new InvalidArgumentException('Acción no válida');team_avatar_reconcile($db,$tenant);$db->commit();}catch(Throwable $e){$db->rollBack();throw $e;}}
 /** Direct office requests must use the bound real specialist, not a legacy text-only persona. */
 function team_agent_enqueue(PDO $db,int $tenant,int $user,array $p):?int {
- require_once __DIR__.'/AgentRuntime.php';
- $s=$db->prepare("SELECT a.id FROM agents a JOIN office_workers w ON w.id=a.office_worker_id AND w.tenant_id=a.tenant_id WHERE a.tenant_id=? AND w.id=? AND w.active=1 AND a.status='active' ORDER BY a.id");
+ require_once __DIR__.'/AgentRuntime.php';require_once __DIR__.'/BrandAccess.php';
+ $s=$db->prepare("SELECT a.id FROM agents a JOIN office_workers w ON w.id=a.office_worker_id AND w.tenant_id=a.tenant_id WHERE a.tenant_id=? AND w.id=? AND w.active=1 AND a.status='active' AND a.agent_key NOT LIKE 'internal-%' ORDER BY a.id");
  $s->execute([$tenant,(int)($p['id']??0)]);$ids=$s->fetchAll(PDO::FETCH_COLUMN);
  if(count($ids)>1)throw new InvalidArgumentException('Hay varios agentes vinculados al puesto. Selecciona el especialista en Agentes IA.');
  if(!$ids)return null;
- $brand=(int)($p['brand']??0);if(!$brand)throw new InvalidArgumentException('Selecciona una marca');
+ $brand=(int)($p['brand']??0);if(!$brand||!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Selecciona una marca autorizada');
  return agent_run_create($db,$tenant,(int)$ids[0],$user,(string)($p['brief']??''),$brand);
 }
 
