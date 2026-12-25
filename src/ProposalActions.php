@@ -52,7 +52,7 @@ function proposal_bulk(PDO $db,int $tenant,int $user,string $action,array $keys,
   try{
    $owner=proposal_action_owner($db,$tenant,$source,$id);$target=$owner?:$brand;
    if($target&&!brand_access_allows($target,'editor'))throw new InvalidArgumentException('No tienes permiso para modificar esta marca.');
-   if($owner&&$brand&&$owner!==$brand)throw new InvalidArgumentException('La propuesta pertenece a otra marca. Selecciona su marca original.');
+   // Private proposals always retain their owner; the selected destination only applies to shared inspiration.
    if($action==='draft'&&$network==='')throw new InvalidArgumentException('Selecciona la red de destino antes de confirmar.');
    $out=['key'=>$key,'ok'=>true];
    if($action==='discard'||$action==='restore')proposal_dismiss_set($db,$tenant,$user,$source,$id,$action==='discard');

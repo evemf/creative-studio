@@ -14,7 +14,7 @@
   if(action==='discard'&&!confirm(`¿Descartar ${picked.length} propuesta(s)? Podrás restaurarlas desde el estado «Descartadas».`))return;
   const body=new URLSearchParams();body.set('csrf',bar.dataset.csrf);body.set('action',action);
   body.set('brand',bar.querySelector('[data-bulk-brand]')?.value||'0');
-  const net=bar.querySelector('[data-bulk-network]')?.value||'';if(action==='draft'){if(!net){show('Selecciona la red de destino.');bar.querySelector('[data-bulk-network]')?.focus();return;}const target=bar.querySelector('[data-bulk-brand]');const brand=target?.selectedOptions?.[0]?.textContent||'marca de origen o marca seleccionada';if(!confirm(`¿Confirmar ${picked.length} propuesta(s) para ${brand}, en ${net}? Se crearán borradores privados, sin publicar ni programar.`))return;}if(net)body.set('network',net);
+  const net=bar.querySelector('[data-bulk-network]')?.value||'';if(action==='draft'){if(!net){show('Selecciona la red de destino.');bar.querySelector('[data-bulk-network]')?.focus();return;}if(!confirm(`¿Crear ${picked.length} borrador(es) en ${net}? Cada propuesta conservará su marca original; la inspiración global utilizará la marca activa. No se publicará nada.`))return;}if(net)body.set('network',net);
   picked.forEach(p=>body.append('items[]',p.value));
   bar.querySelectorAll('button').forEach(x=>{x.disabled=true;});
   try{

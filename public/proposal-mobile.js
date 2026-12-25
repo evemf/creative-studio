@@ -21,7 +21,7 @@
  function chooseBrand(){return new Promise(resolve=>{if(choosingBrand||!brandDialog?.showModal){resolve('');return;}const sel=brandDialog.querySelector('select');sel.value='';brandDialog.returnValue='';choosingBrand=true;brandDialog.addEventListener('close',()=>{choosingBrand=false;resolve(brandDialog.returnValue==='confirm'?sel.value:'');},{once:true});brandDialog.showModal();});}
  if(brandDialog)brandDialog.querySelector('[data-brand-cancel]').onclick=()=>brandDialog.close('cancel');
  async function request(url,data){const res=await fetch(url,{method:'POST',body:new URLSearchParams(data)});const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.error||'No se pudo completar. Recarga e inténtalo de nuevo.');return out;}
- function applyBrand(card,bid){const control=card.querySelector('.landing-card-form [name=brand]');if(control&&control.tagName==='SELECT')control.value=bid;else card.dataset.brand=bid;updateCard(card);}
+ function applyBrand(card,bid){if(card.dataset.originBrand&&card.dataset.originBrand!=='0')bid=card.dataset.originBrand;if(!brands[bid])return;const control=card.querySelector('.landing-card-form [name=brand]');if(control)control.value=bid;card.dataset.brand=bid;updateCard(card);}
  document.addEventListener('click',async e=>{const heart=e.target.closest('[data-favorite]');if(!heart||heart.disabled)return;const card=heart.closest('[data-proposal-card]');if(!card)return;
   heart.disabled=true;try{let bid=brandId(card);if(!bid||bid==='0'){bid=await chooseBrand();if(!bid)return;applyBrand(card,bid);}
    const save=!favorites[bid]?.[key(card)];if(!save&&!confirm('¿Quitar de Mis contenidos? Se eliminará esta copia guardada, pero no los borradores ni las publicaciones.'))return;
@@ -132,7 +132,7 @@
   demandObserver.observe(feedFooter);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeNextPage();maybeDemand();}});
  }
- const brandId=card=>String(card.querySelector('.landing-card-form [name=brand]')?.value??card.dataset.brand??'');
+ const brandId=card=>{const origin=String(card.dataset.originBrand||'');if(origin&&origin!=='0')return origin;const value=String(card.querySelector('.landing-card-form [name=brand]')?.value||card.dataset.brand||'');if(value&&value!=='0'&&brands[value])return value;const active=String(gallery?.dataset.targetBrand||'');return brands[active]?active:'';};
  function cardPages(card){try{const data=JSON.parse(card.querySelector('[data-preview-info]')?.dataset.previewInfo||'{}');const pages=data.networkPages?.[selected(card)?.value]||data.pages;return Array.isArray(pages)?pages:[];}catch{return [];}}
  function targetPreviewUrl(raw,aspect){
   const u=new URL(raw,location.href);
