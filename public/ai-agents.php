@@ -10,6 +10,7 @@ $tenant = (int)$ctx['tenant'];
 $uid = (int)$ctx['user']['id'];
 $isAdmin = !empty($ctx['user']['platform_admin']);
 $internalMode=$isAdmin&&empty($ctx['acting'])&&isset($_GET['internal']);
+if(isset($_GET['internal'])&&!$internalMode){http_response_code(403);exit('Dirección interna reservada a superadministración.');}
 $csrf = $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $flash = ''; $error = '';
 $models = agent_available_models($db, $tenant);
@@ -119,9 +120,9 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <?php if ($run && in_array($run['status'], ['queued', 'running', 'waiting_children'], true)): ?><meta http-equiv="refresh" content="5"><?php endif ?>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="ai-config.css?v=3"><script src="studio.js?v=25" defer></script></head>
 <body><main class="campaign-workspace ai-config"><?=auth_banner($db)?>
-<header class="workspace-heading"><div><small>INTELIGENCIA</small><h1>Agentes especializados</h1>
+<header class="workspace-heading"><div><small>INTELIGENCIA</small><h1><?=$internalMode?'Dirección interna':'Equipo creativo especializado'?></h1>
 <p>Cada agente tiene instrucciones, un modelo propio asignado, herramientas reales autorizadas, conocimiento y memoria, límites de autonomía y criterios de calidad. Las acciones que crean datos o pueden tener coste piden tu aprobación.</p></div>
-<div class="ai-actions"><a class="button secondary" href="ai-agents.php">Todos los agentes</a><a class="button secondary" href="knowledge.php">Conocimiento</a><a class="button secondary" href="custom-models.php">Modelos</a></div></header>
+<div class="ai-actions"><a class="button secondary" href="ai-agents.php">Todos los agentes</a><a class="button secondary" href="knowledge.php">Conocimiento</a><?php if($isAdmin):?><a class="button secondary" href="custom-models.php">Modelos</a><?php endif;?></div></header>
 <?php if ($flash): ?><p class="notice" role="status"><?=h($flash)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=h($error)?></p><?php endif ?>
 

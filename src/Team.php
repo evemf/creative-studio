@@ -44,7 +44,7 @@ function team_clone_specialist(PDO $db,int $tenant,int $sourceWorker,int $newWor
  $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');
  $q->execute([$user]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo la administración puede clonar especialistas IA');
  $source=agent_get($db,$tenant,(int)$ids[0]);
- if(!$source||!$source['version'])throw new InvalidArgumentException('El especialista no tiene una versión activa');
+ if(!$source||!$source['version']||agency_internal_key($source['agent_key']))throw new InvalidArgumentException('El especialista creativo no tiene una versión disponible');
  $cfg=agent_config_validate($db,$tenant,$source['version']);
  $key='clone-'.$source['id'].'-'.$newWorker;
  $db->prepare('INSERT INTO agents(tenant_id,agent_key,name,specialty,description,office_worker_id,created_by) VALUES(?,?,?,?,?,?,?)')
@@ -81,8 +81,8 @@ function team_activate_specialists(PDO $db,int $tenant,int $user):array {
  require_once __DIR__.'/AgentBuilder.php';
  $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND active=1 AND platform_admin=1');$q->execute([$user]);if(!$q->fetchColumn())throw new InvalidArgumentException('Solo la titular de la plataforma puede configurar motores y especialistas');
  $models=agent_available_models($db,$tenant);
- $models=array_values(array_filter($models,fn($m)=>$m['provider']==='ollama'&&$m['cost_class']==='self_hosted'&&in_array($m['model'],['qwen3.5:9b','qwen3.5:4b'],true)));
- if(!$models)throw new InvalidArgumentException('Habilita primero Qwen 3.5 en el catálogo de Ollama');
+ $models=array_values(array_filter($models,fn($m)=>$m['provider']==='ollama'&&$m['cost_class']==='self_hosted'));
+ if(!$models)throw new InvalidArgumentException('Habilita primero un modelo de texto local en el catálogo de Ollama');
  usort($models,fn($a,$b)=>($b['model']==='qwen3.5:9b')<=>($a['model']==='qwen3.5:9b'));
  $map=['strategy'=>'strategist','research'=>'researcher','script'=>'scriptwriter','copy'=>'copywriter','creative'=>'creative_director','media'=>'multimedia_producer','quality'=>'reviewer','designer'=>'brand_designer','voice'=>'voice_specialist','publisher'=>'publication_specialist','analytics'=>'analytics_specialist','social'=>'social_specialist','paid_media'=>'paid_media_director'];
  $created=[];$existing=[];$stages=['strategy'=>'strategy','script'=>'script','copy'=>'copy','creative'=>'creative','quality'=>'review'];
@@ -94,7 +94,7 @@ function team_activate_specialists(PDO $db,int $tenant,int $user):array {
   if($id=$q->fetchColumn()){$id=(int)$id;$existing[]=$id;}
   else{
    $name=$w['name']===team_roles()[$w['role']][0]?(team_avatar_names()[(int)$w['avatar']]??$w['name']):$w['name'];
-   $id=agent_from_template($db,$tenant,$user,$tpl,(int)$models[0]['id'],['agent_key'=>$key,'name'=>$name,'office_worker_id'=>(int)$w['id'],'fallback_model_ids'=>array_map(fn($m)=>(int)$m['id'],array_slice($models,1))]);
+   $id=agent_from_template($db,$tenant,$user,$tpl,(int)$models[0]['id'],['agent_key'=>$key,'name'=>$name,'office_worker_id'=>(int)$w['id'],'fallback_model_ids'=>array_map(fn($m)=>(int)$m['id'],array_slice($models,1,3))]);
    $created[]=$id;
   }
   // Fill an unassigned campaign stage only for auto-provisioned agents; never replace a manual binding.
