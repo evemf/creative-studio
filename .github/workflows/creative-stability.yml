@@ -118,8 +118,8 @@ jobs:
         run: node --test tests/ci_reuse.cjs
       - name: Local avatar tracking contracts
         run: |
-          node --test tests/avatar_live.cjs
-          node --check public/avatar-live.mjs
+          node --test tests/avatar_live.cjs tests/reel_edit_core.cjs
+          find public -maxdepth 1 -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
           bash -n deployment/runtime/install-avatar-assets.sh
           bash deployment/runtime/install-avatar-assets.sh "$RUNNER_TEMP/avatar-live-assets"
       - name: JavaScript syntax

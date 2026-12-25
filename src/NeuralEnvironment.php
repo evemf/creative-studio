@@ -45,6 +45,15 @@ function studio_neural_environment(array $env):array {
   $models=['unet'=>$get('STUDIO_QWEN_EDIT_UNET'),'encoder'=>$get('STUDIO_QWEN_EDIT_ENCODER'),'vae'=>$get('STUDIO_QWEN_EDIT_VAE')];
   if(count(array_filter($models,$valid))===3)$routes['qwen-edit-2511']=$base+['kind'=>'image','label'=>'Qwen Image Edit 2511 · edición por instrucciones','workflow_builder'=>'qwen_edit_2511','models'=>$models,'steps'=>40,'quality_score'=>98,'speed_score'=>25,'reference_image'=>true];
  }
+ // FLUX is an opt-in owned GPU route, never an externally billed endpoint.
+ if($get('STUDIO_FLUX_OWNED_READY')==='1'&&$get('STUDIO_FLUX_LICENSE_CONFIRMED')==='1'){
+  $models=['unet'=>$get('STUDIO_FLUX_UNET'),'clip_l'=>$get('STUDIO_FLUX_CLIP_L'),'t5'=>$get('STUDIO_FLUX_T5'),'vae'=>$get('STUDIO_FLUX_VAE')];
+  if(count(array_filter($models,$valid))===4){
+   foreach(['story'=>[768,1344],'feed'=>[896,1120],'square'=>[1024,1024],'wide'=>[1344,768]] as $aspect=>[$width,$height]){
+    $routes['flux-schnell-'.$aspect]=$base+['kind'=>'image','label'=>'FLUX.1 Schnell · '.$aspect,'workflow_builder'=>'flux_schnell','models'=>$models,'width'=>$width,'height'=>$height,'quality_score'=>75,'speed_score'=>70];
+   }
+  }
+ }
  // VACE is a distinct capability; never substitute an ordinary I2V route.
  if($get('STUDIO_VACE_OWNED_READY')==='1'&&$get('STUDIO_VACE_LICENSE_CONFIRMED')==='1'){
   $models=['encoder'=>$get('STUDIO_WAN_ENCODER'),'vae'=>$get('STUDIO_WAN_VAE')];

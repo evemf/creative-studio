@@ -1,5 +1,5 @@
 // An original, full-body stylized character. No external models or runtime downloads.
-import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=21';
+import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=22';
 import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=18';
 import {secondaryMotion} from './avatar-live-secondary.mjs?v=1';
 

@@ -117,3 +117,5 @@ test('torso forward lean requires visible hips and neutral calibration',async()=
 test('procedural avatar tongue direction controls are explicit manual poses',async()=>{const {FACE_CHECKS,naturalFace}=await load();for(const k of ['tongueleft','tongueright','tongueup','tonguedown']){const v=naturalFace(FACE_CHECKS[k],{},1,1);assert.ok(v[k]>.9&&v.tongueout>.9);}});
 
 test('secondary motion is bounded, reacts to head motion and returns to rest',async()=>{const {secondaryMotion,springStep}=await import('../public/avatar-live-secondary.mjs');let s=secondaryMotion(null,{},0);s=secondaryMotion(s,{yaw:.5},1/60);assert.ok(Math.abs(s.hairZ.x)>0);for(let i=0;i<240;i++)s=secondaryMotion(s,{yaw:.5},1/60);assert.ok(Math.abs(s.hairZ.x)<.001);assert.ok(Math.abs(springStep({x:99,v:100},99,.1).x)<=.25);assert.equal(secondaryMotion(s,{},0).time,0);});
+
+test('head transform rejects reflected and sheared matrices',async()=>{const {faceMatrixPose}=await load();for(const data of [[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],[1,0,0,0,1,1,0,0,0,0,1,0,0,0,0,1]])assert.equal(faceMatrixPose({rows:4,columns:4,data}),null);});

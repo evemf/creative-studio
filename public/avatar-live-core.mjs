@@ -120,6 +120,10 @@ export function faceMatrixPose(matrix){
  if(matrix?.rows!==4||matrix?.columns!==4||!m||m.length!==16||!Array.from(m).every(Number.isFinite))return null;
  const n=Math.hypot(m[0],m[1],m[2]),v=Math.hypot(m[4],m[5],m[6]),z=Math.hypot(m[8],m[9],m[10]);
  if(Math.min(n,v,z)<1e-6)return null;
+ const dot=(i,k,a,b)=>(m[i]*m[k]+m[i+1]*m[k+1]+m[i+2]*m[k+2])/(a*b);
+ if(Math.max(Math.abs(dot(0,4,n,v)),Math.abs(dot(0,8,n,z)),Math.abs(dot(4,8,v,z)))>.12)return null;
+ const det=(m[0]*(m[5]*m[10]-m[6]*m[9])-m[4]*(m[1]*m[10]-m[2]*m[9])+m[8]*(m[1]*m[6]-m[2]*m[5]))/(n*v*z);
+ if(det<.85||det>1.15)return null;
  // MediaPipe facial transform uses camera-space Y up. Match the existing
  // landmark head convention (positive yaw toward image right, roll clockwise).
  const yaw=Math.atan2(m[8]/z,m[10]/z),pitch=Math.asin(clamp(-m[9]/z,-1,1)),roll=-Math.atan2(m[1]/n,m[5]/v);
