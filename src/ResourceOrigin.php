@@ -1,10 +1,11 @@
 <?php
 declare(strict_types=1);
 /** Origin and collection are independent: an imported starter may itself be AI-generated. */
-const RESOURCE_ORIGINS=['brand'=>'Subido por la marca','ai'=>'Generado con IA','stock'=>'Banco de recursos','starter'=>'Importado de propuestas','shared'=>'Biblioteca compartida','edited'=>'Editado / compuesto','unknown'=>'Origen no documentado'];
+const RESOURCE_ORIGINS=['brand'=>'Subido por la marca','youtube'=>'Importado de YouTube','ai'=>'Generado con IA','stock'=>'Banco de recursos','starter'=>'Importado de propuestas','shared'=>'Biblioteca compartida','edited'=>'Editado / compuesto','unknown'=>'Origen no documentado'];
 function resource_origin(array $r):string {
  $p=json_decode((string)($r['provenance']??''),true);if(!is_array($p))$p=[];
  $provider=strtolower((string)($r['source_provider']??''));
+ if($provider==='youtube'||($p['origin']??'')==='youtube_import')return 'youtube';
  if($provider==='studio_shared'||($p['origin']??'')==='shared_library')return 'shared';
  if($provider==='starter'||!empty($p['starter_asset']))return 'starter';
  if(in_array($provider,['pexels','pixabay','commons','openverse','unsplash','wikimedia','wikimedia-commons'],true))return 'stock';
@@ -18,6 +19,7 @@ function resource_origin_detail(array $r):string {
  $origin=resource_origin($r);
  if($origin==='shared')return 'Copia privada de un recurso compartido de Studio';
  if($origin==='starter')return !empty($p['ai_generated'])?'Importado de una propuesta de Studio · contiene IA':'Copiado a esta marca desde una propuesta compartida de Studio';
+ if($origin==='youtube')return 'YouTube · requiere revisión de derechos';
  if($origin==='stock')return ucfirst((string)$r['source_provider']).' · '.((string)($r['source_author']??'')?:'Autor no registrado');
  if($origin==='ai')return trim((string)($p['engine']??'').' '.(string)($p['model']??''))?:'Motor no registrado';
  if($origin==='edited')return (!empty($p['generated'])||!empty($p['ai_generated'])?'Composición con material generado · ':'').'Revisar derechos del material original';
