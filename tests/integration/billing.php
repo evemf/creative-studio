@@ -48,6 +48,14 @@ $wrong = $event('evt_000000', 'payment.succeeded', ['invoice' => 'SBX-2027-00000
 check($b->handleWebhook($wrong, billing_sandbox_sign($secret, $wrong, $now->getTimestamp())) === 'amount_mismatch', 'partial amount does not pay the invoice');
 check($b->handleWebhook($body, billing_sandbox_sign($secret, $body, $now->getTimestamp())) === 'paid', 'payment applied');
 check($b->handleWebhook($body, billing_sandbox_sign($secret, $body, $now->getTimestamp())) === 'duplicate', 'same event processed once');
+$conflict=$event('evt_000001','payment.failed',['invoice'=>Billing::invoiceNumber($inv1),'payment_ref'=>'pay_conflict','amount_micros'=>59290000,'currency'=>'EUR']);
+expect(BillingError::class,fn()=>$b->handleWebhook($conflict,billing_sandbox_sign($secret,$conflict,$now->getTimestamp())),'same event id cannot change content');
+$invalid=$event('evt_invalid','payment.succeeded',['invoice'=>Billing::invoiceNumber($inv2),'payment_ref'=>'x','amount_micros'=>0,'currency'=>'EUR']);
+expect(BillingError::class,fn()=>$b->handleWebhook($invalid,billing_sandbox_sign($secret,$invalid,$now->getTimestamp())),'invalid payment rolls back receipt');
+check((int)$db->query("SELECT COUNT(*) FROM billing_webhook_events WHERE event_id='evt_invalid'")->fetchColumn()===0,'failed processing leaves no false duplicate');
+$legacy=$event('evt_legacy','unhandled.type',[]);
+$db->prepare("INSERT INTO billing_webhook_events(provider,event_id,type,payload_sha256) VALUES('sandbox','evt_legacy','unhandled.type',?)")->execute([hash('sha256',$legacy)]);
+check($b->handleWebhook($legacy,billing_sandbox_sign($secret,$legacy,$now->getTimestamp()))==='ignored','historical unprocessed receipt recovered');
 $again = $event('evt_000002', 'payment.succeeded', ['invoice' => 'SBX-2027-000001', 'payment_ref' => 'pay_0001', 'amount_micros' => 59_290_000, 'currency' => 'EUR']);
 check($b->handleWebhook($again, billing_sandbox_sign($secret, $again, $now->getTimestamp())) === 'duplicate_payment', 'same payment under new event id not double counted');
 check($b->currentSubscription($tA, false)['status'] === 'active' && $b->entitlements($tA)['campaigns_per_month'] === 2, 'active with plan rights');

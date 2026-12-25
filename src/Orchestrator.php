@@ -200,6 +200,7 @@ final class Orchestrator {
     private function completeOnce(int $taskId, array $output): bool {
         $this->db->beginTransaction();
         try {
+            $q=$this->db->prepare('SELECT run_id FROM orch_tasks WHERE id=?');$q->execute([$taskId]);$run=$q->fetchColumn();if($run)$this->lockRun((int)$run);
             $s = $this->db->prepare("SELECT * FROM orch_tasks WHERE id=? AND status='running' AND lease_owner=? FOR UPDATE");
             $s->execute([$taskId, $this->owner]);
             $t = $s->fetch();
@@ -232,6 +233,7 @@ final class Orchestrator {
         [$kind, $message] = self::classify($error);
         $this->db->beginTransaction();
         try {
+            $q=$this->db->prepare('SELECT run_id FROM orch_tasks WHERE id=?');$q->execute([$taskId]);$run=$q->fetchColumn();if($run)$this->lockRun((int)$run);
             $s = $this->db->prepare("SELECT * FROM orch_tasks WHERE id=? AND status='running' AND lease_owner=? FOR UPDATE");
             $s->execute([$taskId, $this->owner]);
             $t = $s->fetch();
@@ -322,6 +324,7 @@ final class Orchestrator {
             if ($run['status'] === 'cancelled') throw new OrchestratorError('La campaña está cancelada');
             if ($t['status'] === 'running') throw new OrchestratorError('La tarea se está ejecutando; espera a que termine');
             $reset = array_merge([$taskId], $this->descendants((int)$t['run_id'], $taskId));
+            $this->assertIdle($reset);
             foreach ($reset as $id) {
                 $own = $id === $taskId;
                 $cur = $this->task($id);
@@ -351,9 +354,14 @@ final class Orchestrator {
             $s->execute([$taskId, $version]);
             $out = $s->fetchColumn();
             if ($out === false) throw new OrchestratorError('Versión no disponible');
+            $run=$this->lockRun((int)$t['run_id']);
+            if($run['status']==='cancelled')throw new OrchestratorError('La campaña está cancelada');
             $reset = $this->descendants((int)$t['run_id'], $taskId);
+            $this->assertIdle(array_merge([$taskId],$reset));
             if ($reset) $this->db->prepare('UPDATE orch_tasks SET version=version+IF(output IS NULL,0,1),status=\'pending\',output=NULL,error=NULL,block_reason=NULL,attempts=0,approved_by=NULL,finished_at=NULL WHERE id IN ('.implode(',', array_map('intval', $reset)).')')->execute();
-            $this->db->prepare("UPDATE orch_tasks SET status=IF(requires_approval,'waiting_approval','done'),output=?,error=NULL,finished_at=UTC_TIMESTAMP() WHERE id=?")->execute([$out, $taskId]);
+            $next=(int)$t['version']+1;
+            $this->db->prepare("UPDATE orch_tasks SET version=?,status=IF(requires_approval,'waiting_approval','done'),output=?,error=NULL,block_reason=NULL,approved_by=NULL,finished_at=UTC_TIMESTAMP() WHERE id=?")->execute([$next,$out,$taskId]);
+            $this->db->prepare('INSERT INTO orch_task_versions(task_id,version,output,feedback) VALUES(?,?,?,?)')->execute([$taskId,$next,$out,'Versión restaurada: '.$version]);
             $this->event($tenant, (int)$t['run_id'], $taskId, 'task.version_restored', ['version' => $version, 'user' => $user, 'reset' => count($reset)]);
             $this->db->prepare("UPDATE orch_runs SET status='running' WHERE id=? AND status IN ('done','failed','stalled')")->execute([$t['run_id']]);
             $this->promote((int)$t['run_id']);
@@ -366,6 +374,8 @@ final class Orchestrator {
         return $this->tx(function () use ($tenant, $runId) {
             $run = $this->lockRun($runId);
             if ((int)$run['tenant_id'] !== $tenant) throw new OrchestratorError('Campaña no disponible');
+            $q=$this->db->prepare("SELECT id FROM orch_tasks WHERE run_id=? AND status='cancelled' AND IS_USED_LOCK(".sprintf(self::LIVE_LOCK,'id').") IS NOT NULL LIMIT 1 FOR UPDATE");$q->execute([$runId]);
+            if($q->fetchColumn())throw new OrchestratorError('La ejecución anterior todavía está terminando. No se puede reanudar sin riesgo de duplicar trabajo.');
             $s = $this->db->prepare("UPDATE orch_tasks SET status='pending',attempts=0,error=NULL,block_reason=NULL,available_at='".self::AVAILABLE_NOW."' WHERE run_id=? AND (status IN ('failed','cancelled') OR (status='blocked' AND block_reason='budget'))");
             $s->execute([$runId]);
             $this->db->prepare("UPDATE orch_runs SET status='running' WHERE id=?")->execute([$runId]);
@@ -621,7 +631,17 @@ final class Orchestrator {
         return array_map(fn($r) => [(int)$r['task_id'], (int)$r['depends_on']], $s->fetchAll());
     }
 
+    /** Never invalidate an output while a dependent executor may still produce it or incur a cost. */
+    private function assertIdle(array $ids): void {
+        if(!$ids)return;
+        $q=$this->db->prepare("SELECT id FROM orch_tasks WHERE id IN (".implode(',',array_fill(0,count($ids),'?')).") AND (status='running' OR (status='cancelled' AND IS_USED_LOCK(".sprintf(self::LIVE_LOCK,'id').") IS NOT NULL)) LIMIT 1 FOR UPDATE");
+        $q->execute($ids);if($q->fetchColumn())throw new OrchestratorError('Hay tareas en ejecución. Espera a que termine el trabajo antes de modificar estas etapas.');
+    }
+
     private function lockTask(int $tenant, int $taskId): array {
+        $q=$this->db->prepare('SELECT run_id FROM orch_tasks WHERE id=? AND tenant_id=?');$q->execute([$taskId,$tenant]);
+        $run=$q->fetchColumn();if(!$run)throw new OrchestratorError('Tarea no disponible');
+        $this->lockRun((int)$run);
         $s = $this->db->prepare('SELECT * FROM orch_tasks WHERE id=? AND tenant_id=? FOR UPDATE');
         $s->execute([$taskId, $tenant]);
         return $s->fetch() ?: throw new OrchestratorError('Tarea no disponible');

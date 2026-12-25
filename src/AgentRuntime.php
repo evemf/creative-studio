@@ -69,9 +69,10 @@ function agent_runs_tick(PDO $db, array $config, ?int $tenant = null, int $max =
     agent_parallel_wake($db);
     $max=max(1,min(20,$max));
     // Interleave tenants so a large batch cannot monopolize every worker tick.
-    $sql = "SELECT id FROM (SELECT ar.id,ROW_NUMBER() OVER(PARTITION BY ar.tenant_id ORDER BY ar.id) AS turn FROM agent_runs ar JOIN tenants active_tenant ON active_tenant.id=ar.tenant_id AND active_tenant.active=1 WHERE ar.status='queued' AND (ar.idempotency_key IS NULL OR ar.idempotency_key NOT LIKE 'orch:%')".($tenant ? ' AND ar.tenant_id='.(int)$tenant : '').") eligible ORDER BY turn,id LIMIT ".$max;
+    $sql = "SELECT id FROM (SELECT ar.id,ROW_NUMBER() OVER(PARTITION BY ar.tenant_id ORDER BY ar.id) AS turn FROM agent_runs ar JOIN tenants active_tenant ON active_tenant.id=ar.tenant_id AND active_tenant.active=1 WHERE ar.status='queued' AND (ar.idempotency_key IS NULL OR ar.idempotency_key NOT LIKE 'orch:%')".($tenant ? ' AND ar.tenant_id='.(int)$tenant : '').") eligible ORDER BY turn,id LIMIT ".min(80,$max*4);
     $n = 0;
     foreach ($db->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        if($n >= $max)break;
         $l = $db->prepare("SELECT GET_LOCK(CONCAT(DATABASE(),':agent:',?),0)"); $l->execute([$id]);
         if ((int)$l->fetchColumn() !== 1) continue;
         try {

@@ -402,6 +402,8 @@ jobs:
           php tests/stage_contract.php
           php tests/offer_grounding.php
           php tests/integration/orchestrator.php
+          php tests/integration/billing.php
+          php tests/http/billing.php
           php tests/http/campaign_flow.php
           php tests/http/brand_access.php
       - name: Personal voice and consent regression (local test transport)

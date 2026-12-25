@@ -70,6 +70,12 @@ $o->restoreVersion($t1, $copy, 1, 1);
 check($o->task($copy)['output'] === $before['copy'], 'versión anterior del copy restaurada');
 check($status($run)['media'] === 'ready' && $status($run)['quality'] === 'pending', 'las tareas dependientes se rehacen a partir de la versión restaurada');
 expect(OrchestratorError::class, fn() => $o->restoreVersion($t2, $copy, 1), 'otro cliente no puede restaurar');
+check(count($o->versions($t1,$copy))===3,'restaurar crea una nueva versión trazable');
+$activeMedia=$o->claim($t1,['media']);check($activeMedia!==null,'montaje dependiente en ejecución');
+expect(OrchestratorError::class,fn()=>$o->regenerate($t1,$copy,'cambio concurrente'),'regeneración no descarta trabajo en ejecución');
+expect(OrchestratorError::class,fn()=>$o->restoreVersion($t1,$copy,2),'restauración no descarta trabajo en ejecución');
+check($o->task((int)$activeMedia['id'])['status']==='running','se mantiene la ejecución original');
+$o->complete((int)$activeMedia['id'],$ok($activeMedia,$o->context((int)$activeMedia['id'])));
 $drain($o);
 $o->approve($t1, $quality, 1);
 

@@ -198,22 +198,31 @@ final class Billing {
         $event = json_decode($body, true);
         if (!is_array($event) || !is_string($event['id'] ?? null) || !preg_match('/^[A-Za-z0-9_.:-]{6,190}$/D', $event['id'])
             || !is_string($event['type'] ?? null) || !is_array($event['data'] ?? null)) throw new BillingError('Evento no válido');
-        try {
-            $this->db->prepare('INSERT INTO billing_webhook_events(provider,event_id,type,payload_sha256) VALUES(?,?,?,?)')
-                ->execute(['sandbox', $event['id'], substr($event['type'], 0, 60), hash('sha256', $body)]);
-        } catch (PDOException $e) {
-            if ((int)($e->errorInfo[1] ?? 0) === 1062) return 'duplicate';
-            throw $e;
-        }
-        $eventRow = (int)$this->db->lastInsertId();
-        $d = $event['data'];
-        $result = match ($event['type']) {
-            'payment.succeeded', 'payment.failed' => $this->applyPayment('sandbox', (string)($d['payment_ref'] ?? ''), (string)($d['invoice'] ?? ''),
-                $d['amount_micros'] ?? null, (string)($d['currency'] ?? ''), $event['type'] === 'payment.succeeded'),
-            default => 'ignored',
-        };
-        $this->db->prepare('UPDATE billing_webhook_events SET result=? WHERE id=?')->execute([substr($result, 0, 300), $eventRow]);
-        return $result;
+        // Event receipt and payment are a single transaction. An interrupted attempt
+        // must never turn a retry into a false duplicate with no recorded payment.
+        return $this->tx(function () use ($body,$event) {
+            $hash=hash('sha256',$body);
+            try {
+                $this->db->prepare('INSERT INTO billing_webhook_events(provider,event_id,type,payload_sha256) VALUES(?,?,?,?)')
+                    ->execute(['sandbox',$event['id'],substr($event['type'],0,60),$hash]);
+                $eventRow=(int)$this->db->lastInsertId();
+            } catch(PDOException $e) {
+                if((int)($e->errorInfo[1]??0)!==1062)throw $e;
+                $q=$this->db->prepare("SELECT id,payload_sha256,result FROM billing_webhook_events WHERE provider='sandbox' AND event_id=? FOR UPDATE");
+                $q->execute([$event['id']]);$prior=$q->fetch();
+                if(!$prior||!hash_equals($prior['payload_sha256'],$hash))throw new BillingError('Identificador de evento reutilizado con otro contenido');
+                if($prior['result']!=='')return 'duplicate';
+                // Recover a historical receipt written before atomic processing was introduced.
+                $eventRow=(int)$prior['id'];
+            }
+            $d=$event['data'];
+            $result=match($event['type']){
+                'payment.succeeded','payment.failed'=>$this->applyPayment('sandbox',(string)($d['payment_ref']??''),(string)($d['invoice']??''),$d['amount_micros']??null,(string)($d['currency']??''),$event['type']==='payment.succeeded'),
+                default=>'ignored',
+            };
+            $this->db->prepare('UPDATE billing_webhook_events SET result=? WHERE id=?')->execute([substr($result,0,300),$eventRow]);
+            return $result;
+        });
     }
 
     /** Idempotent on (provider, paymentRef). The invoice is paid only when amount and currency match exactly. */
