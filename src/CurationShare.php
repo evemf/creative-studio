@@ -27,8 +27,8 @@ function curation_share_save(PDO $db,int $tenant,int $brand,int $id,int $actor,s
  $r=curation_share_row($db,$tenant,$brand,$id,true);
  if(!isset(curation_share_modes($r['platform'],$r['content_format'])[$mode]))throw new InvalidArgumentException('Destino incompatible con la referencia.');
  $comment=curation_share_text($comment);
- $q=$db->prepare("UPDATE social_curation SET share_mode=?,share_comment=?,status='native_share',scheduled_at=NULL WHERE id=? AND tenant_id=? AND brand_id=? AND completed_at IS NULL");
- $q->execute([$mode,$comment,$id,$tenant,$brand]);audit($db,$actor,$tenant,'curation.prepare','curation:'.$id,['mode'=>$mode]);
+ $q=$db->prepare("UPDATE social_curation SET scheduled_at=CASE WHEN share_mode=? AND status='native_share' THEN scheduled_at ELSE NULL END,share_mode=?,share_comment=?,status='native_share' WHERE id=? AND tenant_id=? AND brand_id=? AND completed_at IS NULL");
+ $q->execute([$mode,$mode,$comment,$id,$tenant,$brand]);audit($db,$actor,$tenant,'curation.prepare','curation:'.$id,['mode'=>$mode]);
 }
 function curation_share_suggestions(PDO $db,array $cfg,int $tenant,int $brand,int $id):array{
  $r=curation_share_row($db,$tenant,$brand,$id,true);$profile=brand_profile($db,$tenant,$brand);$locale=content_language_resolve($profile,$r['brand_name']);

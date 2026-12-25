@@ -52,7 +52,7 @@ function curation_schedule(PDO $db,int $tenant,int $brand,int $id,string $local,
 function curation_complete(PDO $db,int $tenant,int $brand,int $id,int $actor,bool $confirmed):void {
  if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
  if(!$confirmed)throw new InvalidArgumentException('Confirma que ya compartiste la publicación en la red.');
- $s=$db->prepare("UPDATE social_curation SET completed_at=UTC_TIMESTAMP(),completed_by=? WHERE id=? AND tenant_id=? AND brand_id=? AND status='native_share' AND scheduled_at IS NOT NULL AND completed_at IS NULL");
+ $s=$db->prepare("UPDATE social_curation SET completed_at=UTC_TIMESTAMP(),completed_by=? WHERE id=? AND tenant_id=? AND brand_id=? AND status='native_share' AND completed_at IS NULL");
  $s->execute([$actor,$id,$tenant,$brand]);if(!$s->rowCount())throw new InvalidArgumentException('Tarea no disponible.');
 }
 function curation_calendar(PDO $db,int $tenant,string $start,string $end):array {

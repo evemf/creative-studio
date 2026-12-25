@@ -146,3 +146,19 @@ function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id):int 
   audit($db,$actor,$tenant,'video_director.editor','director:'.$id,['job'=>$new]);$db->commit();return $new;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** Queue all untouched shots atomically. Existing jobs are never replaced. */
+function director_generate_pending(PDO $db,array $cfg,int $tenant,int $actor,int $id,bool $consent):int {
+ if(!$consent)throw new InvalidArgumentException('Confirma los derechos y el uso de los motores propios.');
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+  $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
+  if(!brand_access_allows($brand,'editor')||$p['editor_job_id'])throw new InvalidArgumentException('Proyecto no editable.');
+  $plan=[];
+  foreach($doc['shots'] as $i=>$shot){if(!empty($shot['job']))continue;director_reference($db,$tenant,$brand,$shot['reference']);$plan[$i]=director_route($cfg,$doc,$shot);}
+  if(!$plan)throw new InvalidArgumentException('No hay planos nuevos pendientes.');
+  foreach($plan as $i=>$route){$shot=$doc['shots'][$i];$doc['shots'][$i]['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot),$cfg,$route,$shot['reference']?:null,true);}
+  $db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.batch','director:'.$id,['shots'=>count($plan)]);$db->commit();return count($plan);
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
