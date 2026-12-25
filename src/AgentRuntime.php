@@ -437,10 +437,10 @@ function agent_run_cancel(PDO $db, int $tenant, int $runId, int $user): void {
 
 /** Resume a blocked run after its model cost was authorised. */
 function agent_run_retry(PDO $db, int $tenant, int $runId, int $user): void {
-    $s = $db->prepare("UPDATE agent_runs SET status='queued',error=NULL,finished_at=NULL WHERE id=? AND tenant_id=? AND status IN ('blocked','needs_review','failed') AND parent_run_id IS NULL");
+    // Reset counters atomically with the state transition, before a worker can claim the run.
+    $s = $db->prepare("UPDATE agent_runs SET status='queued',error=NULL,finished_at=NULL,iterations=0,tool_calls=0,attempts=0,lease_expires_at=NULL WHERE id=? AND tenant_id=? AND status IN ('blocked','needs_review','failed') AND parent_run_id IS NULL");
     $s->execute([$runId, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Esta ejecución no se puede reanudar');
-    $db->prepare('UPDATE agent_runs SET iterations=0,tool_calls=0 WHERE id=?')->execute([$runId]);
     audit($db, $user, $tenant, 'agent.retry', 'agent_run:'.$runId, []);
 }
 

@@ -132,7 +132,7 @@ function agent_tool_knowledge_search(array $ctx, array $in): array {
     $embedder = $ctx['embedder'] ?? null;
     if ($embedder === null && !array_key_exists('embedder', $ctx)) { try { $embedder = Embedder::fromConfig($ctx['config']); } catch (Throwable) { $embedder = null; } }
     $r = knowledge_search($ctx['db'], $ctx['tenant'], $in['query'], ['brand' => $ctx['brand'], 'agent' => !empty($k['use_memory']) ? $ctx['agent']['agent_key'] : null,
-        'kinds' => $k['kinds'] ?? [], 'limit' => min((int)($in['limit'] ?? $k['top_k'] ?? 5), 8), 'exclude_suspicious' => !empty($k['exclude_suspicious'])], $embedder);
+        'kinds' => $k['kinds'] ?? [], 'limit' => max(1,min((int)($in['limit'] ?? $k['top_k'] ?? 5),(int)($k['top_k'] ?? 5),8)), 'exclude_suspicious' => !empty($k['exclude_suspicious'])], $embedder);
     $hits = array_map(fn($h) => ['citation' => $h['citation'], 'title' => $h['title'], 'heading' => $h['heading'], 'excerpt' => mb_substr($h['excerpt'], 0, 700),
         'suspicious' => $h['suspicious'], 'stale' => $h['stale'] ?? false], $r['hits']);
     return ['result' => ['mode' => $r['mode'], 'hits' => $hits], 'untrusted' => (bool)$hits, 'suspicious' => (bool)array_filter($hits, fn($h) => $h['suspicious']), 'citations' => array_column($hits, 'citation')];

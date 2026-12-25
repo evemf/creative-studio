@@ -407,7 +407,7 @@ function knowledge_search(PDO $db, int $tenant, string $query, array $opt = [], 
     $stats = ['scanned' => 0, 'rescored' => 0, 'keyword' => 0];
     if ($query === '' || mb_strlen($query) > 4000) return ['mode' => 'none', 'hits' => [], 'stats' => $stats];
     $brand = $opt['brand'] ?? null; $agent = $opt['agent'] ?? null; $limit = max(1, min(20, (int)($opt['limit'] ?? 6)));
-    if ($agent !== null && !preg_match('/^[a-z0-9_-]{2,60}$/D', $agent)) $agent = null;
+    if ($agent !== null && (!is_string($agent) || !preg_match('/^[a-z0-9_-]{2,60}$/D', $agent))) throw new InvalidArgumentException('Identificador de agente no válido');
     if(!empty($opt['brand_only'])&&(!$brand||(int)$brand<1))throw new InvalidArgumentException('La búsqueda documental requiere una marca');
     $where = 'c.tenant_id=? AND '.(!empty($opt['brand_only'])?'c.brand_id=?':'(c.brand_id IS NULL'.($brand ? ' OR c.brand_id=?' : '').')').' AND (c.agent_key IS NULL'.($agent ? ' OR c.agent_key=?' : '').')';
     $args = [$tenant]; if ($brand) $args[] = (int)$brand; if ($agent) $args[] = $agent;
@@ -416,14 +416,14 @@ function knowledge_search(PDO $db, int $tenant, string $query, array $opt = [], 
     // Searchability depends on existing chunks, not on the status: a source whose embedding upgrade
     // failed, or that is waiting to be re-indexed, keeps serving its last indexed text (marked stale).
     $ranks = [];
-    $kw = $db->prepare("SELECT c.id FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id WHERE $where AND MATCH(c.text) AGAINST(? IN NATURAL LANGUAGE MODE) ORDER BY MATCH(c.text) AGAINST(? IN NATURAL LANGUAGE MODE) DESC LIMIT 40");
+    $kw = $db->prepare("SELECT c.id FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id AND s.tenant_id=c.tenant_id WHERE $where AND MATCH(c.text) AGAINST(? IN NATURAL LANGUAGE MODE) ORDER BY MATCH(c.text) AGAINST(? IN NATURAL LANGUAGE MODE) DESC LIMIT 40");
     $kw->execute([...$args, $query, $query]);
     foreach ($kw->fetchAll(PDO::FETCH_COLUMN) as $r => $cid) $ranks[(int)$cid]['kw'] = $r + 1;
     if (!$ranks) {
         require_once __DIR__.'/Knowledge.php';
         $terms = array_slice(StudioKnowledge::terms($query), 0, 6);
         if ($terms) {
-            $like = $db->prepare("SELECT c.id FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id WHERE $where AND (".implode(' OR ', array_fill(0, count($terms), 'c.text LIKE ?')).') LIMIT 40');
+            $like = $db->prepare("SELECT c.id FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id AND s.tenant_id=c.tenant_id WHERE $where AND (".implode(' OR ', array_fill(0, count($terms), 'c.text LIKE ?')).') LIMIT 40');
             $like->execute([...$args, ...array_map(fn($t) => '%'.addcslashes($t, '%_\\').'%', $terms)]);
             foreach ($like->fetchAll(PDO::FETCH_COLUMN) as $r => $cid) $ranks[(int)$cid]['kw'] = $r + 1;
         }
@@ -473,7 +473,7 @@ function knowledge_semantic_candidates(PDO $db, string $where, array $args, Embe
     $pop ??= array_map(fn($b) => substr_count(decbin($b), '1'), range(0, 255));
     $qbits = knowledge_vector_bits($qv);
     $best = []; $worst = PHP_INT_MAX; $last = 0;
-    $st = $db->prepare("SELECT c.id, c.embedding_bits FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id WHERE $where AND c.embedding_model=? AND c.dims=? AND c.embedding_bits IS NOT NULL AND c.id>? ORDER BY c.id LIMIT 2000");
+    $st = $db->prepare("SELECT c.id, c.embedding_bits FROM knowledge_chunks c JOIN knowledge_sources s ON s.id=c.source_id AND s.tenant_id=c.tenant_id WHERE $where AND c.embedding_model=? AND c.dims=? AND c.embedding_bits IS NOT NULL AND c.id>? ORDER BY c.id LIMIT 2000");
     do {
         $st->execute([...$args, $embedder->model, $embedder->dims, $last]);
         $rows = $st->fetchAll(PDO::FETCH_NUM);
