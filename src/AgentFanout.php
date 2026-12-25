@@ -30,7 +30,7 @@ function agent_parallel_enqueue(PDO $db,array $run,array $agent,array $assignmen
         $q=$db->prepare('SELECT 1 FROM office_workers WHERE tenant_id=? AND id=? AND active=1');
         foreach($assignments as $a){
             $target=agent_by_key($db,$tenant,$a['agent_key']);
-            if(!$target||!$target['version']||(int)$target['id']===(int)$run['agent_id']||($allowed&&!in_array($a['agent_key'],$allowed,true))||!paid_media_local_agent($db,$tenant,$target['version']))throw new InvalidArgumentException('Especialista no autorizado o no local: '.$a['agent_key']);
+            if(!$target||$target['status']!=='active'||!$target['version']||(int)$target['id']===(int)$run['agent_id']||($allowed&&!in_array($a['agent_key'],$allowed,true))||!paid_media_local_agent($db,$tenant,$target['version']))throw new InvalidArgumentException('Especialista no autorizado o no local: '.$a['agent_key']);
             $q->execute([$tenant,$target['office_worker_id']??0]);if(!$q->fetchColumn())throw new InvalidArgumentException('El especialista no tiene un puesto activo en la oficina');
             $targets[]=$target;
         }

@@ -37,10 +37,17 @@ function agent_run_create(PDO $db, int $tenant, int $agentId, int $user, string 
     $task = trim($task);
     if (mb_strlen($task) < 3 || mb_strlen($task) > 6000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $task)) throw new InvalidArgumentException('Encargo de 3 a 6000 caracteres');
     if ($brand) { $s = $db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?'); $s->execute([$brand, $tenant]); if (!$s->fetchColumn()) throw new InvalidArgumentException('Marca no disponible'); }
+    if($parent!==null){
+        $s=$db->prepare('SELECT brand_id,requested_by FROM agent_runs WHERE id=? AND tenant_id=?');$s->execute([$parent,$tenant]);$origin=$s->fetch(PDO::FETCH_ASSOC);
+        if(!$origin||(int)$origin['brand_id']!==(int)$brand||(int)$origin['requested_by']!==$user)throw new InvalidArgumentException('El encargo delegado debe conservar cliente, marca y solicitante');
+    }
     if ($idem !== null) {
         if (!preg_match('/^[A-Za-z0-9:_.-]{4,120}$/D', $idem)) throw new InvalidArgumentException('Clave de idempotencia no válida');
-        $s = $db->prepare('SELECT id FROM agent_runs WHERE tenant_id=? AND idempotency_key=?'); $s->execute([$tenant, $idem]);
-        if ($id = $s->fetchColumn()) return (int)$id;
+        $s = $db->prepare('SELECT id,agent_id,brand_id,parent_run_id,requested_by,task FROM agent_runs WHERE tenant_id=? AND idempotency_key=?'); $s->execute([$tenant, $idem]);
+        if ($existing = $s->fetch(PDO::FETCH_ASSOC)){
+            if((int)$existing['agent_id']!==$agentId||(int)$existing['brand_id']!==(int)$brand||(int)$existing['parent_run_id']!==(int)$parent||(int)$existing['requested_by']!==$user||$existing['task']!==$task)throw new InvalidArgumentException('La clave ya corresponde a otro encargo');
+            return (int)$existing['id'];
+        }
     }
     $json = json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     if (strlen($json) > 60000) throw new InvalidArgumentException('Datos de entrada demasiado grandes');
@@ -73,6 +80,10 @@ function agent_runs_tick(PDO $db, array $config, ?int $tenant = null, int $max =
             $engine = $engineFactory ? $engineFactory($t) : intelligence_engine($db, $t, $config);
             agent_run_execute($db, $config, (int)$id, $engine, $overrides);
             $n++;
+        } catch(Throwable $e){
+            // Preserve the lease and persisted steps for recovery; do not resend tools here.
+            // One broken run must not prevent other specialists from advancing.
+            error_log('Agent worker run '.(int)$id.': '.get_class($e));
         } finally {
             $db->prepare("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':agent:',?))")->execute([$id]);
         }

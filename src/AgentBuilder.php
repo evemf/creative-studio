@@ -194,11 +194,16 @@ function agent_update(PDO $db, int $tenant, int $user, int $agentId, array $iden
     if ($a['status'] === 'archived') throw new InvalidArgumentException('Agente archivado');
     $name = trim((string)($identity['name'] ?? $a['name'])); $spec = trim((string)($identity['specialty'] ?? $a['specialty']));
     if ($name === '' || mb_strlen($name) > 120 || $spec === '' || mb_strlen($spec) > 160) throw new InvalidArgumentException('Nombre y especialidad obligatorios');
-    $db->prepare('UPDATE agents SET name=?,specialty=?,description=? WHERE id=? AND tenant_id=?')->execute([$name, $spec, mb_substr(trim((string)($identity['description'] ?? $a['description'])), 0, 600), $agentId, $tenant]);
     $cfg = agent_config_validate($db, $tenant, $config);
-    if (agent_config_hash($cfg) === $a['version']['config_sha256']) return ['version_id' => (int)$a['version']['id'], 'version' => (int)$a['version']['version'], 'unchanged' => true];
     $db->beginTransaction();
     try {
+        $lock=$db->prepare("SELECT current_version_id FROM agents WHERE id=? AND tenant_id=? AND status<>'archived' FOR UPDATE");$lock->execute([$agentId,$tenant]);
+        if((int)$lock->fetchColumn()!==(int)$a['version']['id'])throw new InvalidArgumentException('La configuración cambió. Actualiza la página antes de guardar.');
+        $db->prepare('UPDATE agents SET name=?,specialty=?,description=? WHERE id=? AND tenant_id=?')->execute([$name, $spec, mb_substr(trim((string)($identity['description'] ?? $a['description'])), 0, 600), $agentId, $tenant]);
+        if (agent_config_hash($cfg) === $a['version']['config_sha256']) {
+            $db->commit();
+            return ['version_id'=>(int)$a['version']['id'],'version'=>(int)$a['version']['version'],'unchanged'=>true];
+        }
         $s = $db->prepare('SELECT COALESCE(MAX(version),0)+1 FROM agent_versions WHERE agent_id=? FOR UPDATE'); $s->execute([$agentId]);
         $n = (int)$s->fetchColumn();
         $vid = agent_insert_version($db, $tenant, $agentId, $n, $cfg, $user, $note);
