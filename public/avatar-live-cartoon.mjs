@@ -1,6 +1,6 @@
 // An original, full-body stylized character. No external models or runtime downloads.
-import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=19';
-import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=17';
+import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=20';
+import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=18';
 
 export function buildStylizedCharacter(T,variant='cartoon'){
  const group=new T.Group(),torso=new T.Group(),head=new T.Group();
@@ -100,7 +100,7 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  }
  function apply(v,p,dt=0){
   const alpha=dt?temporalAlpha(dt,.085):1,get=k=>clamp(v[k]??0);
-  torso.rotation.set(0,p.torso?.yaw??0,p.torso?.roll??0);
+  torso.rotation.set(p.torso?.pitch??0,p.torso?.yaw??0,p.torso?.roll??0);
   for(const s of shoulders)s.node.position.y=s.restY+clamp(p.shoulders?.[s.side]??0,-.24,.32)*.27;
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
   const open=get('jawopen')*(1-get('mouthclose')*.95),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;

@@ -110,3 +110,6 @@ test('hand assignment uses recent observed wrist only when body wrist is absent'
  const invalid=sampleHand('left');invalid[12].z=NaN;
  assert.deepEqual(handAssignments({landmarks:[[{x:.40,y:.50}]],worldLandmarks:[invalid]},pose),{});
  });
+
+test('rigid head transform has a neutral identity and rejects malformed matrices',async()=>{const {faceMatrixPose}=await load();const m={rows:4,columns:4,data:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]};const pose=faceMatrixPose(m);assert.ok(Object.values(pose).every(x=>Math.abs(x)<1e-8));assert.equal(faceMatrixPose({rows:4,columns:4,data:[1]}),null);});
+test('torso forward lean requires visible hips and neutral calibration',async()=>{const {torsoPose,torsoDelta}=await load();const p=[];p[11]={x:.3,y:0,z:0};p[12]={x:-.3,y:0,z:0};assert.equal(torsoPose(p).pitch,null);p[23]={x:.2,y:.5,z:0};p[24]={x:-.2,y:.5,z:0};const n=torsoPose(p);p[11].z=p[12].z=.2;assert.ok(torsoDelta(torsoPose(p),n).pitch>.3);p[23].visibility=.1;assert.equal(torsoDelta(torsoPose(p),n).pitch,0);});

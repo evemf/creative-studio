@@ -115,6 +115,16 @@ export function vrmFace(v){
  return {...vowel,
  blinkLeft:clamp(v.eyeblinkleft??0),blinkRight:clamp(v.eyeblinkright??0),blink:clamp(((v.eyeblinkleft??0)+(v.eyeblinkright??0))/2),happy:smile*.85*(1-jaw*.35),angry:clamp(((v.browdownleft??0)+(v.browdownright??0))*.18),sad:clamp(((v.mouthfrownleft??0)+(v.mouthfrownright??0))*.22),surprised:clamp((v.browinnerup??0)*.6*(1-jaw*.35))};
 }
+export function faceMatrixPose(matrix){
+ const m=matrix?.data;
+ if(matrix?.rows!==4||matrix?.columns!==4||!m||m.length!==16||!Array.from(m).every(Number.isFinite))return null;
+ const n=Math.hypot(m[0],m[1],m[2]),v=Math.hypot(m[4],m[5],m[6]),z=Math.hypot(m[8],m[9],m[10]);
+ if(Math.min(n,v,z)<1e-6)return null;
+ // MediaPipe facial transform uses camera-space Y up. Match the existing
+ // landmark head convention (positive yaw toward image right, roll clockwise).
+ const yaw=Math.atan2(m[8]/z,m[10]/z),pitch=Math.asin(clamp(-m[9]/z,-1,1)),roll=-Math.atan2(m[1]/n,m[5]/v);
+ return {yaw,pitch,roll};
+}
 export function facePose(points){
  if(!points||points.length<468)return null;
  const l=points[33],r=points[263],n=points[1],top=points[10],bottom=points[152];
@@ -281,8 +291,10 @@ export function expressionPreview(time,delivery='warm'){
  return {values,pose:{yaw:.09*Math.sin(t*.95),pitch:.045*Math.sin(t*1.8),roll:.035*Math.sin(t*.7),body:null}};
 }
 
-export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4)};}
-export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0};}
+export function torsoPose(points){const l=points?.[11],r=points?.[12];if(!l||!r||[l,r].some(p=>[p.x,p.y,p.z].some(v=>!Number.isFinite(v))||(p.visibility??1)<.6))return null;const span=Math.abs(l.x-r.x);if(span<.06)return null;const hips=[points?.[23],points?.[24]],valid=hips.every(observedPosePoint);
+ const pitch=valid?Math.atan2((l.z+r.z-hips[0].z-hips[1].z)/2,(hips[0].y+hips[1].y-l.y-r.y)/2):null;
+ return {yaw:clamp(Math.atan2(r.z-l.z,span),-.5,.5),roll:clamp(Math.atan2(r.y-l.y,span),-.4,.4),pitch:pitch===null?null:clamp(pitch,-.55,.55)};}
+export function torsoDelta(p,n){return {yaw:p&&n?clamp(p.yaw-n.yaw,-.45,.45):0,roll:p&&n?clamp(p.roll-n.roll,-.35,.35):0,pitch:Number.isFinite(p?.pitch)&&Number.isFinite(n?.pitch)?clamp(p.pitch-n.pitch,-.45,.45):0};}
 
 export const FACE_CHECKS=Object.freeze({neutral:{},surprise:{jawopen:.96,eyewideleft:.75,eyewideright:.75,browinnerup:.8,browouterupleft:.65,browouterupright:.65},round:{jawopen:.22,mouthpucker:.95,mouthfunnel:.5},smile:{mouthsmileleft:.85,mouthsmileright:.85,cheeksquintleft:.35,cheeksquintright:.35},laugh:{jawopen:.72,mouthsmileleft:.95,mouthsmileright:.95,cheeksquintleft:.65,cheeksquintright:.65,eyesquintleft:.25,eyesquintright:.25},tongue:{jawopen:.8,tongueout:1},frown:{browdownleft:.85,browdownright:.85,mouthfrownleft:.7,mouthfrownright:.7},look:{eyelookoutleft:.8,eyelookinright:.8},blink:{eyeblinkleft:1,eyeblinkright:1},seal:{mouthclose:1,mouthpressleft:.85,mouthpressright:.85},sneer:{nosesneerleft:.85,nosesneerright:.75,mouthupperupleft:.65,mouthupperupright:.65},puff:{cheekpuff:.9,mouthclose:.7},asymmetry:{mouthsmileleft:.8,mouthfrownright:.25,browouterupleft:.85},wink:{eyeblinkleft:1,browouterupright:.6},look_up:{eyelookupleft:.8,eyelookupright:.8},look_down:{eyelookdownleft:.8,eyelookdownright:.8}});
 
