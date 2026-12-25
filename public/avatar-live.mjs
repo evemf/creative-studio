@@ -1,4 +1,4 @@
-import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=5';
+import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=6';
 import {FORMATS,clamp,keyName,faceValues,faceMatrixPose,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh,retainTracked,observedPosePoint,nextAuxiliary} from './avatar-live-core.mjs?v=21';
 import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=18';
 const $=id=>document.getElementById('live-'+id);

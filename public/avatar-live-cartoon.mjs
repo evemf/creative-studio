@@ -1,6 +1,7 @@
 // An original, full-body stylized character. No external models or runtime downloads.
 import {clamp,poseDirection,temporalAlpha} from './avatar-live-core.mjs?v=21';
 import {handDirection,palmBasis} from './avatar-live-hands.mjs?v=18';
+import {secondaryMotion} from './avatar-live-secondary.mjs?v=1';
 
 export function buildStylizedCharacter(T,variant='cartoon'){
  const group=new T.Group(),torso=new T.Group(),head=new T.Group();
@@ -12,10 +13,13 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  function oval(parent,material,pos,size){const m=new T.Mesh(ball,material);m.position.set(...pos);m.scale.set(...size);parent.add(m);return m;}
  function node(parent,pos){const n=new T.Group();n.position.set(...pos);parent.add(n);return n;}
  function cylinder(parent,material,top,bottom,length,pos){const m=new T.Mesh(new T.CylinderGeometry(top,bottom,length,24),material);m.position.set(...pos);parent.add(m);return m;}
+ // Secondary attachments retain their authored rest orientation.
+ const hairJoints=[],earJoints=[],clothJoints=[];let secondary=null;
+ function attachment(parent,pos,restZ,collection,weight=1){const pivot=node(parent,pos);pivot.rotation.z=restZ;collection.push({pivot,restZ,weight});return pivot;}
  // Clothes have coherent seams, lapels, neck opening, and restrained proportions.
- oval(torso,suit,[0,.02,0],[woman?.315:.35,.43,.20]);
+ const chest=oval(torso,suit,[0,.02,0],[woman?.315:.35,.43,.20]);const chestRest=chest.scale.clone();
  if(studio){oval(torso,shirt,[0,.29,.145],[.125,.10,.060]);const neckTrim=oval(torso,suit,[0,.25,.19],[.138,.055,.034]);neckTrim.rotation.x=.25;}
- else{oval(torso,shirt,[0,.08,.173],[.17,.35,.065]);for(const side of [-1,1]){const l=oval(torso,lapel,[side*.139,.14,.195],[.075,.23,.034]);l.rotation.z=side*-.24;}}
+ else{oval(torso,shirt,[0,.08,.173],[.17,.35,.065]);for(const side of [-1,1]){const pivot=attachment(torso,[side*.139,.29,.195],side*-.24,clothJoints,side);oval(pivot,lapel,[0,-.15,0],[.075,.23,.034]);}}
  oval(torso,pants,[0,-.35,0],[.29,.21,.18]);
  cylinder(torso,skin,.105,.115,.20,[0,.39,0]);
  oval(head,skinLight,[0,.18,0],[woman?.266:.28,.335,.245]);
@@ -24,20 +28,20 @@ export function buildStylizedCharacter(T,variant='cartoon'){
  if(woman){
   // Rounded bob with side part, sculpted locks and clear face silhouette.
   oval(head,hair,[0,.25,-.092],[.292,.337,.215]);
-  for(const s of [-1,1]){const lock=oval(head,hair,[s*.235,.143,-.035],[.083,.252,.132]);lock.rotation.z=s*.09;}
+  for(const s of [-1,1]){const pivot=attachment(head,[s*.235,.34,-.035],s*.09,hairJoints,1);oval(pivot,hair,[0,-.197,0],[.083,.252,.132]);}
   oval(head,hair,[0,.36,-.03],[.288,.191,.240]);
-  const fringe=oval(head,hair,[-.106,.394,.153],[.169,.083,.101]);fringe.rotation.z=.36;
-  const strand=oval(head,hair,[.145,.407,.115],[.117,.076,.114]);strand.rotation.z=-.48;
+  const fringe=attachment(head,[-.106,.394,.153],.36,hairJoints,.38);oval(fringe,hair,[0,0,0],[.169,.083,.101]);
+  const strand=attachment(head,[.145,.407,.115],-.48,hairJoints,.42);oval(strand,hair,[0,0,0],[.117,.076,.114]);
  }else if(man){
   oval(head,hair,[0,.34,-.065],[.283,.204,.221]);
   for(const s of [-1,1])oval(head,hair,[s*.242,.25,-.042],[.045,.123,.114]);
-  const quiff=oval(head,hair,[-.052,.423,.088],[.209,.094,.155]);quiff.rotation.z=-.18;
+  const quiff=attachment(head,[-.052,.423,.088],-.18,hairJoints,.18);oval(quiff,hair,[0,0,0],[.209,.094,.155]);
   const part=oval(head,hair,[.14,.383,.121],[.112,.064,.106]);part.rotation.z=.4;
- }else if(!ogre&&!dog){oval(head,hair,[0,.33,-.038],[.288,.237,.239]);const sweep=oval(head,hair,[-.08,.396,.125],[.203,.107,.144]);sweep.rotation.z=-.2;}
+ }else if(!ogre&&!dog){oval(head,hair,[0,.33,-.038],[.288,.237,.239]);const sweep=attachment(head,[-.08,.396,.125],-.2,hairJoints,.25);oval(sweep,hair,[0,0,0],[.203,.107,.144]);}
  for(const s of [-1,1]){
-  if(ogre){const ear=oval(head,skin,[s*.31,.22,-.015],[.12,.055,.06]);ear.rotation.z=s*.48;oval(head,skinLight,[s*.396,.257,0],[.045,.042,.04]);}
-  else if(dog){const ear=oval(head,hair,[s*.27,.21,-.03],[.085,.23,.09]);ear.rotation.z=-s*.18;}
-  else{oval(head,skin,[s*.273,.155,-.008],[.057,.092,.057]);oval(head,lipColor,[s*.291,.155,.032],[.019,.044,.014]);}
+  if(ogre){const ear=attachment(head,[s*.275,.20,-.015],s*.48,earJoints,s*.35);oval(ear,skin,[s*.05,0,0],[.12,.055,.06]);oval(ear,skinLight,[s*.135,0,.015],[.045,.042,.04]);}
+  else if(dog){const ear=attachment(head,[s*.27,.35,-.03],-s*.18,earJoints,s);oval(ear,hair,[0,-.14,0],[.085,.23,.09]);oval(ear,skin,[0,-.13,.052],[.048,.15,.035]);}
+  else{const ear=attachment(head,[s*.273,.155,-.008],0,earJoints,s*.035);oval(ear,skin,[0,0,0],[.057,.092,.057]);oval(ear,skinLight,[s*.012,0,.035],[.031,.063,.020]);oval(ear,lipColor,[s*.011,.004,.046],[.015,.037,.009]);oval(ear,skin,[0,-.065,.017],[.026,.028,.025]);}
  }
  const eyes=[],brows=[],gazes=[],cheeks=[],lids=[];
  for(const side of [-1,1]){
@@ -78,14 +82,18 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   oval(shoulder,suit,[0,0,0],[.107,.11,.105]);cylinder(shoulder,suit,.101,.078,.32,[0,-.16,0]);
   oval(elbow,suit,[0,0,0],[.079,.079,.077]);cylinder(elbow,suit,.078,.061,.245,[0,-.12,0]);
   cylinder(elbow,shirt,.062,.060,.045,[0,-.263,0]);
-  oval(wrist,skin,[0,-.066,0],[.065,.083,.039]);
+  oval(wrist,skin,[0,-.066,0],[.063,.078,.035]);
+  oval(wrist,skinLight,[s*.031,-.052,.018],[.032,.049,.021]);
+  oval(wrist,skin,[s*-.026,-.074,.016],[.028,.051,.021]);
   const fingers=[];
   for(let f=0;f<5;f++){
    const thumb=f===0,offset=s*(.054-f*.026),first=node(wrist,[offset,thumb?-.052:-.132,thumb?.012:0]);let parent=first;
-   const lengths=thumb?[.042,.03,.021]:[.053-(Math.abs(f-2)*.004),.034,.024];
+   const lengths=thumb?[.042,.03,.024]:[[0,0,0],[.049,.032,.024],[.056,.036,.027],[.052,.034,.025],[.039,.026,.020]][f];
    for(let j=0;j<3;j++){
     const len=lengths[j],r=.014-j*.002;
     oval(parent,skin,[0,-len*.44,0],[r,len*.60,r*.9]);
+    if(j===0)oval(parent,skin,[0,0,0],[r*1.04,r*.93,r*.9]);
+    if(j===2&&!dog&&!ogre)oval(parent,skinLight,[0,-len*.62,-r*.77],[r*.67,len*.30,r*.22]);
     fingers.push({joint:parent,a:1+4*f+j,b:2+4*f+j,rest:thumb&&j===0?[s*.65,-.76,.05]:[0,-1,0]});
     if(j<2)parent=node(parent,[0,-len,0]);
    }
@@ -114,6 +122,13 @@ export function buildStylizedCharacter(T,variant='cartoon'){
   torso.rotation.set(p.torso?.pitch??0,p.torso?.yaw??0,p.torso?.roll??0);
   for(const s of shoulders)s.node.position.y=s.restY+clamp(p.shoulders?.[s.side]??0,-.24,.32)*.27;
   head.rotation.set(p.pitch??0,-(p.yaw??0),-(p.roll??0));
+  secondary=secondaryMotion(secondary,p,dt);
+  for(const {pivot,restZ,weight} of hairJoints){pivot.rotation.x=secondary.hairX.x*weight;pivot.rotation.z=restZ+secondary.hairZ.x*weight;}
+  for(const {pivot,restZ,weight} of earJoints)pivot.rotation.z=restZ+secondary.ear.x*weight;
+  for(const {pivot,restZ,weight} of clothJoints)pivot.rotation.z=restZ+secondary.cloth.x*weight;
+  // Subtle synthetic breathing, not a measured respiratory signal.
+  const breath=Math.sin(secondary.time*2*Math.PI/4.5)*.006;
+  chest.scale.copy(chestRest);chest.scale.z*=1+breath;
   const open=get('jawopen')*(1-get('mouthclose')*.95),smile=(get('mouthsmileleft')+get('mouthsmileright'))/2,round=Math.max(get('mouthpucker'),get('mouthfunnel')),frown=(get('mouthfrownleft')+get('mouthfrownright'))/2;
   const spread=(get('mouthstretchleft')+get('mouthstretchright'))*.5,press=(get('mouthpressleft')+get('mouthpressright'))*.5;
   const upper=(get('mouthupperupleft')+get('mouthupperupright'))*.5,lower=(get('mouthlowerdownleft')+get('mouthlowerdownright'))*.5,roll=(get('mouthrollupper')+get('mouthrolllower'))*.5;
