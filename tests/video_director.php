@@ -32,3 +32,8 @@ director_check(str_contains($screen,'data-director-shot')&&str_contains($screen,
 
 director_check(director_failed_routes(['wan-a','wan-b'],['status'=>'failed','engine'=>'wan-c'])===['wan-a','wan-b','wan-c']);
 director_check(director_failed_routes(['wan-a'],['status'=>'uncertain','engine'=>'wan-b'])===['wan-a']);
+
+director_check(director_continuity_next(['completed','new'])===['state'=>'ready','index'=>1]);
+director_check(director_continuity_next(['completed','running','new'])['state']==='waiting');
+director_check(director_continuity_next(['completed','uncertain','new'])['state']==='blocked');
+director_check(director_continuity_next(['completed','completed'])['state']==='completed');

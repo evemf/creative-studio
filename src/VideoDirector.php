@@ -31,7 +31,7 @@ function director_plan(array $input):array {
  return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'commercial'=>$commercial,'platform'=>$platform,'message'=>$message,'caption'=>$caption,'script'=>$script,'shots'=>$out];
 }
 function director_prompt(array $doc,array $shot):string {
- return cinematic_motion_prompt((($doc['commercial']??'none')!=='none'?'Commercial film. Preserve product identity; never invent labels, claims or features. ':'').$doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).cinematic_look_prompt($shot).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
+ return cinematic_motion_prompt((($doc['commercial']??'none')!=='none'?'Commercial film. Preserve product identity; never invent labels, claims or features. ':'').$doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).cinematic_look_prompt($shot).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.'.(!empty($shot['continuity_from_job'])?' Continue from the supplied final frame, preserve identity and spatial relationships before progressing to the next action.':'');
 }
 /** Score actual native geometry before submitting a shot. */
 function director_route_score(array $info,array $route,string $aspect,string $profile):float {
@@ -93,7 +93,7 @@ function director_status(PDO $db,int $tenant,int $brand,array $shot):?array {
  if($r&&$r['status']==='completed'&&$r['resource']){$q=$db->prepare('SELECT provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$r['resource']]);$meta=json_decode((string)$q->fetchColumn(),true);$r['technical_quality']=is_array($meta['neural_quality']??null)?$meta['neural_quality']:null;}
  return $r;
 }
-function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,int $expected,array $input,bool $consent):void {
+function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,int $expected,array $input,bool $consent,bool $automatic=false):void {
  if(!$consent)throw new InvalidArgumentException('Confirma los derechos y el envío al motor propio.');
  $db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
@@ -101,6 +101,7 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
   if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Marca no autorizada.');
   if(!isset($doc['shots'][$index])||$doc['shots'][$index]['job']!==$expected)throw new InvalidArgumentException('El plano ha cambiado. Recarga la página.');
   if($p['editor_job_id'])throw new InvalidArgumentException('El montaje ya está creado; edita el vídeo en el editor.');
+  if($automatic&&($p['continuity_state']!=='active'||!director_actor_allowed($db,$tenant,$brand,$actor)))throw new InvalidArgumentException('Continuidad detenida o autorización revocada.');
   $old=director_status($db,$tenant,$brand,$doc['shots'][$index]);
   if($expected&&(!$old||!in_array($old['status'],['completed','failed'],true)))throw new InvalidArgumentException('El encargo sigue activo o necesita revisión; no se duplicará.');
   $candidate=director_plan(['title'=>$doc['title'],'brief'=>$doc['brief'],'aspect'=>$doc['aspect'],'profile'=>$doc['profile'],'shots'=>[$input]])['shots'][0];
@@ -158,6 +159,7 @@ function director_generate_pending(PDO $db,array $cfg,int $tenant,int $actor,int
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
   $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
   if(!brand_access_allows($brand,'editor')||$p['editor_job_id'])throw new InvalidArgumentException('Proyecto no editable.');
+  if($p['continuity_state']==='active')throw new InvalidArgumentException('Pausa la continuidad antes de generar tomas independientes.');
   $plan=[];$evidence=director_route_evidence($db,$tenant);
   foreach($doc['shots'] as $i=>$shot){if(!empty($shot['job']))continue;director_reference($db,$tenant,$brand,$shot['reference']);$plan[$i]=director_route($cfg,$doc,$shot,[],$evidence);}
   if(!$plan)throw new InvalidArgumentException('No hay planos nuevos pendientes.');
@@ -201,12 +203,13 @@ function director_recover_failed(PDO $db,array $cfg,int $tenant,int $actor,int $
 }
 
 /** Generate the next shot from a real end frame of the preceding completed shot. */
-function director_continue(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,bool $consent):int {
+function director_continue(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,bool $consent,bool $automatic=false):int {
  if(!$consent||$index<1)throw new InvalidArgumentException('Confirma los derechos y selecciona una toma posterior.');
  $path=null;$db->beginTransaction();try{
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
   $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
   if(!brand_access_allows($brand,'editor')||$p['editor_job_id']||!isset($doc['shots'][$index])||!empty($doc['shots'][$index]['job']))throw new InvalidArgumentException('Selecciona un plano nuevo de un proyecto editable.');
+  if($automatic){if($p['continuity_state']!=='active'||!director_actor_allowed($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Continuidad detenida o autorización revocada.');}
   $prev=director_status($db,$tenant,$brand,$doc['shots'][$index-1]);if(($prev['status']??null)!=='completed'||empty($prev['resource']))throw new InvalidArgumentException('La toma anterior debe estar completada.');
   $q=$db->prepare("SELECT * FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime='video/mp4'");$q->execute([$tenant,$brand,$prev['resource']]);$row=$q->fetch(PDO::FETCH_ASSOC);
   if(!$row||!preg_match('/^[a-f0-9]{48}$/D',$row['filename']))throw new InvalidArgumentException('Vídeo de referencia no disponible.');
@@ -217,8 +220,59 @@ function director_continue(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
   media_ffmpeg($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg',['-protocol_whitelist','file,pipe','-ss',sprintf('%.3f',max(0,$info['duration']-.15)),'-i',$source,'-map','0:v:0','-frames:v','1','-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2','-threads','1','-c:v','png','-f','image2',$path],30);
   if(asset_type($path)!=='image/png'||!chmod($path,0600))throw new RuntimeException('No se pudo extraer el fotograma.');
   $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'Continuidad plano '.$index.' · proyecto '.$id.'.png','image/png',filesize($path),json_encode(['origin'=>'director_continuity','source_resource_id'=>(int)$prev['resource'],'source_job_id'=>(int)$prev['id'],'rights_review_required'=>true],JSON_THROW_ON_ERROR)]);
-  $shot['reference']=(int)$db->lastInsertId();$shot['continuity_from_job']=(int)$prev['id'];$shot['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot).' Continue from the supplied final frame, preserve identity and spatial relationships before progressing to the next action.',$cfg,$route,$shot['reference'],true);
+  $shot['reference']=(int)$db->lastInsertId();$shot['continuity_from_job']=(int)$prev['id'];$shot['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot),$cfg,$route,$shot['reference'],true);
   $doc['shots'][$index]=$shot;$db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
   audit($db,$actor,$tenant,'video_director.continue','director:'.$id,['shot'=>$index+1,'job'=>$shot['job'],'source_job'=>$prev['id']]);$db->commit();return $shot['job'];
  }catch(Throwable $e){if($db->inTransaction()){$db->rollBack();if($path!==null)@unlink($path);}throw $e;}
+}
+
+/** Re-evaluate the creator's current permissions in a background process, not its CLI globals. */
+function director_actor_allowed(PDO $db,int $tenant,int $brand,int $actor):bool {
+ $q=$db->prepare('SELECT tenant_id,role,platform_admin FROM users WHERE id=? AND active=1');$q->execute([$actor]);$u=$q->fetch(PDO::FETCH_ASSOC);
+ if(!$u)return false;if(!empty($u['platform_admin']))return true;
+ if((int)$u['tenant_id']!==$tenant||(ROLES[$u['role']]??0)<ROLES['editor'])return false;
+ $grants=brand_access_grants($db,$actor,$tenant);return $grants===null||(ROLES[$grants[$brand]??'']??0)>=ROLES['editor'];
+}
+function director_continuity_set(PDO $db,int $tenant,int $actor,int $id,bool $enable):void {
+ $db->beginTransaction();try{
+  $p=director_get($db,$tenant,$actor,$id,true);
+  if(!brand_access_allows((int)$p['brand_id'],'editor')||$p['editor_job_id']||!director_actor_allowed($db,$tenant,(int)$p['brand_id'],$actor))throw new InvalidArgumentException('Proyecto no editable.');
+  $db->prepare('UPDATE video_director_projects SET continuity_state=?,continuity_error=NULL,continuity_next_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?')->execute([$enable?'active':'paused',$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.continuity','director:'.$id,['enabled'=>$enable]);$db->commit();
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+/** Determine one next action; never restart an uncertain or failed job automatically. */
+function director_continuity_next(array $states):array {
+ foreach($states as $i=>$state){
+  if($state==='completed')continue;
+  if($state==='new')return ['state'=>'ready','index'=>$i];
+  if(in_array($state,['failed','uncertain','missing'],true))return ['state'=>'blocked','index'=>$i];
+  return ['state'=>'waiting','index'=>$i];
+ }
+ return ['state'=>'completed','index'=>null];
+}
+function director_continuity_tick(PDO $db,array $cfg):void {
+ if(!$db->query("SELECT GET_LOCK('studio_director_continuity',0)")->fetchColumn())return;
+ try{
+  $p=$db->query("SELECT p.* FROM video_director_projects p JOIN tenants t ON t.id=p.tenant_id AND t.active=1 WHERE p.continuity_state='active' AND p.editor_job_id IS NULL AND (p.continuity_next_at IS NULL OR p.continuity_next_at<=UTC_TIMESTAMP()) ORDER BY p.continuity_next_at,p.id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+  if(!$p)return;
+  $id=(int)$p['id'];$tenant=(int)$p['tenant_id'];$actor=(int)$p['user_id'];$brand=(int)$p['brand_id'];
+  // Fair polling across projects, including while a previous job is running.
+  $db->prepare("UPDATE video_director_projects SET continuity_next_at=UTC_TIMESTAMP()+INTERVAL 30 SECOND WHERE id=? AND tenant_id=? AND continuity_state='active'")->execute([$id,$tenant]);
+  try{
+   if(!director_actor_allowed($db,$tenant,$brand,$actor))throw new InvalidArgumentException('Autorización revocada.');
+   $doc=json_decode($p['document'],true,32,JSON_THROW_ON_ERROR);$states=[];
+   foreach($doc['shots'] as $shot){$status=director_status($db,$tenant,$brand,$shot);$states[]=empty($shot['job'])?'new':($status['status']??'missing');}
+   $next=director_continuity_next($states);
+   if($next['state']==='waiting')return;
+   if($next['state']==='blocked')throw new InvalidArgumentException('Revisa la toma '.($next['index']+1).' antes de reanudar.');
+   if($next['state']==='completed'){$db->prepare("UPDATE video_director_projects SET continuity_state='completed',continuity_error=NULL WHERE id=? AND tenant_id=? AND continuity_state='active'")->execute([$id,$tenant]);return;}
+   $i=$next['index'];if($i===0)director_generate($db,$cfg,$tenant,$actor,$id,0,0,$doc['shots'][0],true,true);
+   else director_continue($db,$cfg,$tenant,$actor,$id,$i,true,true);
+  }catch(Throwable $e){
+   // Exhausted quota, missing route, invalid reference or a failed shot needs explicit review.
+   $db->prepare("UPDATE video_director_projects SET continuity_state='blocked',continuity_error=? WHERE id=? AND tenant_id=? AND continuity_state='active'")->execute([$e instanceof InvalidArgumentException?mb_substr($e->getMessage(),0,300):'No se pudo continuar. Revisa disponibilidad, cuota y referencias antes de reanudar.',$id,$tenant]);
+   error_log('Director continuity: '.get_class($e));
+  }
+ }finally{$db->query("SELECT RELEASE_LOCK('studio_director_continuity')");}
 }
