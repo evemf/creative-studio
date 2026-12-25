@@ -260,6 +260,7 @@ function agent_agency_guard(array $ctx):void{
  require_once __DIR__.'/AgencyRoles.php';
  require_once __DIR__.'/AgentBuilder.php';
  if(!agency_internal_key((string)$ctx['agent']['agent_key'])||!agency_operator($ctx['db'],(int)$ctx['tenant'],(int)$ctx['user'])||!empty($ctx['brand']))throw new InvalidArgumentException('Acceso interno no autorizado.');
+ agency_internal_config_guard($ctx['db'],(int)$ctx['tenant'],$ctx['version']);
  $models=array_column(agent_available_models($ctx['db'],(int)$ctx['tenant']),null,'id');
  foreach(array_merge([(int)$ctx['version']['model_id']],$ctx['version']['fallback_model_ids']) as $id)if(($models[$id]['provider']??null)!=='ollama'||($models[$id]['cost_class']??null)!=='self_hosted')throw new InvalidArgumentException('Datos internos requieren modelos Ollama locales.');
 }

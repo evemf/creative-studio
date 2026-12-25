@@ -34,13 +34,13 @@ final class AgentRunPaused extends RuntimeException {}
 function agent_run_create(PDO $db, int $tenant, int $agentId, int $user, string $task, ?int $brand = null, array $input = [], ?string $idem = null, ?int $parent = null): int {
     $a = agent_get($db, $tenant, $agentId) ?? throw new InvalidArgumentException('Agente no encontrado');
     if ($a['status'] !== 'active' || !$a['version']) throw new InvalidArgumentException('Agente no activo');
-    if(agency_internal_key($a['agent_key'])&&($brand||!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Encargo interno no autorizado');
+    if(agency_internal_key($a['agent_key'])){if($brand||!agency_operator($db,$tenant,$user))throw new InvalidArgumentException('Encargo interno no autorizado');agency_internal_config_guard($db,$tenant,$a['version']);}
     $task = trim($task);
     if (mb_strlen($task) < 3 || mb_strlen($task) > 6000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $task)) throw new InvalidArgumentException('Encargo de 3 a 6000 caracteres');
     if ($brand) { $s = $db->prepare('SELECT 1 FROM brands WHERE id=? AND tenant_id=?'); $s->execute([$brand, $tenant]); if (!$s->fetchColumn()) throw new InvalidArgumentException('Marca no disponible'); }
     if($parent!==null){
-        $s=$db->prepare('SELECT brand_id,requested_by FROM agent_runs WHERE id=? AND tenant_id=?');$s->execute([$parent,$tenant]);$origin=$s->fetch(PDO::FETCH_ASSOC);
-        if(!$origin||(int)$origin['brand_id']!==(int)$brand||(int)$origin['requested_by']!==$user)throw new InvalidArgumentException('El encargo delegado debe conservar cliente, marca y solicitante');
+        $s=$db->prepare('SELECT r.brand_id,r.requested_by,a.agent_key FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?');$s->execute([$parent,$tenant]);$origin=$s->fetch(PDO::FETCH_ASSOC);
+        if(!$origin||agency_internal_key($origin['agent_key'])!==agency_internal_key($a['agent_key'])||(int)$origin['brand_id']!==(int)$brand||(int)$origin['requested_by']!==$user)throw new InvalidArgumentException('El encargo delegado debe conservar cliente, marca y solicitante');
     }
     if ($idem !== null) {
         if (!preg_match('/^[A-Za-z0-9:_.-]{4,120}$/D', $idem)) throw new InvalidArgumentException('Clave de idempotencia no válida');

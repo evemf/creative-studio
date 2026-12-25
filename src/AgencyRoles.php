@@ -2,6 +2,11 @@
 declare(strict_types=1);
 /** Internal executives are reserved to the operator's own tenant, never a customer. */
 function agency_internal_key(string $key):bool{return str_starts_with($key,'internal-');}
+function agency_internal_tools_allowed(array $tools):bool{return !array_diff($tools,['agency_overview','agency_team','delegate']);}
+function agency_internal_config_guard(PDO $db,int $tenant,array $cfg):void{
+ if(!agency_internal_tools_allowed($cfg['tools']??[])||!empty($cfg['knowledge']['enabled'])||!empty($cfg['permissions']['can_write_memory']))throw new InvalidArgumentException('La dirección interna solo admite herramientas internas de lectura y delegación.');
+ $models=array_column(agent_available_models($db,$tenant),null,'id');foreach(array_merge([(int)($cfg['model_id']??0)],$cfg['fallback_model_ids']??[]) as $id)if(($models[$id]['provider']??null)!=='ollama'||($models[$id]['cost_class']??null)!=='self_hosted')throw new InvalidArgumentException('La dirección interna requiere modelos Ollama locales.');
+}
 function agency_operator(PDO $db,int $tenant,int $user):bool{
  $q=$db->prepare('SELECT 1 FROM users WHERE id=? AND tenant_id=? AND active=1 AND platform_admin=1');$q->execute([$user,$tenant]);return (bool)$q->fetchColumn();
 }

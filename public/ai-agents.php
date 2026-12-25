@@ -16,7 +16,7 @@ $models = agent_available_models($db, $tenant);
 $s = $db->prepare('SELECT id,name FROM brands WHERE tenant_id=?'.brand_access_sql().' ORDER BY name'); $s->execute([$tenant]); $brands = $s->fetchAll();
 $s = $db->prepare('SELECT id,name,role FROM office_workers WHERE tenant_id=? AND active=1 ORDER BY slot'); $s->execute([$tenant]); $workers = $s->fetchAll();
 $allowedBrands=array_map('intval',array_column($brands,'id'));
-$canAccessRun=static function(int $id)use($db,$tenant,$uid,$isAdmin,$allowedBrands):bool{$q=$db->prepare('SELECT brand_id,requested_by FROM agent_runs WHERE id=? AND tenant_id=?');$q->execute([$id,$tenant]);$r=$q->fetch(PDO::FETCH_ASSOC);return $r&&($r['brand_id']?in_array((int)$r['brand_id'],$allowedBrands,true):($isAdmin||(int)$r['requested_by']===$uid));};
+$canAccessRun=static function(int $id)use($db,$tenant,$uid,$isAdmin,$allowedBrands,$internalMode):bool{$q=$db->prepare('SELECT r.brand_id,r.requested_by,a.agent_key FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?');$q->execute([$id,$tenant]);$r=$q->fetch(PDO::FETCH_ASSOC);return $r&&agency_internal_key($r['agent_key'])===$internalMode&&($internalMode?agency_operator($db,$tenant,$uid):($r['brand_id']?in_array((int)$r['brand_id'],$allowedBrands,true)&&brand_access_allows((int)$r['brand_id'],'editor'):($isAdmin||(int)$r['requested_by']===$uid)));};
 
 /** Form → configuration array. Quality fields: one per line "name:type:required". */
 $formConfig = static function (array $p): array {
@@ -42,6 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string)($_POST['action'] ?? '');
         if (in_array($action, ['template', 'create', 'update', 'activate', 'archive', 'bind', 'clone','provision'], true) && !$isAdmin) throw new InvalidArgumentException('Solo administración puede configurar agentes');
         if(in_array($action,['approve','reject','feedback','cancel','retry'],true)&&!$canAccessRun((int)($_POST['run']??0)))throw new InvalidArgumentException('Ejecución no disponible');
+        if(in_array($action,['update','activate','archive','bind','clone','run'],true)){ $target=agent_get($db,$tenant,(int)($_POST['id']??0));if(!$target||agency_internal_key($target['agent_key'])!==$internalMode)throw new InvalidArgumentException('Agente fuera del espacio activo'); }
+        if($action==='create'&&agency_internal_key(strtolower(trim((string)($_POST['agent_key']??''))))!==$internalMode)throw new InvalidArgumentException('Identificador fuera del espacio activo');
         switch ($action) {
             case 'provision':
                 $report=agency_provision($db,$tenant,$uid,(int)$_POST['model_id'],$internalMode);
@@ -75,14 +77,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $brand = (int)($_POST['brand'] ?? 0);
                 if($brand&&!in_array($brand,$allowedBrands,true))throw new InvalidArgumentException('Marca no disponible');
                 $rid = agent_run_create($db, $tenant, (int)$_POST['id'], $uid, (string)($_POST['task'] ?? ''), $brand ?: null);
-                header('Location: ai-agents.php?run='.$rid); exit;
+                header('Location: ai-agents.php?run='.$rid.($internalMode?'&internal=1':'')); exit;
             case 'approve': case 'reject':
                 $rid = (int)$_POST['run'];
                 $s = $db->prepare('SELECT pending_action FROM agent_runs WHERE id=? AND tenant_id=?'); $s->execute([$rid, $tenant]);
                 $tool = json_decode((string)$s->fetchColumn(), true)['tool'] ?? '';
                 if ($action === 'approve' && (agent_tools()[$tool]['risk'] ?? '') === 'cost' && !$isAdmin) throw new InvalidArgumentException('Las acciones con coste las aprueba administración');
                 agent_run_decide($db, $tenant, $rid, $uid, $action === 'approve', (string)($_POST['note'] ?? ''));
-                header('Location: ai-agents.php?run='.$rid); exit;
+                header('Location: ai-agents.php?run='.$rid.($internalMode?'&internal=1':'')); exit;
             case 'feedback':
                 $rid=(int)$_POST['run'];
                 $saved=agent_run_feedback($db,$tenant,$rid,$uid,(string)($_POST['feedback']??''));
@@ -90,10 +92,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             case 'cancel':
                 agent_run_cancel($db, $tenant, (int)$_POST['run'], $uid);
-                header('Location: ai-agents.php?run='.(int)$_POST['run']); exit;
+                header('Location: ai-agents.php?run='.(int)$_POST['run'].($internalMode?'&internal=1':'')); exit;
             case 'retry':
                 agent_run_retry($db, $tenant, (int)$_POST['run'], $uid);
-                header('Location: ai-agents.php?run='.(int)$_POST['run']); exit;
+                header('Location: ai-agents.php?run='.(int)$_POST['run'].($internalMode?'&internal=1':'')); exit;
             default: throw new InvalidArgumentException('Acción no válida');
         }
     } catch (InvalidArgumentException | RuntimeException $e) { $error = $e->getMessage(); }
@@ -102,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $s = $db->prepare("SELECT a.*, v.version, v.model_id, m.label model_label, w.name worker_name FROM agents a LEFT JOIN agent_versions v ON v.id=a.current_version_id LEFT JOIN ai_models m ON m.id=v.model_id LEFT JOIN office_workers w ON w.id=a.office_worker_id AND w.tenant_id=a.tenant_id WHERE a.tenant_id=? ORDER BY a.status='archived', a.name");
 $s->execute([$tenant]); $agents = array_values(array_filter($s->fetchAll(),static fn($a)=>agency_internal_key($a['agent_key'])===$internalMode));
 $agent = isset($_GET['agent']) ? agent_get($db, $tenant, (int)$_GET['agent']) : null;
-if($agent&&agency_internal_key($agent['agent_key'])&&!$internalMode)$agent=null;
+if($agent&&agency_internal_key($agent['agent_key'])!==$internalMode)$agent=null;
 $run = null; $steps = [];
 if (isset($_GET['run']) && $canAccessRun((int)$_GET['run'])) {
     $s = $db->prepare('SELECT r.*, a.name agent_name FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.id=? AND r.tenant_id=?'); $s->execute([(int)$_GET['run'], $tenant]);
@@ -134,14 +136,14 @@ $editing = isset($_GET['edit']) && $isAdmin;
 <?php
 $children=$db->prepare('SELECT r.id,r.status,r.task,a.name FROM agent_runs r JOIN agents a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.parent_run_id=? AND r.brand_id <=> ? ORDER BY r.id');
 $children->execute([$tenant,$run['id'],$run['brand_id']]);$childRows=$children->fetchAll();
-if($childRows):?><section><h3>Equipo coordinado</h3><ul><?php foreach($childRows as $child):?><li><a href="ai-agents.php?run=<?=(int)$child['id']?>"><?=h($child['name'])?> · <?=h($statusLabel[$child['status']]??$child['status'])?></a><p><?=h(mb_strimwidth($child['task'],0,180,'…'))?></p></li><?php endforeach;?></ul></section><?php endif;?>
+if($childRows):?><section><h3>Equipo coordinado</h3><ul><?php foreach($childRows as $child):?><li><a href="ai-agents.php?run=<?=(int)$child['id']?><?=$internalMode?'&amp;internal=1':''?>"><?=h($child['name'])?> · <?=h($statusLabel[$child['status']]??$child['status'])?></a><p><?=h(mb_strimwidth($child['task'],0,180,'…'))?></p></li><?php endforeach;?></ul></section><?php endif;?>
 <?php if ($run['output']): ?><h3>Entrega</h3><pre class="ai-output"><?=h(json_encode(json_decode($run['output'], true), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE))?></pre><?php endif ?>
 <?php if ($run['quality']): $q = json_decode($run['quality'], true); ?><p><?= $q['passed'] ? '✓ Control de calidad superado' : '✗ Control de calidad: '.h(implode('; ', $q['failures'])) ?></p><?php endif ?>
 <details <?= $run['output'] ? '' : 'open' ?>><summary>Pasos (<?= count($steps) ?>)</summary><ol class="ai-steps"><?php foreach ($steps as $st): ?><li class="<?= $st['ok'] ? '' : 'down' ?>"><strong><?=h($st['kind'])?></strong><?= $st['tool'] ? ' · '.h($st['tool']) : '' ?><?= $st['ms'] !== null ? ' · '.(int)$st['ms'].' ms' : '' ?>
 <?php if ($st['input']): ?><pre><?=h(mb_strimwidth(json_encode($st['input'], JSON_UNESCAPED_UNICODE), 0, 600, '…'))?></pre><?php endif ?><?php if ($st['output']): ?><pre><?=h(mb_strimwidth(json_encode($st['output'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 0, 1500, '…'))?></pre><?php endif ?></li><?php endforeach ?></ol></details>
 <div class="ai-row-actions"><?php if (in_array($run['status'], ['queued', 'waiting_approval', 'waiting_children', 'running', 'blocked'], true)): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="cancel" class="secondary">Cancelar</button></form><?php endif ?>
 <?php if (in_array($run['status'], ['blocked', 'needs_review', 'failed'], true) && !$run['parent_run_id']): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?= (int)$run['id'] ?>"><button name="action" value="retry" class="secondary">Reanudar</button></form><?php endif ?>
-<a class="button secondary" href="ai-agents.php?agent=<?= (int)$run['agent_id'] ?>">Ver agente</a></div>
+<a class="button secondary" href="ai-agents.php?agent=<?= (int)$run['agent_id'] ?><?=$internalMode?'&amp;internal=1':''?>">Ver agente</a></div>
 <?php if($run['brand_id']&&in_array($run['status'],['done','needs_review','failed'],true)):?>
 <details><summary>Enseñar al agente con una corrección</summary><p>Esta preferencia se guardará únicamente para este especialista y esta marca. No modifica los pesos del modelo.</p><form method="post" class="ai-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="run" value="<?=(int)$run['id']?>"><label class="wide">Qué debe mantener o cambiar en próximos encargos<textarea name="feedback" rows="3" minlength="5" maxlength="1000" required placeholder="Usa siempre la versión catalana del eslogan…"></textarea></label><button name="action" value="feedback">Guardar aprendizaje</button></form></details>
 <?php endif?></section>

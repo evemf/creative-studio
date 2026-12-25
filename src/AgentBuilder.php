@@ -170,6 +170,7 @@ function agent_create(PDO $db, int $tenant, int $user, array $identity, array $c
     if ($stage !== null && !isset(AGENT_STAGES[$stage])) throw new InvalidArgumentException('Etapa no válida');
     if ($worker) { $s = $db->prepare('SELECT 1 FROM office_workers WHERE id=? AND tenant_id=?'); $s->execute([$worker, $tenant]); if (!$s->fetchColumn()) throw new InvalidArgumentException('Miembro de la oficina no disponible'); }
     $cfg = agent_config_validate($db, $tenant, $config);
+    if(agency_internal_key($key)){agency_internal_config_guard($db,$tenant,$cfg);if($stage!==null||$worker)throw new InvalidArgumentException('El equipo interno no se vincula a la oficina creativa ni a campañas.');}
     $db->beginTransaction();
     try {
         try {
@@ -194,11 +195,13 @@ function agent_insert_version(PDO $db, int $tenant, int $agent, int $version, ar
 /** New version when the configuration changed; identical configuration returns the current version. */
 function agent_update(PDO $db, int $tenant, int $user, int $agentId, array $identity, array $config, ?string $note = null): array {
     $a = agent_get($db, $tenant, $agentId) ?? throw new InvalidArgumentException('Agente no encontrado');
+    if(agency_internal_key($a['agent_key'])&&!agency_operator($db,$tenant,$user))throw new InvalidArgumentException('Equipo interno reservado.');
     if ($a['status'] === 'archived') throw new InvalidArgumentException('Agente archivado');
     $name = trim((string)($identity['name'] ?? $a['name'])); $spec = trim((string)($identity['specialty'] ?? $a['specialty']));
     if ($name === '' || mb_strlen($name) > 120 || $spec === '' || mb_strlen($spec) > 160) throw new InvalidArgumentException('Nombre y especialidad obligatorios');
     if(array_intersect((array)($config['tools']??[]),['agency_overview','agency_team'])&&(!agency_internal_key($a['agent_key'])||!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Herramientas internas reservadas a superadministración');
     $cfg = agent_config_validate($db, $tenant, $config);
+    if(agency_internal_key($a['agent_key']))agency_internal_config_guard($db,$tenant,$cfg);
     $db->beginTransaction();
     try {
         $lock=$db->prepare("SELECT current_version_id FROM agents WHERE id=? AND tenant_id=? AND status<>'archived' FOR UPDATE");$lock->execute([$agentId,$tenant]);
@@ -219,6 +222,7 @@ function agent_update(PDO $db, int $tenant, int $user, int $agentId, array $iden
 }
 
 function agent_activate_version(PDO $db, int $tenant, int $user, int $agentId, int $versionId): void {
+    $target=agent_get($db,$tenant,$agentId,$versionId);if(!$target||!$target['version'])throw new InvalidArgumentException('Versión no encontrada');if(agency_internal_key($target['agent_key'])){if(!agency_operator($db,$tenant,$user))throw new InvalidArgumentException('Equipo interno reservado.');agency_internal_config_guard($db,$tenant,$target['version']);}
     $s = $db->prepare('SELECT 1 FROM agent_versions WHERE id=? AND agent_id=? AND tenant_id=?'); $s->execute([$versionId, $agentId, $tenant]);
     if (!$s->fetchColumn()) throw new InvalidArgumentException('Versión no encontrada');
     $db->prepare('UPDATE agents SET current_version_id=? WHERE id=? AND tenant_id=?')->execute([$versionId, $agentId, $tenant]);
@@ -229,6 +233,7 @@ function agent_activate_version(PDO $db, int $tenant, int $user, int $agentId, i
 function agent_bind_stage(PDO $db, int $tenant, int $user, int $agentId, ?string $stage): void {
     if ($stage !== null && !isset(AGENT_STAGES[$stage])) throw new InvalidArgumentException('Etapa no válida');
     $a = agent_get($db, $tenant, $agentId) ?? throw new InvalidArgumentException('Agente no encontrado');
+    if(agency_internal_key($a['agent_key'])&&($stage!==null||!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Equipo interno fuera de campañas.');
     if ($a['status'] !== 'active') throw new InvalidArgumentException('Agente no activo');
     $db->beginTransaction();
     try {
@@ -240,12 +245,13 @@ function agent_bind_stage(PDO $db, int $tenant, int $user, int $agentId, ?string
 }
 
 function agent_for_stage(PDO $db, int $tenant, string $stage): ?array {
-    $s = $db->prepare("SELECT id FROM agents WHERE tenant_id=? AND stage=? AND status='active'"); $s->execute([$tenant, $stage]);
+    $s = $db->prepare("SELECT id FROM agents WHERE tenant_id=? AND stage=? AND status='active' AND agent_key NOT LIKE 'internal-%'"); $s->execute([$tenant, $stage]);
     $id = $s->fetchColumn();
     return $id ? agent_get($db, $tenant, (int)$id) : null;
 }
 
 function agent_archive(PDO $db, int $tenant, int $user, int $agentId): void {
+    $a=agent_get($db,$tenant,$agentId);if(!$a||(agency_internal_key($a['agent_key'])&&!agency_operator($db,$tenant,$user)))throw new InvalidArgumentException('Agente no disponible');
     $s = $db->prepare("UPDATE agents SET status='archived',stage=NULL WHERE id=? AND tenant_id=?"); $s->execute([$agentId, $tenant]);
     if (!$s->rowCount()) throw new InvalidArgumentException('Agente no encontrado');
     $db->prepare("UPDATE agent_runs SET status='cancelled',finished_at=UTC_TIMESTAMP() WHERE agent_id=? AND tenant_id=? AND status IN ('queued','waiting_approval')")->execute([$agentId, $tenant]);
