@@ -1,0 +1,7 @@
+# Captura de pantalla y desarrollo comercial
+
+La herramienta screen-capture.php permite capturar una pantalla, ventana o pestaña que el usuario autorice, PNG, vídeo con audio compartido y/o micrófono cuando estén disponibles, pausa, vista previa, descarga local y guardado privado. El vídeo local puede ser WebM o MP4 según navegador; al guardar en biblioteca se convierte a MP4 H.264. No hay captura automática ni subida sin confirmación. El navegador requiere HTTPS y permiso explícito. En móviles puede no estar soportado. No es una aplicación instalable de escritorio ni sustituye todas las funciones de Screenpresso. 
+
+Los nuevos perfiles setter, responsable de contenido, analista competitivo y crecimiento son plantillas operativas del catálogo existente. Se crean desde ai-agents.php con el botón Crear especialistas que faltan. No incluyen CRM, envío de mensajes, agenda externa ni copia de identidades. El análisis competitivo se limita a referencias legítimas y estrategia original. Las campañas se preparan como recomendaciones y borradores, no se activa gasto.
+
+Validación pendiente en navegador y servidor: permiso rechazado, audio de pestaña/micrófono, grabación, pausa, cierre de fuente, PNG, WebM, MP4, guardado privado, selección en editor, aislamiento de marcas. Las aplicaciones instalables de captura y descarga autorizada requieren empaquetado, firma y canal de actualizaciones por sistema operativo; no se ofrecen binarios inexistentes.
