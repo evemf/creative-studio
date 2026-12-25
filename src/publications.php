@@ -19,6 +19,12 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=fa
   require_once __DIR__.'/NetworkProfiles.php';
   $network=$target??$p['platform'];studio_network($network);if($target!==null&&$target===$p['platform'])throw new InvalidArgumentException('Selecciona otra red.');
   if($target!==null&&$p['format']==='story'&&!in_array($target,['instagram','facebook'],true))throw new InvalidArgumentException('Story incompatible con el destino.');
+  $variantKey=null;
+  if($target!==null){
+   $q=$db->prepare('SELECT document,revision FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$id,$tenant]);$originalDoc=$q->fetch(PDO::FETCH_ASSOC);
+   $variantKey=hash('sha256',json_encode([$p['id'],$p['brand_id'],$p['caption'],$p['format'],$p['content_language'],$originalDoc,$assets,$network],JSON_THROW_ON_ERROR));
+   $q=$db->prepare("SELECT p.id FROM publication_variants v JOIN publications p ON p.id=v.publication_id AND p.tenant_id=v.tenant_id AND p.brand_id=? WHERE v.tenant_id=? AND v.source_id=? AND v.network=? AND v.source_hash=? AND p.status NOT IN ('trashed','purged')");$q->execute([$p['brand_id'],$tenant,$id,$network,$variantKey]);if($existing=$q->fetchColumn()){$db->commit();return (int)$existing;}
+  }
   $caption=$target===null?$p['caption']:studio_network_editorial_caption($network,$p['caption']);
   // Deliberately reset network-specific collaboration, poll, approval and remote delivery metadata.
   $db->prepare("INSERT INTO publications(tenant_id,brand_id,caption,platform,format,content_language,status,social_options) VALUES(?,?,?,?,?,?,'draft','{}')")
@@ -44,6 +50,7 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=fa
   }
   audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$new,['source'=>$id,'platform'=>$p['platform'],'sources'=>array_slice($sources,0,200)]);
   audit($db,$actor,$tenant,'publication.reuse','publication:'.$new,['source'=>$id,'assets'=>count($assets)]);
+  if($target!==null)$db->prepare('INSERT INTO publication_variants(tenant_id,source_id,network,source_hash,publication_id,requires_export) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE publication_id=VALUES(publication_id),requires_export=VALUES(requires_export),export_revision=NULL')->execute([$tenant,$id,$network,$variantKey,$new,!empty($doc)?1:0]);
   $db->commit();return $new;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
 }

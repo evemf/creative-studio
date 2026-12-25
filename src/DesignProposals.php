@@ -272,6 +272,7 @@ function design_attach_bytes(PDO $db, int $tenant, int $publication, array $file
             if(file_put_contents($path,$bytes)!==strlen($bytes)||!chmod($path,0600))throw new RuntimeException('Escritura incompleta');
             $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$publication,$tenant,$name,'image/jpeg',strlen($bytes),$i+1]);$ids[]=(int)$db->lastInsertId();$names[]=$name;
         }
+        $db->prepare("UPDATE publication_variants v JOIN studio_documents d ON d.publication_id=v.publication_id AND d.tenant_id=v.tenant_id SET v.export_revision=d.revision WHERE v.tenant_id=? AND v.publication_id=?")->execute([$tenant,$publication]);
         if($actor!==null){audit($db,$actor,$tenant,'design.export_assets','publication:'.$publication,['files'=>$names]);audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$publication,['sources'=>$sources,'design_export'=>true]);}
         $db->commit();
         // Only discard previously recorded exports, and never shared library or publication files.

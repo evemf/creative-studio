@@ -4,7 +4,10 @@ require_once __DIR__.'/Agents/Publisher.php';
 require_once __DIR__.'/LicenseRegistry.php';
 /** Local preflight only; never posts or calls external providers. */
 function review_blockers(PDO $db,array $c,array $p,array $assets):array {
- $r=[];if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
+ $r=[];
+ $q=$db->prepare('SELECT v.requires_export,v.export_revision,d.revision FROM publication_variants v LEFT JOIN studio_documents d ON d.publication_id=v.publication_id AND d.tenant_id=v.tenant_id WHERE v.tenant_id=? AND v.publication_id=?');$q->execute([$p['tenant_id'],$p['id']]);$variant=$q->fetch(PDO::FETCH_ASSOC);
+ if($variant&&!empty($variant['requires_export'])&&($variant['revision']===null||$variant['export_revision']===null||(int)$variant['export_revision']!==(int)$variant['revision']))$r[]='Exporta la versión actual del diseño adaptado antes de publicar.';
+ if(empty($c['allow_publish']))$r[]='La publicación por API está desactivada por administración.';
  if(!$assets&&(in_array($p['platform'],['instagram','tiktok'],true)||$p['format']==='story'))$r[]='Falta exportar o adjuntar el archivo final.';
  if(!function_exists('curl_init'))$r[]='El servidor necesita PHP cURL.';
  $check=static function(callable $fn)use(&$r):void{try{$fn();}catch(InvalidArgumentException $e){$r[]=$e->getMessage();}catch(Throwable){$r[]='No se pudo validar la configuración local. Revisa las conexiones.';}};
