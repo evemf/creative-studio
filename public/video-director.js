@@ -1,1 +1,9 @@
-(()=>{const f=document.querySelector('[data-director-brand]');if(!f)return;f.querySelector('button').hidden=true;f.querySelector('select').addEventListener('change',()=>f.submit());})();
+(()=>{const root=document.querySelector('.director');if(!root)return;
+const brand=root.querySelector('[data-director-brand]');if(brand){brand.querySelector('button').hidden=true;brand.querySelector('select').addEventListener('change',()=>brand.requestSubmit());}
+const create=root.querySelector('[data-director-create]');
+if(create){const shots=[...create.querySelectorAll('[data-director-shot]')],add=create.querySelector('[data-add-shot]'),remove=create.querySelector('[data-remove-shot]'),count=create.querySelector('[data-shot-count]');let visible=1;
+function refresh(){shots.forEach((s,i)=>{s.hidden=i>=visible;s.disabled=i>=visible;});add.hidden=visible>=shots.length;remove.hidden=visible<=1;count.textContent=visible+' de '+shots.length+' planos disponibles. Deja el primero vacío para crear un vídeo de una sola toma.';}
+if(shots.length&&add&&remove&&count){add.addEventListener('click',()=>{if(visible<shots.length){visible++;refresh();shots[visible-1].querySelector('textarea').focus();}});remove.addEventListener('click',()=>{if(visible<=1)return;const last=shots[visible-1];if(last.querySelector('textarea').value.trim()&&!window.confirm('¿Quitar este plano y su descripción?'))return;last.querySelectorAll('textarea,input,select').forEach(e=>{if(e.tagName==='SELECT')e.selectedIndex=0;else e.value='';});visible--;refresh();add.focus();});refresh();}
+}
+for(const form of root.querySelectorAll('[data-director-generate]')){const ref=form.querySelector('[data-director-reference]'),button=form.querySelector('button'),status=form.querySelector('[data-mode-status]');if(!ref||!button||!status)continue;const initial=ref.value,ready=form.dataset.initialReady==='1';ref.addEventListener('change',()=>{const available=ref.value===initial?ready:(ref.value==='0'?root.dataset.textReady:root.dataset.imageReady)==='1';button.disabled=!available;status.textContent=available?'':'No hay motor compatible con esta modalidad ahora mismo. Puedes cambiar la referencia.';});}
+})();

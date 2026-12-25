@@ -25,3 +25,7 @@ director_check(str_contains($prompt,'85mm')&&str_contains($prompt,'shallow depth
 director_check($directed['shots'][1]['lens']==='auto');
 $optical['shots'][0]['lens']='unknown';
 try{director_plan($optical);throw new LogicException('Invalid lens accepted');}catch(InvalidArgumentException){}
+
+// Client controls must expose advanced settings progressively and report route availability.
+$screen=file_get_contents(__DIR__.'/../public/video-director.php');$script=file_get_contents(__DIR__.'/../public/video-director.js');
+director_check(str_contains($screen,'data-director-shot')&&str_contains($screen,'data-initial-ready')&&str_contains($script,'s.disabled=i>=visible'));
