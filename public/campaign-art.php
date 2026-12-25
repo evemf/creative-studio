@@ -5,6 +5,7 @@ require_once __DIR__.'/../src/CampaignArt.php';
 session_boot();$db=db();$ctx=auth_require_role($db,'editor');$tenant=(int)$ctx['tenant'];
 $id=(int)($_GET['id']??0);$i=(int)($_GET['piece']??-1);$csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
 $q=$db->prepare('SELECT brand_id,results FROM jobs WHERE tenant_id=? AND id=?');$q->execute([$tenant,$id]);$job=$q->fetch();
+if($job&&!brand_access_allows((int)$job['brand_id'],'editor')){http_response_code(403);exit('Permiso insuficiente');}
 $p=$job?(campaign_edit_items($db,$tenant,$id,json_decode($job['results'],true)?:[])[$i]??null):null;
 if(!$p){http_response_code(404);exit('Propuesta no disponible');}
 $brand=(int)$job['brand_id'];$config=studio_config();$error='';
@@ -27,7 +28,7 @@ $q=$db->prepare("SELECT id,original_name FROM brand_resources WHERE tenant_id=? 
 $imported=max(0,(int)($_GET['imported']??0));$q->execute([$tenant,$brand,$imported?:$state['resource']]);$photos=$q->fetchAll();if(!in_array($imported,array_map('intval',array_column($photos,'id')),true))$imported=0;
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editar propuesta</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="identity.css"><link rel="stylesheet" href="campaign-dense.css?v=3"><link rel="stylesheet" href="campaign-art.css?v=2"><script src="studio.js?v=26" defer></script><script src="campaign-art.js?v=1" defer></script></head><body><main class="campaign-art-page"><?=auth_banner($db)?>
-<header class="ca-header"><div><a href="index.php#campaign-<?=$id?>">← Campaña</a><h1>Editar propuesta</h1></div><?php if($isVideo):?><a class="ca-button" href="quick.php?campaign=<?=$id?>&amp;piece=<?=$i?>">Preparar borrador de vídeo →</a><?php else:?><a class="ca-button" href="graphic-create.php?campaign=<?=$id?>&amp;piece=<?=$i?>">Abrir estudio gráfico →</a><?php endif;?></header>
+<header class="ca-header"><div><a href="campaign.php?id=<?=$id?>#piece-<?=$i?>">← Campaña</a><h1>Editar propuesta</h1></div><?php if($isVideo):?><a class="ca-button" href="quick.php?campaign=<?=$id?>&amp;piece=<?=$i?>">Preparar borrador de vídeo →</a><?php else:?><a class="ca-button" href="graphic-create.php?campaign=<?=$id?>&amp;piece=<?=$i?>">Abrir estudio gráfico →</a><?php endif;?></header>
 <?php if($error):?><p role="alert" class="ca-alert"><?=h($error)?></p><?php elseif(isset($_GET['saved'])):?><p role="status" class="ca-notice">Cambios guardados.</p><?php endif;?>
 <form method="post" class="art-editor ca-form" data-status-url="<?=h('campaign-art.php?'.http_build_query(['id'=>$id,'piece'=>$i,'status'=>1]))?>">
 <input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="generation_revision" value="<?=$linked?>">

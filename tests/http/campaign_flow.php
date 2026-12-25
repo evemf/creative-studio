@@ -45,6 +45,7 @@ check((int)$db->query("SELECT COUNT(*) FROM ai_calls WHERE tenant_id=$t AND stat
 check((int)$db->query("SELECT COALESCE(SUM(cost_micros),0) FROM ai_calls WHERE tenant_id=$t")->fetchColumn() === 0, 'modelo autoalojado: coste cero contabilizado');
 
 $page = $c->get("campaign.php?id=$job")['body'];
+check(str_contains($page,'Entregables de la campaña')&&str_contains($page,'quick.php?campaign='.$job.'&amp;piece=0'),'campaign board routes by piece');
 check(str_contains($page, 'Pendiente de tu aprobación') && str_contains($page, 'Laia'), 'la página muestra el estado y el profesional asignado');
 $shown = visible_text($page);
 check(!str_contains($shown, '{"') && !str_contains($shown, 'simulado'), 'sin JSON ni nombres internos de modelos en pantalla');
@@ -74,6 +75,10 @@ check((int)$db->query("SELECT COUNT(*) FROM publications WHERE tenant_id=$t")->f
 preg_match('/Location: (publish-review\.php\?id=\d+)/', $r1['headers'], $l1); preg_match('/Location: (publish-review\.php\?id=\d+)/', $r2['headers'], $l2);
 check(($l1[1] ?? 'a') === ($l2[1] ?? 'b'), 'la segunda vez se abre el borrador existente');
 check(str_contains($c->get("quick.php?campaign=$job&piece=0")['headers'], $l1[1] ?? '#'), 'abrir la idea ya preparada lleva a su publicación');
+$mapped=(int)$db->query("SELECT publication_id FROM campaign_piece_publications WHERE job_id=$job AND piece=0")->fetchColumn();
+check(str_contains($c->get("journey.php?id=$mapped")['body'],"campaign.php?id=$job#piece-0"),'publication returns to its original campaign piece');
+check(str_contains($c->get("publish-review.php?id=$mapped")['body'],"campaign.php?id=$job#piece-0"),'review returns to the same campaign piece');
+check(str_contains($c->get("campaign.php?id=$job")['body'],"publish-review.php?id=$mapped"),'campaign opens the existing publication after handoff');
 $cal = $c->get('calendar.php?date=2030-01-10')['body'];
 check(substr_count($cal, 'Reel 1') === 0, 'el calendario no muestra la idea ya convertida en publicación');
 

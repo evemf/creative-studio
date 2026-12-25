@@ -20,6 +20,7 @@ if (isset($_GET['campaign'], $_GET['piece'])) {
     require_once __DIR__.'/../src/Campaigns.php';
     $q = $db->prepare('SELECT brand_id,results FROM jobs WHERE id=? AND tenant_id=?');
     $q->execute([(int)$_GET['campaign'],$tenant]); $job = $q->fetch();
+    if($job&&!brand_access_allows((int)$job['brand_id'],'editor')){http_response_code(403);exit('Permiso insuficiente');}
     $seed = $job ? (campaign_edit_items($db,$tenant,(int)$_GET['campaign'],json_decode($job['results'],true)?:[])[(int)$_GET['piece']]??[]) : [];
     if (!$seed) { http_response_code(404); exit('Propuesta no disponible'); }
     $seedBrand = (int)$job['brand_id'];
@@ -53,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'more') {
             $s = $db->prepare('SELECT brand_id, brief, variation FROM design_briefs WHERE id=? AND tenant_id=?');
             $s->execute([(int)$_POST['brief'], $tenant]);
-            $b = $s->fetch() ?: throw new InvalidArgumentException('Encargo no disponible');
+            $b = $s->fetch() ?: throw new InvalidArgumentException('Encargo no disponible');if(!brand_access_allows((int)$b['brand_id'],'editor'))throw new InvalidArgumentException('Encargo no disponible');
             $input = json_decode($b['brief'], true);
             $input['points'] = implode("\n", $input['points']);
             $id = design_brief_create($db, $config, $tenant, (int)$b['brand_id'], $uid, $input, (int)$b['variation'] + 1);
@@ -84,7 +85,7 @@ $briefId = (int)($_GET['brief'] ?? 0);
 $ready = (int)($_GET['ready'] ?? 0);
 $brief = null; $proposals = [];
 if ($briefId) {
-    $s = $db->prepare('SELECT b.*, br.name brand_name FROM design_briefs b JOIN brands br ON br.id=b.brand_id WHERE b.id=? AND b.tenant_id=?');
+    $s = $db->prepare('SELECT b.*, br.name brand_name FROM design_briefs b JOIN brands br ON br.id=b.brand_id AND br.tenant_id=b.tenant_id WHERE b.id=? AND b.tenant_id=?'.brand_access_sql('br'));
     $s->execute([$briefId, $tenant]);
     $brief = $s->fetch() ?: null;
     if ($brief) {
@@ -98,7 +99,7 @@ $engine = design_engine_available($db, $config);
 $s = $db->prepare("SELECT id, brand_id, original_name FROM brand_resources WHERE tenant_id=? AND mime IN ('image/jpeg','image/png') ORDER BY id DESC LIMIT 120");
 $s->execute([$tenant]);
 $photos = $s->fetchAll();
-$s = $db->prepare('SELECT b.id, b.brief, b.created_at, br.name FROM design_briefs b JOIN brands br ON br.id=b.brand_id WHERE b.tenant_id=? ORDER BY b.id DESC LIMIT 8');
+$s = $db->prepare('SELECT b.id, b.brief, b.created_at, br.name FROM design_briefs b JOIN brands br ON br.id=b.brand_id AND br.tenant_id=b.tenant_id WHERE b.tenant_id=?'.brand_access_sql('br').' ORDER BY b.id DESC LIMIT 8');
 $s->execute([$tenant]);
 $recent = $s->fetchAll();
 $v = (string)filemtime(__FILE__);
@@ -118,7 +119,7 @@ $v = (string)filemtime(__FILE__);
 <?php endif; ?>
 
 <?php if ($brief): $b = json_decode($brief['brief'], true); ?>
-<a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> <?=count($proposals)===1?'DISEÑO':'DISEÑOS'?></p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><?php if(is_array($b['source_material']??null)):$sm=$b['source_material'];?><small class="gx-source-trace">Basado en tu texto · <?=h((string)($sm['mode_label']??''))?><?=!empty($sm['omitted_units'])?' · '.(int)$sm['omitted_units'].' frases no caben en 8 diapositivas: revísalas en el editor':''?></small><?php endif;?><h2><?= h($b['headline']) ?></h2></div>
+<?php if(isset($b['campaign_origin']['job'],$b['campaign_origin']['piece'])):?><a class="gx-back" href="campaign.php?id=<?=(int)$b['campaign_origin']['job']?>#piece-<?=(int)$b['campaign_origin']['piece']?>">← Volver a la campaña</a><?php else:?><a class="gx-back" href="proposals.php?brand=<?=(int)$brief['brand_id']?>">← Volver a las ideas de contenido</a><?php endif;?><section class="gx-brief-summary"><div><p class="gx-variant-context">UNA IDEA · <?=count($proposals)?> <?=count($proposals)===1?'DISEÑO':'DISEÑOS'?></p><small><?= h($brief['brand_name']) ?> · <?= h(CD_PIECES[$b['piece']]) ?> · <?= h(CD_FORMATS[$b['format']]) ?></small><?php if(is_array($b['source_material']??null)):$sm=$b['source_material'];?><small class="gx-source-trace">Basado en tu texto · <?=h((string)($sm['mode_label']??''))?><?=!empty($sm['omitted_units'])?' · '.(int)$sm['omitted_units'].' frases no caben en 8 diapositivas: revísalas en el editor':''?></small><?php endif;?><h2><?= h($b['headline']) ?></h2></div>
 <form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="action" value="more"><input type="hidden" name="brief" value="<?= $briefId ?>"><button class="gx-btn ghost"><?=isset($b['pack_style'])?'Crear otra versión':'Generar otros tres diseños'?></button></form>
 <?php if(isset($b['pack_style'])&&$b['pack_style']!=='newspaper'):?><a class="gx-btn ghost" href="creative-packs.php?brief=<?=$briefId?>">Convertir a reel u otro formato</a><?php endif;?><a class="gx-btn ghost" href="assistant.php?brand=<?=(int)$brief['brand_id']?>">Crear otra idea</a></section>
 <p class="gx-variant-explanation">Estas composiciones comparten el mismo mensaje y formato. Elige la que más te guste, edítala o prepara su publicación.</p><section class="gx-gallery" aria-label="Variantes visuales de la misma idea" data-brief="<?= $briefId ?>">

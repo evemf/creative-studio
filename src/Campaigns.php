@@ -66,6 +66,7 @@ function campaign_resource_match(array $piece,array $resources,array $used=[]): 
 
 /** Verify the exact campaign piece and brand; never trust a form's origin fields. */
 function campaign_origin(PDO $db,int $tenant,int $brand,int $job,int $piece):array {
+ if(function_exists('brand_access_allows')&&!brand_access_allows($brand))throw new InvalidArgumentException('Campaña no disponible para esta marca');
  $q=$db->prepare("SELECT results FROM jobs WHERE id=? AND tenant_id=? AND brand_id=? AND status<>'cancelled'");$q->execute([$job,$tenant,$brand]);$raw=$q->fetchColumn();
  if($raw===false||$piece<0)throw new InvalidArgumentException('Campaña no disponible para esta marca');
  $p=campaign_edit_items($db,$tenant,$job,json_decode((string)$raw,true)?:[])[$piece]??null;
@@ -74,6 +75,8 @@ function campaign_origin(PDO $db,int $tenant,int $brand,int $job,int $piece):arr
 }
 function campaign_bind_publication(PDO $db,int $tenant,int $brand,int $job,int $piece,int $pub):void {
  campaign_origin($db,$tenant,$brand,$job,$piece);
+ if(function_exists('brand_access_allows')&&!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('Permiso insuficiente');
+ $q=$db->prepare('SELECT id FROM publications WHERE id=? AND tenant_id=? AND brand_id=?');$q->execute([$pub,$tenant,$brand]);if(!$q->fetchColumn())throw new InvalidArgumentException('Publicación no disponible para esta marca');
  $q=$db->prepare("SELECT m.publication_id,p.status FROM campaign_piece_publications m JOIN publications p ON p.id=m.publication_id AND p.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.job_id=? AND m.piece=? FOR UPDATE");$q->execute([$tenant,$job,$piece]);$old=$q->fetch();
  if($old&&(int)$old['publication_id']===$pub)return;
  if($old&&!in_array($old['status'],['purged','cancelled'],true))throw new InvalidArgumentException('Esta pieza ya tiene una publicación. Revísala o recupera el borrador desde la campaña.');
