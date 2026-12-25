@@ -14,7 +14,7 @@
   if(action==='discard'&&!confirm(`¿Descartar ${picked.length} propuesta(s)? Podrás restaurarlas desde el estado «Descartadas».`))return;
   const body=new URLSearchParams();body.set('csrf',bar.dataset.csrf);body.set('action',action);
   body.set('brand',bar.querySelector('[data-bulk-brand]')?.value||'0');
-  const net=document.querySelector('.catalogue-filters [name=platform]')?.value;if(net&&net!=='all')body.set('network',net);
+  const net=bar.querySelector('[data-bulk-network]')?.value||'';if(action==='draft'){if(!net){show('Selecciona la red de destino.');bar.querySelector('[data-bulk-network]')?.focus();return;}const target=bar.querySelector('[data-bulk-brand]');const brand=target?.selectedOptions?.[0]?.textContent||'marca de origen o marca seleccionada';if(!confirm(`¿Confirmar ${picked.length} propuesta(s) para ${brand}, en ${net}? Se crearán borradores privados, sin publicar ni programar.`))return;}if(net)body.set('network',net);
   picked.forEach(p=>body.append('items[]',p.value));
   bar.querySelectorAll('button').forEach(x=>{x.disabled=true;});
   try{
@@ -26,7 +26,7 @@
     if(action==='save')card?.querySelector('[data-favorite]')?.setAttribute('aria-pressed','true');
     if(box)box.checked=false;}
    const verb={save:'guardadas',discard:'descartadas',restore:'restauradas',draft:'borradores creados'}[action];
-   const links=action==='draft'?ok.slice(0,6).map((x,i)=>['publish-review.php?id='+x.publication,'Borrador '+(i+1)]):[];
+   const links=action==='draft'?ok.slice(0,6).map((x,i)=>['proposal-edit.php?id='+x.publication,'Editar borrador '+(i+1)]):[];
    if(action==='draft'&&ok.length)links.push(['drafts.php','Ver todos']);
    show(`${ok.length} ${verb}.`+(bad.length?` ${bad.length} sin completar: `+[...new Set(bad.map(x=>x.error))].join(' · '):''),links);
   }catch(err){show(err.message);}

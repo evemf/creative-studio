@@ -61,11 +61,13 @@ function catalogue_draft_source(PDO $db,int $tenant,string $source,string $id):a
 }
 /** Create an independent draft, never queue or publish. All files remain private to the selected brand. */
 function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,string $source,string $id,string $network,?string $captionOverride=null):int {
- $q=$db->prepare('SELECT b.name FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=?');$q->execute([$brand,$tenant]);$brandName=$q->fetchColumn();if($brandName===false)throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
+ require_once __DIR__.'/WorkspaceScope.php';require_once __DIR__.'/BrandAccess.php';
+ if(!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('No tienes permiso para crear contenido de esta marca.');
+ $q=$db->prepare('SELECT b.name FROM brands b JOIN tenants t ON t.id=b.tenant_id AND t.active=1 WHERE b.id=? AND b.tenant_id=? AND '.workspace_public_brand_sql('b'));$q->execute([$brand,$tenant]);$brandName=$q->fetchColumn();if($brandName===false)throw new InvalidArgumentException('Selecciona una marca de tu espacio.');
  if($source==='saved'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_draft_source($db,$tenant,(int)$id,$brand);}elseif($source==='item'){require_once __DIR__.'/SavedProposals.php';$p=saved_proposal_source($db,$tenant,$brand,$source,$id);}else{$p=catalogue_draft_source($db,$tenant,$source,$id);}studio_proposal_target($p['kind'],$network);
  $files=array_values($p['files']);foreach($files as $i=>&$file){$file['page']??=$i;}unset($file);$p['files']=catalogue_complete_pages($files,$p['kind']);
  if($captionOverride!==null&&(!preg_match('//u',$captionOverride)||mb_strlen($captionOverride)>studio_network_caption_limit($network)))throw new InvalidArgumentException('Revisa la longitud del texto de publicación.');
- require_once __DIR__.'/BrandKit.php';$currentKit=brand_kit($db,$tenant,$brand);$key=hash('sha256',json_encode([$source,$id,$network,$brand,$brandName,$currentKit,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
+ require_once __DIR__.'/BrandKit.php';$currentKit=brand_kit($db,$tenant,$brand);$profile=brand_profile($db,$tenant,$brand);$accountNames=array_values(array_unique(array_column(array_filter($profile['accounts']??[],static fn($account)=>($account['platform']??null)===$network),'name')));$key=hash('sha256',json_encode([$source,$id,$network,$brand,$brandName,$currentKit,$accountNames,array_column($p['files'],'hash'),$captionOverride],JSON_THROW_ON_ERROR));$written=[];
  // Import only approved shared originals, before the draft transaction.
  $editable=$p['editable_document']??null;
  $destinationDoc=null;
@@ -107,7 +109,7 @@ function catalogue_prepare_draft(PDO $db,int $tenant,int $brand,int $actor,strin
   if(is_array($editable)){$db->prepare('INSERT INTO studio_documents(publication_id,tenant_id,document,revision) VALUES(?,?,?,1)')->execute([$pub,$tenant,json_encode($editable,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);}
   if(count($p['files'])===1&&in_array($p['files'][0]['mime'],['image/jpeg','image/png'],true)&&in_array($source,['item','saved'],true)){require_once __DIR__.'/ProposalComposition.php';proposal_seed_image_document($db,$tenant,$brand,$pub,($destinationDoc!==null?['composition'=>['document'=>$destinationDoc]]:[])+$p['files'][0]['provenance']);}
   if($originalSources)audit($db,$actor,$tenant,'publication.delivery_origin','publication:'.$pub,['sources'=>array_values($originalSources),'catalogue_source'=>$source]);
-  audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true]);
+  audit($db,$actor,$tenant,'catalogue.prepare','publication:'.$pub,['key'=>$key,'source'=>$source,'concept'=>$id,'platform'=>$network,'brand'=>$brand,'review_required'=>true,'destination_accounts'=>$accountNames]);
   $db->commit();return $pub;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();foreach($written as $path)@unlink($path);throw $e;}
 }

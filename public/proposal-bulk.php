@@ -9,7 +9,7 @@ try{
  if(!$ctx){http_response_code(401);throw new InvalidArgumentException('Inicia sesión');}
  if(($_SERVER['REQUEST_METHOD']??'')!=='POST'){http_response_code(405);throw new InvalidArgumentException('Método no permitido');}
  $canEdit=!empty($ctx['user']['platform_admin'])||(ROLES[$ctx['user']['role']]??0)>=ROLES['editor'];
- if(!$canEdit||!is_string($_POST['csrf']??null)||!hash_equals((string)($_SESSION['csrf']??''),$_POST['csrf'])){http_response_code(403);throw new InvalidArgumentException('Sesión o permisos inválidos');}
+ if(!$canEdit||empty($_SESSION['csrf'])||!is_string($_POST['csrf']??null)||!hash_equals((string)$_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);throw new InvalidArgumentException('Sesión o permisos inválidos');}
  $items=$_POST['items']??[];if(!is_array($items))throw new InvalidArgumentException('Selección inválida');
  $results=proposal_bulk($db,(int)$ctx['tenant'],(int)$ctx['user']['id'],(string)($_POST['action']??''),$items,(int)($_POST['brand']??0),is_string($_POST['network']??null)?$_POST['network']:'');
  audit($db,(int)$ctx['user']['id'],(int)$ctx['tenant'],'proposal.bulk_'.(string)$_POST['action'],count($results).' items');

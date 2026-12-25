@@ -17,6 +17,7 @@ function proposal_action_owner(PDO $db,int $tenant,string $source,string $id):in
 }
 function proposal_dismiss_set(PDO $db,int $tenant,int $user,string $source,string $id,bool $dismiss):void {
  $brand=proposal_action_owner($db,$tenant,$source,$id);
+ if($brand&&!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('No tienes permiso para modificar esta propuesta.');
  if($dismiss)$db->prepare('INSERT INTO proposal_dismissals(tenant_id,source,source_id,brand_id,user_id) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id),created_at=CURRENT_TIMESTAMP')->execute([$tenant,$source,$id,$brand?:null,$user]);
  else $db->prepare('DELETE FROM proposal_dismissals WHERE tenant_id=? AND source=? AND source_id=?')->execute([$tenant,$source,$id]);
 }
@@ -29,7 +30,7 @@ function proposal_dismissed_index(PDO $db,int $tenant):array {
 function proposal_prepare_draft(PDO $db,int $tenant,int $user,string $source,string $id,int $brand,string $network):int {
  if($source==='design'){
   require_once __DIR__.'/DesignProposals.php';
-  $row=design_proposal_row($db,$tenant,(int)$id);$brief=json_decode($row['brief'],true,512,JSON_THROW_ON_ERROR);$doc=json_decode($row['document'],true,512,JSON_THROW_ON_ERROR);
+  $row=design_proposal_row($db,$tenant,(int)$id);if((int)$row['brand_id']!==$brand||!brand_access_allows($brand,'editor'))throw new InvalidArgumentException('El diseño no pertenece a una marca editable seleccionada.');$brief=json_decode($row['brief'],true,512,JSON_THROW_ON_ERROR);$doc=json_decode($row['document'],true,512,JSON_THROW_ON_ERROR);
   $origin=(string)($brief['platform']??'instagram');$kind=studio_proposal_kind(count($doc['pages']??[])>1?'carousel':(($brief['format']??'')==='story'?'story':'post'),$origin);
   $network=$network!==''?$network:$origin;studio_proposal_target($kind,$network);
   return $network===$origin?design_proposal_choose($db,studio_config(),$tenant,$user,(int)$id,null,null,null,true):design_proposal_choose($db,studio_config(),$tenant,$user,(int)$id,studio_proposal_format($kind,$network,(string)($brief['format']??'portrait')),$network,null,true);
@@ -50,6 +51,9 @@ function proposal_bulk(PDO $db,int $tenant,int $user,string $action,array $keys,
   [$source,$id]=array_pad(explode(':',$key,2),2,'');
   try{
    $owner=proposal_action_owner($db,$tenant,$source,$id);$target=$owner?:$brand;
+   if($target&&!brand_access_allows($target,'editor'))throw new InvalidArgumentException('No tienes permiso para modificar esta marca.');
+   if($owner&&$brand&&$owner!==$brand)throw new InvalidArgumentException('La propuesta pertenece a otra marca. Selecciona su marca original.');
+   if($action==='draft'&&$network==='')throw new InvalidArgumentException('Selecciona la red de destino antes de confirmar.');
    $out=['key'=>$key,'ok'=>true];
    if($action==='discard'||$action==='restore')proposal_dismiss_set($db,$tenant,$user,$source,$id,$action==='discard');
    elseif($action==='save'){if(!$target)throw new InvalidArgumentException('Selecciona una marca');saved_proposal_set($db,$tenant,$target,$user,$source,$id,$network!==''?$network:'instagram',true);}

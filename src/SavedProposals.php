@@ -16,10 +16,10 @@ function saved_proposal_path(string $name):string {
  return saved_proposal_root().'/'.$name;
 }
 function saved_proposal_rows(PDO $db,int $tenant,int $brand=0):array {
- $q=$db->prepare('SELECT s.*,b.name brand_name,(SELECT COUNT(*) FROM saved_proposal_files f WHERE f.saved_id=s.id) file_count FROM saved_proposals s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND (?=0 OR s.brand_id=?) AND '.workspace_public_brand_sql('b').' ORDER BY s.id DESC');$q->execute([$tenant,$brand,$brand]);return $q->fetchAll();
+ $q=$db->prepare('SELECT s.*,b.name brand_name,(SELECT COUNT(*) FROM saved_proposal_files f WHERE f.saved_id=s.id) file_count FROM saved_proposals s JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND (?=0 OR s.brand_id=?) AND '.workspace_public_brand_sql('b').brand_access_sql('b').' ORDER BY s.id DESC');$q->execute([$tenant,$brand,$brand]);return $q->fetchAll();
 }
 function saved_proposal_files(PDO $db,int $tenant,int $id):array {
- $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.id=? AND '.workspace_public_brand_sql('b').' ORDER BY f.position');$q->execute([$tenant,$id]);return $q->fetchAll();
+ $q=$db->prepare('SELECT f.* FROM saved_proposal_files f JOIN saved_proposals s ON s.id=f.saved_id JOIN brands b ON b.id=s.brand_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.id=? AND '.workspace_public_brand_sql('b').brand_access_sql('b').' ORDER BY f.position');$q->execute([$tenant,$id]);return $q->fetchAll();
 }
 function saved_proposal_source(PDO $db,int $tenant,int $brand,string $source,string $id):array {
  if($source==='generated_idea'){require_once __DIR__.'/ExplorationIdeas.php';$r=exploration_idea_row($db,$tenant,(int)$id);if((int)$r['brand_id']!==$brand)throw new InvalidArgumentException('Idea de otra marca.');return ['kind'=>$r['kind'],'title'=>$r['title'],'caption'=>$r['caption'],'visual'=>$r['visual'],'script'=>$r['script'],'edit'=>'assistant.php?idea='.(int)$id.'#creative-composer','preview'=>'idea-preview.php?id='.(int)$id,'files'=>[]];}
