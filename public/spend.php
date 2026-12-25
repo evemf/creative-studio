@@ -264,10 +264,11 @@ if($isRoot&&isset($_GET['gpu_grant'])){
 $bp = [];
 if ($isRoot && isset($_GET['runpod_monthly'])) {
  require_once __DIR__.'/../src/ModelOperations.php';
- $specs=model_operations_specs();$account=$guard->accountUsage('runpod','USD');$quotes=[];
+ $specs=model_operations_specs();$account=$guard->accountUsage('runpod','USD');$quotes=[];$clientScope=max(0,(int)($_GET['gpu_client']??0));$payer=$clientScope?'client':'platform';if($clientScope){$check=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1');$check->execute([$clientScope]);if(!$check->fetchColumn())$error='Cliente no disponible.';}
  if(!$account['verified']||!$account['autoreload_confirmed']||empty($account['cap']))$error='Primero verifica el saldo y la recarga automática desactivada en Saldo y límites. No se crea ninguna autorización.';
- else{
+ elseif(!$error){
   foreach(['video','music','sfx','tts'] as $capability){
+   if(($specs[$capability]['payer']??'')!==$payer)continue;
    foreach(gpu_endpoints($db,$capability) as $ep){
     if(($specs[$capability]['units']??null)===null)continue;
     try{$quotes[]=$guard->quote('runpod',(string)$ep['model'],$capability,$specs[$capability]['units']);}catch(SpendQuoteUnavailable){}
@@ -277,7 +278,7 @@ if ($isRoot && isset($_GET['runpod_monthly'])) {
   if(!$q)$error='Falta una tarifa verificada de RunPod.';
   elseif((int)$q['max_total']>(int)$account['cap'])$error='La generación de ejemplo supera el techo mensual ya autorizado. Revisa las tarifas o elige un motor más económico.';
   else{
-   $bp=['payer'=>'platform','tenant'=>0,'provider'=>'runpod','model'=>'*','operation'=>'*','sample_model'=>$q['model'],'sample_operation'=>$q['operation'],'sample_units'=>$q['units'],'monthly'=>number_format($account['cap']/1000000,6,',',''),'per_request'=>number_format($q['max_total']/1000000,6,',',''),'basis'=>'prepaid_no_autoreload','evidence'=>'Verificación vigente de la cuenta RunPod: '.$account['verified_at'].'; recarga desactivada confirmada el '.$account['autoreload_attested_at'],'valid_until'=>gmdate('Y-m-d',strtotime('+12 months -1 day'))];
+   $bp=['payer'=>$payer,'tenant'=>$clientScope,'provider'=>'runpod','model'=>'*','operation'=>'*','sample_model'=>$q['model'],'sample_operation'=>$q['operation'],'sample_units'=>$q['units'],'monthly'=>number_format($account['cap']/1000000,6,',',''),'per_request'=>number_format($q['max_total']/1000000,6,',',''),'basis'=>'prepaid_no_autoreload','evidence'=>'Verificación vigente de la cuenta RunPod: '.$account['verified_at'].'; recarga desactivada confirmada el '.$account['autoreload_attested_at'],'valid_until'=>gmdate('Y-m-d',strtotime('+12 months -1 day'))];
    $budgetPreview=$bp;$budgetQuote=$q;
   }
  }
@@ -346,6 +347,7 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 <?php endif ?>
 <?php if ($isRoot && !array_filter($budgets, static fn($b) => $b['provider'] === 'runpod' && $b['model'] === '*' && $b['operation'] === '*' && in_array($b['status'], ['active', 'paused'], true))): ?>
 <p class="spend-preset"><a class="button" href="spend.php?runpod_monthly=1#presupuestos">Activar GPU bajo demanda con mi límite actual</a> <span class="muted">Reutiliza el techo de cuenta ya autorizado y calcula el máximo por generación con tarifas verificadas. Solo confirma el resumen; no necesitas introducir importes.</span></p><?php endif ?>
+<?php if($isRoot):?><form method="get" class="spend-form" action="spend.php"><input type="hidden" name="runpod_monthly" value="1"><label>GPU bajo demanda para música, efectos y vídeo de un cliente<select name="gpu_client" required><option value="">Selecciona el espacio</option><?php foreach($tenants as $t):?><option value="<?=(int)$t['id']?>"><?=h($t['name'])?></option><?php endforeach;?></select></label><button>Preparar autorización con el límite actual</button></form><p class="muted">El límite de cuenta sigue siendo compartido entre autorizaciones. No se amplía ni se cambia el pagador de trabajos existentes.</p><?php endif;?>
 <details><summary>Configuración avanzada de presupuesto mensual</summary>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_preview">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>

@@ -99,7 +99,7 @@ function model_operations(PDO $db,array $cfg,int $tenant,array $health):array {
             $evidence=model_operations_evidence($db,$tenant,(int)$ep['id'],$cap);
         }
         $runtime=$health['runpod:'.$cap]??['state'=>'not_configured','detail'=>'Sin configurar'];
-        $accountRoom=$quote!==null&&$quote['currency']==='USD'&&$account['verified']&&($account['remaining']??0)>=(int)$quote['max_total']&&($account['balance_after_verification']??0)>=(int)$quote['max_total'];
+        $accountRoom=$quote!==null&&$quote['currency']==='USD'&&$account['verified']&&$account['autoreload_confirmed']&&!$guard->stopped('runpod')&&!studio_free_only($cfg)&&($account['remaining']??0)>=(int)$quote['max_total']&&($account['balance_after_verification']??0)>=(int)$quote['max_total'];
         $out[$cap]=['account_room'=>$accountRoom,'spec'=>$spec,'endpoint'=>$ep?['id'=>(int)$ep['id'],'label'=>$ep['label']]:null,'runtime'=>$runtime,'tariff'=>$tariff,'quote'=>$quote,'grant'=>$grant,'budget'=>$budget,'policy'=>$policy['paid_policy'],'account'=>$account,'evidence'=>$evidence];
     }
     return $out;

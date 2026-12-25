@@ -8,9 +8,9 @@ try{
  $tenant=(int)$ctx['tenant'];$brand=(int)($_POST['brand']??0);$batch=(int)($_POST['batch']??0);$network=is_string($_POST['network']??null)?$_POST['network']:'all';
  // The shared catalogue is administered separately from private brand inventory.
  if(($_POST['scope']??'')==='shared'){
-  if(empty($ctx['user']['platform_admin'])){http_response_code(403);studio_json_response(['error'=>'Solo administración puede ampliar el catálogo compartido.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
+  if(empty($ctx['user']['platform_admin'])||!empty($ctx['acting'])){http_response_code(403);studio_json_response(['error'=>'Solo administración puede ampliar el catálogo compartido.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;}
   $kind=is_string($_POST['kind']??null)?$_POST['kind']:'post';
-  $result=auto_catalogue_generate($db,(int)$ctx['user']['id'],$kind,'mixed',content_language_validate($_POST['language']??'')?:STUDIO_CONTENT_DEFAULT_LOCALE);
+  $result=auto_catalogue_generate($db,(int)$ctx['user']['id'],$kind,'mixed',content_language_validate($_POST['language']??'')?:STUDIO_CONTENT_DEFAULT_LOCALE,'','all',($_POST['automatic']??'')==='1'?'library':'neural');
   studio_json_response($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);exit;
  }
  // The first request of a collection sends an empty list: explode('') would yield [''] and wrongly route it to progress tracking.

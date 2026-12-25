@@ -86,6 +86,8 @@
  // Demand refill uses the same server-side quotas, role checks and worker as manual requests.
  // A failed/empty batch never creates a tight retry loop. Leave the end of the feed after
  // fresh cards arrive to arm another request; existing load-more remains the fallback.
+ // Shared automatic refill is explicitly free/library-based and runs once per entry.
+ if(gallery?.dataset.globalRefill==='1')setTimeout(async()=>{if(document.hidden)return;const cards=[...gallery.querySelectorAll('[data-proposal-card][data-origin=shared]')];const counts={post:0,story:0,reel:0,carousel:0};for(const card of cards)if(Object.hasOwn(counts,card.dataset.format))counts[card.dataset.format]++;const filter=gallery.querySelector('[name=format]')?.value||'all';const kind=filter==='all'?Object.keys(counts).sort((a,b)=>counts[a]-counts[b])[0]:filter;if(!Object.hasOwn(counts,kind)||counts[kind]>=4)return;try{const r=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,scope:'shared',automatic:'1',kind,language:requestedContentLanguage()});if(r.batch){let attempts=0;const poll=async()=>{if(document.hidden)return;try{if(await mergeNewProposals(true))return;if(++attempts<12)setTimeout(poll,15000);}catch{}};setTimeout(poll,15000);}}catch(err){feedback(err.message);}},1000);
  const demandScope=gallery?.dataset.feedDemand||'';
  let demandRunning=false,demandRequested=false,demandCanRearm=false;
  function nearFeedEnd(){if(!feedFooter)return false;const r=feedFooter.getBoundingClientRect();return r.top<=window.innerHeight+240&&r.bottom>=0;}
@@ -102,7 +104,7 @@
     // Prefer whichever supported format is least represented in the current mixed feed.
     const counts={post:0,story:0,reel:0};for(const card of gallery.querySelectorAll('[data-proposal-card]'))if(Object.hasOwn(counts,card.dataset.format))counts[card.dataset.format]++;
     const kind=format==='all'?Object.keys(counts).sort((a,b)=>counts[a]-counts[b])[0]:format;
-    result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,scope:'shared',kind,language});
+    result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,scope:'shared',automatic:'1',kind,language});
    }else{
     const brand=autoBrands[0];if(!brand)throw Error('Selecciona una marca para generar más propuestas.');
     result=await request('proposal-more.php',{csrf:gallery.dataset.favoriteCsrf,brand,network:gallery.querySelector('.catalogue-filters [name=platform]')?.value||'all',kind:format,mode:gallery.querySelector('[name=templates]')?.value==='1'?'ideas':'auto',language});
