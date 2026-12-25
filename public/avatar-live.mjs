@@ -1,5 +1,5 @@
 import {buildStylizedCharacter} from './avatar-live-cartoon.mjs?v=7';
-import {FORMATS,clamp,keyName,faceValues,faceMatrixPose,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh,retainTracked,observedPosePoint,nextAuxiliary} from './avatar-live-core.mjs?v=22';
+import {FORMATS,clamp,keyName,faceValues,faceMatrixPose,morphBindings,naturalFace,vrmFace,facePose,deltaPose,smooth,validateGlb,modelBudget,MAX_MODEL_BYTES,recorderType,poseDirection,POSE_SEGMENTS,restArmDirection,presenterFrame,directPerformance,smoothPerformance,temporalAlpha,neutralMedian,visemeBindings,vowelWeights,gazeVector,expressionPreview,torsoPose,torsoDelta,FACE_CHECKS,scriptedPerformance,shotYaw,trackingFresh,retainTracked,observedPosePoint,nextAuxiliary,FACIAL_KEYS,expressionBindings,facialCoverage,nativeFaceValues} from './avatar-live-core.mjs?v=23';
 import {FINGERS,handDirection,palmBasis,handAssignments,shoulderLift,shoulderDelta,fingerCandidates,sampleUpperBody,spokenGesture} from './avatar-live-hands.mjs?v=18';
 const $=id=>document.getElementById('live-'+id);
 const form=$('form'),status=$('status'),canvas=$('canvas'),video=$('camera'),platform=$('platform'),aspect=$('aspect');
@@ -8,7 +8,9 @@ const setText=(el,s)=>{if(el.textContent!==s)el.textContent=s;};const say=s=>set
 let speechResource=null,speechBusy=false,scripted=null,speechVoiceReady=!$('speech-generate').disabled;
 let jointCache={},handCache={},wristHistory={},wristAt={};
 const state={yaw:0,pitch:0,roll:0,values:Object.create(null),body:null,torso:{yaw:0,roll:0},shoulders:{left:0,right:0},hands:{}};
+let diagnosticRig=null;
 function buttons(){
+ refreshFacialDiagnostics();
  const active=!!stream,recording=!!recorder&&recorder.state==='recording';
  $('speech-generate').disabled=!speechVoiceReady||speechBusy||!!recorder||active;
  $('speech-record').disabled=!speechResource||speechBusy||!!recorder||active||!rig||loadingModel||fetchingPreset||!canvas.captureStream||!window.MediaRecorder;
@@ -108,7 +110,7 @@ async function loadModel(file,bundled=false){
   const morphs=[],vowels=[],keys=new Set();let head=null,jawBone=null;
   loaded.traverse(o=>{if(!head&&o.isBone&&/(?:^|[\s:_.-])(?:head|cabeza)$/i.test(o.name))head=o;if(!jawBone&&o.isBone&&/(?:^|[\s:_.-])jaw(?:bone)?$/i.test(o.name))jawBone=o;
    if(o.morphTargetDictionary&&o.morphTargetInfluences){const vb=visemeBindings(o.morphTargetDictionary);for(const {index,key} of vb)vowels.push([o,index,key]);const used=new Set(vb.map(x=>x.index));for(const {key:k,index:i} of morphBindings(o.morphTargetDictionary)){keys.add(k);if(!used.has(i))morphs.push([o,i,k]);}}});
-  const em=vrm?.expressionManager,hasJawExpression=!!em?.getExpression('jawOpen'),hasPreset=!!em?.getExpression('aa')||hasJawExpression;
+  const em=vrm?.expressionManager;const customExpressions=expressionBindings(Object.keys(em?.expressionMap??{}));const customKeys=new Set(customExpressions.map(x=>x.key));const hasJawExpression=customKeys.has('jawopen'),hasPreset=!!em?.getExpression('aa')||hasJawExpression;
   if(!hasPreset&&!keys.has('jawopen')&&!jawBone)throw Error('Modelo sin apertura de boca reconocida. Usa un VRM con expresión aa o un GLB con jawOpen, mouthOpen, viseme_aa o hueso Jaw.');
   const textures=new Set();let pixels=0;loaded.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){for(const t of Object.values(m)){if(!t?.isTexture||textures.has(t))continue;textures.add(t);const im=t.image;if(im?.width&&im?.height){pixels+=im.width*im.height;if(im.width>8192||im.height>8192)throw Error('Textura superior a 8192 píxeles por lado. Reduce esa textura.');}}}});if(pixels>96*1024*1024)throw Error('Texturas demasiado grandes en conjunto (más de 96 megapíxeles). Reduce las texturas.');
   const group=new THREE.Group(),box=new THREE.Box3().setFromObject(loaded),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
@@ -250,12 +252,21 @@ async function loadModel(file,bundled=false){
     const goal=l.b.quaternion.clone();l.b.quaternion.copy(previous).slerp(goal,dt?temporalAlpha(dt,.105):1);l.b.updateWorldMatrix(true,true);
    }
   }
-  const next={group,hasMouth:true,bodyRig:!!torsoBone||limbRests.size>0||!!rawHead,handRig:Object.keys(handRigs).length>0,capabilities,faceCenter,height,apply(v,p,dt=0){
-   if(em){const values=vrmFace(v);if(vrmGaze){const g=gazeVector(v);Object.assign(values,{lookLeft:Math.max(0,g.x),lookRight:Math.max(0,-g.x),lookUp:Math.max(0,g.y),lookDown:Math.max(0,-g.y)});}if(em.getExpression('mouthSmileLeft')||em.getExpression('mouthSmileRight'))values.happy=0;if(em.getExpression('browInnerUp'))values.surprised=0;if(hasJawExpression){for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;}if(em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))delete values.blink;else{delete values.blinkLeft;delete values.blinkRight;}
+  const directKeys=em?[...customKeys]:[...keys];const approximate=[];if(em?.getExpression('aa')||(!em&&vowels.length)||jawBone)approximate.push('jawopen','mouthpucker','mouthfunnel');if(em?.getExpression('blink'))approximate.push('eyeblinkleft','eyeblinkright');if(em?.getExpression('blinkLeft'))approximate.push('eyeblinkleft');if(em?.getExpression('blinkRight'))approximate.push('eyeblinkright');if(eyeControls.length||vrmGaze)for(const k of FACIAL_KEYS)if(k.startsWith('eyelook'))approximate.push(k);const coverage=facialCoverage(directKeys,approximate);const next={group,coverage,nativeFace:coverage.filter(x=>x.mode==='direct').length>=48,hasMouth:true,bodyRig:!!torsoBone||limbRests.size>0||!!rawHead,handRig:Object.keys(handRigs).length>0,capabilities,faceCenter,height,apply(v,p,dt=0){
+   if(em){const values=vrmFace(v);if(vrmGaze){const g=gazeVector(v);Object.assign(values,{lookLeft:Math.max(0,g.x),lookRight:Math.max(0,-g.x),lookUp:Math.max(0,g.y),lookDown:Math.max(0,-g.y)});}
+    if(customKeys.has('mouthsmileleft')||customKeys.has('mouthsmileright'))values.happy=0;
+    if(customKeys.has('browinnerup'))values.surprised=0;
+    if(customKeys.has('browdownleft')||customKeys.has('browdownright'))values.angry=0;
+    if(customKeys.has('mouthfrownleft')||customKeys.has('mouthfrownright'))values.sad=0;
+    if(hasJawExpression)for(const k of ['aa','ih','ou','ee','oh'])values[k]=0;
+    const left=customKeys.has('eyeblinkleft'),right=customKeys.has('eyeblinkright');
+    if(left||right||em.getExpression('blinkLeft')&&em.getExpression('blinkRight'))values.blink=0;
+    else if(em.getExpression('blink')){values.blinkLeft=0;values.blinkRight=0;}
+    if(left)values.blinkLeft=0;if(right)values.blinkRight=0;
+    if([...customKeys].some(k=>k.startsWith('eyelook')))for(const k of ['lookLeft','lookRight','lookUp','lookDown'])values[k]=0;
     for(const [k,value] of Object.entries(values))if(em.getExpression(k))em.setValue(k,clamp(value));
-    // Custom ARKit expressions, when explicitly supplied by the VRM.
-    for(const name of ['jawOpen','jawForward','jawLeft','jawRight','mouthClose','mouthSmileLeft','mouthSmileRight','mouthFrownLeft','mouthFrownRight','mouthPucker','mouthFunnel','mouthStretchLeft','mouthStretchRight','mouthLowerDownLeft','mouthLowerDownRight','mouthUpperUpLeft','mouthUpperUpRight','mouthPressLeft','mouthPressRight','eyeBlinkLeft','eyeBlinkRight','eyeWideLeft','eyeWideRight','eyeSquintLeft','eyeSquintRight','browInnerUp','browDownLeft','browDownRight','browOuterUpLeft','browOuterUpRight','cheekSquintLeft','cheekSquintRight','cheekPuff','noseSneerLeft','noseSneerRight','mouthDimpleLeft','mouthDimpleRight','mouthLeft','mouthRight','mouthRollLower','mouthRollUpper','mouthShrugLower','mouthShrugUpper','tongueOut','tongueout'])if(em.getExpression(name))em.setValue(name,clamp(v[keyName(name)]??0));
-   }if(!em){for(const [o,i,k] of morphs){o.morphTargetInfluences[i]=clamp(v[k]??0);}const weights=vowelWeights(v);for(const [o,i,k] of vowels)o.morphTargetInfluences[i]=clamp(weights[k]??0);}
+    for(const {name,key} of customExpressions)em.setValue(name,clamp(v[key]??0));
+   }else{for(const [o,i,k] of morphs)o.morphTargetInfluences[i]=clamp(v[k]??0);const weights=vowelWeights(v);for(const [o,i,k] of vowels)o.morphTargetInfluences[i]=clamp(weights[k]??0);}
    if(jawBone&&!hasPreset&&!keys.has('jawopen'))jawBone.quaternion.copy(jawRest).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(v.jawopen??0)*.35,0,0)));
    animateTorso(p);animateShoulders(p,dt);
    // Head rotation in camera/world axes, converted into parent-local space.
@@ -280,7 +291,7 @@ function animate(now){
     for(const k of ['yaw','pitch','roll'])state[k]=smooth(state[k],p[k],temporalAlpha(sampleDt,.075));
     lastValues=faceValues(r,video.videoWidth/Math.max(1,video.videoHeight));
     calibrationSamples.push({...lastValues});if(calibrationSamples.length>12)calibrationSamples.shift();
-    const values=naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value),{faithful:true});
+    const values=rig?.nativeFace?nativeFaceValues(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value)):naturalFace(lastValues,neutralValues,Number($('strength').value),Number($('jaw-limit').value),{faithful:true});
     state.values=smoothPerformance(state.values,values,sampleDt,Number($('smoothing').value));
    }else if(!tracked){lastPose=null;calibrationSamples=[];} // tolerate short detector gaps; relax only after the grace period
    $('jaw-meter').value=tracked?Math.round((state.values.jawopen??0)*100):0;$('jaw-value').textContent=$('jaw-meter').value+' %';setText($('indicator'),tracked?'Rostro detectado · procesamiento local':'No se detecta el rostro');buttons();
@@ -419,3 +430,15 @@ async function init(){
  }catch(e){say('No se pudo iniciar el render 3D. '+(e.message??''));renderer=null;buttons();}
 }
 init();
+
+function refreshFacialDiagnostics(){
+ const select=$('channel-test'),label=$('channel-report');if(!select||!label)return;
+ select.disabled=!rig?.coverage||!!stream||!!recorder||loadingModel;
+ if(diagnosticRig===rig)return;diagnosticRig=rig;
+ select.replaceChildren(new Option('Selecciona un control',''));
+ const coverage=rig?.coverage??[];
+ for(const item of coverage){const option=new Option(item.key+' · '+({direct:'directo',approximate:'aproximado',missing:'ausente'}[item.mode]),item.key);option.disabled=item.mode==='missing';select.add(option);}
+ label.textContent=coverage.length?coverage.filter(x=>x.mode==='direct').length+' / 52 controles directos · '+coverage.filter(x=>x.mode==='approximate').length+' aproximados · '+coverage.filter(x=>x.mode==='missing').length+' ausentes. La geometría debe comprobarse visualmente.':'Personaje procedural: controles específicos, no certificado ARKit.';
+}
+$('channel-test').addEventListener('change',()=>{if(!rig?.coverage||stream||recorder)return;demoUntil=0;const key=$('channel-test').value;rig.apply(key?{[key]:Number($('channel-strength').value)}:{},{yaw:0,pitch:0,roll:0,body:null,hands:{}},0);render();});
+$('channel-strength').addEventListener('input',()=>{if(!rig?.coverage||stream||recorder)return;const key=$('channel-test').value;if(key){rig.apply({[key]:Number($('channel-strength').value)},{yaw:0,pitch:0,roll:0,body:null,hands:{}},0);render();}});

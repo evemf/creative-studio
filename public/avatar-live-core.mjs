@@ -59,7 +59,7 @@ const ALIASES={mouthopen:'jawopen',mouthopening:'jawopen',jawdrop:'jawopen',vise
 export function morphKey(name){const k=keyName(name);return ALIASES[k]??k;}
 // One physical control per mesh. Never add an ARKit jaw and a vowel viseme
 // to the same face; both encode overlapping displacement.
-const FACIAL_KEYS=new Set(['browdownleft','browdownright','browinnerup','browouterupleft','browouterupright','cheekpuff','cheeksquintleft','cheeksquintright','eyeblinkleft','eyeblinkright','eyelookdownleft','eyelookdownright','eyelookinleft','eyelookinright','eyelookoutleft','eyelookoutright','eyelookupleft','eyelookupright','eyesquintleft','eyesquintright','eyewideleft','eyewideright','jawforward','jawleft','jawopen','jawright','mouthclose','mouthdimpleleft','mouthdimpleright','mouthfrownleft','mouthfrownright','mouthfunnel','mouthleft','mouthlowerdownleft','mouthlowerdownright','mouthpressleft','mouthpressright','mouthpucker','mouthright','mouthrolllower','mouthrollupper','mouthshruglower','mouthshrugupper','mouthsmileleft','mouthsmileright','mouthstretchleft','mouthstretchright','mouthupperupleft','mouthupperupright','nosesneerleft','nosesneerright','tongueout']);
+export const FACIAL_KEYS=new Set(['browdownleft','browdownright','browinnerup','browouterupleft','browouterupright','cheekpuff','cheeksquintleft','cheeksquintright','eyeblinkleft','eyeblinkright','eyelookdownleft','eyelookdownright','eyelookinleft','eyelookinright','eyelookoutleft','eyelookoutright','eyelookupleft','eyelookupright','eyesquintleft','eyesquintright','eyewideleft','eyewideright','jawforward','jawleft','jawopen','jawright','mouthclose','mouthdimpleleft','mouthdimpleright','mouthfrownleft','mouthfrownright','mouthfunnel','mouthleft','mouthlowerdownleft','mouthlowerdownright','mouthpressleft','mouthpressright','mouthpucker','mouthright','mouthrolllower','mouthrollupper','mouthshruglower','mouthshrugupper','mouthsmileleft','mouthsmileright','mouthstretchleft','mouthstretchright','mouthupperupleft','mouthupperupright','nosesneerleft','nosesneerright','tongueout']);
 export function morphBindings(dictionary){
  const entries=Object.entries(dictionary).map(([name,index])=>({name:keyName(name),key:morphKey(name),index}));
  const chosen=new Map();
@@ -68,7 +68,7 @@ export function morphBindings(dictionary){
   const rank=e.name===e.key?3:e.name.startsWith('viseme')?1:2;
   if(!chosen.has(e.key)||chosen.get(e.key).rank<rank)chosen.set(e.key,{...e,rank});
  }
- return [...chosen.values()].map(({key,index})=>({key,index}));
+ return uniqueMorphBindings([...chosen.values()].sort((a,b)=>b.rank-a.rank).map(({key,index})=>({key,index})));
 }
 export function naturalFace(values,baseline={},gain=1,jawLimit=.48,{faithful=false}={}){
  const v=Object.create(null);
@@ -328,4 +328,31 @@ export function scriptedPerformance(samples,bins,sampleRate,time,dt,previous={})
  eyeblinkleft:blink,eyeblinkright:blink*.97,browinnerup:accent*.22,browouterupleft:accent*.15,browouterupright:accent*.10},side*.12,Math.sin(t*.39)*.07);
  const pose={yaw:side*(.045+level*.045),pitch:breath-accent*.08,roll:Math.sin(t*.31)*.03+accent*.015};
  return {level,accent,nextBlink:next,blinkAt,index,values,pose};
+}
+
+/** Resolve every canonical channel independently, preferring native expression names. */
+export function expressionBindings(names){
+ const chosen=new Map();
+ for(const name of names){const normalized=keyName(name),key=morphKey(name);if(!FACIAL_KEYS.has(key)||normalized.startsWith('viseme'))continue;const rank=normalized===key?2:1;if(!chosen.has(key)||chosen.get(key).rank<rank)chosen.set(key,{name,key,rank});}
+ return [...chosen.values()].map(({name,key})=>({name,key}));
+}
+export function facialCoverage(direct=[],approximate=[]){
+ const native=new Set(direct),fallback=new Set(approximate);
+ return [...FACIAL_KEYS].map(key=>({key,mode:native.has(key)?'direct':fallback.has(key)?'approximate':'missing'}));
+}
+/** Avoid writing the same physical morph index twice, even if a model aliases names. */
+export function uniqueMorphBindings(bindings){
+ const used=new Set();return bindings.filter(b=>{if(used.has(b.index))return false;used.add(b.index);return true;});
+}
+export function nativeFaceValues(values,baseline={},gain=1,jawLimit=1){
+ const out=Object.create(null);
+ for(const key of FACIAL_KEYS){const zero=key.startsWith('eyeblink')||key.startsWith('eyelook')?0:clamp(baseline[key]??0,0,.8);out[key]=clamp((clamp(values[key]??0)-zero-.005)/Math.max(.2,1-zero)*gain);}
+ out.jawopen*=clamp(jawLimit,.15,1);
+ // Opposed directions cannot both be fully active. Lip seal and jaw opening
+ // ARE independent anatomical actions; do not erase one based on the other.
+ for(const [a,b] of [['jawleft','jawright'],['mouthleft','mouthright'],...['left','right'].flatMap(side=>[['eyelookin'+side,'eyelookout'+side],['eyelookup'+side,'eyelookdown'+side]])]){
+  const common=Math.min(out[a],out[b]);out[a]-=common;out[b]-=common;
+ }
+ for(const side of ['left','right'])out['eyewide'+side]*=1-out['eyeblink'+side];
+ return out;
 }
