@@ -264,18 +264,24 @@ if($isRoot&&isset($_GET['gpu_grant'])){
 $bp = [];
 if ($isRoot && isset($_GET['runpod_monthly'])) {
  require_once __DIR__.'/../src/ModelOperations.php';
- $specs = model_operations_specs();
- foreach (['video', 'music', 'sfx', 'tts'] as $capability) {
-  $ep = gpu_endpoints($db, $capability)[0] ?? null;
-  if (!$ep || ($specs[$capability]['units'] ?? null) === null) continue;
-  try { $guard->quote('runpod', (string)$ep['model'], $capability, $specs[$capability]['units']); } catch (SpendQuoteUnavailable) { continue; }
-  $bp = ['payer' => 'platform', 'tenant' => 0, 'provider' => 'runpod', 'model' => '*', 'operation' => '*', 'sample_model' => (string)$ep['model'], 'sample_operation' => $capability,
-   'sample_units' => (int)$specs[$capability]['units'], 'monthly' => '10,00', 'per_request' => '2,00', 'basis' => 'prepaid_no_autoreload',
-   'evidence' => 'Saldo prepago RunPod'.(isset($overview['balance']) ? ' leído por API: '.money((int)$overview['balance'], 'USD') : '').', recarga automática desactivada',
-   'valid_until' => gmdate('Y-m-d', strtotime('+12 months -1 day'))];
-  break;
+ $specs=model_operations_specs();$account=$guard->accountUsage('runpod','USD');$quotes=[];
+ if(!$account['verified']||!$account['autoreload_confirmed']||empty($account['cap']))$error='Primero verifica el saldo y la recarga automática desactivada en Saldo y límites. No se crea ninguna autorización.';
+ else{
+  foreach(['video','music','sfx','tts'] as $capability){
+   foreach(gpu_endpoints($db,$capability) as $ep){
+    if(($specs[$capability]['units']??null)===null)continue;
+    try{$quotes[]=$guard->quote('runpod',(string)$ep['model'],$capability,$specs[$capability]['units']);}catch(SpendQuoteUnavailable){}
+   }
+  }
+  usort($quotes,static fn($a,$b)=>$b['max_total']<=>$a['max_total']);$q=$quotes[0]??null;
+  if(!$q)$error='Falta una tarifa verificada de RunPod.';
+  elseif((int)$q['max_total']>(int)$account['cap'])$error='La generación de ejemplo supera el techo mensual ya autorizado. Revisa las tarifas o elige un motor más económico.';
+  else{
+   $bp=['payer'=>'platform','tenant'=>0,'provider'=>'runpod','model'=>'*','operation'=>'*','sample_model'=>$q['model'],'sample_operation'=>$q['operation'],'sample_units'=>$q['units'],'monthly'=>number_format($account['cap']/1000000,6,',',''),'per_request'=>number_format($q['max_total']/1000000,6,',',''),'basis'=>'prepaid_no_autoreload','evidence'=>'Verificación vigente de la cuenta RunPod: '.$account['verified_at'].'; recarga desactivada confirmada el '.$account['autoreload_attested_at'],'valid_until'=>gmdate('Y-m-d',strtotime('+12 months -1 day'))];
+   $budgetPreview=$bp;$budgetQuote=$q;
+  }
  }
- if (!$bp) $error = 'Para calcular el presupuesto compartido falta una tarifa verificada de algún endpoint RunPod: verifícala en «Tarifas».';
+
 }
 if($isRoot&&isset($_GET['runpod_budget'])){
  require_once __DIR__.'/../src/ModelOperations.php';
@@ -339,8 +345,8 @@ function money_edit(int $micros): string { $v = rtrim(rtrim(number_format($micro
 <button>Aprobar presupuesto mensual</button></form></div>
 <?php endif ?>
 <?php if ($isRoot && !array_filter($budgets, static fn($b) => $b['provider'] === 'runpod' && $b['model'] === '*' && $b['operation'] === '*' && in_array($b['status'], ['active', 'paused'], true))): ?>
-<p class="spend-preset"><a class="button" href="spend.php?runpod_monthly=1#presupuestos">Preparar presupuesto compartido RunPod: 10 USD/mes · 2 USD por generación</a> <span class="muted">Cubre vídeo, música, SFX y voz; aviso al 80 %; sin recargas. Lo revisas y apruebas en el paso siguiente.</span></p><?php endif ?>
-<details<?= $bp ? ' open' : '' ?>><summary>Nuevo presupuesto mensual</summary>
+<p class="spend-preset"><a class="button" href="spend.php?runpod_monthly=1#presupuestos">Activar GPU bajo demanda con mi límite actual</a> <span class="muted">Reutiliza el techo de cuenta ya autorizado y calcula el máximo por generación con tarifas verificadas. Solo confirma el resumen; no necesitas introducir importes.</span></p><?php endif ?>
+<details><summary>Configuración avanzada de presupuesto mensual</summary>
 <form method="post" class="spend-form"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="budget_preview">
 <?php if ($isRoot): ?><label>Pagador<select name="payer"><option value="platform">Plataforma</option><option value="client">Cliente (su propia cuenta)</option></select></label>
 <label>Cliente<select name="tenant"><option value="0">Cualquier cliente (solo plataforma)</option><?php foreach ($tenants as $t): ?><option value="<?= (int)$t['id'] ?>"><?=h($t['name'])?></option><?php endforeach ?></select></label><?php endif ?>

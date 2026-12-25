@@ -24,3 +24,5 @@ for(const state of ['Trabajando','En cola','Autorización','Revisión','Estado s
 assert.equal(camera.idleDecision('Disponible',false,60000,true),'return');
 const rest=[40.3,43.8],seat=camera.sceneSeats[0],path=camera.sceneWalkPath(seat,rest);assert.deepEqual(path[0],seat);assert.deepEqual(path.at(-1),rest);assert.deepEqual(camera.sceneWalkPath(rest,seat),path.slice().reverse());assert(path.length>=3);
 console.log('Office available/working transition and aisle routing OK');
+
+assert.equal(camera.panoramicSeats.length,16);assert.equal(camera.panoramicRest.length,16);assert.equal(new Set(camera.panoramicSeats.map(p=>p.join(','))).size,16);for(const p of [...camera.panoramicSeats,...camera.panoramicRest])assert(p.every(v=>v>0&&v<100));const route=camera.panoramicPath(camera.panoramicSeats[0],camera.panoramicRest[15]);assert.deepEqual(route[0],camera.panoramicSeats[0]);assert.deepEqual(route.at(-1),camera.panoramicRest[15]);
