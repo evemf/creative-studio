@@ -199,3 +199,26 @@ function director_recover_failed(PDO $db,array $cfg,int $tenant,int $actor,int $
   audit($db,$actor,$tenant,'video_director.recover','director:'.$id,['shots'=>$count]);$db->commit();return $count;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+/** Generate the next shot from a real end frame of the preceding completed shot. */
+function director_continue(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,bool $consent):int {
+ if(!$consent||$index<1)throw new InvalidArgumentException('Confirma los derechos y selecciona una toma posterior.');
+ $path=null;$db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+  $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
+  if(!brand_access_allows($brand,'editor')||$p['editor_job_id']||!isset($doc['shots'][$index])||!empty($doc['shots'][$index]['job']))throw new InvalidArgumentException('Selecciona un plano nuevo de un proyecto editable.');
+  $prev=director_status($db,$tenant,$brand,$doc['shots'][$index-1]);if(($prev['status']??null)!=='completed'||empty($prev['resource']))throw new InvalidArgumentException('La toma anterior debe estar completada.');
+  $q=$db->prepare("SELECT * FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=? AND mime='video/mp4'");$q->execute([$tenant,$brand,$prev['resource']]);$row=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$row||!preg_match('/^[a-f0-9]{48}$/D',$row['filename']))throw new InvalidArgumentException('Vídeo de referencia no disponible.');
+  studio_license_assert_sources([studio_license_resource($row)]);$source=asset_root().'/'.$row['filename'];$info=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',$source);
+  if(!$info['video']||!is_finite($info['duration'])||$info['duration']<.5||$info['duration']>180)throw new InvalidArgumentException('Referencia inválida.');
+  $shot=$doc['shots'][$index];$shot['reference']=1;$route=director_route($cfg,$doc,$shot,[],director_route_evidence($db,$tenant));
+  $name=bin2hex(random_bytes(24));$path=asset_root().'/'.$name;asset_require_space(10000000);
+  media_ffmpeg($cfg['ffmpeg_binary']??'/usr/bin/ffmpeg',['-protocol_whitelist','file,pipe','-ss',sprintf('%.3f',max(0,$info['duration']-.15)),'-i',$source,'-map','0:v:0','-frames:v','1','-vf','scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2','-threads','1','-c:v','png','-f','image2',$path],30);
+  if(asset_type($path)!=='image/png'||!chmod($path,0600))throw new RuntimeException('No se pudo extraer el fotograma.');
+  $db->prepare('INSERT INTO brand_resources(tenant_id,brand_id,filename,original_name,mime,bytes,provenance) VALUES(?,?,?,?,?,?,?)')->execute([$tenant,$brand,$name,'Continuidad plano '.$index.' · proyecto '.$id.'.png','image/png',filesize($path),json_encode(['origin'=>'director_continuity','source_resource_id'=>(int)$prev['resource'],'source_job_id'=>(int)$prev['id'],'rights_review_required'=>true],JSON_THROW_ON_ERROR)]);
+  $shot['reference']=(int)$db->lastInsertId();$shot['continuity_from_job']=(int)$prev['id'];$shot['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot).' Continue from the supplied final frame, preserve identity and spatial relationships before progressing to the next action.',$cfg,$route,$shot['reference'],true);
+  $doc['shots'][$index]=$shot;$db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.continue','director:'.$id,['shot'=>$index+1,'job'=>$shot['job'],'source_job'=>$prev['id']]);$db->commit();return $shot['job'];
+ }catch(Throwable $e){if($db->inTransaction()){$db->rollBack();if($path!==null)@unlink($path);}throw $e;}
+}

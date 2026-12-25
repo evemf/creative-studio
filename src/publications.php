@@ -35,7 +35,7 @@ function publication_reuse(PDO $db,int $tenant,int $id,int $actor,bool $draft=fa
    $bytes=filesize($source);if(!$bytes||$bytes>50*1024*1024)throw new InvalidArgumentException('Recurso original no válido.');
    $mime=asset_type($source);if($mime!==$a['mime'])throw new InvalidArgumentException('El formato original ha cambiado.');
    asset_require_space($bytes);$name=bin2hex(random_bytes(24));$path=$root.'/'.$name;$written[]=$path;
-   if(!copy($source,$path)||filesize($path)!==$bytes||!chmod($path,0600))throw new RuntimeException('No se pudo copiar el recurso.');
+   if($target!==null&&$mime==='video/mp4'){$bytes=publication_video_variant(studio_config(),$source,$path,$network,$p['format']);}elseif(!copy($source,$path)||filesize($path)!==$bytes||!chmod($path,0600))throw new RuntimeException('No se pudo copiar el recurso.');
    $db->prepare('INSERT INTO publication_assets(publication_id,tenant_id,filename,mime,bytes,position) VALUES(?,?,?,?,?,?)')->execute([$new,$tenant,$name,$mime,$bytes,$a['position']]);$assetMap[(int)$a['id']]=(int)$db->lastInsertId();
   }
   $q=$db->prepare('SELECT document FROM studio_documents WHERE publication_id=? AND tenant_id=?');$q->execute([$id,$tenant]);if($doc=$q->fetchColumn()){
@@ -62,4 +62,18 @@ function publication_variant_layout(array $doc,string $format):array {
  $scale=min($to[0]/$from[0],$to[1]/$from[1]);$dx=($to[0]-$from[0]*$scale)/2;$dy=($to[1]-$from[1]*$scale)/2;
  foreach($doc['pages'] as &$page)foreach($page['layers'] as &$l){$l['x']=$dx+$l['x']*$scale;$l['y']=$dy+$l['y']*$scale;$l['w']=max(1,$l['w']*$scale);$l['h']=max(1,$l['h']*$scale);$l['size']=max(8,min(400,($l['size']??72)*$scale));}unset($l,$page);
  $doc['format']=$format;return studio_document($doc);
+}
+
+/** Preserve the complete video and its audio; fit rather than crop subjects or burned-in text. */
+function publication_video_variant(array $cfg,string $source,string $path,string $network,string $format):int {
+ require_once __DIR__.'/MediaTools.php';
+ $probe=$cfg['ffprobe_binary']??'/usr/bin/ffprobe';$ffmpeg=$cfg['ffmpeg_binary']??'/usr/bin/ffmpeg';
+ $before=media_streams($probe,$source);$v=$before['video'];$duration=$before['duration'];
+ if(!$v||!is_finite($duration)||$duration<=0||$duration>180||$v['width']*$v['height']>16777216)throw new InvalidArgumentException('El vídeo requiere una adaptación manual por duración o resolución.');
+ [$w,$h]=($format==='story'||in_array($network,['instagram','tiktok'],true))?[1080,1920]:($v['width']>=$v['height']?[1920,1080]:[1080,1350]);
+ asset_require_space(52428800);
+ media_ffmpeg($ffmpeg,['-protocol_whitelist','file,pipe','-i',$source,'-map','0:v:0','-map','0:a:0?','-vf',"scale=$w:$h:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=$w:$h:(ow-iw)/2:(oh-ih)/2,setsar=1",'-c:v','libx264','-preset','veryfast','-crf','20','-maxrate','4000k','-bufsize','8000k','-r','30','-pix_fmt','yuv420p','-threads','2','-c:a','aac','-b:a','128k','-movflags','+faststart','-fs','52428800','-f','mp4',$path],180);
+ clearstatcache(true,$path);$bytes=filesize($path);$after=media_streams($probe,$path);
+ if(!$bytes||$bytes>52428800||asset_type($path)!=='video/mp4'||($after['video']['codec']??'')!=='h264'||$after['video']['width']!==$w||$after['video']['height']!==$h||abs($after['duration']-$duration)>.35||($before['audio']&&!$after['audio'])||!chmod($path,0600))throw new RuntimeException('La adaptación no conserva el vídeo completo.');
+ return $bytes;
 }

@@ -315,12 +315,14 @@ function proposal_editorial_resolve(array $slots,array $memory,array $seen,calla
   foreach($selection['diagnostics'] as $slot=>$reasons)$diagnostics[$slot]=$reasons;
  }
  foreach(array_diff_key($slots,$accepted) as $slot=>$base){
+  $best=null;$bestReport=null;$bestRank=-INF;
   foreach($fallback as $candidate){
    // If the text engine cannot supply humor, preserve the normal editorial format.
    // A local non-humorous fallback must never be labelled a meme.
    $report=proposal_editorial_quality($candidate,$memory,$seen,$base['kind']);if(!$report['passed'])continue;
-   $accepted[$slot]=['candidate'=>$candidate,'quality'=>$report,'origin'=>'local_editorial'];$seen[]=['title'=>$candidate['title'],'caption'=>$candidate['social_caption'],'image_prompt'=>$candidate['image_prompt'],'video_prompt'=>$candidate['video_prompt']??'','visual_subject'=>$candidate['visual_subject']??''];unset($diagnostics[$slot]);break;
+   $report['diversity_penalty']=creative_direction_repetition($candidate,$seen);$rank=$report['score']+min(20,max(0,$report['brand_fit']['score']??0))-$report['diversity_penalty'];if($rank>$bestRank){$best=$candidate;$bestReport=$report;$bestRank=$rank;}
   }
+  if($best!==null){$accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport,'origin'=>'local_editorial'];$seen[]=array_replace(proposal_editorial_history_entry($best),['image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'']);unset($diagnostics[$slot]);}
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'unfilled'=>array_keys(array_diff_key($slots,$accepted))];
 }
