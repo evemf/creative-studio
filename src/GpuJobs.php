@@ -140,7 +140,23 @@ function gpu_jobs_work(PDO $db, array $config, string $table, callable $submit, 
     if($proposalOnly&&$table!=='neural_jobs')throw new InvalidArgumentException('Invalid proposal GPU queue');
     $scope=$proposalOnly?" AND EXISTS (SELECT 1 FROM production_items i JOIN auto_proposal_batches a ON a.order_id=i.order_id AND a.tenant_id=i.tenant_id AND a.brand_id=i.brand_id AND a.status='dispatched' WHERE i.tenant_id=j.tenant_id AND i.brand_id=j.brand_id AND i.neural_job_id=j.id)":'';
     if($avatarOnly){if($table!=='neural_jobs')throw new InvalidArgumentException('Cola de identidad inválida');$scope.=" AND (j.avatar_id IS NOT NULL OR j.fictional_reference_id IS NOT NULL)";}
-    $rows = $db->query("SELECT j.*, TIMESTAMPDIFF(SECOND, j.updated_at, NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status IN ('queued','running')$scope ORDER BY j.status='running' DESC, j.id LIMIT ".(int)$max)->fetchAll();
+    $max=max(1,min(30,$max));
+    // Interleave dispatch and polling. A full remote queue must not prevent
+    // other authorized endpoints from receiving work. Preserve per-job locks.
+    $rows = $db->query("SELECT eligible.* FROM (SELECT j.*, TIMESTAMPDIFF(SECOND,j.updated_at,NOW()) age,
+        ROW_NUMBER() OVER(PARTITION BY j.status,j.tenant_id ORDER BY j.id) AS tenant_turn
+        FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1
+        WHERE j.status IN ('queued','running')$scope) eligible
+        ORDER BY tenant_turn, status='running' DESC, id LIMIT ".$max)->fetchAll();
+    if($max>1){
+        // When both phases exist, guarantee one slot for each, without exceeding max.
+        foreach(['running','queued'] as $phase){
+            if(in_array($phase,array_column($rows,'status'),true))continue;
+            $q=$db->prepare("SELECT j.*,TIMESTAMPDIFF(SECOND,j.updated_at,NOW()) age FROM $table j JOIN tenants t ON t.id=j.tenant_id AND t.active=1 WHERE j.status=? $scope ORDER BY j.id LIMIT 1");
+            $q->execute([$phase]);$extra=$q->fetch();
+            if($extra){if(count($rows)>=$max)array_pop($rows);$rows[]=$extra;}
+        }
+    }
     $done = 0;
     foreach ($rows as $j) {
         $lock = 'studio_'.GPU_JOB_TABLES[$table].'_'.$j['id'];

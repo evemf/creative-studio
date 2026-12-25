@@ -136,3 +136,6 @@ gpu_check(array_column(array_column($ranked,'endpoint'),'id')===[2,3,1]);
 gpu_check(gpu_gateway_capacity(['busy'=>false,'queued'=>0])['capacity']==='ready');
 gpu_check(gpu_gateway_capacity(['busy'=>true,'queued'=>3])===['capacity'=>'cold','queued'=>3]);
 gpu_check(gpu_gateway_capacity([])['capacity']==='unknown');
+
+// The production queue must retain capacity for both polling and dispatch.
+$gpuQueueSource=file_get_contents(__DIR__.'/../src/GpuJobs.php');gpu_check(str_contains($gpuQueueSource,'PARTITION BY j.status,j.tenant_id')&&str_contains($gpuQueueSource,"foreach(['running','queued'] as \$phase)"));
