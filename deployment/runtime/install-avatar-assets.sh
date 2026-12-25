@@ -17,8 +17,20 @@ cp -R node_modules/@mediapipe/tasks-vision/wasm "$out/vision/"
 find node_modules/@mediapipe/tasks-vision -maxdepth 1 -iname 'license*' -exec cp {} "$out/vision/" \;
 node - "$out/vision/face_landmarker.task" <<'NODE'
 const fs=require('node:fs/promises');
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function fetchWithRetry(url){
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(45000)});
+   if(r.ok)return r;
+   if(![408,425,429,500,502,503,504].includes(r.status))throw Object.assign(new Error('Asset HTTP '+r.status),{permanent:true});
+   await r.body?.cancel();
+   throw Error('Asset HTTP '+r.status);
+  }catch(e){if(e.permanent||attempt===3)throw e;console.warn('Retrying pinned asset '+new URL(url).pathname+' ('+(attempt+2)+'/4): '+e.message);await sleep(1000*2**attempt);}
+ }
+}
 (async()=>{
- const r=await fetch('https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',{signal:AbortSignal.timeout(120000)});
+ const r=await fetchWithRetry('https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task');
  if(!r.ok)throw Error('Face Landmarker download: '+r.status);
  const a=Buffer.from(await r.arrayBuffer());
  if(a.length<3000000||a.length>6000000)throw Error('Unexpected face model size');
@@ -29,8 +41,20 @@ mkdir -p "$out/characters"
 node - "$out/characters" "$out/vision/pose_landmarker.task" "$out/vision/hand_landmarker.task" <<'NODE'
 const fs=require('node:fs/promises'),crypto=require('node:crypto'),path=require('node:path');
 const root='https://raw.githubusercontent.com/interviewflowai/talking-avatar/489c0b820b15498d2a0084ed477d11a5aadb8cd0/avatars/';
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function fetchWithRetry(url){
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(45000)});
+   if(r.ok)return r;
+   if(![408,425,429,500,502,503,504].includes(r.status))throw Object.assign(new Error('Asset HTTP '+r.status),{permanent:true});
+   await r.body?.cancel();
+   throw Error('Asset HTTP '+r.status);
+  }catch(e){if(e.permanent||attempt===3)throw e;console.warn('Retrying pinned asset '+new URL(url).pathname+' ('+(attempt+2)+'/4): '+e.message);await sleep(1000*2**attempt);}
+ }
+}
 async function download(url,max){
- const r=await fetch(url,{signal:AbortSignal.timeout(120000)});
+ const r=await fetchWithRetry(url);
  if(!r.ok)throw Error('Asset download: '+r.status);
  const a=Buffer.from(await r.arrayBuffer());
  if(a.length<100||a.length>max)throw Error('Unexpected asset size');
