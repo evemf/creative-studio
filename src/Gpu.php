@@ -237,6 +237,7 @@ function gpu_endpoint_blocker(PDO $db, array $config, array $ep, string $operati
     if ($cap || in_array($provider, SPEND_ACCOUNT_CAP_REQUIRED, true)) {
         $acc = $guard->accountUsage($provider, (string)$quote['currency']);
         if (!$acc['verified']) return 'Saldo de '.$name.' sin verificar en las últimas '.SPEND_ACCOUNT_VERIFY_MAX_HOURS.' h.';
+        if ($provider==='runpod'&&!$acc['autoreload_confirmed']) return 'Confirma la recarga automática desactivada en Gasto y presupuestos.';
         if (($acc['remaining'] ?? 0) < (int)$quote['max_total']) return 'El presupuesto mensual de '.$name.' no cubre esta generación.';
         if ($acc['balance_after_verification'] !== null && $acc['balance_after_verification'] < (int)$quote['max_total']) return 'El saldo verificado no cubre esta generación.';
     }

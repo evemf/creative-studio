@@ -110,7 +110,7 @@ foreach ($registry as $k => $m) {
 <?php if($ep&&!$canTest&&!$isTraining&&!$active):?><p class="models-job">Siguiente paso: <?=h(!$op['tariff']?'verificar tarifa':(!$q?'obtener cotización':(!$op['account_room']?'revisar modo gratuito, parada, saldo y recarga automática':(!$op['grant']?'autorizar una nueva prueba':(!$op['budget']?'revisar presupuesto y política':'comprobar servicio')))))?>.</p><?php endif;?>
 <?php if($ev['output']):?><a class="models-result-link" href="<?=h($ev['output']['url'])?>">Ver último resultado →</a><?php if(in_array($cap,['video','video_av','speech_video','lip_sync'],true)):?><a href="<?=h($ev['output']['url'].'&download=1')?>">Descargar MP4 ↓</a><?php endif;?><?php endif;?>
 <details class="models-op-detail"><summary>Configuración y comprobaciones</summary><p><?=h($runtime['detail'])?></p>
-<ul class="model-op-checks">
+<?php if(!empty($op['blockers'])&&!$isTraining):?><details class="models-op-detail" open><summary>Qué impide generar</summary><ul><?php foreach($op['blockers'] as $reason):?><li><?=h($reason)?></li><?php endforeach;?></ul><a href="spend.php#presupuestos">Resolver autorización y presupuesto →</a></details><?php endif;?><ul class="model-op-checks">
 <li><?= $ep?'✓':'○' ?> Endpoint habilitado</li>
 <li><?= $op['tariff']?'✓':'○' ?> Tarifa vigente</li>
 <?php if(!$isTraining):?>

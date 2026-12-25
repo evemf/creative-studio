@@ -22,7 +22,7 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
     foreach(['tts','sfx','music','video','video_av','lip_sync','speech_video'] as $cap){
         $rows=gpu_endpoints($db,$cap,false);
         if(in_array($cap,['video_av','lip_sync'],true)&&!$rows)continue;
-        $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])));
+        $enabled=array_values(array_filter($rows,static fn($r)=>!empty($r['enabled'])&&$r['provider']==='runpod'));
         $ep=$enabled[0]??null;$profile=null;$why=[];$remoteConfig=null;$quote=null;$tariffSuggestion=null;$healthHttp=null;$workers=null;
         if($ep){
             $remoteConfig=$remote[$ep['endpoint_ref']]??null;
@@ -53,7 +53,7 @@ function runtime_runpod_repair(PDO $db,array $cfg,bool $repair=false):array {
                 catch(Throwable){$why[]='Health sin respuesta';}
             }
         }
-        $local=model_gpu_primary_readiness($rows,studio_free_only($cfg),$key!=='',$account,$guard->stopped('runpod'),$profile);
+        $local=model_gpu_primary_readiness(array_values(array_filter($rows,static fn($r)=>$r['provider']==='runpod')),studio_free_only($cfg),$key!=='',$account,$guard->stopped('runpod'),$profile);
         $why=array_merge($local['blockers'],$why);
         if($cap==='speech_video'&&($speechWhy=avatar_speech_blocker($db,$cfg)))$why[]=$speechWhy;
         if($quote!==null&&(($account['remaining']??0)<$quote['max_total']||($account['balance_after_verification']??0)<$quote['max_total']))$why[]='Saldo o techo insuficientes para la prueba';

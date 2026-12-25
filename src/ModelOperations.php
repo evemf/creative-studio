@@ -100,7 +100,8 @@ function model_operations(PDO $db,array $cfg,int $tenant,array $health):array {
         }
         $runtime=$health['runpod:'.$cap]??['state'=>'not_configured','detail'=>'Sin configurar'];
         $accountRoom=$quote!==null&&$quote['currency']==='USD'&&$account['verified']&&$account['autoreload_confirmed']&&!$guard->stopped('runpod')&&!studio_free_only($cfg)&&($account['remaining']??0)>=(int)$quote['max_total']&&($account['balance_after_verification']??0)>=(int)$quote['max_total'];
-        $out[$cap]=['account_room'=>$accountRoom,'spec'=>$spec,'endpoint'=>$ep?['id'=>(int)$ep['id'],'label'=>$ep['label']]:null,'runtime'=>$runtime,'tariff'=>$tariff,'quote'=>$quote,'grant'=>$grant,'budget'=>$budget,'policy'=>$policy['paid_policy'],'account'=>$account,'evidence'=>$evidence];
+        $blockers=[];if(studio_free_only($cfg))$blockers[]='Modo exclusivamente gratuito activo';if($guard->stopped('runpod'))$blockers[]='Parada de emergencia activa';if(!$account['verified'])$blockers[]='Saldo sin verificar';if(!$account['autoreload_confirmed'])$blockers[]='Recarga automática desactivada sin confirmación vigente';if(!$ep)$blockers[]='Endpoint no registrado';elseif(!$tariff)$blockers[]='Tarifa sin verificar';if($quote!==null){if(!$accountRoom&&!$blockers)$blockers[]='Saldo o límite de cuenta insuficiente';if(!$grant)$blockers[]='Falta autorización del pagador: '.$spec['payer'];if(!$budget)$blockers[]='Presupuesto o política del espacio insuficiente';}if(empty($runtime['ok']))$blockers[]='Conexión al servicio sin confirmar';
+        $out[$cap]=['blockers'=>$blockers,'account_room'=>$accountRoom,'spec'=>$spec,'endpoint'=>$ep?['id'=>(int)$ep['id'],'label'=>$ep['label']]:null,'runtime'=>$runtime,'tariff'=>$tariff,'quote'=>$quote,'grant'=>$grant,'budget'=>$budget,'policy'=>$policy['paid_policy'],'account'=>$account,'evidence'=>$evidence];
     }
     return $out;
 }
