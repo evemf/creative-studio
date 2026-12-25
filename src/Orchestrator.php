@@ -132,7 +132,7 @@ final class Orchestrator {
     }
 
     private function claimOnce(?int $tenant, ?array $capabilities): ?array {
-        $sql = "SELECT t.id,t.tenant_id FROM orch_tasks t JOIN orch_runs r ON r.id=t.run_id AND r.status='running' JOIN tenants n ON n.id=t.tenant_id AND n.active=1
+        $sql = "SELECT t.id,t.tenant_id,t.run_id FROM orch_tasks t JOIN orch_runs r ON r.id=t.run_id AND r.status='running' JOIN tenants n ON n.id=t.tenant_id AND n.active=1
                 WHERE t.status='ready' AND t.available_at<=UTC_TIMESTAMP()";
         $p = [];
         if ($tenant !== null) { $sql .= ' AND t.tenant_id=?'; $p[] = $tenant; }
@@ -141,9 +141,18 @@ final class Orchestrator {
         $s = $this->db->prepare($sql);
         $s->execute($p);
         foreach ($s->fetchAll() as $c) {
+            $liveAcquired=false;
             $this->db->beginTransaction();
             try {
                 $this->db->prepare('SELECT id FROM tenants WHERE id=? FOR UPDATE')->execute([$c['tenant_id']]);
+                $run=$this->lockRun((int)$c['run_id']);
+                if($run['status']!=='running'){$this->db->commit();continue;}
+                // A campaign with a hard budget uses one execution lane at a time.
+                // Other campaigns and unrestricted independent stages remain concurrent.
+                if($run['budget_micros']!==null){
+                    $busy=$this->db->prepare("SELECT id FROM orch_tasks WHERE run_id=? AND status='running' LIMIT 1 FOR UPDATE");$busy->execute([$run['id']]);
+                    if($busy->fetchColumn()){$this->db->commit();continue;}
+                }
                 $n = $this->db->prepare("SELECT COUNT(*) FROM orch_tasks WHERE tenant_id=? AND status='running' AND (lease_expires_at>UTC_TIMESTAMP() OR IS_USED_LOCK(".sprintf(self::LIVE_LOCK, 'id').") IS NOT NULL)");
                 $n->execute([$c['tenant_id']]);
                 if ((int)$n->fetchColumn() >= $this->tenantConcurrency) { $this->db->commit(); continue; }
@@ -154,6 +163,7 @@ final class Orchestrator {
                 $lock = $this->db->prepare('SELECT GET_LOCK('.sprintf(self::LIVE_LOCK, '?').',0)');
                 $lock->execute([$c['id']]);
                 if ((int)$lock->fetchColumn() !== 1) { $this->db->rollBack(); continue; }
+                $liveAcquired=true;
                 $task = $this->task((int)$c['id']);
                 $this->assign($task);
                 $task = $this->task((int)$c['id']);
@@ -162,6 +172,7 @@ final class Orchestrator {
                 return $task;
             } catch (Throwable $e) {
                 if ($this->db->inTransaction()) $this->db->rollBack();
+                if($liveAcquired)$this->releaseLive((int)$c['id']);
                 throw $e;
             }
         }

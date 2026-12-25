@@ -180,6 +180,8 @@ jobs:
           php tests/teaching_preview.php
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Agency runtime worker bounds
+        run: php tests/agency_runtime.php
       - name: Home hero translations and shared brand pattern
         run: |
           php tests/home_hero_i18n.php
@@ -401,6 +403,7 @@ jobs:
           php tests/offer_grounding.php
           php tests/integration/orchestrator.php
           php tests/http/campaign_flow.php
+          php tests/http/brand_access.php
       - name: Personal voice and consent regression (local test transport)
         run: |
           if ! command -v ffmpeg >/dev/null; then
