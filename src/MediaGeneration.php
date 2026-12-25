@@ -12,7 +12,7 @@ require_once __DIR__.'/NeuralQuality.php';
  */
 function media_neural_catalog_check(array $graph,array $catalog):array {
  $missing=[];$models=[];$unknown=[];
- $loaders=['CheckpointLoaderSimple'=>['ckpt_name'],'UNETLoader'=>['unet_name'],'CLIPLoader'=>['clip_name'],'VAELoader'=>['vae_name'],'CLIPVisionLoader'=>['clip_name']];
+ $loaders=['CheckpointLoaderSimple'=>['ckpt_name'],'UNETLoader'=>['unet_name'],'CLIPLoader'=>['clip_name'],'VAELoader'=>['vae_name'],'CLIPVisionLoader'=>['clip_name'],'DualCLIPLoader'=>['clip_name1','clip_name2'],'UpscaleModelLoader'=>['model_name']];
  foreach($graph as $node){
   $class=$node['class_type']??null;
   if(!is_string($class)||!isset($catalog[$class])){$missing[]=is_string($class)?$class:'class_type ausente';continue;}
@@ -99,6 +99,12 @@ function media_generation_config(array $c,string $kind,string $route="legacy"):a
   require_once __DIR__.'/NeuralVideoWorkflow.php';
   $r['workflow']=NeuralVideoWorkflow::vace($r['models']??[],(int)$r['width'],(int)$r['height'],(int)($r['frames']??49),(int)($r['fps']??16));
   $r['reference_image']=true;
+ }
+ if(($r['workflow_builder']??'')==='flux_schnell'){
+  if($kind!=='image')throw new RuntimeException('FLUX requiere una ruta de imagen');
+  require_once __DIR__.'/NeuralImageWorkflow.php';
+  $r['workflow']=NeuralImageWorkflow::fluxSchnell($r['models']??[],(int)($r['width']??1024),(int)($r['height']??1024));
+  $r['reference_image']=false;
  }
  if(($r['workflow_builder']??'')==='qwen_edit_2511'){
   if($kind!=='image')throw new RuntimeException('Qwen requiere imagen');

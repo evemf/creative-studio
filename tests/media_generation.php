@@ -12,3 +12,8 @@ $c['media_routes']['wan']['no_external_billing_confirmed']=true;
 check(array_keys(media_generation_routes($c))===['video:wan']);
 check(media_generation_config($c,'video','wan')['label']==='Wan');
 try{media_generation_config($c,'image','wan');throw new LogicException('wrong modality accepted');}catch(RuntimeException $e){}
+
+require_once __DIR__.'/../src/NeuralImageWorkflow.php';
+$flux=NeuralImageWorkflow::fluxSchnell(['unet'=>'flux1-schnell.safetensors','clip_l'=>'clip_l.safetensors','t5'=>'t5xxl_fp16.safetensors','vae'=>'ae.safetensors'],768,1344);
+if($flux[7]['inputs']['steps']!==4||$flux[6]['inputs']['height']!==1344||$flux[2]['class_type']!=='DualCLIPLoader')throw new RuntimeException('FLUX workflow invalid');
+$fg=media_generation_graph($flux,'A professional editorial photograph',42);if($fg[7]['inputs']['seed']!==42||$fg[4]['inputs']['text']!=='A professional editorial photograph')throw new RuntimeException('FLUX inputs lost');

@@ -29,3 +29,6 @@ try{director_plan($optical);throw new LogicException('Invalid lens accepted');}c
 // Client controls must expose advanced settings progressively and report route availability.
 $screen=file_get_contents(__DIR__.'/../public/video-director.php');$script=file_get_contents(__DIR__.'/../public/video-director.js');
 director_check(str_contains($screen,'data-director-shot')&&str_contains($screen,'data-initial-ready')&&str_contains($script,'s.disabled=i>=visible'));
+
+director_check(director_failed_routes(['wan-a','wan-b'],['status'=>'failed','engine'=>'wan-c'])===['wan-a','wan-b','wan-c']);
+director_check(director_failed_routes(['wan-a'],['status'=>'uncertain','engine'=>'wan-b'])===['wan-a']);
