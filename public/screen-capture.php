@@ -12,14 +12,14 @@ header("Content-Security-Policy: default-src 'self'; media-src 'self' blob:; img
 header('Permissions-Policy: display-capture=(self), microphone=(self), camera=()');
 header('Cache-Control: no-store');
 if($_SERVER['REQUEST_METHOD']==='POST'){
- header('Content-Type: application/json');
+ header('Content-Type: application/json; charset=utf-8');header('X-Content-Type-Options: nosniff');
  try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($csrf,$_POST['csrf'])||!$brand||($_POST['consent']??'')!=='yes')throw new InvalidArgumentException('Confirma marca, sesión y permiso de uso.');
   $file=$_FILES['capture']??[];if(($file['error']??1)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']??''))throw new InvalidArgumentException('Archivo incompleto o demasiado grande.');
   session_write_close();
   $id=screen_capture_store($db,$tenant,$brand,(int)$ctx['user']['id'],$file['tmp_name']);
-  echo json_encode(['ok'=>true,'id'=>$id,'url'=>'resources.php?brand='.$brand.'#resource-'.$id],JSON_THROW_ON_ERROR);
- }catch(Throwable $e){http_response_code(400);echo json_encode(['ok'=>false,'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar la captura. Puedes descargar el original localmente.']);}
+  echo json_encode(['ok'=>true,'id'=>(int)$id,'url'=>sprintf('resources.php?brand=%d#resource-%d',(int)$brand,(int)$id)],JSON_THROW_ON_ERROR|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+ }catch(Throwable $e){http_response_code(400);echo json_encode(['ok'=>false,'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'No se pudo guardar la captura. Puedes descargar el original localmente.'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);}
  exit;
 }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Captura de pantalla · Creative Studio</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="publishing-hub.css"><link rel="stylesheet" href="screen-capture.css"><script src="studio.js" defer></script><script src="screen-capture.js" defer></script></head><body><main class="ph-shell capture-shell" data-workspace-brand="<?=$brand?>"><?=auth_banner($db)?><nav class="ph-nav"><a href="tools.php?brand=<?=$brand?>">Herramientas</a><a href="resources.php?brand=<?=$brand?>">Mi biblioteca</a></nav><header class="ph-heading"><div><small>CAPTURA AUDIOVISUAL</small><h1>Grabar o capturar pantalla</h1><p>Elige una pantalla, ventana o pestaña. La captura permanece en tu dispositivo hasta que decidas guardarla en la biblioteca.</p></div></header>

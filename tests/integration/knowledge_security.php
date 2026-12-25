@@ -78,7 +78,7 @@ $agentMem = knowledge_remember($db, $A, $bA, 'finance', 'Preferimos no publicar 
 $ids = fn(array $r) => array_column($r['hits'], 'source_id');
 check(!in_array($secret['id'], $ids(knowledge_search($db, $B, 'margen bruto ramen premium por ciento', ['brand' => $bA]))), 'tenant B asking with A brand id gets nothing');
 check(!in_array($secret['id'], $ids(knowledge_search($db, $B, 'margen bruto ramen premium por ciento', ['brand' => $bB]))), 'tenant B own brand gets nothing from A');
-check(!in_array($agentMem['id'], $ids(knowledge_search($db, $A, 'publicar precios proveedores', ['brand' => $bA, 'agent' => "finance' OR '1'='1"]))), 'malformed agent key ignored, memory stays hidden');
+expect(InvalidArgumentException::class, fn() => knowledge_search($db, $A, 'publicar precios proveedores', ['brand' => $bA, 'agent' => "finance' OR '1'='1"]), 'malformed agent key rejected before retrieval');
 check(knowledge_search($db, $A, 'publicar precios proveedores', ['brand' => $bA, 'kinds' => ["memory') OR 1=1 -- "]])['hits'] !== null, 'kind filter accepts only known kinds');
 check(in_array($agentMem['id'], $ids(knowledge_search($db, $A, 'publicar precios proveedores', ['brand' => $bA, 'agent' => 'finance']))), 'the owning agent retrieves its memory');
 expect(InvalidArgumentException::class, fn() => knowledge_add($db, $B, $bA, null, 'manual', 'Intrusión', 'texto'), 'cannot write into another tenant brand');
