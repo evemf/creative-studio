@@ -43,19 +43,19 @@ function director_route_score(array $info,array $route,string $aspect,string $pr
  $detail=$w>0&&$h>0?max(0,log(921600/($w*$h))):1.;
  return $base-240*$crop-($profile==='quality'?35:10)*$detail;
 }
-function director_routes(array $cfg,array $doc,array $shot,array $excluded=[]):array {
+function director_routes(array $cfg,array $doc,array $shot,array $excluded=[],array $evidence=[]):array {
  $routes=[];
  foreach(media_generation_routes($cfg) as $key=>$info){
   if($info['kind']!=='video'||$info['reference']!==($shot['reference']>0))continue;
   $id=substr($key,6);if(in_array($id,$excluded,true))continue;
   try{$r=media_generation_config($cfg,'video',$id);compute_require_zero_charge($r);}catch(Throwable){continue;}
   if(!in_array($r['workflow_builder']??'',DIRECTOR_BUILDERS,true))continue;
-  $routes[$key]=director_route_score($info,$r,$doc['aspect'],$doc['profile']);
+  $routes[$key]=director_route_score($info,$r,$doc['aspect'],$doc['profile'])+director_route_evidence_adjustment($evidence[$id]??[]);
  }
  ksort($routes);arsort($routes,SORT_NUMERIC);return array_map(static fn($key)=>substr($key,6),array_keys($routes));
 }
-function director_route(array $cfg,array $doc,array $shot,array $excluded=[]):string {
- return director_routes($cfg,$doc,$shot,$excluded)[0]??throw new RuntimeException('No hay motor de vídeo disponible para este plano.');
+function director_route(array $cfg,array $doc,array $shot,array $excluded=[],array $evidence=[]):string {
+ return director_routes($cfg,$doc,$shot,$excluded,$evidence)[0]??throw new RuntimeException('No hay motor de vídeo disponible para este plano.');
 }
 function director_failed_routes(array $previous,?array $old):array {
  $routes=array_values(array_filter($previous,static fn($r)=>is_string($r)&&preg_match('/^[a-z0-9_-]{1,48}$/D',$r)));
@@ -114,7 +114,7 @@ function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int
    if(($old['status']??'')!=='failed'||!$same||!$excluded||director_routes($cfg,$doc,$candidate,$excluded))throw new InvalidArgumentException('Solo puedes reiniciar las alternativas agotadas tras un fallo confirmado.');
    $excluded=[];
   }
-  $route=director_route($cfg,$doc,$candidate,$excluded);
+  $route=director_route($cfg,$doc,$candidate,$excluded,director_route_evidence($db,$tenant));
   $candidate['failed_routes']=$excluded;
   $candidate['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$candidate),$cfg,$route,$candidate['reference']?:null,true);
   $doc['shots'][$index]=$candidate;
@@ -158,11 +158,44 @@ function director_generate_pending(PDO $db,array $cfg,int $tenant,int $actor,int
   $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
   $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
   if(!brand_access_allows($brand,'editor')||$p['editor_job_id'])throw new InvalidArgumentException('Proyecto no editable.');
-  $plan=[];
-  foreach($doc['shots'] as $i=>$shot){if(!empty($shot['job']))continue;director_reference($db,$tenant,$brand,$shot['reference']);$plan[$i]=director_route($cfg,$doc,$shot);}
+  $plan=[];$evidence=director_route_evidence($db,$tenant);
+  foreach($doc['shots'] as $i=>$shot){if(!empty($shot['job']))continue;director_reference($db,$tenant,$brand,$shot['reference']);$plan[$i]=director_route($cfg,$doc,$shot,[],$evidence);}
   if(!$plan)throw new InvalidArgumentException('No hay planos nuevos pendientes.');
   foreach($plan as $i=>$route){$shot=$doc['shots'][$i];$doc['shots'][$i]['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot),$cfg,$route,$shot['reference']?:null,true);}
   $db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
   audit($db,$actor,$tenant,'video_director.batch','director:'.$id,['shots'=>count($plan)]);$db->commit();return count($plan);
+ }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+
+/** Bounded operational evidence, never a proxy for artistic merit. */
+function director_route_evidence_adjustment(array $row):float {
+ $ok=max(0,(int)($row['completed']??0));$bad=max(0,(int)($row['failed']??0));$n=$ok+$bad;
+ if($n<3)return 0.;
+ return 45.*($ok-$bad)/($n+6);
+}
+function director_route_evidence(PDO $db,int $tenant):array {
+ $q=$db->prepare("SELECT engine_route,SUM(status='completed') completed,SUM(status='failed') failed FROM (SELECT engine_route,status FROM media_generation WHERE tenant_id=? AND kind='video' AND status IN ('completed','failed') AND updated_at>=UTC_TIMESTAMP()-INTERVAL 14 DAY ORDER BY id DESC LIMIT 200) recent GROUP BY engine_route");
+ $q->execute([$tenant]);return array_column($q->fetchAll(PDO::FETCH_ASSOC),null,'engine_route');
+}
+/** Recover only confirmed failed shots, using untouched authorized alternatives. */
+function director_recover_failed(PDO $db,array $cfg,int $tenant,int $actor,int $id,bool $consent):int {
+ if(!$consent)throw new InvalidArgumentException('Confirma el reintento de las tomas fallidas.');
+ $db->beginTransaction();try{
+  $q=$db->prepare('SELECT id FROM tenants WHERE id=? AND active=1 FOR UPDATE');$q->execute([$tenant]);if(!$q->fetchColumn())throw new InvalidArgumentException('Espacio no disponible.');
+  $p=director_get($db,$tenant,$actor,$id,true);$brand=(int)$p['brand_id'];$doc=$p['doc'];
+  if(!brand_access_allows($brand,'editor')||$p['editor_job_id'])throw new InvalidArgumentException('Proyecto no editable.');
+  $evidence=director_route_evidence($db,$tenant);$count=0;
+  foreach($doc['shots'] as $i=>$shot){
+   $old=director_status($db,$tenant,$brand,$shot);if(($old['status']??null)!=='failed')continue;
+   $excluded=director_failed_routes($shot['failed_routes']??[],$old);
+   $routes=director_routes($cfg,$doc,$shot,$excluded,$evidence);if(!$routes)continue;
+   director_reference($db,$tenant,$brand,$shot['reference']);
+   $doc['shots'][$i]['failed_routes']=$excluded;
+   $doc['shots'][$i]['job']=media_generation_enqueue($db,$tenant,$brand,'video',director_prompt($doc,$shot),$cfg,$routes[0],$shot['reference']?:null,true);
+   $count++;
+  }
+  if(!$count)throw new InvalidArgumentException('No hay tomas fallidas con alternativas autorizadas disponibles.');
+  $db->prepare('UPDATE video_director_projects SET document=? WHERE id=? AND tenant_id=?')->execute([json_encode($doc,JSON_THROW_ON_ERROR),$id,$tenant]);
+  audit($db,$actor,$tenant,'video_director.recover','director:'.$id,['shots'=>$count]);$db->commit();return $count;
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
