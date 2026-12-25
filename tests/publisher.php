@@ -1,1 +1,4 @@
 <?php require __DIR__.'/../src/Agents/Publisher.php';$r=facebook_request(['platform'=>'facebook','caption'=>'Hola & adiós'],['page_id'=>'123','version'=>'v99.0','token'=>'test']);if($r['url']!=='https://graph.facebook.com/v99.0/123/feed'||$r['body']!==http_build_query(['message'=>'Hola & adiós']))exit(1);try{facebook_request(['platform'=>'instagram'],[]);exit(1);}catch(InvalidArgumentException $e){}echo "Publisher request tests OK\n";
+
+$publisher=file_get_contents(__DIR__.'/../src/Agents/Publisher.php');if(!str_contains($publisher,'AND scheduled_at=? AND scheduled_at<=UTC_TIMESTAMP() AND updated_at=? AND caption=?'))throw new RuntimeException('Stale scheduled snapshot must not be sent');
+$batch=file_get_contents(__DIR__.'/../public/batch-publish.php');if(!str_contains($batch,"brand_access_allows"))throw new RuntimeException('Batch requires per-brand authorization');

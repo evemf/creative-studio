@@ -10,7 +10,7 @@ function batch_publish_date(string $raw,?DateTimeImmutable $now=null):string {
  return $d->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
 }
 /** All or nothing. No external calls, no TikTok consent bypass, no automatic approval of content. */
-function batch_publish_schedule(PDO $db,array $cfg,int $tenant,int $actor,array $selection,array $dates,array $revisions):int {
+function batch_publish_schedule(PDO $db,array $cfg,int $tenant,int $actor,array $selection,array $dates,array $revisions,?callable $canEditBrand=null):int {
  if(!$selection||count($selection)>20)throw new InvalidArgumentException('Selecciona entre 1 y 20 publicaciones.');
  $ids=[];foreach($selection as $v){$id=filter_var($v,FILTER_VALIDATE_INT);if($id===false||$id<1)throw new InvalidArgumentException('Selección no válida');$ids[]=$id;}
  $ids=array_values(array_unique($ids));sort($ids,SORT_NUMERIC);$db->beginTransaction();
@@ -19,6 +19,7 @@ function batch_publish_schedule(PDO $db,array $cfg,int $tenant,int $actor,array 
   foreach($ids as $id){
    $q=$db->prepare("SELECT p.* FROM publications p JOIN brands b ON b.id=p.brand_id AND b.tenant_id=p.tenant_id WHERE p.id=? AND p.tenant_id=? AND p.status='draft' FOR UPDATE");$q->execute([$id,$tenant]);$p=$q->fetch();
    if(!$p||$p['platform']==='tiktok')throw new InvalidArgumentException('Hay un borrador no disponible o requiere autorización individual de TikTok.');
+   if($canEditBrand!==null&&!$canEditBrand((int)$p['brand_id']))throw new InvalidArgumentException('Hay un borrador no disponible.');
    $assets=asset_list($db,$tenant,$id);
    if(!is_string($revisions[$id]??null)||!hash_equals(batch_publish_revision($p,$assets),$revisions[$id]))throw new InvalidArgumentException('La pieza #'.$id.' ha cambiado; recarga la lista.');
    if(mb_strlen($p['caption'])>2200||($p['format']!=='story'&&trim($p['caption'])===''))throw new InvalidArgumentException('La pieza #'.$id.' necesita revisar el texto.');
