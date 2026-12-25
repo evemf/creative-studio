@@ -20,12 +20,12 @@ function director_plan(array $input):array {
   if(!is_string($camera)||!is_string($framing)||!isset(cinematic_camera_options()[$camera],cinematic_framing_options()[$framing]))throw new InvalidArgumentException('Dirección de cámara inválida.');
   $ref=filter_var($s['reference']??0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
   if($ref===false)throw new InvalidArgumentException('Referencia inválida.');
-  $out[]=['action'=>director_text($s['action']??null,3,650),'camera'=>$camera,'framing'=>$framing,'reference'=>$ref,'job'=>0];
+  $out[]=['action'=>director_text($s['action']??null,3,650),'camera'=>$camera,'framing'=>$framing,'reference'=>$ref,'job'=>0]+cinematic_look($s);
  }
  return ['title'=>director_text($input['title']??null,1,160),'brief'=>director_text($input['brief']??null,3,300),'aspect'=>$aspect,'profile'=>$profile,'shots'=>$out];
 }
 function director_prompt(array $doc,array $shot):string {
- return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
+ return cinematic_motion_prompt($doc['brief'].". Shot: ".$shot['action'],$shot['camera'],$shot['framing']).cinematic_look_prompt($shot).' Preserve the established subject, wardrobe, environment and color palette across shots; prioritize the visible action. Compose specifically for '.$doc['aspect'].' delivery, with the principal action inside the central safe area. Complete one continuous action with a clear beginning, development and settled ending.';
 }
 /** Score actual native geometry before submitting a shot. */
 function director_route_score(array $info,array $route,string $aspect,string $profile):float {

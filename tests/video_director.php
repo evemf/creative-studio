@@ -16,3 +16,12 @@ $portrait=['width'=>704,'height'=>1280];$landscape=['width'=>1280,'height'=>704]
 director_check(director_route_score($info,$portrait,'9:16','quality')>director_route_score($info,$landscape,'9:16','quality'));
 director_check(director_route_score($info,$landscape,'16:9','quality')>director_route_score($info,$portrait,'16:9','quality'));
 director_check(str_contains($p,'9:16 delivery'));
+
+$optical=$input;
+$optical['shots'][0]+=['lens'=>'portrait85','focus'=>'shallow','lighting'=>'studio','grade'=>'neutral'];
+$directed=director_plan($optical);
+$prompt=director_prompt($directed,$directed['shots'][0]);
+director_check(str_contains($prompt,'85mm')&&str_contains($prompt,'shallow depth')&&str_contains($prompt,'studio key')&&str_contains($prompt,'accurate colors'));
+director_check($directed['shots'][1]['lens']==='auto');
+$optical['shots'][0]['lens']='unknown';
+try{director_plan($optical);throw new LogicException('Invalid lens accepted');}catch(InvalidArgumentException){}

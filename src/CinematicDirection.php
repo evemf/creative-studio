@@ -30,3 +30,30 @@ function cinematic_shot_direction(array $shot,string $fallback):array {
  $camera=$shot['camera']??'locked';$framing=$shot['framing']??'auto';
  return ['action'=>mb_substr($action,0,1000),'camera'=>is_string($camera)&&isset(cinematic_camera_options()[$camera])?$camera:'locked','framing'=>is_string($framing)&&isset(cinematic_framing_options()[$framing])?$framing:'auto'];
 }
+
+/** Visual instructions for the generative model, not optical metadata. */
+function cinematic_look_options():array {
+ return [
+ 'lens'=>['auto'=>['Automática',''],'wide24'=>['Gran angular 24 mm','24mm wide-angle lens appearance'],'normal35'=>['35 mm','35mm cinematic lens appearance'],'normal50'=>['50 mm','50mm natural perspective lens appearance'],'portrait85'=>['Retrato 85 mm','85mm portrait lens appearance, compressed background'],'macro100'=>['Macro 100 mm','100mm macro lens appearance, fine material detail']],
+ 'focus'=>['auto'=>['Automático',''],'shallow'=>['Fondo desenfocado','shallow depth of field, precise subject focus'],'deep'=>['Toda la escena','deep focus, crisp foreground and background'],'rack'=>['Cambio de enfoque','motivated gradual rack focus']],
+ 'lighting'=>['auto'=>['Automática',''],'soft'=>['Luz suave','large soft directional key light'],'golden'=>['Hora dorada','warm golden-hour sunlight, coherent shadows'],'studio'=>['Estudio','controlled studio key and fill, clean rim light'],'lowkey'=>['Dramática','low-key directional lighting, restrained highlights'],'overcast'=>['Día nublado','diffuse overcast daylight, soft contrast']],
+ 'grade'=>['auto'=>['Automático',''],'neutral'=>['Natural','neutral accurate colors and skin tones'],'film'=>['Película','subtle filmic color grading'],'warm'=>['Cálido','warm balanced color palette'],'cool'=>['Frío','cool restrained color palette'],'mono'=>['Blanco y negro','intentional monochrome tonal composition']]
+ ];
+}
+function cinematic_look(array $shot):array {
+ $out=[];
+ foreach(cinematic_look_options() as $key=>$options){
+  $value=$shot[$key]??'auto';
+  if(!is_string($value)||!isset($options[$value]))throw new InvalidArgumentException('Ajuste cinematográfico no válido: '.$key);
+  $out[$key]=$value;
+ }
+ return $out;
+}
+function cinematic_look_prompt(array $shot):string {
+ $parts=[];
+ foreach(cinematic_look($shot) as $key=>$value){
+  $description=cinematic_look_options()[$key][$value][1];
+  if($description!=='')$parts[]=$description;
+ }
+ return $parts?' Optical and lighting direction: '.implode('; ',$parts).'.':'';
+}
