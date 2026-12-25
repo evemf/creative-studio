@@ -13,8 +13,8 @@ const SPOTS={
  ocio:[{id:'billar0',ir:[1297,640],anim:'billar_espera'},{id:'billar1',ir:[1588,640],anim:'billar_espera',giro:true},{id:'sofa',ir:[1010,752],en:[1054,707],z:641,anim:'sentada'},
   {id:'cafe0',ir:[350,478],anim:'reposo',giro:true},{id:'cafe1',ir:[345,590],anim:'reposo'},
   ...[[1108,392],[1180,394],[545,528],[615,530],[1770,528],[1840,530],[1985,690],[2055,692],[1440,330],[1510,332],[820,300],[890,302]].map((p,i)=>({id:'charla'+i,ir:p,anim:'reposo'}))]};
-// Estado registrado -> zona. Lo no confirmado se queda en su mesa, sin fingir actividad.
-function zoneFor(state,idle){switch(state){case 'Trabajando':return 'trabajo';case 'En cola':case 'Esperando equipo':return 'cola';case 'Autorización':case 'Revisión':return 'aprobacion';case 'Bloqueado':case 'Por conciliar':return 'incidencia';case 'Reintento programado':return 'descanso';case 'Disponible':return idle?'ocio':'puesto';default:return 'puesto';}}
+// El ocio visual no requiere un modelo IA configurado. Los estados de trabajo y los datos sin confirmar conservan su significado.
+function zoneFor(state,idle){switch(state){case 'Trabajando':return 'trabajo';case 'En cola':case 'Esperando equipo':return 'cola';case 'Autorización':case 'Revisión':return 'aprobacion';case 'Bloqueado':case 'Por conciliar':return 'incidencia';case 'Reintento programado':return 'descanso';case 'Disponible':case 'Sin especialista IA':return idle?'ocio':'puesto';default:return 'puesto';}}
 // Mismo orden que office-camera.js panoramicSeats: islas 1 y 3 arriba, 2 y 4 abajo.
 function seatOrder(puestos){const out=[];for(const isla of ['isla1','isla3','isla2','isla4'])for(const lado of ['arriba','abajo'])out.push(...puestos.filter(p=>p.id.startsWith(isla+'_')&&p.lado===lado).sort((a,b)=>a.x-b.x));return out;}
 
@@ -65,12 +65,11 @@ class Pool{
    if(!s.lean){s.lean=true;s.hit=false;[s.x,s.y]=this.shot.en;s.z=760;s.anim='billar';s.t=0;return;}
    if(!s.hit&&s.t>=1420){s.hit=true;this.cue.vx=this.shot.dx*this.shot.power;this.cue.vy=this.shot.dy*this.shot.power;this.shots++;this.guide=this.shot.o&&Math.random()<.7?this.shot:null;}
    if(s.t>=1960){s.lean=false;[s.x,s.y]=s.spot.ir;s.z=s.y;s.play('billar_espera');this.shooter=null;this.shot=null;this.pause=.4;}return;}
-  if(this.moving||!ps.some(a=>a.using))return;
+  const ready=ps.filter(a=>a.using&&!a.exit&&!a.path.length);if(this.moving||!ready.length)return;
   if(this.balls.length<=2||(this.balls.length<=3&&!this.balls.some(b=>b.c!=='w'&&b.c!=='k'))){this.rack();this.pause=1.2;return;}
-  if(this.fresh){this.fresh=false;const left=ps.find(a=>a.using).spot.id==='billar0';this.cue.x=left?1391:1495;this.cue.y=573;this.pause=.7;return;}
+  if(this.fresh){this.fresh=false;const left=ready[0].spot.id==='billar0';this.cue.x=left?1391:1495;this.cue.y=573;this.pause=.7;return;}
   // Tira quien esté en el lado más cercano a la blanca; si juega solo, da la vuelta a la mesa.
-  const want=this.cue.x<1443?'billar0':'billar1',ready=ps.filter(a=>a.using),a=ready.find(a=>a.spot.id===want)||ready[0],id=ready.length>1||this.world.taken(want,a)?a.spot.id:want,side=id==='billar0'?1:-1;
-  if(ps.length>1&&ready.length<2)return;
+  const want=this.cue.x<1443?'billar0':'billar1',a=ready.find(a=>a.spot.id===want)||ready[0],id=ready.length>1||this.world.taken(want,a)?a.spot.id:want,side=id==='billar0'?1:-1;
   const sh=this.aim(side),bridge=side>0?1376:1510,by=this.cue.y-(sh.dy/Math.abs(sh.dx))*Math.abs(this.cue.x-bridge)-3,f=a.world.data.avatares[a.avatar].billar[4],k=a.world.data.escala,tk=f[f.length-1],ax=side>0?1303:1583,ay=Math.max(545,Math.min(748,by-tk[3]*k));
   this.shooter=a;this.shot={...sh,en:[ax,ay]};a.lean=false;a.moveTo({id,ir:[side>0?1297:1588,ay],anim:'billar_espera',giro:side<0});}
  // Taco: pasa por la mano de apoyo y apunta a la blanca.
@@ -80,10 +79,10 @@ class Pool{
 }
 
 class Agent{
- constructor(world,id){Object.assign(this,{world,id,x:1125,y:795,z:795,path:[],anim:'reposo',t:Math.random()*900,flip:false,spot:null,using:false,zone:null,until:0,wait:0,patience:.5,retries:0,exit:null,stuck:0,detour:false,blink:900+Math.random()*3000,look:0,down:false,mouth:0,speak:0});}
+ constructor(world,id){Object.assign(this,{world,id,x:1125,y:795,z:795,path:[],anim:'reposo',t:Math.random()*900,flip:false,spot:null,using:false,zone:null,until:0,leaveAt:null,wait:0,patience:.5,retries:0,exit:null,stuck:0,detour:false,blink:900+Math.random()*3000,look:0,down:false,mouth:0,speak:0});}
  seat(){const p=this.world.seats[this.slot],k=this.zone==='puesto'?{fijo:0}:{};if(!p)return null;if(this.zone==='trabajo')return p.lado==='arriba'?{id:'mesa'+this.slot,ir:[p.x,p.y+42],en:[p.x,p.y+68],z:p.y+205.2,anim:'mesa'}:{id:'mesa'+this.slot,ir:[p.x,p.y+290],en:[p.x,p.y+317],z:p.y+230,anim:'mesa_espalda',puesto:p.id};return p.lado==='arriba'?{id:'mesa'+this.slot,ir:[p.x,p.y+42],en:[p.x,p.y+210],z:p.y+100,anim:'tecleando',...k}:{id:'mesa'+this.slot,ir:[p.x,p.y+290],en:[p.x,p.y+317],z:p.y+230,anim:'tecleando_espalda',...k};}
- choose(){if(this.zone==='trabajo'||this.zone==='puesto')return this.seat();const w=this.world,free=SPOTS[this.zone].filter(s=>!w.taken(s.id,this)&&s.id!==this.spot?.id);return (this.zone==='ocio'?free[Math.random()*free.length|0]:free[0])||(this.spot&&!w.taken(this.spot.id,this)?null:this.seat());}
- go(spot,instant){if(!spot)return;if(this.lean){this.lean=false;[this.x,this.y]=this.spot.ir;}const from=this.using&&this.spot?.en?this.spot.ir:null;this.spot=spot;this.path=[];this.detour=false;this.stuck=0;
+ choose(){if(this.zone==='trabajo'||this.zone==='puesto')return this.seat();const w=this.world,free=SPOTS[this.zone].filter(s=>!w.taken(s.id,this)&&s.id!==this.spot?.id);if(this.zone==='ocio'){const pool=free.filter(s=>/^billar\d$/.test(s.id));if(pool.length&&!/^billar\d$/.test(this.spot?.id||''))return pool[0];const other=free.filter(s=>!/^billar\d$/.test(s.id));return other[Math.random()*other.length|0]||free[0]||null;}return free[0]||(this.spot&&!w.taken(this.spot.id,this)?null:this.seat());}
+ go(spot,instant){if(!spot)return;this.leaveAt=null;if(this.lean){this.lean=false;[this.x,this.y]=this.spot.ir;}const from=this.exit??(this.using&&this.spot?.en?this.spot.ir:null);this.exit=null;this.spot=spot;this.path=[];this.detour=false;this.stuck=0;
   if(instant){this.using=false;[this.x,this.y]=spot.ir;this.arrive();return;}if(from){this.exit=from;return;}this.using=false;this.plan();}
  others(){return this.world.agents.filter(a=>a!==this&&!a.seated);}
  get seated(){return this.using&&!!(this.exit||this.spot?.en);}
@@ -95,13 +94,14 @@ class Agent{
  play(a){if(this.anim!==a){this.anim=a;this.t=0;}}
  arrive(){const s=this.spot,game=s.id.startsWith('billar'),keep=game&&this.playing;this.playing=game;this.path=[];this.using=true;if(s.en)[this.x,this.y]=s.en;this.z=s.z||this.y;this.flip=!!s.giro;this.play(s.anim);if(!keep)this.until=this.world.now+(game?55000+Math.random()*45000:9000+Math.random()*12000);}
  step(dt){this.t+=dt*1000;
+  if(this.leaveAt!==null){if(this.world.now<this.leaveAt){this.express();return;}this.leaveAt=null;if(this.zone==='ocio')this.go(this.choose());}
   // Para levantarse espera a que el hueco junto a la silla esté libre.
   if(this.exit){const [x,y]=this.exit;if(this.others().some(a=>Math.abs(a.x-x)<NEAR_X&&Math.abs(a.y-y)<NEAR_Y))return;[this.x,this.y]=[x,y];this.exit=null;this.using=false;this.z=y;this.plan();return;}
   if(this.path.length){const [tx,ty]=this.path[0],dx=tx-this.x,dy=ty-this.y,d=Math.hypot(dx,dy)||1,m=Math.min(d,SPEED*dt),nx=this.x+dx/d*m,ny=this.y+dy/d*m,who=this.clash(nx,ny);
    if(who){this.play('reposo');this.wait+=dt;this.stuck+=dt;if(this.wait>this.patience*(who.path.length&&who.id>this.id?3:1)){if(this.stuck>5){this.stuck=0;this.sidestep();return;}if(this.zone==='ocio'&&this.world.pool.shooter!==this&&++this.retries>4){this.retries=0;const s=this.choose();if(s)this.spot=s;}this.plan();}return;}
    if(Math.abs(dx)>Math.abs(dy)*.55){this.play('caminar');this.flip=dx<0;}else{this.play(dy>0?'caminar_frente':'caminar_espalda');this.flip=false;}
    this.x=nx;this.y=ny;this.z=ny;this.stuck=Math.max(0,this.stuck-dt*2);if(m>=d){this.path.shift();if(!this.path.length){if(this.detour){this.detour=false;this.plan();}else this.arrive();}}
-  }else if(this.zone==='ocio'&&this.using&&this.world.now>this.until&&this.world.pool.shooter!==this)this.go(this.choose());
+  }else if(this.zone==='ocio'&&this.using&&this.world.now>this.until&&this.world.pool.shooter!==this){const next=this.choose();if(next)this.go(next);else this.until=this.world.now+3000;}
   this.express();}
  // Gestos: parpadeo, mirada al teclado y conversación con quien está al lado.
  express(){const n=this.world.now;if(n>this.blink+150)this.blink=n+1800+Math.random()*3600;
@@ -125,17 +125,18 @@ function sync(host,people,opts={}){
  world.last=[host,people,opts];if(world.error)return false;
  if(!world.data){whenIdle().then(load).then(()=>{if(world.last)sync(...world.last);},e=>{world.error=true;console.warn('Oficina viva no disponible:',e.message);});return false;}
  world.host=host;world.idle=opts.idle!==false;world.still=matchMedia('(prefers-reduced-motion: reduce)').matches;const ids=new Set(people.map(p=>String(p.id)));world.agents=world.agents.filter(a=>ids.has(a.id));
- const fresh=[];for(const p of people){const id=String(p.id);let a=world.agents.find(a=>a.id===id);if(!a){a=new Agent(world,id);world.agents.push(a);fresh.push(a);}a.avatar=(Number(p.avatar)===11||Number(p.avatar)===12)&&world.data.avatares[p.shirt]?p.shirt:world.data.avatares[p.avatar]?p.avatar:11;a.app=appFor(p.role);a.button=p.button;a.state=p.state;const moved=a.slot!==undefined&&a.slot!==p.slot;a.slot=p.slot;const zone=zoneFor(p.state,world.idle&&!world.still);sheet(a.avatar);if(zone!==a.zone||(moved&&a.spot?.id.startsWith('mesa'))){a.zone=zone;const s=a.choose();if(s)a.go(s,fresh.includes(a)||world.still);}p.button.classList.add('live-agent');}
- if(world.canvas.parentNode!==host){host.prepend(world.canvas);world.full=true;}if(typeof IntersectionObserver!=='undefined'&&watcher?.host!==host){watcher?.io.disconnect();const io=new IntersectionObserver(e=>{visible=e[e.length-1].isIntersecting;});io.observe(host);watcher={host,io};}world.active=true;draw();if(!raf){prev=performance.now();raf=requestAnimationFrame(loop);}return true;
+ const fresh=[];for(const p of people){const id=String(p.id);let a=world.agents.find(a=>a.id===id);if(!a){a=new Agent(world,id);world.agents.push(a);fresh.push(a);}a.avatar=(Number(p.avatar)===11||Number(p.avatar)===12)&&world.data.avatares[p.shirt]?p.shirt:world.data.avatares[p.avatar]?p.avatar:11;a.app=appFor(p.role);a.button=p.button;a.state=p.state;const moved=a.slot!==undefined&&a.slot!==p.slot;a.slot=p.slot;const zone=zoneFor(p.state,world.idle&&!world.still);sheet(a.avatar);if(zone!==a.zone||(moved&&a.spot?.id.startsWith('mesa'))){a.zone=zone;a.leaveAt=null;if(fresh.includes(a)&&zone==='ocio'){a.zone='puesto';a.go(a.seat(),true);a.zone=zone;a.leaveAt=world.now+650+(p.slot%16)*210;}else{const s=a.choose();if(s)a.go(s,fresh.includes(a)||world.still);}}p.button.classList.add('live-agent');}
+ if(world.canvas.parentNode!==host){host.prepend(world.canvas);world.full=true;}if(typeof IntersectionObserver!=='undefined'&&watcher?.host!==host){watcher?.io.disconnect();const io=new IntersectionObserver(e=>{visible=e[e.length-1].isIntersecting;});io.observe(host);watcher={host,io};}world.active=true;draw();lifeStatus();if(!raf){prev=performance.now();raf=requestAnimationFrame(loop);}return true;
 }
 function setIdle(on){if(on===world.idle||!world.last)return;const [h,p]=world.last;if(world.canvas?.isConnected)sync(h,p,{idle:on});}
 /* Rendimiento: 20 pasos por segundo, solo se redibujan las zonas que cambian y todo se detiene
    si la pestaña está oculta, la oficina no está a la vista o hay un diálogo abierto. */
-let raf=0,prev=0,cost=0,slow=false,visible=true,watcher=null;
+let raf=0,prev=0,cost=0,slow=false,visible=true,watcher=null,lifeAt=0;
+function lifeStatus(){const b=document.querySelector('#office-life-status');if(!b)return;const leisure=world.agents.filter(a=>a.zone==='ocio'),walking=world.agents.filter(a=>a.path.length||a.exit).length,playing=world.pool.players().filter(a=>a.using&&!a.exit&&!a.path.length).length;const s=world.still?'Movimiento reducido por tu navegador':!world.idle?'Ocio visual pausado':!leisure.length?'Sin profesionales libres para ocio visual':`Vida visual: ${walking} en movimiento · ${playing} en billar`;if(b.textContent!==s)b.textContent=s;}
 function tick(dt){world.now+=dt*1000;for(const a of world.agents)a.step(dt);world.pool.step(dt);}
 function schedule(){raf=setTimeout(()=>{raf=requestAnimationFrame(loop);},world.still?1000:slow?75:45);}
 function loop(t){raf=0;if(!world.canvas.isConnected){world.active=false;return;}const idle=document.hidden||!visible||!!document.querySelector('dialog[open]');if(idle){prev=t;raf=setTimeout(()=>{raf=requestAnimationFrame(loop);},600);return;}
- const dt=Math.min((t-prev)/1000,.12);prev=t;const t0=performance.now();if(!world.still)tick(dt);draw();cost=cost*.95+(performance.now()-t0)*.05;slow=slow?cost>4:cost>9;schedule();}
+ const dt=Math.min((t-prev)/1000,.12);prev=t;const t0=performance.now();if(!world.still)tick(dt);draw();if(t-lifeAt>800){lifeAt=t;lifeStatus();}cost=cost*.95+(performance.now()-t0)*.05;slow=slow?cost>4:cost>9;schedule();}
 function panel(name,z,x,y,w,h){const E=world.data.escena;let p=world.panels[name];if(!p){const e=document.createElement('canvas');e.setAttribute('aria-hidden','true');e.dataset.panel=name;Object.assign(e.style,PLAIN,{position:'absolute',left:x/E.ancho*100+'%',top:y/E.alto*100+'%',width:w/E.ancho*100+'%',height:h/E.alto*100+'%',zIndex:z,pointerEvents:'none'});p=world.panels[name]={e,c:e.getContext('2d'),x,y,w,h};}if(p.e.parentNode!==world.host){world.host.append(p.e);p.at=0;}return p;}
 function fit(p,q){const w=Math.round(p.w*q),h=Math.round(p.h*q);if(p.e.width!==w||p.e.height!==h){p.e.width=w;p.e.height=h;}p.c.setTransform(q,0,0,q,-p.x*q,-p.y*q);p.c.clearRect(p.x,p.y,p.w,p.h);return p.c;}
 function drawSky(sk,q){const now=world.still?0:world.now,t=performance.now(),wet=sk.rain||sk.snow,k=Math.min(1.25,Math.max(.5,q)),p=panel('cielo',4,300,0,1711,122);
@@ -169,5 +170,5 @@ let skyState=null,skyAt=0,weather=null,weatherAt=0;
 function skyNow(){const o=world.skyOverride,t=o?.time??Date.now(),w=o&&'weather' in o?o.weather:weather;if(!o&&!document.hidden&&Date.now()>weatherAt){weatherAt=Date.now()+6e5;(world.weatherSource?world.weatherSource():fetch('office-weather.php',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(j=>j.weather)).then(w=>{weather=w&&w.symbol?w:null;skyAt=0;},()=>{weather=null;});}
  if(!skyState||o!==skyState.from||Date.now()>skyAt){skyState={...Sky.state(t,w),from:o};skyAt=Date.now()+1e4;badge(t,w);}return skyState;}
 function badge(t,w){const legend=document.querySelector('.office-legend');if(!legend)return;let b=document.querySelector('#office-weather');if(!b){b=document.createElement('span');b.id='office-weather';legend.append(b);}const time=new Intl.DateTimeFormat('es-ES',{timeZone:'Europe/Madrid',hour:'2-digit',minute:'2-digit'}).format(t),text=[Sky.PLACE.name,time,w?Sky.describe(w)+' · '+Math.round(w.temperature)+' °C':Sky.moment(skyState.sun.alt,skyState.rising)].join(' · ');if(b.dataset.text===text)return;b.dataset.text=text;b.replaceChildren(text);if(w){const a=document.createElement('a');a.href='https://www.met.no/';a.target='_blank';a.rel='noopener';a.textContent='Datos: MET Norway';b.append(' · ',a);}}
-return {sync,setIdle,zoneFor,seatOrder,Grid,SPOTS,get active(){return world.active&&!!world.canvas?.isConnected;},_world:world,_tick:tick,_draw:draw,Pool,POOL};
+return {sync,setIdle,zoneFor,seatOrder,Grid,SPOTS,get active(){return world.active&&!!world.canvas?.isConnected;},_world:world,_tick:tick,_draw:draw,Agent,Pool,POOL};
 });

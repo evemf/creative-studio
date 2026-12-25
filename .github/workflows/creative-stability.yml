@@ -127,6 +127,9 @@ jobs:
       - name: Office camera geometry
         run: |
           node tests/office_camera.cjs
+          node tests/office_live.cjs
+          node tests/office_sky.cjs
+          php tests/office_weather.php
           node tests/catalan_continuous.cjs
       - name: Compose configuration
         env:

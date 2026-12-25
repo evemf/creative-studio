@@ -20,7 +20,7 @@ function syncResting(){
  const now=Date.now(),ids=new Set(data.workers.map(w=>String(w.id)));
  for(const id of idleSince.keys())if(!ids.has(id))idleSince.delete(id);
  for(const id of parked.keys()){const w=data.workers.find(w=>String(w.id)===id);if(!w||workerState(w).current||data.warnings?.length){parked.delete(id);autoParked.delete(id);}}
- for(const w of data.workers){const id=String(w.id);if(workerState(w).label==='Disponible'&&!data.warnings?.length){if(!idleSince.has(id))idleSince.set(id,now);}else idleSince.delete(id);}
+ for(const w of data.workers){const id=String(w.id);if(['Disponible','Sin especialista IA'].includes(workerState(w).label)&&!data.warnings?.length){if(!idleSince.has(id))idleSince.set(id,now);}else idleSince.delete(id);}
  if(arrange){parked.clear();autoParked.clear();}
 }
 function autoIdleTick(){

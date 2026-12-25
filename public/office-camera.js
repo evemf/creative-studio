@@ -12,9 +12,9 @@
   panoramicSeats:[[20.9,25],[26.8,25],[20.4,41],[26.3,41],[74.8,25],[80.6,25],[75,41],[81,41],[23.5,61],[29.3,61],[23.9,80],[30,80],[74.7,61],[80.7,61],[74.3,80],[80.8,80]],
   panoramicRest:[[34,29],[39,29],[34,49],[40,50],[65,29],[69,30],[68,47],[70,48],[36,72],[40,72],[36,86],[40,86],[58,76],[63,76],[65,86],[69,86]],
   panoramicPath(from,to){const aisle=p=>p[0]<50?34:68;const a=aisle(from),b=aisle(to);const pts=[from,[a,from[1]],[a,35],[b,35],[b,to[1]],to];return pts.filter((p,i)=>!i||Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1])>.05);},
-  // Only confirmed, available professionals wander. Work and uncertain states return to the desk.
+  // Unconfigured professionals with no assigned tasks can participate in visual leisure. Unknown and active work states remain unchanged.
   idleDecision(state,enabled,elapsed,parked,delay=12000){
-   if(!enabled||state!=='Disponible')return parked?'return':'hold';
+   if(!enabled||!['Disponible','Sin especialista IA'].includes(state))return parked?'return':'hold';
    return !parked&&elapsed>=delay?'rest':'hold';
   },
   // Existing measured seat/rest anchors; follow a side aisle before changing depth.
