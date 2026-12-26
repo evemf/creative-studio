@@ -9,7 +9,7 @@ function commercial_acceptance_items(): array {
  ['Publicación','Validar permisos, publicar en cuenta de prueba y comprobar resultado remoto.','connections.php'],
  ['Coste y capacidad','Medir un lote representativo sin activar gasto no autorizado.','spend.php'],
  ['Seguridad y recuperación','Verificar aislamiento entre clientes, restauración de copia y recuperación de contraseña.','account.php'],
- ['Calidad visual','Revisar escritorio y móvil; validar cuatro poses originales y oficina ilustrada.','agents.php'],
+ ['Calidad visual','Validar acceso directo desde móvil, mapa y directorio táctiles, cámara y avatar simultáneos, cuatro poses originales y oficina ilustrada; comprobar iOS y Android reales.','agents.php'],
  ['Licencias y facturación','Revisar licencias de modelos y recursos, y validar facturación antes de cobrar.','billing.php'],
  ];
 }
