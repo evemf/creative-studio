@@ -75,8 +75,10 @@ if(studio_proposal_default_target('post','all','tiktok')!=='tiktok'||studio_prop
 echo "Single proposal destination selection OK\n";
 
 require_once __DIR__.'/../src/ExplorationIdeas.php';
-$ideas=['ideas'=>[['kind'=>'post','title'=>'Una mirada nueva','caption'=>'Texto','visual'=>'Luz natural','script'=>'Composición editorial'],['kind'=>'post','title'=>'Aprender del proceso','caption'=>'Texto','visual'=>'Contraluz','script'=>'Otra composición']]];
+$ideas=['ideas'=>[['kind'=>'post','title'=>'Una mirada nueva','caption'=>'Observa cómo cambia la luz durante el día','visual'=>'Luz natural','script'=>'Composición editorial'],['kind'=>'post','title'=>'Aprender del proceso','caption'=>'Aprende a reconocer cada etapa del proceso','visual'=>'Contraluz','script'=>'Otra composición']]];
 if(count(exploration_idea_validate($ideas,'instagram','post')['ideas'])!==2)throw new RuntimeException('Ideas válidas rechazadas');
+$sameCopy=$ideas;$sameCopy['ideas'][1]['caption']=$sameCopy['ideas'][0]['caption'];
+try{exploration_idea_validate($sameCopy,'instagram','post');throw new LogicException('Textos duplicados aceptados');}catch(InvalidArgumentException){}
 $duplicates=$ideas;$duplicates['ideas'][1]['title']=$duplicates['ideas'][0]['title'].'!';
 try{exploration_idea_validate($duplicates,'instagram','post');throw new LogicException('Duplicados aceptados');}catch(InvalidArgumentException){}
 echo "Original idea validation OK\n";

@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'); const assert = require('assert');
 const B = process.env.STUDIO_URL, SHOTS = process.env.STUDIO_SHOTS || '/tmp';
 (async () => {
-  const browser = await chromium.launch({});
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
   try {
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       const ctx = await browser.newContext({ viewport }); const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

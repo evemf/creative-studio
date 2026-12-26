@@ -16,7 +16,8 @@ $db->exec("INSERT INTO ai_models(provider,kind,capability,model,endpoint_ref,ena
 $r = new HttpClient($env); $r->login('root@example.test', $pwR);
 $page = $r->get('spend.php');
 check($page['status'] === 200 && str_contains($page['body'], 'Saldo y actividad de RunPod'), 'operator sees the money overview');
-check(str_contains($page['body'], 'Siguientes generaciones pendientes') && str_contains($page['body'], 'Clip de vídeo Wan 2.2'), 'next job maximum listed');
+check(str_contains($page['body'], 'Simulaciones de coste y estimaciones de cola') && str_contains($page['body'], 'Simulación de clip Wan 2.2') && !str_contains($page['body'], 'Siguientes generaciones pendientes'), 'example quotes explicitly distinguished from pending jobs');
+check(str_contains($page['body'], 'Sin operaciones registradas en Studio'), 'configured GPU is not usage');
 check(str_contains($page['body'], 'Ninguna autorización aprobada'), 'no grant means nothing billable');
 check(str_contains($page['body'],'Conexiones GPU registradas')&&str_contains($page['body'],'runpod-refresh')&&str_contains($page['body'],'Tarifa pendiente'),'registered GPU and refresh controls visible without provider data');
 $pre = $r->get('spend.php?pre=video');
