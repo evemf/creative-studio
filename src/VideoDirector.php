@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/MediaGeneration.php';
+require_once __DIR__.'/NeuralQuality.php';
 require_once __DIR__.'/CinematicDirection.php';
 require_once __DIR__.'/CreativeProject.php';
 require_once __DIR__.'/LicenseRegistry.php';
@@ -90,7 +91,7 @@ function director_get(PDO $db,int $tenant,int $actor,int $id,bool $lock=false):a
 }
 function director_status(PDO $db,int $tenant,int $brand,array $shot):?array {
  $r=$shot['job']?media_owned_job($db,$tenant,$brand,$shot['job'],'video'):null;
- if($r&&$r['status']==='completed'&&$r['resource']){$q=$db->prepare('SELECT provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$r['resource']]);$meta=json_decode((string)$q->fetchColumn(),true);$r['technical_quality']=is_array($meta['neural_quality']??null)?$meta['neural_quality']:null;}
+ if($r&&$r['status']==='completed'&&$r['resource']){$q=$db->prepare('SELECT provenance FROM brand_resources WHERE tenant_id=? AND brand_id=? AND id=?');$q->execute([$tenant,$brand,$r['resource']]);$meta=json_decode((string)$q->fetchColumn(),true);$r['technical_quality']=is_array($meta['neural_quality']??null)?$meta['neural_quality']:null;$r['delivery_review']=neural_delivery_review($r['technical_quality']??[]);}
  return $r;
 }
 function director_generate(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $index,int $expected,array $input,bool $consent,bool $automatic=false):void {
@@ -133,6 +134,7 @@ function director_editor(PDO $db,array $cfg,int $tenant,int $actor,int $id,int $
   foreach($doc['shots'] as $shot){
    $r=director_status($db,$tenant,$brand,$shot);
    if(!$r||$r['status']!=='completed'||!$r['resource'])throw new InvalidArgumentException('Genera y revisa todos los planos antes de montar.');
+   if(($r['delivery_review']['status']??'unknown')==='rejected')throw new InvalidArgumentException('Hay un plano con defectos técnicos confirmados. Regenera ese plano antes de montar.');
    $resource=$r['resource'];$q->execute([$resource,$tenant,$brand]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)throw new InvalidArgumentException('Vídeo no disponible.');studio_license_assert_sources([studio_license_resource($row)]);$file=$row['filename'];
    if(!is_string($file)||!preg_match('/^[a-f0-9]{48}$/D',$file))throw new InvalidArgumentException('Vídeo no disponible.');
    $info=media_streams($cfg['ffprobe_binary']??'/usr/bin/ffprobe',asset_root().'/'.$file);

@@ -102,8 +102,10 @@ function neural_quality_inspect(array $config,string $path,string $kind,array $e
  }else throw new InvalidArgumentException('Tipo neuronal no válido');
  if((isset($expected['width'])&&$w!==(int)$expected['width'])||(isset($expected['height'])&&$h!==(int)$expected['height']))throw new RuntimeException('La resolución no coincide con el workflow neuronal');
  $report=neural_quality_measure($frames)+$detail;
+
  if($kind==='video'&&(!empty($expected['camera_motion_check'])||!empty($expected['require_local_motion'])))$report+=neural_quality_local_motion($frames);
  if(!empty($expected['require_local_motion'])&&($report['local_motion_pairs']??0)<2){$report['passed']=false;$report['failures'][]='Movimiento local insuficiente para un avatar animado; no basta con desplazar la cámara';}
+ if($kind==='video')$report['delivery_review']=neural_delivery_review($report);
  if(!$report['passed'])throw new RuntimeException('Control neuronal: '.implode('; ',$report['failures']));
  return $report;
 }
@@ -129,4 +131,14 @@ function neural_quality_commercial(array $motion): array {
   'flicker' => 'parpadeo de exposición', 'no_cuts' => 'cortes bruscos', 'seamless' => 'la unión entre segmentos es visible'];
  return ['status' => $failed ? 'rejected' : 'candidate', 'reasons' => array_values(array_map(static fn($k) => $labels[$k] ?? $k, $failed)),
   'practically_static' => $motion['compliance']['practically_static'], 'human_review_required' => true, 'approved' => false];
+}
+
+/** Review signals, not automatic artistic approval. No network or additional inference. */
+function neural_delivery_review(array $report):array {
+ $issues=[];
+ if(($report['uniform_samples']??0)>0)$issues[]='Revisar fotogramas uniformes o fundidos.';
+ if(($report['near_static_pairs']??0)>0)$issues[]='Revisar intervalos estáticos y ritmo.';
+ if(isset($report['local_motion_pairs'])&&$report['local_motion_pairs']<2)$issues[]='Revisar movimiento del sujeto independiente de la cámara.';
+ if(($report['passed']??null)===false)return ['status'=>'rejected','issues'=>array_values(array_merge((array)($report['failures']??[]),$issues)),'approved'=>false];
+ return ['status'=>($report['passed']??null)!==true?'unknown':($issues?'review_required':'technical_candidate'),'issues'=>$issues,'approved'=>false];
 }
