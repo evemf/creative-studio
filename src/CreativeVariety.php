@@ -30,9 +30,15 @@ function creative_direction_slot(int $batch,int $slot,string $kind):array{
  [$id,$label,$instruction]=$directions[$index];return ['id'=>$id,'label'=>$label,'instruction'=>$instruction];
 }
 function creative_direction_repetition(array $candidate,array $history):float{
- $layout=$candidate['editorial_layout']??'';$medium=$candidate['visual_medium']??'';$penalty=0.;
+ $layout=$candidate['editorial_layout']??'';$medium=$candidate['visual_medium']??'';$angle=creative_variety_angle($candidate['angle']??$candidate['editorial_angle']??'');$penalty=0.;
  foreach(array_reverse(array_slice($history,-10)) as $rank=>$prior){
   if($layout!==''&&$layout===($prior['editorial_layout']??null))$penalty+=5/(1+$rank);
   if($medium!==''&&$medium===($prior['visual_medium']??null))$penalty+=4/(1+$rank);
+  if($angle!==''&&$angle===creative_variety_angle($prior['angle']??$prior['editorial_angle']??''))$penalty+=8/(1+$rank);
  }return min(18.,$penalty);
+}
+
+function creative_variety_angle(mixed $angle):string {
+ if(!is_string($angle)||!preg_match('//u',$angle))return '';
+ return trim(preg_replace('/[^\\p{L}\\p{N}]+/u',' ',mb_strtolower($angle))??'');
 }

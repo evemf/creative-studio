@@ -1,6 +1,17 @@
 // A non-technical client: compares stories, sees designs in the library, turns a document into content; no engine jargon.
 const { chromium } = require('playwright'); const assert = require('assert');
 const B = process.env.STUDIO_URL, SHOTS = process.env.STUDIO_SHOTS || '/tmp';
+// Poll via Locator.evaluate in separate protocol calls, not waitForFunction's in-page eval.
+// Keep production CSP active, including the prohibition on unsafe-eval.
+async function waitImage(locator, width=null, timeout=20000) {
+  const deadline=Date.now()+timeout;
+  await locator.waitFor({state:'attached',timeout});
+  while(Date.now()<deadline){
+    if(await locator.evaluate((e,w)=>e.complete && (w===null?e.naturalWidth>0:e.naturalWidth===w),width))return;
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  throw new Error('Image did not decode at expected width: '+String(width));
+}
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
   try {
@@ -17,12 +28,12 @@ const B = process.env.STUDIO_URL, SHOTS = process.env.STUDIO_SHOTS || '/tmp';
       const photo = await page.locator('#story-resource option[data-brand]:not([disabled])').last().getAttribute('value'); await page.selectOption('#story-resource', photo); await page.locator('#story-photo').waitFor({ state: 'visible', timeout: 10000 });
       await page.click('.story-form button'); await page.locator('.story-grid, [role=alert]').first().waitFor({ timeout: 45000 }); assert.equal(await page.locator('[role=alert]').count(), 0, (await page.locator('[role=alert]').allInnerTexts()).join());
       const options = page.locator('.story-grid img'); assert.equal(await options.count(), 3);
-      for (let i = 0; i < 3; i++) { await options.nth(i).scrollIntoViewIfNeeded(); await page.waitForFunction(e => e.complete && e.naturalWidth === 540, await options.nth(i).elementHandle(), { timeout: 20000 }); }
+      for (let i = 0; i < 3; i++) { await options.nth(i).scrollIntoViewIfNeeded(); await waitImage(options.nth(i),540); }
       await tidy('story');
       await page.getByRole('button', { name: 'Usar la propuesta 2' }).click(); await page.waitForURL(/design\.php\?id=/);
 
       await page.goto(B + '/contents.php'); const card = page.locator('.content-card').first(); const shot = card.locator('img').first();
-      await page.waitForFunction(e => e.complete && e.naturalWidth > 0, await shot.elementHandle(), { timeout: 20000 }); assert.ok((await shot.getAttribute('src')).startsWith('design-preview.php'));
+      await waitImage(shot); assert.ok((await shot.getAttribute('src')).startsWith('design-preview.php'));
       assert.ok(!/ UTC/.test(await page.locator('.content-grid').innerText()), 'local dates'); await tidy('contents');
 
       await page.goto(B + '/knowledge.php'); await page.fill('input[name=title]', 'Guía de café ' + w); await page.fill('textarea[name=body]', 'La molienda para espresso debe ser fina. Conserva el café en grano en un bote opaco y cerrado. Tamaño ' + w + '.');

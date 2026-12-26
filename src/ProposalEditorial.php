@@ -26,7 +26,7 @@ function proposal_editorial_similarity(string $a,string $b):float {
 require_once __DIR__.'/CreativeVariety.php';
 function proposal_editorial_history_entry(array $candidate):array {
  return ['editorial_layout'=>$candidate['editorial_layout']??'','visual_medium'=>$candidate['visual_medium']??($candidate['art_direction']['treatment']??''),'title'=>mb_substr((string)($candidate['title']??''),0,100),
-  'caption'=>mb_substr((string)($candidate['social_caption']??''),0,400),
+  'caption'=>mb_substr((string)($candidate['social_caption']??''),0,400),'angle'=>mb_substr((string)($candidate['editorial_angle']??$candidate['angle']??''),0,180),
   'image_prompt'=>mb_substr((string)($candidate['editorial_visual_concept']??''),0,1300),
   'video_prompt'=>mb_substr((string)($candidate['editorial_motion_concept']??''),0,900),'visual_subject'=>mb_substr((string)($candidate['visual_subject']??''),0,140)];
 }
@@ -38,7 +38,7 @@ function proposal_editorial_history(array $memory):array {
 }
 function proposal_editorial_prompt_history(array $history):array {
  return array_map(static fn($p)=>['title'=>mb_substr((string)($p['title']??''),0,100),
-  'caption'=>mb_substr((string)($p['caption']??''),0,160),
+  'caption'=>mb_substr((string)($p['caption']??''),0,160),'angle'=>mb_substr((string)($p['angle']??''),0,180),
   'visual_concept'=>mb_substr((string)($p['image_prompt']??''),0,180),
   'motion_concept'=>mb_substr((string)($p['video_prompt']??''),0,180),'visual_subject'=>mb_substr((string)($p['visual_subject']??''),0,140)],array_slice($history,-8));
 }
@@ -281,7 +281,7 @@ function proposal_editorial_select(array $response,array $slots,array $memory,ar
   }
   if($best!==null){
    $accepted[$slot]=['candidate'=>$best,'quality'=>$bestReport];
-   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'','visual_subject'=>$best['visual_subject']??'','editorial_layout'=>$best['editorial_layout']??'','visual_medium'=>$best['visual_medium']??''];
+   $seen[]=['title'=>$best['title'],'caption'=>$best['social_caption'],'angle'=>$best['angle']??'','image_prompt'=>$best['image_prompt'],'video_prompt'=>$best['video_prompt']??'','visual_subject'=>$best['visual_subject']??'','editorial_layout'=>$best['editorial_layout']??'','visual_medium'=>$best['visual_medium']??''];
   }else $diagnostics[$slot]=array_values(array_unique($reasons?:['missing_candidate']));
  }
  return ['accepted'=>$accepted,'diagnostics'=>$diagnostics,'seen'=>$seen];
