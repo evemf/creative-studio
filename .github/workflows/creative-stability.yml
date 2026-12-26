@@ -99,6 +99,11 @@ jobs:
           STUDIO_SUITE: "office"
         run: |
           NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" STUDIO_SHOTS="$RUNNER_TEMP/catalogue-shots" php tests/browser/run.php
+      - name: Client journeys and shared navigation on desktop and mobile
+        env:
+          STUDIO_SUITE: "client-screens"
+        run: |
+          NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" STUDIO_SHOTS="$RUNNER_TEMP/catalogue-shots" php tests/browser/run.php
       - name: Desktop and mobile editorial catalogue
         run: |
           NODE_PATH="$RUNNER_TEMP/studio-browser/node_modules" CHROME_BIN="$(command -v google-chrome)" STUDIO_SHOTS="$RUNNER_TEMP/catalogue-shots" php tests/browser/run.php

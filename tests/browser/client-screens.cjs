@@ -10,6 +10,9 @@ const B = process.env.STUDIO_URL, SHOTS = process.env.STUDIO_SHOTS || '/tmp';
       await page.goto(B + '/index.php'); await page.fill('input[name=email]', process.env.STUDIO_EMAIL); await page.fill('input[name=password]', process.env.STUDIO_PASS);
       await Promise.all([page.waitForURL(u => !u.pathname.endsWith('/index.php')), page.press('input[name=password]', 'Enter')]);
 
+      await page.goto(B + '/home.php'); await page.locator('#studio-navigation .nav-create').waitFor();
+      const colors=await page.locator('#studio-navigation .nav-create').evaluate(e=>{const s=getComputedStyle(e);const probe=document.createElement('span');probe.style.backgroundColor='var(--studio-accent)';probe.style.color='var(--studio-on-accent)';document.body.append(probe);const t=getComputedStyle(probe);const result={bg:s.backgroundColor,ink:s.color,expected:t.backgroundColor,expectedInk:t.color};probe.remove();return result;}); assert.equal(colors.bg,colors.expected,'Primary creation action uses shared gold');assert.equal(colors.ink,colors.expectedInk,'Primary creation action contrast');
+      if(w<761){const toggle=page.locator('.workspace-toggle');await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'false');await toggle.click();assert.equal(await toggle.getAttribute('aria-expanded'),'true');}
       await page.goto(B + '/story-create.php'); await page.fill('#story-text', 'Abrimos los sábados. Ven a probar el café de temporada.');
       const photo = await page.locator('#story-resource option[data-brand]:not([disabled])').last().getAttribute('value'); await page.selectOption('#story-resource', photo); await page.locator('#story-photo').waitFor({ state: 'visible', timeout: 10000 });
       await page.click('.story-form button'); await page.locator('.story-grid, [role=alert]').first().waitFor({ timeout: 45000 }); assert.equal(await page.locator('[role=alert]').count(), 0, (await page.locator('[role=alert]').allInnerTexts()).join());

@@ -37,7 +37,7 @@ body.app-layout .settings-page .hub-card i{left:12px;top:13px;background:var(--s
 
 /* Application chrome is independent of every client's artwork palette. */
 body.app-layout{--studio-ui-ink:#26221e;--studio-ui-muted:#655d52;--studio-ui-accent:var(--studio-accent);--studio-ui-line:#e6dfd3;--studio-ui-paper:#f8f6f1;--studio-ui-surface:#fff;color:var(--studio-ui-ink);background:var(--studio-ui-paper)}
-body.app-layout .studio-sidebar .studio-nav a.nav-create{background:#29241e;color:#fff;min-height:44px;font-weight:650}body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:var(--studio-accent-hover);color:var(--studio-on-accent)}body.app-layout .studio-sidebar .studio-nav a.nav-create:focus-visible{outline:2px solid #fff;outline-offset:-4px}body.app-layout .studio-sidebar .studio-nav a{min-height:38px}body.app-layout .studio-sidebar .nav-group{color:#655d52}body.app-layout .studio-sidebar .studio-nav a[aria-current=page]{font-weight:700}body.app-layout :focus-visible{outline:2px solid var(--studio-accent);outline-offset:3px}body.app-layout .studio-nav a:focus-visible{outline-offset:-3px}body.app-layout input[type=checkbox],body.app-layout input[type=radio],body.app-layout progress{accent-color:var(--studio-accent)}
+body.app-layout .studio-sidebar .studio-nav a.nav-create{background:var(--studio-accent);color:#fff;min-height:44px;font-weight:650}body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:var(--studio-accent-hover);color:var(--studio-on-accent)}body.app-layout .studio-sidebar .studio-nav a.nav-create:focus-visible{outline:2px solid #fff;outline-offset:-4px}body.app-layout .studio-sidebar .studio-nav a{min-height:38px}body.app-layout .studio-sidebar .nav-group{color:#655d52}body.app-layout .studio-sidebar .studio-nav a[aria-current=page]{font-weight:700}body.app-layout :focus-visible{outline:2px solid var(--studio-accent);outline-offset:3px}body.app-layout .studio-nav a:focus-visible{outline-offset:-3px}body.app-layout input[type=checkbox],body.app-layout input[type=radio],body.app-layout progress{accent-color:var(--studio-accent)}
 @media(max-width:760px){body.app-layout .studio-sidebar .studio-nav a{min-height:44px}}
 
 /* Brand-toned scrollbars for navigation, including the mobile horizontal menu.
@@ -78,17 +78,22 @@ body.app-layout .studio-workspace-context[data-workspace-mode="delegated"]{backg
 
 /* Keep foreground and background paired in every navigation state. */
 body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:var(--studio-nav-ink);background:var(--studio-accent-soft)}
-body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:#29241e;color:#fff}
-body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:#40372b}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:var(--studio-accent);color:#fff}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:hover{background:var(--studio-accent-hover)}
 
 /* UI navigation must not inherit generic white-on-button hover rules. */
 body.app-layout .studio-sidebar .studio-nav a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){color:#302a24!important;background:#fff3cc!important}
-body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){color:#fff!important;background:#29241e!important}
+body.app-layout .studio-sidebar .studio-nav a.nav-create:is(:hover,:focus-visible,[aria-current=page]){color:#fff!important;background:var(--studio-accent)!important}
 
 /* Final navigation contract: explicitly separate ordinary links from primary actions. */
 body.app-layout #studio-navigation.studio-nav>a:not(.nav-create){color:#302a24!important}
 body.app-layout #studio-navigation.studio-nav>a:not(.nav-create):hover{background:#f1ede4!important;color:#302a24!important}
 body.app-layout #studio-navigation.studio-nav>a:not(.nav-create)[aria-current=page]{background:#fff3cc!important;color:#302a24!important}
-body.app-layout #studio-navigation.studio-nav>a.nav-create{background:#29241e!important;color:#fff!important}
-body.app-layout #studio-navigation.studio-nav>a.nav-create:hover{background:#40372b!important;color:#fff!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create{background:var(--studio-accent)!important;color:#fff!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:hover{background:var(--studio-accent-hover)!important;color:#fff!important}
 body.app-layout #studio-navigation.studio-nav>a svg,body.app-layout #studio-navigation.studio-nav>a svg path{stroke:currentColor!important;fill:none!important}
+
+/* Primary creation action is gold in every workspace; administrative identity stays in its own banner. */
+body.app-layout #studio-navigation.studio-nav>a.nav-create{background:var(--studio-accent)!important;color:var(--studio-on-accent)!important;-webkit-text-fill-color:var(--studio-on-accent)!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:var(--studio-accent-hover)!important;color:var(--studio-on-accent)!important;-webkit-text-fill-color:var(--studio-on-accent)!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:focus-visible{outline:2px solid var(--studio-on-accent);outline-offset:-4px}

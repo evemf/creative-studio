@@ -3,8 +3,8 @@
 :root{--studio-on-accent:#211b12}
 body .studio-sidebar #studio-navigation.studio-nav>a:not(.nav-create){color:#302a24!important;background-color:transparent!important}
 body .studio-sidebar #studio-navigation.studio-nav>a:not(.nav-create):is(:hover,:focus-visible,[aria-current=page]){background:#fff3cc!important;color:#302a24!important}
-body .studio-sidebar #studio-navigation.studio-nav>a.nav-create{background:#29241e!important;color:#fff!important}
-body .studio-sidebar #studio-navigation.studio-nav>a.nav-create:is(:hover,:focus-visible){background:#40372b!important;color:#fff!important}
+body .studio-sidebar #studio-navigation.studio-nav>a.nav-create{background:var(--studio-accent)!important;color:#fff!important}
+body .studio-sidebar #studio-navigation.studio-nav>a.nav-create:is(:hover,:focus-visible){background:var(--studio-accent-hover)!important;color:#fff!important}
 body .studio-sidebar #studio-navigation.studio-nav>a svg,body .studio-sidebar #studio-navigation.studio-nav>a svg path{stroke:currentColor!important;fill:none!important}
 body .studio-sidebar #studio-navigation.studio-nav>a span{color:inherit!important}
 body .studio-sidebar #studio-navigation.studio-nav>a{filter:none!important;opacity:1!important}
@@ -36,3 +36,8 @@ body main .studio-workspace-context[data-workspace-mode=client]{background:#f8f6
 body main .studio-workspace-context .studio-context-actions a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;white-space:normal;overflow-wrap:anywhere}
 body main .studio-workspace-context a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:3px}
 @media(max-width:600px){body main .studio-workspace-context{padding:8px 12px;gap:4px 10px;font-size:13px}body main .studio-workspace-context .studio-context-actions{width:100%;justify-content:flex-start}}
+
+/* Primary creation action is gold in every workspace; administrative identity stays in its own banner. */
+body.app-layout #studio-navigation.studio-nav>a.nav-create{background:var(--studio-accent)!important;color:var(--studio-on-accent)!important;-webkit-text-fill-color:var(--studio-on-accent)!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:is(:hover,:focus-visible,[aria-current=page]){background:var(--studio-accent-hover)!important;color:var(--studio-on-accent)!important;-webkit-text-fill-color:var(--studio-on-accent)!important}
+body.app-layout #studio-navigation.studio-nav>a.nav-create:focus-visible{outline:2px solid var(--studio-on-accent);outline-offset:-4px}
