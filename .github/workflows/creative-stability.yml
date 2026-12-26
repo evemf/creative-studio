@@ -194,7 +194,12 @@ jobs:
       - name: PHP syntax
         run: find src public bin migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Agency runtime worker bounds
-        run: php tests/agency_runtime.php
+        run: |
+          php tests/agency_runtime.php
+          php tests/creative_variety.php
+          php tests/director_recovery.php
+          php tests/transversal_creative_contracts.php
+          php tests/commercial_gate.php
       - name: Home hero translations and shared brand pattern
         run: |
           php tests/home_hero_i18n.php

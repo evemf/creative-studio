@@ -82,19 +82,21 @@ function spend_overview_runpod(PDO $db, SpendGuard $guard, array $config): array
     $profiles = [];
     foreach ($db->query("SELECT * FROM spend_price_profiles WHERE provider='runpod' ORDER BY operation")->fetchAll() as $p) { $p['profile'] = json_decode((string)$p['profile'], true); $profiles[] = $p; }
     $grants = $db->query("SELECT * FROM spend_grants WHERE provider='runpod' ORDER BY id")->fetchAll();
-    // Maximum of the next pending validation jobs, using the same units the workers will send.
+    // Illustrative quotes only: neither a reservation nor evidence of dispatch.
     $next = [];
     require_once __DIR__.'/NeuralJobs.php';
-    foreach ([1, 2] as $i) if ($q = neural_video_quote($db, 'draft')) $next[] = ['label' => "Clip de vídeo Wan 2.2 · borrador ($i de 2)", 'operation' => 'video', 'quote' => $q];
+    foreach ([1, 2] as $i) if ($q = neural_video_quote($db, 'draft')) $next[] = ['label' => "Simulación de clip Wan 2.2 ($i de 2)", 'operation' => 'video', 'quote' => $q];
     $tts = gpu_endpoints($db, 'tts')[0] ?? null;
-    if ($tts) foreach ($db->query("SELECT id,engine,text FROM voice_jobs WHERE status IN ('failed','queued') ORDER BY id LIMIT 2")->fetchAll() as $j) {
-        try { $next[] = ['label' => 'Locución '.$j['engine'].' #'.$j['id'], 'operation' => 'tts', 'quote' => $guard->quote('runpod', (string)$tts['model'], 'tts', gpu_execution_timeout((string)$j['engine'], (string)$j['text']))]; } catch (Throwable) {}
+    if ($tts) foreach ($db->query("SELECT id,engine,text FROM voice_jobs WHERE status='queued' ORDER BY id LIMIT 2")->fetchAll() as $j) {
+        try { $next[] = ['label' => 'Estimación de locución en cola '.$j['engine'].' #'.$j['id'], 'operation' => 'tts', 'quote' => $guard->quote('runpod', (string)$tts['model'], 'tts', gpu_execution_timeout((string)$j['engine'], (string)$j['text']))]; } catch (Throwable) {}
     }
     $o = spend_overview_build($usage, $snapshot, $grants, $profiles, $endpoints, $next);
     $o['error'] = $error;
     $o['endpoint_config'] = $endpoints; // live scaling data, also for endpoints without a verified tariff
     // Registered endpoints must remain visible even if the provider or tariff API is unavailable.
     $o['registered']=$db->query("SELECT label,model,capability,enabled,endpoint_ref,price_micros_per_second FROM ai_models WHERE provider='runpod' AND kind='gpu' ORDER BY capability,id")->fetchAll(PDO::FETCH_ASSOC);
+    $activity=$db->query("SELECT model,operation,COUNT(*) operations,SUM(status='reserved') reservations,SUM(status='submitted') submitted,SUM(status='uncertain') uncertain,SUM(status='settled') settled,SUM(status='released') released,COALESCE(SUM(CASE WHEN status='settled' THEN actual_micros ELSE 0 END),0) ledger FROM spend_operations WHERE provider='runpod' GROUP BY model,operation")->fetchAll(PDO::FETCH_ASSOC);
+    $o['activity']=[];foreach($activity as $a)$o['activity'][$a['model'].'|'.$a['operation']]=$a;
     $o['free_only']=studio_free_only($config);
     return $o;
 }

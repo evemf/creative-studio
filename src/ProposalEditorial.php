@@ -17,6 +17,8 @@ function proposal_editorial_words(string $value):array {
 }
 function proposal_editorial_similarity(string $a,string $b):float {
  $aa=proposal_editorial_words($a);$bb=proposal_editorial_words($b);
+ if(!$aa||!$bb)return 0.;
+ if(proposal_copy_key($a)===proposal_copy_key($b))return 1.;
  if(count($aa)<4||count($bb)<4)return 0.;
  return count(array_intersect($aa,$bb))/max(1,count(array_unique(array_merge($aa,$bb))));
 }

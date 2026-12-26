@@ -13,8 +13,9 @@ function agency_runtime_capacity():bool {
  if(is_string($host)&&preg_match('/^MemAvailable:\s+(\d+)\s+kB/m',$host,$match)&&(float)$match[1]<1536*1024)return false;
  return true;
 }
+function agency_runtime_retry_delay(int $failures):int {return $failures<=0?3:min(300,5*(2**min(6,$failures-1)));}
 final class AgencyRuntimePool {
- private array $running=[];private array $next=[];
+ private array $running=[];private array $next=[];private array $failures=[];
  public function __construct(private array $slots){}
  public function enabled(string $kind):bool {foreach($this->slots as $slot)if(str_starts_with($slot,$kind.'-'))return true;return false;}
  public function poll(bool $shutdown=false):void {
@@ -23,8 +24,10 @@ final class AgencyRuntimePool {
    $s=proc_get_status($job['process']);$timeout=str_starts_with($slot,'campaign-')?3900:1900;
    if($s['running']&&($shutdown||$now-$job['start']>$timeout)){proc_terminate($job['process']);usleep(250000);$s=proc_get_status($job['process']);if($s['running'])proc_terminate($job['process'],9);}
    elseif($s['running'])continue;
-   $exit=proc_close($job['process']);unset($this->running[$slot]);$this->next[$slot]=$now+3;
-   if(!$shutdown&&$exit!==0&&($s['exitcode']??-1)!==0)error_log('Agency worker '.$slot.' interrupted or failed');
+   $exit=proc_close($job['process']);unset($this->running[$slot]);$failed=$exit!==0&&($s['exitcode']??-1)!==0;
+   $this->failures[$slot]=$failed?min(7,($this->failures[$slot]??0)+1):0;
+   $this->next[$slot]=$now+agency_runtime_retry_delay($this->failures[$slot]);
+   if(!$shutdown&&$failed)error_log('Agency worker '.$slot.' interrupted or failed; retry delayed');
   }
   if($shutdown)return;
   foreach($this->slots as $slot){

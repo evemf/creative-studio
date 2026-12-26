@@ -86,7 +86,7 @@ $classLabel = ['self_hosted' => 'Autoalojado', 'free_quota' => 'Gratuito con cuo
 <?php else: ?><small>Requiere un rol administrador</small><?php endif; ?></div><?php endforeach; ?>
 </section>
 
-<section class="cost-panel"><div class="cost-panel-head"><h2>Recursos de IA disponibles</h2><?php if($isAdmin):?><a href="admin.php?tab=models">Gestionar catálogo</a><?php endif;?></div>
+<section class="cost-panel"><div class="cost-panel-head"><h2>Catálogo de motores habilitados</h2><p>La habilitación no acredita disponibilidad ni consumo.</p><?php if($isAdmin):?><a href="admin.php?tab=models">Gestionar catálogo</a><?php endif;?></div>
 <?php if (!$models): ?><p class="cost-empty">No hay modelos habilitados. <?= $isAdmin ? 'Configura el catálogo o los endpoints de GPU.' : 'La plataforma debe configurar el catálogo.' ?></p><?php endif; ?>
 <div class="ops-table"><?php foreach ($models as $m): $limit = $m['daily_request_limit']; ?><div class="ops-line"><span><?= h($m['label'] ?: $m['model']) ?><br><small><?= h($m['provider']) ?></small></span><span><?= h($classLabel[$m['cost_class']] ?? $m['cost_class']) ?></span><small><?= $limit !== null ? 'Hoy: '.(int)$m['used'].' / '.(int)$limit.' (cuota compartida de la plataforma)' : ($m['cost_class'] === 'free_quota' ? 'Límite del proveedor no registrado' : '') ?></small></div><?php endforeach; ?></div>
 </section>
